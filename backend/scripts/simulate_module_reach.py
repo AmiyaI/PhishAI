@@ -165,6 +165,7 @@ class _Candidates:
     ids: frozenset[str]
     premises: Mapping[str, PremiseSeen]
     classes: frozenset[Verdict]
+    modules: frozenset[ScenarioType]
     in_view: frozenset[str]
 
 
@@ -229,9 +230,17 @@ class _Learner:
         templates = self.seen_templates | {i.template_id for i in held}
         premises = premises_seen(self.pool, self.seen_ids, self.seen_templates, self.seen_days)
         classes = nothing_new_to_make(self.pool, (), templates)
+        modules = ln.revisit_modules(self.state, self.rules)
         in_view = ln.templates_in_view(self.state, self.by_id)
         revisits = revisits_for_learner(
-            self.pool, ids, premises, now=now, classes=classes, in_view=in_view, rules=self.rules
+            self.pool,
+            ids,
+            premises,
+            now=now,
+            classes=classes,
+            modules=modules,
+            in_view=in_view,
+            rules=self.rules,
         )
         return _Candidates(
             fresh=new_to_learner(self.pool, ids, templates),
@@ -239,6 +248,7 @@ class _Learner:
             ids=ids,
             premises=premises,
             classes=classes,
+            modules=modules,
             in_view=in_view,
         )
 
@@ -286,6 +296,7 @@ class _Learner:
                 candidates.premises,
                 after=now,
                 classes=candidates.classes,
+                modules=candidates.modules,
                 in_view=candidates.in_view,
                 enough=lambda offered: can_compose(candidates.fresh, self._capped(offered)),
                 rules=self.rules,

@@ -605,6 +605,16 @@ beside `NewItems`), so the type checker proves no path bypasses it:
   no template of that class they have not met is left to generate or is being
   generated. A learner is never served an old premise where a fill could make
   a new one.
+- Its module's history holds at least 16 new answers of each kind, two full
+  records (`RevisitRules.history_min`, `learner.revisit_modules`). Revisits
+  refresh a record that new items earned; they never stand in for it. The
+  history bar is over new items only, and on a small history a guesser
+  passes it by luck (on 10 of each kind about 1 in 48 times, on 16 about 1 in
+  290); a guesser who then remembered every answer would fill the record with
+  right revisits. Honest learners hold 16 of each in 178 of 180 modules when
+  the library runs out (85 percent right, simulated); guessers, whose misses
+  hold check pairs back, in 6 of 180. Revisits never add to the history, so
+  they cannot open a module to more of them.
 
 **How a round takes them** (`rounds.compose_round`). The split of 3 to 5
 genuine items is drawn first, as always. Within each class every new item is
@@ -698,11 +708,12 @@ the label adds nothing to that memory:
 **The residual risk, measured.** The worst case is a learner who remembers
 the answer shown for every premise (or keeps notes: the records export lists
 their answers) and answers every revisit with it, always right
-(`--memory recall` in the simulation). Two things bound what that buys: the
-history bar is over new items only, so a memorising guesser never shows 80
+(`--memory recall` in the simulation). What bounds what that buys: the
+history bar is over new items only, so a memorising guesser shows at most 79
 (test: a guesser's 40 new answers then 16 right revisits show 79, the record
-alone 100), and a revisit comes three weeks after the premise was last met, at
-most twice. What it can buy is the record of a learner who did beat guessing
+alone 100); revisits come only in a module whose history holds two records of
+new answers, so the bar cannot have been passed on a lucky handful; and a
+revisit comes three weeks after the premise was last met, at most twice. What it can buy is the record of a learner who did beat guessing
 on new items: the memoriser rows below show how much sooner they reach 80 and
 100 than an honest learner of the same accuracy.
 
@@ -1106,7 +1117,8 @@ days early). Revocation is stored with the certificate, not computed.
   never the item met, never a company met for the premise, at least 21 days
   after the last meeting with any item of it, at most three meetings, never a
   premise on an open fix-it or a pending review, only in a class with nothing
-  new left and after every new item of it, the drawn split kept, one item a
+  new left and after every new item of it, only in a module whose history
+  holds 16 new answers of each kind, the drawn split kept, one item a
   template; labelled only once graded; in the record, never the history; a
   missed one opens a fix-it; never a check item; a right one never lowers a
   score and a wrong one never raises it; a memorising guesser still shows
@@ -1571,11 +1583,11 @@ item.
   Mastered still holds a mistake in its record (8 newer answers of that kind
   are needed to push it out, and none are left), and for 11 to 52 percent of
   them a fix-it is open too, its pair used by a failed check with no other
-  left. A learner who runs out of library below 80 stays there: at 85
-  percent right, one round a day, 13 percent of learners never reach 80 in
-  Email, 34 percent in Phone calls and 30 percent in Sign-in pages (at 90
-  percent: 2, 9 and 6). Spaced revisits counted as fresh evidence are the
-  planned way out (Left for later). A learner who plays everything in one
+  left. Without revisits a learner who ran out of library below 80 stayed
+  there: at 85 percent right, one round a day, 13 percent of learners never
+  reached 80 in Email, 34 percent in Phone calls and 30 percent in Sign-in
+  pages (at 90 percent: 2, 9 and 6). Spaced revisits are the way out (the
+  next item has the figures with them). A learner who plays everything in one
   sitting has nothing left on later days to push late mistakes out or to
   replace a failed check's pair, so 100 there needs very few mistakes:
   practising on several days is what the product should tell learners. On
@@ -1585,6 +1597,48 @@ item.
   100 far more reachable. More genuine phone and sign-in entries are what
   raises it further, and the next release's proving zone (items aimed at 90
   percent right once a module is proficient) helps too.
+- **Reaching 80 and 100 with spaced revisits.** The same simulation, now over
+  months: the pool holds each template up to three times (one item per
+  company its entry admits, as the filler stocks it), the learner keeps
+  playing as revisits come due, and stops when no round can be made, none
+  ever will and no fix-it can be checked (at most 400 days). 300 learners
+  each, seed 1; "before" is the same run with `--revisits off`. "Stuck" is
+  the share never reaching 80 in a module, the figure revisits exist to
+  lower; "rounds" is the median played; "fix-it left" the share stopping with
+  a fix-it that can never be cleared:
+
+REACH_TABLE
+
+  Revisits take the share left below 80 for good in some module from 59 to
+  14 percent at 85 percent right (one round a day), from 21 to 1 at 90 and
+  from 1 to 0 at 95; all three at 80 from 41 to 86, 79 to 99 and 99 to 100
+  percent. Learners who play everything on the first day gain the most
+  (stuck from 55 to 6 percent at 85 percent right), because three weeks later
+  every premise comes back at once. The 1 in 20 abandoned rounds still cost
+  reach, as before. 100 changes little: revisits push old mistakes out, and
+  a missed revisit opens a fix-it that waits for content (What revisits cost
+  Mastered, above), which is also why nearly every learner now stops with a
+  fix-it left. Revisits are 50 percent genuine in every row.
+
+  What is left stuck at 85 percent right: modules whose missed premises stay
+  on the learner's fix-its (those never come back, and once the library is
+  used up those fix-its cannot be checked), and premises that admit too few
+  companies to come back twice. Revisits alone do not reach zero there; what
+  would is more library entries (above all genuine calls: 8 of the 30 admit
+  one company), or letting revisits serve as check items (Left for later).
+
+  The memorising learner and the guesser (one round a day; "revisits right"
+  is the share of revisits answered right):
+
+SPECIAL_TABLE
+
+  A learner who remembers the answer of every premise gets every revisit
+  right, and so reaches 80 and 100 sooner and more often than an honest
+  learner of the same accuracy on new items: that is the residual risk, and
+  it is bounded by the learner having beaten guessing on new items (the
+  history bar), by three weeks between meetings and by three meetings at
+  most. A guesser's chance of 80 does not rise: its history over new items
+  stays near 0, so the score stays at most 79 whatever it remembers.
 
 ## How it is wired (`learner.py`)
 

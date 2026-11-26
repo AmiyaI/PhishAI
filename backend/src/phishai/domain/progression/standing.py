@@ -257,12 +257,24 @@ class RevisitRules:
     # learners who have used up the library push their mistakes out of a module's record
     # (the simulation), while no premise is met more than three times.
     per_premise: int = 2
+    # New answers of each kind a module's history must hold before its premises come back:
+    # two full records. Revisits refresh a record that new items earned; they never stand
+    # in for it. The history bar (modules.history_bar_met) is over new items only, and on
+    # a small history a guesser passes it by luck (on 10 of each kind about 1 in 48 times),
+    # after which a guesser who remembers every answer would fill the record with right
+    # revisits. On 16 of each it passes about 1 in 290 times. Honest learners hold 16 of
+    # each in nearly every module by the time the library runs out (the simulation:
+    # 178 of 180 modules at 85 percent right); a guesser, whose misses hold check pairs
+    # back, rarely does (6 of 180).
+    history_min: int = 16
 
     def __post_init__(self) -> None:
         if self.after <= timedelta(0):
             raise ValueError("a revisit waits a positive time")
         if self.per_premise < 0:
             raise ValueError("a premise is revisited a non-negative number of times")
+        if self.history_min < 0:
+            raise ValueError("a module's history holds a non-negative number of answers")
 
 
 DEFAULT_REVISIT_RULES = RevisitRules()
@@ -352,6 +364,7 @@ def revisits_for_learner(
     *,
     now: datetime,
     classes: Collection[Verdict],
+    modules: Collection[ScenarioType],
     in_view: Collection[str],
     rules: RevisitRules = DEFAULT_REVISIT_RULES,
 ) -> RevisitItems:
@@ -359,7 +372,8 @@ def revisits_for_learner(
     one. An item qualifies when it is servable by the rule new items meet (practice, not
     withdrawn or unverified, so never an alias's item), of a class in `classes` (the
     caller passes those with nothing new left for the learner: revisits only fill what new
-    material cannot), and:
+    material cannot), of a module in `modules` (those whose history holds at least
+    `rules.history_min` new answers of each kind, learner.revisit_modules), and:
     - its premise was met, and the item itself was never served to them (another item);
     - it is about a company that no item of the premise they met was about (and when one
       of those names no company, nothing can be ruled out, so none qualifies);
@@ -376,6 +390,8 @@ def revisits_for_learner(
     chosen: list[RevisitCandidate] = []
     for item in pool:
         if not _servable_practice(item) or item.id in seen_ids or item.answer not in classes:
+            continue
+        if item.channel not in modules:
             continue
         seen = premises.get(item.template_id)
         if seen is None or item.template_id in shown:
@@ -401,6 +417,7 @@ def next_revisit_at(
     *,
     after: datetime,
     classes: Collection[Verdict],
+    modules: Collection[ScenarioType],
     in_view: Collection[str],
     enough: Callable[[RevisitItems], bool],
     rules: RevisitRules = DEFAULT_REVISIT_RULES,
@@ -411,7 +428,14 @@ def next_revisit_at(
     condition that changes by itself, and it only ever admits more, so the candidates are
     what the rule offers once everything is due, each from its premise's due time on."""
     everything = revisits_for_learner(
-        pool, seen_ids, premises, now=_END_OF_TIME, classes=classes, in_view=in_view, rules=rules
+        pool,
+        seen_ids,
+        premises,
+        now=_END_OF_TIME,
+        classes=classes,
+        modules=modules,
+        in_view=in_view,
+        rules=rules,
     )
     due = {c.item.id: revisit_due_at(c.revisit.last_seen_on, rules) for c in everything}
     start = utc(after)

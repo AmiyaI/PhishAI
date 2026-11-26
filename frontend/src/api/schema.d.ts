@@ -666,7 +666,7 @@ export interface components {
             /** @description Present exactly when the item was served as a spaced revisit (1.8.0): a premise the learner met at least 21 days before, back as another scenario about another company. Its first answer counts as a new item's. Only ever on a graded answer: nothing about an unanswered item says it is a revisit, so the label cannot help answer it. A client that does not know it can ignore it. */
             revisit?: components["schemas"]["Revisit"];
         };
-        /** @description What makes an item a spaced revisit (1.8.0). A premise comes back at most twice, never as a scenario or company the learner met for it, and never while it is on the learner's fix-its or reviews. */
+        /** @description What makes an item a spaced revisit (1.8.0). A premise comes back at most twice, never as a scenario or company the learner met for it, never while it is on the learner's fix-its or reviews, only once nothing new of its class is left, and only in a module where the learner has answered at least 16 new items of each kind. */
         Revisit: {
             /**
              * Format: date

@@ -43,6 +43,7 @@ EASY = dict.fromkeys(ScenarioType, 1)
 SEEN_ON = date(2026, 11, 2)
 DUE = datetime(2026, 11, 3, tzinfo=UTC) + DEFAULT_REVISIT_RULES.after
 BOTH = frozenset(Verdict)
+ALL = frozenset(ScenarioType)
 
 
 def _companies(answer: Verdict, template: str) -> list[str]:
@@ -86,6 +87,7 @@ def _offered(
     now: datetime = DUE,
     on: date = SEEN_ON,
     classes: frozenset[Verdict] = BOTH,
+    modules: frozenset[ScenarioType] = ALL,
     in_view: frozenset[str] = frozenset(),
     rules: RevisitRules = DEFAULT_REVISIT_RULES,
 ) -> RevisitItems:
@@ -95,6 +97,7 @@ def _offered(
         _history(pool, seen, on),
         now=now,
         classes=classes,
+        modules=modules,
         in_view=in_view,
         rules=rules,
     )
@@ -132,10 +135,12 @@ def test_the_wait_counts_from_the_last_meeting_with_any_item_of_the_premise() ->
     pool = [first, second, third]
     seen = {first.id, second.id}
     met = premises_seen(pool, seen, {tpl}, {(tpl, SEEN_ON), (tpl, SEEN_ON + timedelta(days=10))})
-    early = revisits_for_learner(pool, seen, met, now=DUE, classes=BOTH, in_view=())
+    early = revisits_for_learner(pool, seen, met, now=DUE, classes=BOTH, modules=ALL, in_view=())
     assert early == ()
     on_time = DUE + timedelta(days=10)
-    offered = revisits_for_learner(pool, seen, met, now=on_time, classes=BOTH, in_view=())
+    offered = revisits_for_learner(
+        pool, seen, met, now=on_time, classes=BOTH, modules=ALL, in_view=()
+    )
     assert [c.item.id for c in offered] == [third.id]
 
 
@@ -166,6 +171,30 @@ def test_only_the_classes_with_nothing_new_left_are_revisited() -> None:
     seen = [pool[0], pool[3]]
     offered = _offered(pool, seen, classes=frozenset({LEGITIMATE}))
     assert {c.item.answer for c in offered} == {LEGITIMATE}
+
+
+def test_a_module_comes_back_only_once_its_history_holds_two_records_of_new_answers() -> None:
+    """Revisits refresh a record new items earned, never stand in for it: a module whose
+    history holds fewer than 16 new answers of either kind (a guesser whose misses held
+    the library back) has no revisits, so remembered answers cannot fill a record that a
+    small, lucky history let past the bar."""
+    (tpl,) = _templates(PHISHING, 1)
+    first, second, _ = _variants(PHISHING, tpl, "h")
+    assert _offered([first, second], [first], modules=frozenset()) == ()
+    assert DEFAULT_REVISIT_RULES.history_min == 16
+    record = md.ModuleRecord()
+    for n in range(16):
+        for answer in (PHISHING, LEGITIMATE):
+            target = item(f"n{n}{answer.value}", answer=answer)
+            record = md.record_answer(record, target, correct=True, at=DUE)
+    short = record.model_copy(update={"genuine_history": md.History(answered=15, correct=15)})
+    assert ln.revisit_modules(ln.LearnerState(modules={EMAIL: record})) == {EMAIL}
+    assert ln.revisit_modules(ln.LearnerState(modules={EMAIL: short})) == frozenset()
+    # Revisits never add to the history, so they can never open a module to more of them.
+    again = md.record_answer(
+        short, item("r", answer=LEGITIMATE), correct=True, at=DUE, revisit=True
+    )
+    assert ln.revisit_modules(ln.LearnerState(modules={EMAIL: again})) == frozenset()
 
 
 def test_a_premise_on_the_learners_lists_is_not_revisited() -> None:
@@ -207,7 +236,13 @@ def test_a_premise_with_no_served_day_recorded_never_comes_back() -> None:
     met = premises_seen([first, second], {first.id}, {tpl}, ())
     assert met[tpl].last_seen_on is None
     offered = revisits_for_learner(
-        [first, second], {first.id}, met, now=DUE + timedelta(days=400), classes=BOTH, in_view=()
+        [first, second],
+        {first.id},
+        met,
+        now=DUE + timedelta(days=400),
+        classes=BOTH,
+        modules=ALL,
+        in_view=(),
     )
     assert offered == ()
 
@@ -239,7 +274,7 @@ def test_an_alias_met_stands_for_its_entry() -> None:
     assert new_to_learner([entry_item], seen, templates) == ()
     history = premises_seen([met, entry_item], seen, templates, {(met.template_id, SEEN_ON)})
     offered = revisits_for_learner(
-        [met, entry_item], seen, history, now=DUE, classes=BOTH, in_view=()
+        [met, entry_item], seen, history, now=DUE, classes=BOTH, modules=ALL, in_view=()
     )
     if len(companies) > 1:
         assert [c.item.id for c in offered] == [entry_item.id]
@@ -258,6 +293,7 @@ def test_the_next_revisit_is_the_first_due_time_that_offers_enough() -> None:
         history,
         after=DUE - timedelta(days=5),
         classes=BOTH,
+        modules=ALL,
         in_view=(),
         enough=bool,
     )
@@ -268,6 +304,7 @@ def test_the_next_revisit_is_the_first_due_time_that_offers_enough() -> None:
         history,
         after=DUE - timedelta(days=5),
         classes=BOTH,
+        modules=ALL,
         in_view=(),
         enough=lambda offered: len(offered) > 1,
     )

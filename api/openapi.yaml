@@ -1286,8 +1286,9 @@ components:
       additionalProperties: false
       description: >
         What makes an item a spaced revisit (1.8.0). A premise comes back at most twice,
-        never as a scenario or company the learner met for it, and never while it is on the
-        learner's fix-its or reviews.
+        never as a scenario or company the learner met for it, never while it is on the
+        learner's fix-its or reviews, only once nothing new of its class is left, and only
+        in a module where the learner has answered at least 16 new items of each kind.
       required: [lastSeenOn, daysSinceSeen]
       properties:
         lastSeenOn:

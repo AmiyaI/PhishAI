@@ -201,6 +201,7 @@ class _Practice:
     # left for them, the templates on their lists, and the revisits they may be served now.
     premises: Mapping[str, PremiseSeen]
     revisit_classes: frozenset[Verdict]
+    revisit_modules: frozenset[ScenarioType]
     in_view: frozenset[str]
     revisits: RevisitItems
 
@@ -396,6 +397,7 @@ class ProgressionService:
         round_templates = seen.templates | {i.template_id for i in fx.held_items(held)}
         premises = premises_seen(snapshot.items, seen.ids, seen.templates, seen.days)
         classes = nothing_new_to_make(snapshot.items, reserved, round_templates)
+        modules = ln.revisit_modules(state)
         in_view = ln.templates_in_view(state, {i.id: i for i in snapshot.items})
         return _Practice(
             seen_ids=frozenset(seen.ids),
@@ -405,9 +407,16 @@ class ProgressionService:
             held=held,
             premises=premises,
             revisit_classes=classes,
+            revisit_modules=modules,
             in_view=in_view,
             revisits=revisits_for_learner(
-                snapshot.items, round_ids, premises, now=now, classes=classes, in_view=in_view
+                snapshot.items,
+                round_ids,
+                premises,
+                now=now,
+                classes=classes,
+                modules=modules,
+                in_view=in_view,
             ),
         )
 
@@ -1067,6 +1076,7 @@ class ProgressionService:
                 practice.premises,
                 after=now,
                 classes=practice.revisit_classes,
+                modules=practice.revisit_modules,
                 in_view=practice.in_view,
                 enough=lambda offered: can_compose(fresh, offered),
             )

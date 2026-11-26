@@ -98,6 +98,7 @@ from phishai.domain.progression.rounds import (
     is_expired,
     open_round,
 )
+from phishai.domain.progression.standing import DEFAULT_REVISIT_RULES, RevisitRules
 from phishai.domain.progression.streak import (
     StreakChange,
     StreakState,
@@ -946,6 +947,22 @@ def templates_in_view(state: LearnerState, items: Mapping[str, PoolItem]) -> fro
         items[r.item_id].template_id for r in state.reviews if r.pending and r.item_id in items
     }
     return frozenset(shown)
+
+
+def revisit_modules(
+    state: LearnerState, rules: RevisitRules = DEFAULT_REVISIT_RULES
+) -> frozenset[ScenarioType]:
+    """The modules whose premises may come back as spaced revisits: those whose history
+    holds at least `rules.history_min` new answers of each kind (RevisitRules)."""
+    return frozenset(
+        module
+        for module in md.MODULES
+        if min(
+            state.module(module).phishing_history.answered,
+            state.module(module).genuine_history.answered,
+        )
+        >= rules.history_min
+    )
 
 
 def prepare_start(
