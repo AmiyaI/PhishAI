@@ -27,16 +27,17 @@ from phishai.domain.models import Scenario
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.learner import ClosedRecord, LearnerState
-from phishai.domain.progression.pool import (
+from phishai.domain.progression.pool import Reservation, live_reservations
+from phishai.domain.progression.records import AnswerEntry, ModuleEvent
+from phishai.domain.progression.standing import (
     ItemState,
-    Reservation,
     item_state,
-    live_reservations,
     needs_judgement,
     premise_changed,
     revalidated,
 )
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
+from phishai.observability import logger
 from phishai.ports import (
     AttemptAlreadyRecordedError,
     LearnerWrite,
@@ -44,6 +45,7 @@ from phishai.ports import (
     PoolEntry,
     PoolSnapshot,
     ProfileVersionConflictError,
+    ProgressionLogOutOfStepError,
     QuotaCounts,
     ServedSets,
     StoredScenario,
@@ -73,6 +75,10 @@ QUOTA_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
 # reader computes every key from the count it holds.
 POOL_PAGE = 500
 SERVED_PAGE = 2000
+# A log page holds LOG_PAGE entries of a learner's answer log or module event log, each a
+# few hundred bytes of ids, times and flags (tests/adapters pins the worst case). An append
+# is billed on the page's size (twice, in a transaction), so pages stay small: about 10 KB.
+LOG_PAGE = 25
 POOL_WRITE_RETRIES = 4
 
 _serializer = TypeSerializer()
@@ -105,15 +111,40 @@ def pool_pk(use: ItemUse) -> str:
     return f"POOL#{use.value}"
 
 
+# A learner's progression in storage: the items save_learner writes under USER#<sub>, the
+# state and these prefixed pages and records. The one definition of "progression state":
+# backend/scripts/reset_learner.py deletes exactly these, and never the learner's other
+# items (profile, attempts, generated scenarios, the daily quota counters).
+# tests/adapters/test_reset_learner.py fails when a sort key built here is in neither set.
+PROGRESSION_SK = "PROGRESSION"
+SERVED_PREFIX = "SERVED#"
+ROUND_PREFIX = "ROUND#"
+ANSWERS_PREFIX = "ANSWERS#"
+MODULE_EVENTS_PREFIX = "MODULEEVENTS#"
+PROGRESSION_PREFIXES = (SERVED_PREFIX, ROUND_PREFIX, ANSWERS_PREFIX, MODULE_EVENTS_PREFIX)
+
+
+def is_progression_sort_key(sort_key: str) -> bool:
+    """Whether a USER#<sub> item belongs to the learner's progression."""
+    return sort_key == PROGRESSION_SK or sort_key.startswith(PROGRESSION_PREFIXES)
+
+
 def served_sort_key(page: int) -> str:
-    return f"SERVED#{page}"
+    return f"{SERVED_PREFIX}{page}"
 
 
 def round_sort_key(round_id: str) -> str:
-    return f"ROUND#{round_id}"
+    return f"{ROUND_PREFIX}{round_id}"
 
 
-PROGRESSION_SK = "PROGRESSION"
+def answer_log_sort_key(page: int) -> str:
+    return f"{ANSWERS_PREFIX}{page}"
+
+
+def module_events_sort_key(page: int) -> str:
+    return f"{MODULE_EVENTS_PREFIX}{page}"
+
+
 POOL_INDEX_SK = "INDEX"
 
 
@@ -190,7 +221,7 @@ class PoolRevalidation:
 
     @classmethod
     def of(cls, judged: Sequence[PoolItem], adopted: int, still_parked: int) -> Self:
-        """The summary of the descriptors one revalidation judged (pool.revalidated)."""
+        """The summary of the descriptors one revalidation judged (standing.revalidated)."""
         return cls(
             checked=len(judged),
             rejected=dict(sorted(Counter(i.rejected for i in judged if i.rejected).items())),
@@ -509,6 +540,10 @@ class DynamoRepository:
                     }
                 }
             )
+        first_log = len(items)
+        items += self._log_appends(user_id, answer_log_sort_key, write.answers, write.answers_from)
+        items += self._log_appends(user_id, module_events_sort_key, write.events, write.events_from)
+        logs = range(first_log, len(items))
         if write.closed is not None:
             if write.closed_expires_at is None:
                 raise ValueError("a closed round is stored with its expiry")
@@ -533,9 +568,82 @@ class DynamoRepository:
             reasons = _cancellation_reasons(error)
             if reasons is None:
                 raise
-            if _CONDITION_FAILED in reasons or _CONTENTION.intersection(reasons):
+            if reasons[:1] == [_CONDITION_FAILED] or _CONTENTION.intersection(reasons):
+                raise ProfileVersionConflictError from error
+            if any(i < len(reasons) and reasons[i] == _CONDITION_FAILED for i in logs):
+                # The state's version matched, so no other write raced this one: the logs
+                # hold entries the state does not count. Counts only, no learner.
+                logger.error("progression log out of step")
+                raise ProgressionLogOutOfStepError from error
+            if _CONDITION_FAILED in reasons:
                 raise ProfileVersionConflictError from error
             raise
+
+    def _log_appends(
+        self,
+        user_id: str,
+        sort_key: Callable[[int], str],
+        entries: tuple[AnswerEntry, ...] | tuple[ModuleEvent, ...],
+        first: int,
+    ) -> list[TransactWriteItemTypeDef]:
+        """Appends to the log pages that entries `first` onwards land in. Each is
+        conditioned on the page holding exactly the entries before them, so an entry can be
+        neither written twice nor over another, whatever the state's version check
+        already guarantees. Entries are JSON text; nothing ever edits one."""
+        pages: dict[int, list[str]] = {}
+        for offset, entry in enumerate(entries):
+            pages.setdefault((first + offset) // LOG_PAGE, []).append(entry.model_dump_json())
+        appends: list[TransactWriteItemTypeDef] = []
+        for page, texts in pages.items():
+            before = max(0, first - page * LOG_PAGE)
+            condition = (
+                "attribute_not_exists(entries)" if before == 0 else "size(entries) = :before"
+            )
+            values: dict[str, AttributeValueTypeDef] = {
+                ":new": {"L": [{"S": t} for t in texts]},
+                ":empty": {"L": []},
+            }
+            if before:
+                values[":before"] = {"N": str(before)}
+            appends.append(
+                {
+                    "Update": {
+                        "TableName": self._table,
+                        "Key": _key(_user(user_id), sort_key(page)),
+                        "UpdateExpression": "SET entries = list_append("
+                        "if_not_exists(entries, :empty), :new)",
+                        "ConditionExpression": condition,
+                        "ExpressionAttributeValues": values,
+                    }
+                }
+            )
+        return appends
+
+    def _log(
+        self, user_id: str, sort_key: Callable[[int], str], start: int, stop: int
+    ) -> list[str]:
+        """Entries start .. stop of a log, reading only the pages that hold them."""
+        texts: list[str] = []
+        if stop <= start:
+            return texts
+        first = start // LOG_PAGE
+        for page in range(first, -(-stop // LOG_PAGE)):
+            values = self._get(_user(user_id), sort_key(page)) or {}
+            texts += values.get("entries", [])
+        offset = start - first * LOG_PAGE
+        return texts[offset : offset + stop - start]
+
+    def get_answer_log(self, user_id: str, start: int, stop: int) -> tuple[AnswerEntry, ...]:
+        return tuple(
+            AnswerEntry.model_validate_json(t)
+            for t in self._log(user_id, answer_log_sort_key, start, stop)
+        )
+
+    def get_module_events(self, user_id: str, start: int, stop: int) -> tuple[ModuleEvent, ...]:
+        return tuple(
+            ModuleEvent.model_validate_json(t)
+            for t in self._log(user_id, module_events_sort_key, start, stop)
+        )
 
     def get_closed_round(self, user_id: str, round_id: str) -> ClosedRecord | None:
         values = self._get(_user(user_id), round_sort_key(round_id))
@@ -842,7 +950,7 @@ class DynamoRepository:
         """The owner's free, idempotent revalidation (seed_practice_pool.py --backfill):
         every descriptor not judged under the content rules in force, or with no premise
         recorded, has its stored scenario judged again
-        (phishai.domain.progression.pool.revalidated: its company, CONTENT_RULES, the rule it
+        (phishai.domain.progression.standing.revalidated: its company, CONTENT_RULES, the rule it
         broke, if any, and the premise it was written from), written to its own record and to its
         index page entry (conditioned on that entry still naming the item; pages are append
         only). Parked descriptors are judged in their record and then adopted, which indexes

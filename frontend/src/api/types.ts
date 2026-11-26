@@ -79,6 +79,9 @@ const PROBLEM_CODE_SET: Record<ProblemCode, true> = {
   service_unavailable: true,
   pool_exhausted: true,
   out_of_practice: true,
+  corrections_pending: true,
+  attempt_out_of_step: true,
+  open_round_mismatch: true,
 }
 
 // Records keyed by the generated unions, as for PROBLEM_CODE_SET.

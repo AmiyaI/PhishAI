@@ -51,10 +51,12 @@ describe('open enums (x-open-enum)', () => {
     expect(() => reduce({ ...known, 'x-open-enum': 'yes' }, new Set(), at)).toThrow('must be true')
   })
 
-  it('type as the known values or any other string, and only the open one', async () => {
+  it('type as the known values or any other string, and only the open ones', async () => {
     const rendered = await renderApiTypes()
     expect(rendered).toMatch(/IndicatorCategory: \("lookalike_domain" \| [^\n]*\) \| \(string & Record<never, never>\);/)
+    expect(rendered).toMatch(/ModuleStatus: \("not_shown" \| [^\n]*\) \| \(string & Record<never, never>\);/)
     expect(rendered).toContain('Verdict: "phishing" | "legitimate";')
-    expect(rendered.match(/string & Record<never, never>/g)).toHaveLength(1)
+    // IndicatorCategory and the seven progression enums of 1.7.0 (src/api/contract.test.ts).
+    expect(rendered.match(/string & Record<never, never>/g)).toHaveLength(8)
   })
 })

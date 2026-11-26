@@ -99,6 +99,12 @@ jobs:
           # and backend/tests/fixtures/organizations.json, the companies with
           # their logo slugs and colours, to check the bundled logos and
           # contrast; a backend test keeps that file equal to organizations.py)
+          # (the backend's tests read the compatibility evidence the release gate
+          # uses, api/release-gates.json, api/compatibility/ and the probe, and
+          # check the demo recordings in frontend/public/voiceovers/; the
+          # workflows suite reads the gate file, its records and the contract,
+          # and the recording the cutover runbook names; a change to any of them
+          # alone runs the job that tests it, test_ci_docs_job.py READS)
           # (the docs job runs .github/scripts/check_docs.py, which holds every
           # Markdown file's links and the guides' paths, commands and privacy
           # rules to the repository: it runs on a change to anything they
@@ -123,11 +129,11 @@ jobs:
             echo "$name: present=$present changed=$hit run=$run"
             echo "$name=$run" >> "$GITHUB_OUTPUT"
           done <<'COMPONENTS'
-          backend|backend/uv.lock|backend/|api/openapi.yaml infra/function-contract.json .github/workflows/ci.yml
+          backend|backend/uv.lock|backend/|api/openapi.yaml api/release-gates.json api/compatibility/ .github/scripts/compat_probe.py infra/function-contract.json frontend/public/voiceovers/ .github/workflows/ci.yml
           frontend|frontend/pnpm-lock.yaml|frontend/|amplify.yml customHttp.yml api/openapi.yaml infra/cognito.tf infra/hosting.tf backend/src/phishai/data/ backend/tests/fixtures/ .github/workflows/ci.yml
           infra|infra/versions.tf|infra/|api/openapi.yaml .github/workflows/ci.yml
           api|api/openapi.yaml|api/|.github/workflows/ci.yml
-          workflows|.github/workflows/ci.yml|.github/|amplify.yml customHttp.yml infra/
+          workflows|.github/workflows/ci.yml|.github/|amplify.yml customHttp.yml infra/ api/ frontend/public/voiceovers/
           docs|.github/scripts/check_docs.py|.github/scripts/check_docs.py|README.md AGENTS.md CLAUDE.md CONTRIBUTING.md SECURITY.md LICENSE .gitignore .gitleaks.toml .claude/ docs/ api/ backend/ frontend/ infra/ amplify.yml customHttp.yml .github/
           COMPONENTS
           [ "$failed" = false ]
@@ -555,9 +561,37 @@ jobs:
       - name: Scan the full history of the commit under test
         run: '"$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact --no-banner --exit-code 1 --log-opts="--full-history --diff-filter=tuxdb HEAD" .'
 
+  # Contract versions held back from a branch until a precondition is met
+  # (api/release-gates.json, .github/scripts/release_gates.py): contract 1.7.0
+  # reaches main only after the compatibility release it needs is recorded
+  # there, and a recorded release is checked against the branch's history.
+  # Every pull request and push, whatever changed, so no change headed to main
+  # skips it (infra/README.md, Release gates).
+  release-gates:
+    name: Release gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # A recorded release is probed with its own locked backend (uv run --frozen).
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Check the release gates of the target branch
+        env:
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+          TARGET_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: python3 .github/scripts/release_gates.py --branch "$TARGET_BRANCH" --base "$TARGET_SHA"
+
   ci-ok:
     name: ci-ok
-    needs: [changes, api, backend, frontend, frontend-e2e, frontend-e2e-report, infra, workflows, docs, secrets]
+    needs: [changes, api, backend, frontend, frontend-e2e, frontend-e2e-report, infra, workflows, docs, secrets, release-gates]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -593,6 +627,7 @@ jobs:
             workflows ${{ needs.changes.outputs.workflows }} ${{ needs.workflows.result }}
             docs ${{ needs.changes.outputs.docs }} ${{ needs.docs.result }}
             secrets always ${{ needs.secrets.result }}
+            release-gates always ${{ needs.release-gates.result }}
         run: |
           fail=false
           while read -r job selected result; do

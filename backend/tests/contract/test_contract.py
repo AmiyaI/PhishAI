@@ -31,9 +31,12 @@ from phishai.domain.models import (
 )
 from phishai.domain.pretext_model import ASK_CATEGORY
 from phishai.domain.profile import MAX_RECENT, LearnerProfile
+from phishai.domain.progression import fixits as fx
+from phishai.domain.progression import modules as md
 from phishai.domain.progression.achievements import ACHIEVEMENTS, AchievementId
-from phishai.domain.progression.learner import RECENT_CALLS, REVIEW_PAGE
+from phishai.domain.progression.learner import RECENT_CALLS, REVIEW_PAGE, RoundKind
 from phishai.domain.progression.levels import MAX_LEVEL
+from phishai.domain.progression.records import AnswerPhase, ModuleEventKind
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, Bias, RoundStatus
 from phishai.domain.progression.streak import MILESTONES, StreakChange, StreakStatus
 from phishai.domain.quota import QuotaKind, QuotaScope
@@ -65,12 +68,16 @@ LAMBDA_STATUSES = {
     "startRound": {200, 201, 400, 401, 409, 503},
     "getCurrentRound": {200, 401, 404},
     "answerRoundItem": {200, 400, 401, 404, 409, 503},
-    "completeRound": {200, 400, 401, 404, 503},
+    "answerRoundItemCorrection": {200, 400, 401, 404, 409, 503},
+    "completeRound": {200, 400, 401, 404, 409, 503},
     "addPracticePoolItem": {201, 401, 409, 422, 429, 502, 503},
     "createPoolItemAudio": {200, 400, 401, 404, 409, 429, 502, 503},
     "getProgression": {200, 401},
     "listReviewItems": {200, 401},
-    "answerReviewItem": {200, 400, 401, 404, 503},
+    "answerReviewItem": {200, 400, 401, 404, 409, 503},
+    "getFixIts": {200, 401},
+    "acknowledgeFixIt": {200, 400, 401, 404, 503},
+    "getLearnerRecords": {200, 400, 401},
 }
 # The operations that write to the table. Contention that outlasts the retries is a 503
 # service_unavailable with Retry-After on each of them.
@@ -81,10 +88,12 @@ WRITING_OPERATIONS = {
     "analyzeMessage",
     "startRound",
     "answerRoundItem",
+    "answerRoundItemCorrection",
     "completeRound",
     "addPracticePoolItem",
     "createPoolItemAudio",
     "answerReviewItem",
+    "acknowledgeFixIt",
 }
 # Answered by API Gateway before the Lambda runs: stage throttling on every route, and
 # the JWT authorizer on every route except the public demo.
@@ -129,14 +138,29 @@ def test_domain_enums_match_the_contract(schema: str, values: list[str]) -> None
     assert SCHEMAS[schema]["enum"] == values
 
 
-def test_only_the_red_flag_category_is_an_open_enum() -> None:
+OPEN_ENUMS = {
+    "IndicatorCategory": IndicatorCategory,
+    # 1.7.0: what the scoring's next releases add values to (docs/progression.md).
+    "RoundKind": RoundKind,
+    "ModuleStatus": md.ModuleStatus,
+    "CapReason": md.CapReason,
+    "FixItCause": fx.FixItCause,
+    "FixItState": fx.FixItState,
+    "AnswerPhase": AnswerPhase,
+    "ModuleEventKind": ModuleEventKind,
+}
+
+
+def test_the_open_enums_are_exactly_the_ones_meant_to_grow() -> None:
     # A client accepts an unknown value of an open enum by its pattern, so every known
     # value must match it too; every other enum stays closed (docs/architecture.md).
-    open_enums = [name for name, schema in SCHEMAS.items() if schema.get("x-open-enum")]
-    assert open_enums == ["IndicatorCategory"]
-    category = SCHEMAS["IndicatorCategory"]
-    assert category["x-open-enum"] is True
-    assert all(re.fullmatch(category["pattern"], c.value) for c in IndicatorCategory)
+    open_enums = {name for name, schema in SCHEMAS.items() if schema.get("x-open-enum")}
+    assert open_enums == set(OPEN_ENUMS)
+    for name, values in OPEN_ENUMS.items():
+        schema = SCHEMAS[name]
+        assert schema["x-open-enum"] is True
+        assert schema["enum"] == [v.value for v in values], name
+        assert all(re.fullmatch(schema["pattern"], v.value) for v in values), name
 
 
 def test_problem_codes_match_the_contract() -> None:
@@ -407,3 +431,27 @@ def test_practice_member_is_documented_for_the_practice_refusals() -> None:
     ]
     assert STATUS[ProblemCode.POOL_EXHAUSTED] == 409
     assert STATUS[ProblemCode.OUT_OF_PRACTICE] == 409
+
+
+def _refs(node: object) -> list[str]:
+    if isinstance(node, dict):
+        own = [node["$ref"]] if isinstance(node.get("$ref"), str) else []
+        return own + [r for v in node.values() for r in _refs(v)]
+    if isinstance(node, list):
+        return [r for v in node for r in _refs(v)]
+    return []
+
+
+def test_every_reference_in_the_contract_resolves() -> None:
+    """A $ref to a schema that does not exist passes the validators that skip unused
+    parts, and breaks the site's type generation (a startRound property once named
+    #/components/schemas/ItemId, which is a parameter)."""
+    refs = _refs(spec())
+    assert refs
+    for ref in refs:
+        assert ref.startswith("#/"), ref
+        node: object = spec()
+        for token in ref.removeprefix("#/").split("/"):
+            assert isinstance(node, dict), ref
+            assert token in node, ref
+            node = node[token]

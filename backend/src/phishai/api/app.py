@@ -13,13 +13,18 @@ from pydantic import BaseModel
 from phishai.api.auth import user_id
 from phishai.api.problems import ProblemCode, ProblemError, problem
 from phishai.api.requests import (
+    NO_OPEN_ROUND,
     AnalyzeRequest,
     AttemptRequest,
+    CompleteRoundRequest,
+    CorrectionRequest,
     GenerateRequest,
     RequestBody,
+    ReviewAnswerRequest,
     StartRoundRequest,
     parse_body,
     parse_item_id,
+    parse_records_cursor,
     parse_round_id,
     parse_scenario_id,
     parse_scenario_type,
@@ -36,6 +41,11 @@ from phishai.domain.errors import (
     UpstreamUnavailableError,
 )
 from phishai.domain.progression.learner import (
+    AttemptOutOfStepError,
+    CorrectionNotOpenError,
+    CorrectionsPendingError,
+    FixItCheckNotReadyError,
+    FixItNotFoundError,
     ReviewItemNotFoundError,
     RoundClosedError,
     RoundExpiredError,
@@ -49,7 +59,12 @@ from phishai.domain.progression.pool import (
 )
 from phishai.domain.quota import QuotaKind, QuotaScope
 from phishai.observability import error_fields, logger
-from phishai.progression_service import ProgressionService
+from phishai.progression_service import (
+    OpenRoundBelief,
+    OpenRoundMismatchError,
+    ProgressionService,
+    RecordsCursorError,
+)
 from phishai.service import TrainingService
 
 
@@ -132,6 +147,35 @@ _PROGRESSION_PROBLEMS: Mapping[type[PhishAIError], tuple[ProblemCode, str]] = Ma
         RoundNotOpenError: (ProblemCode.NOT_FOUND, "Round not found."),
         RoundItemNotFoundError: (ProblemCode.NOT_FOUND, "That item is not in this round."),
         ReviewItemNotFoundError: (ProblemCode.NOT_FOUND, "That item is not waiting for review."),
+        FixItNotFoundError: (ProblemCode.NOT_FOUND, "No fix-it of that item is open."),
+        FixItCheckNotReadyError: (
+            ProblemCode.CONFLICT,
+            "No fix-it check can start now: a fix-it is checked from a later day, once its"
+            " explanation was seen, while new items for its check remain. Nothing was changed.",
+        ),
+        RecordsCursorError: (
+            ProblemCode.VALIDATION_ERROR,
+            "cursor is past the end of the records: start again without one.",
+        ),
+        OpenRoundMismatchError: (
+            ProblemCode.OPEN_ROUND_MISMATCH,
+            "The open round is not the one this start expected, so nothing was changed:"
+            " resume the round in `openRound`, or start again saying it is the one open.",
+        ),
+        AttemptOutOfStepError: (
+            ProblemCode.ATTEMPT_OUT_OF_STEP,
+            "That attempt is out of step: another device answered it first, or it skips a"
+            " number. Nothing was recorded; the next attempt is the one after `attempts`.",
+        ),
+        CorrectionNotOpenError: (
+            ProblemCode.CONFLICT,
+            "That item cannot be answered again now: answer every item of the round first,"
+            " and only items answered wrongly are answered again. Nothing was recorded.",
+        ),
+        CorrectionsPendingError: (
+            ProblemCode.CORRECTIONS_PENDING,
+            "Answer the items you got wrong again to finish this round. Nothing was changed.",
+        ),
         RoundExpiredError: (
             ProblemCode.CONFLICT,
             "This round has expired. Nothing was recorded; start a new round.",
@@ -167,6 +211,10 @@ def _progression_problem(error: PhishAIError) -> Documented | None:
         if error.practice is None:
             raise RuntimeError("a practice refusal reached the API unexplained")
         return (*found, None, {"practice": _dump(error.practice)})
+    if isinstance(error, AttemptOutOfStepError):
+        return (*found, None, {"attempts": error.attempts})
+    if isinstance(error, OpenRoundMismatchError) and error.open_round is not None:
+        return (*found, None, {"openRound": _dump(error.open_round)})
     return (*found, None, None)
 
 
@@ -193,6 +241,14 @@ def _domain_problem(error: PhishAIError) -> Documented | None:
     return _retry_later_problem(error)
 
 
+def _belief(if_open_round: str | None) -> OpenRoundBelief | None:
+    """startRound's `ifOpenRound`: absent, no precondition; "none", no round is open; else
+    the id of the round the client believes is open."""
+    if if_open_round is None:
+        return None
+    return OpenRoundBelief(None if if_open_round == NO_OPEN_ROUND else if_open_round)
+
+
 class BodyReader(Protocol):
     def __call__[M: RequestBody](self, model: type[M]) -> M: ...
 
@@ -209,7 +265,19 @@ def _progression_routes(
     def start_round() -> Response[str]:
         user = caller()
         body = request_body(StartRoundRequest)
-        started = progression.start_round(user, body.round_id, body.time_zone)
+        started = progression.start_round(
+            user,
+            body.round_id,
+            body.time_zone,
+            corrections=body.corrections,
+            fix_it_check=body.fix_it_check,
+            fix_it_id=body.fix_it_id,
+            if_open_round=None
+            if body.if_open_round is None
+            else OpenRoundBelief(
+                None if body.if_open_round == NO_OPEN_ROUND else body.if_open_round
+            ),
+        )
         status = HTTPStatus.CREATED if started.created else HTTPStatus.OK
         return _json(status, _dump(started.view))
 
@@ -226,10 +294,24 @@ def _progression_routes(
             HTTPStatus.OK, _dump(progression.answer(user, round_id, item_id, body.verdict))
         )
 
+    @app.post("/v1/rounds/<round_id>/items/<item_id>/correction")
+    def answer_round_item_correction(round_id: str, item_id: str) -> Response[str]:
+        user = caller()
+        round_id, item_id = parse_round_id(round_id), parse_item_id(item_id)
+        body = request_body(CorrectionRequest)
+        corrected = progression.correct(user, round_id, item_id, body.verdict, body.attempt)
+        return _json(HTTPStatus.OK, _dump(corrected))
+
     @app.post("/v1/rounds/<round_id>/completion")
     def complete_round(round_id: str) -> Response[str]:
         user = caller()
-        return _json(HTTPStatus.OK, _dump(progression.complete(user, parse_round_id(round_id))))
+        round_id = parse_round_id(round_id)
+        # The body is optional: a client from before 1.7.0 sends none.
+        body = request_body(CompleteRoundRequest) if app.current_event.body else None
+        corrections = body.corrections if body else False
+        return _json(
+            HTTPStatus.OK, _dump(progression.complete(user, round_id, corrections=corrections))
+        )
 
     @app.post("/v1/practice-pool/items")
     def add_practice_pool_item() -> Response[str]:
@@ -244,12 +326,30 @@ def _progression_routes(
         items = progression.reviews(caller())
         return _json(HTTPStatus.OK, {"items": [_dump(i) for i in items]})
 
+    @app.get("/v1/me/fix-its")
+    def get_fix_its() -> Response[str]:
+        return _json(HTTPStatus.OK, _dump(progression.fix_its(caller())))
+
+    @app.post("/v1/me/fix-its/<item_id>/acknowledgement")
+    def acknowledge_fix_it(item_id: str) -> Response[str]:
+        user = caller()
+        return _json(
+            HTTPStatus.OK, _dump(progression.acknowledge_fix_it(user, parse_item_id(item_id)))
+        )
+
+    @app.get("/v1/me/records")
+    def get_learner_records() -> Response[str]:
+        user = caller()
+        cursor = parse_records_cursor(app.current_event.get_query_string_value("cursor"))
+        return _json(HTTPStatus.OK, _dump(progression.records(user, cursor)))
+
     @app.post("/v1/me/reviews/<item_id>/answer")
     def answer_review_item(item_id: str) -> Response[str]:
         user = caller()
         item_id = parse_item_id(item_id)
-        body = request_body(AttemptRequest)
-        return _json(HTTPStatus.OK, _dump(progression.review(user, item_id, body.verdict)))
+        body = request_body(ReviewAnswerRequest)
+        graded = progression.review(user, item_id, body.verdict, body.attempt)
+        return _json(HTTPStatus.OK, _dump(graded))
 
 
 def create_app(service: TrainingService, progression: ProgressionService) -> APIGatewayHttpResolver:

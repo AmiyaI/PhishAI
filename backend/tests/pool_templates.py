@@ -1,7 +1,7 @@
 """Library templates for the pool items the tests stock.
 
 A pooled item is live only when its template names a catalog entry that admits its
-company (pool.item_state): one that names no library entry is withdrawn. So tests that
+company (standing.item_state): one that names no library entry is withdrawn. So tests that
 serve stocked items give each a real template, distinct within a pool, as a fill would.
 """
 
@@ -9,7 +9,8 @@ from functools import cache
 
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.models import Scenario, ScenarioType, Verdict
-from phishai.domain.progression.pool import template_catalog, template_companies
+from phishai.domain.progression.pool import template_catalog
+from phishai.domain.progression.standing import template_companies
 
 DEMO_COPIES = 3  # the most copies of the demo pool any test stocks at once
 

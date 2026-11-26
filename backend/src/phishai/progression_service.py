@@ -8,6 +8,21 @@ fail; it is re-read and retried after a jittered backoff, and then either finds 
 already recorded and returns that, or applies it to the newer state. Contention that
 outlasts the retries is ServiceBusyError (503 with Retry-After) and nothing was written.
 
+Each event also appends what it recorded (the learner state's outbox: answers and module
+events) to the learner's logs in that same transaction, numbered from the log counts the
+state holds, so an answer or a module decision is logged exactly when its event is
+written. A state stored before modules existed is migrated as it is read
+(phishai.domain.progression.learner.migrate): reads use the migrated state, and the next
+write stores it.
+
+An open round that has expired is settled before anything reads or changes the learner's
+progression (phishai.domain.progression.learner.settle): closed as it stood at its expiry,
+its unanswered items scored as wrong and dated then. Reads (the progress page, the open
+round, the fix-its, the records) settle in memory; the first event after the expiry writes
+the settlement, conditioned on the state's version like every other write, before it
+applies itself. Settling is deterministic, so every read shows what that write stores, and
+a learner who walks away cannot keep a score the round would lower.
+
 Starting a round, answering, completing and reviewing never call a model and count
 against no quota. Only pool fills call one: the scheduled filler (stock_pool) and a
 learner's addPracticePoolItem, both counted against the `pool` quota (never the
@@ -26,6 +41,7 @@ from phishai.clips import ClipRenderer
 from phishai.domain.errors import (
     ContentBlockedError,
     CountedNotSavedError,
+    PhishAIError,
     QuotaExceededError,
     ScenarioNotFoundError,
     ServiceBusyError,
@@ -33,39 +49,50 @@ from phishai.domain.errors import (
 )
 from phishai.domain.generation import GenerationPlan
 from phishai.domain.models import Scenario, ScenarioType, Verdict
+from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import learner as ln
+from phishai.domain.progression.fixits import FixIt, FixItState, state_of
 from phishai.domain.progression.items import ItemUse, PoolItem
+from phishai.domain.progression.modules import MODULES
 from phishai.domain.progression.pool import (
     FillTarget,
-    ItemState,
     OutOfPracticeError,
     PoolExhaustedError,
     Reservation,
-    canonical_seen,
     claim_generation,
     fill_target,
     fresh_rounds_left,
-    item_state,
     items_needed,
     live_reservations,
     plan_fill,
     plan_template,
     pool_item,
     practice_left,
-    servable,
     stock_target,
     unavailable_templates,
-    withdrawn,
 )
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, Round, compose_round, is_expired
 from phishai.domain.progression.skill import preferred_tiers
+from phishai.domain.progression.standing import (
+    ItemState,
+    canonical_seen,
+    item_state,
+    new_to_learner,
+    withdrawn,
+)
 from phishai.domain.progression.views import (
+    CorrectionView,
+    FixItListView,
+    FixItView,
     GradedView,
+    ItemCorrectionView,
+    LearnerRecordsView,
     OpenRoundView,
     PoolFillView,
     PracticeStatus,
     PracticeView,
     ProgressionView,
+    ReviewGradeView,
     ReviewItemView,
     RoundItemView,
     RoundStartView,
@@ -90,7 +117,7 @@ from phishai.ports import (
 from phishai.quota_gate import QuotaGate
 
 # Logged (with the count only) on every pool read that finds items not judged under the
-# content rules in force (pool.ItemState.UNVERIFIED); infra/function-contract.json
+# content rules in force (standing.ItemState.UNVERIFIED); infra/function-contract.json
 # (logMetrics) names it for the alarm.
 POOL_ITEMS_UNVERIFIED = "pool items unverified"
 MAX_WRITE_RETRIES = 4
@@ -107,6 +134,10 @@ MAX_RESERVE_RETRIES = 4
 # The quota principal the scheduled filler counts under. Learner ids are Cognito subs
 # (UUIDs), so no learner can share it.
 POOL_FILLER = "system:pool-filler"
+FIX_IT_PAGE = 10  # fix-its listed at once
+# Entries of each log one getLearnerRecords page returns: with entries of a few hundred
+# bytes, a page stays far below the Lambda response limit (tests pin the worst case).
+RECORDS_PAGE = 200
 
 
 type _Pool = tuple[PoolItem, ...]
@@ -118,6 +149,48 @@ class _StockedError(Exception):
 
 class PoolItemMissingError(RuntimeError):
     """A pool descriptor names a scenario the pool does not hold: a storage defect."""
+
+
+class RecordsCursorError(PhishAIError):
+    """A getLearnerRecords cursor that is not two offsets within the learner's own logs."""
+
+
+@dataclass(frozen=True, slots=True)
+class OpenRoundBelief:
+    """What a client starting a round believes is open (startRound's `ifOpenRound`): the
+    round of this id, or None for no round."""
+
+    round_id: str | None
+
+
+class OpenRoundMismatchError(PhishAIError):
+    """startRound's `ifOpenRound` did not hold: the learner's open round is not the one the
+    client believes. Nothing was changed; `open_round` is the round that is open (None
+    when none is), so the client can resume it."""
+
+    def __init__(self, open_round: OpenRoundView | None) -> None:
+        super().__init__("the open round is not the one the client believes")
+        self.open_round = open_round
+
+
+@dataclass(frozen=True, slots=True)
+class _Practice:
+    """What a learner may be served next: the served sets, the pool as read, the pairs held
+    for fix-it checks and the new items ordinary rounds may use (all but the held ones)."""
+
+    seen_ids: frozenset[str]
+    seen_templates: frozenset[str]
+    pool: tuple[PoolItem, ...]
+    reserved: tuple[Reservation, ...]
+    held: dict[str, fx.CheckPair]
+
+    @property
+    def round_seen_ids(self) -> frozenset[str]:
+        return self.seen_ids | {i.id for i in fx.held_items(self.held)}
+
+    @property
+    def round_seen_templates(self) -> frozenset[str]:
+        return self.seen_templates | {i.template_id for i in fx.held_items(self.held)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +235,24 @@ class RoundStartResult:
     view: RoundStartView
 
 
+def _late(record: ln.ClosedRecord) -> ln.RoundExpiredError | ln.RoundClosedError:
+    """Why an item of a closed round can no longer be answered: it expired (settled at its
+    expiry), or it was closed earlier."""
+    if record.summary.closed_at >= record.round.expires_at:
+        return ln.RoundExpiredError()
+    return ln.RoundClosedError()
+
+
+def _records_cursor(cursor: str | None) -> tuple[int, int]:
+    """The answer and module event offsets a records cursor names ("<answers>.<events>")."""
+    if cursor is None:
+        return 0, 0
+    answers, _, events = cursor.partition(".")
+    if not (answers.isdigit() and events.isdigit()):
+        raise RecordsCursorError
+    return int(answers), int(events)
+
+
 class ProgressionService:
     def __init__(
         self,
@@ -191,18 +282,42 @@ class ProgressionService:
         self, user_id: str, change: Callable[[ln.LearnerState], tuple[_Change | None, R]]
     ) -> R:
         """Apply `change` to the current state and write it, retrying on conflict. A change
-        that returns no _Change found its event already recorded and writes nothing."""
+        that returns no _Change found its event already recorded and writes nothing. An
+        expired open round is settled, and the settlement written, before `change` sees the
+        state, so every change reads a store in which that round is closed."""
         for retry in range(MAX_WRITE_RETRIES):
             if retry:
                 self._sleep(full_jitter(retry, WRITE_CONFLICT_BACKOFF_SECONDS, self._rng))
-            state = self._store.get_learner(user_id)
+            state = self._load(user_id)
+            settled, record = ln.settle(state, self._clock())
+            if record is not None:
+                try:
+                    state = self._write(user_id, state, _Change(state=settled, closed=record))
+                except ProfileVersionConflictError:
+                    continue
             pending, result = change(state)
             if pending is None:
                 return result
-            closed = pending.closed
-            write = LearnerWrite(
-                state=pending.state.model_copy(update={"version": state.version + 1}),
-                expected_version=state.version,
+            try:
+                self._write(user_id, state, pending)
+            except ProfileVersionConflictError:
+                continue
+            return result
+        raise ServiceBusyError
+
+    def _write(self, user_id: str, before: ln.LearnerState, pending: _Change) -> ln.LearnerState:
+        """Write `pending` over `before` (conditioned on its version) with what the event
+        appends to the logs; returns the state as stored."""
+        closed = pending.closed
+        answers_from = pending.state.answer_log_count
+        events_from = pending.state.module_event_count
+        stored, outbox = pending.state.drained()
+        stored = stored.model_copy(update={"version": before.version + 1})
+        self._store.save_learner(
+            user_id,
+            LearnerWrite(
+                state=stored,
+                expected_version=before.version,
                 served=pending.served,
                 served_from=pending.served_from,
                 served_on=pending.served_on,
@@ -210,17 +325,56 @@ class ProgressionService:
                 closed_expires_at=(
                     closed.summary.closed_at + CLOSED_ROUND_RETENTION if closed else None
                 ),
-            )
-            try:
-                self._store.save_learner(user_id, write)
-            except ProfileVersionConflictError:
-                continue
-            return result
-        raise ServiceBusyError
+                answers=outbox.answers,
+                answers_from=answers_from,
+                events=outbox.events,
+                events_from=events_from,
+            ),
+        )
+        return stored
+
+    def _current(self, user_id: str) -> ln.LearnerState:
+        """The learner's state for a read: migrated, and with an expired open round settled,
+        both in memory. Settling is deterministic, so what a read shows is exactly what the
+        next write stores (its log entries are the state's outbox, read after the stored
+        ones). A read never writes, so it is never refused for contention."""
+        state, _ = ln.settle(self._load(user_id), self._clock())
+        return state
+
+    def _load(self, user_id: str) -> ln.LearnerState:
+        """The learner's state, migrated in memory when it predates modules."""
+        state = self._store.get_learner(user_id)
+        if state.modules_migrated:
+            return state
+        items = {}
+        for review in state.reviews:
+            if review.pending:
+                entry = self._store.get_pool_entry(PRACTICE, review.item_id)
+                if entry is not None:
+                    items[review.item_id] = entry.item
+        return ln.migrate(state, items)
+
+    def _practice_snapshot(self, user_id: str, state: ln.LearnerState) -> _Practice:
+        """What this learner may be served next, read once: every path that picks an item
+        (rounds, fix-it checks, practice status, fix-it states) reads it from here."""
+        seen = self._seen(user_id, state.served_count)
+        snapshot = self._pool()
+        held = fx.holds(
+            state.fix_its,
+            new_to_learner(snapshot.items, seen.ids, seen.templates),
+            preferred_tiers(state.skill),
+        )
+        return _Practice(
+            seen_ids=frozenset(seen.ids),
+            seen_templates=frozenset(seen.templates),
+            pool=snapshot.items,
+            reserved=tuple(live_reservations(snapshot.reserved, self._clock())),
+            held=held,
+        )
 
     def _pool(self) -> PoolSnapshot:
         """The practice pool as read. Items not judged under the content rules in force are
-        never served or replaced (pool.ItemState.UNVERIFIED); each read that finds any logs
+        never served or replaced (standing.ItemState.UNVERIFIED); each read that finds any logs
         POOL_ITEMS_UNVERIFIED with their count, which the stack's alarm counts
         (infra/function-contract.json, logMetrics), until the owner's revalidation
         (seed_practice_pool.py --backfill) has judged them."""
@@ -248,13 +402,23 @@ class ProgressionService:
         answers: dict[str, ln.RecordedAnswer],
         status: RoundState,
         time_zone: str,
+        *,
+        corrections: dict[str, ln.Correction] | None = None,
+        kind: ln.RoundKind = ln.RoundKind.PRACTICE,
     ) -> RoundView:
         items = []
         for served in round_.items:
             scenario = self._entry(served.item.id).scenario
             recorded = answers.get(served.item.id)
             result = GradedView.of(scenario, recorded.verdict, recorded.xp) if recorded else None
-            items.append(RoundItemView(scenario=scenario.view(), result=result))
+            correction = (corrections or {}).get(served.item.id)
+            items.append(
+                RoundItemView(
+                    scenario=scenario.view(),
+                    result=result,
+                    correction=ItemCorrectionView.of(correction) if correction else None,
+                )
+            )
         return RoundView(
             id=round_.id,
             status=status,
@@ -262,14 +426,40 @@ class ProgressionService:
             expires_at=round_.expires_at,
             time_zone=time_zone,
             items=tuple(items),
+            corrections=ln.corrections_of(round_, answers, corrections),
+            kind=kind,
         )
 
     # Rounds
 
-    def start_round(self, user_id: str, round_id: str, time_zone: str | None) -> RoundStartResult:
+    def start_round(
+        self,
+        user_id: str,
+        round_id: str,
+        time_zone: str | None,
+        *,
+        corrections: bool = False,
+        fix_it_check: bool = False,
+        fix_it_id: str | None = None,
+        if_open_round: OpenRoundBelief | None = None,
+    ) -> RoundStartResult:
         """Open a new round. The open round is closed first under its own zone and state,
         then the zone is taken (None keeps the stored one), then the round is composed from
-        the resulting skill: all in the one write of the event."""
+        the resulting skill: all in the one write of the event. `corrections` gives the
+        round a correction phase (a client that shows one asks for it). An ordinary round
+        never serves the items held for fix-it checks; `fix_it_check` opens the check of the
+        fix-it named (or of the oldest that is ready) instead: its two held items in random
+        order. FixItCheckNotReadyError when no check can start.
+
+        `if_open_round` makes the start conditional on what the client believes is open
+        (none, or a named round): when it does not hold, nothing changes and
+        OpenRoundMismatchError carries the round that is open, so a start can never
+        abandon a round another device opened a moment earlier. It is checked on the state
+        the start's write is conditioned on (after any expired round is settled), so a
+        round opened between the read and the write fails the write, and the retry reads
+        it and refuses. A repeat of a start that was made (its id already used) returns
+        that round whatever it believes, so a retried start is never refused. None keeps
+        the behaviour of every client before 1.7.0: the open round is closed."""
         now = self._clock()
 
         def change(
@@ -279,42 +469,45 @@ class ProgressionService:
                 return None, (False, state, None)
             if self._store.get_closed_round(user_id, round_id) is not None:
                 return None, (False, state, None)
+            if if_open_round is not None and not ln.open_round_is(state, if_open_round.round_id):
+                raise OpenRoundMismatchError(self._open_round_view(state, now))
             served_from = state.served_count
             state, closed = ln.prepare_start(state, time_zone, now)
-            seen = self._seen(user_id, served_from)
-            snapshot = self._pool()
-            pool = snapshot.items
-            plan = compose_round(
-                servable(pool),
-                weak_categories=ln.weakest_categories(state),
-                tiers=preferred_tiers(state.skill),
-                seen_ids=seen.ids,
-                seen_templates=seen.templates,
-                rng=self._rng,
+            practice = self._practice_snapshot(user_id, state)
+            check = None
+            if fix_it_check:
+                check, items = self._check_items(state, practice, fix_it_id, now)
+            else:
+                try:
+                    items = self._round_items(state, practice)
+                except (OutOfPracticeError, PoolExhaustedError) as error:
+                    # Explained by the state the composer saw: with the open round closed
+                    # (its fix-its holding their pairs), which the store does not hold yet.
+                    raise error.explained(self._practice_view(user_id, state, practice)) from None
+            served = ln.serve(items, practice.seen_ids, practice.seen_templates)
+            new_state, _ = ln.start(
+                state, served, round_id=round_id, now=now, corrections=corrections, check=check
             )
-            least = DEFAULT_ROUND_RULES.min_per_class
-            if any(sum(i.answer is v for i in plan.items) < least for v in Verdict):
-                reserved = live_reservations(snapshot.reserved, now)
-                if not practice_left(pool, reserved, seen.ids, seen.templates):
-                    raise OutOfPracticeError
-                raise PoolExhaustedError
-            served = ln.serve(plan.items, seen.ids, seen.templates)
-            new_state, _ = ln.start(state, served, round_id=round_id, now=now)
             return _Change(
                 state=new_state,
-                served=plan.items,
+                served=items,
                 served_from=served_from,
                 served_on=now.astimezone(UTC).date(),
                 closed=closed,
             ), (True, new_state, closed)
 
-        try:
-            created, state, closed = self._mutate(user_id, change)
-        except (OutOfPracticeError, PoolExhaustedError) as error:
-            raise error.explained(self.practice(user_id)) from None
+        created, state, closed = self._mutate(user_id, change)
         if created:
-            assert state.open_round is not None  # noqa: S101 - start always opens one
-            view = self._round_view(state.open_round.round, {}, RoundState.OPEN, state.time_zone)
+            open_ = state.open_round
+            assert open_ is not None  # noqa: S101 - start always opens one
+            view = self._round_view(
+                open_.round,
+                {},
+                RoundState.OPEN,
+                state.time_zone,
+                corrections=open_.corrections,
+                kind=open_.kind,
+            )
             closed_summary = closed.summary if closed else None
             return RoundStartResult(
                 created=True, view=RoundStartView(round=view, closed_round=closed_summary)
@@ -323,12 +516,60 @@ class ProgressionService:
             created=False, view=RoundStartView(round=self._replay(user_id, round_id))
         )
 
+    def _round_items(self, state: ln.LearnerState, practice: _Practice) -> tuple[PoolItem, ...]:
+        """An ordinary round's items, never one held for a fix-it check."""
+        plan = compose_round(
+            new_to_learner(practice.pool, practice.round_seen_ids, practice.round_seen_templates),
+            weak_categories=ln.weakest_categories(state),
+            tiers=preferred_tiers(state.skill),
+            rng=self._rng,
+        )
+        least = DEFAULT_ROUND_RULES.min_per_class
+        if any(sum(i.answer is v for i in plan.items) < least for v in Verdict):
+            if not practice_left(
+                practice.pool,
+                list(practice.reserved),
+                practice.round_seen_ids,
+                practice.round_seen_templates,
+            ):
+                raise OutOfPracticeError
+            raise PoolExhaustedError
+        return plan.items
+
+    def _check_items(
+        self, state: ln.LearnerState, practice: _Practice, fix_it_id: str | None, now: datetime
+    ) -> tuple[ln.FixItCheckOf, tuple[PoolItem, ...]]:
+        """The check of the fix-it named, or of the oldest ready one: its held pair, in an
+        order drawn at random, so neither place says which item is the similar one."""
+        ready = [
+            f
+            for f in sorted(state.fix_its, key=lambda f: (f.opened_at, f.id))
+            if f.id in practice.held and fx.is_ready(f, now) and fix_it_id in {None, f.id}
+        ]
+        if not ready:
+            raise ln.FixItCheckNotReadyError
+        fix_it = ready[0]
+        pair = practice.held[fix_it.id]
+        items = list(pair.items)
+        self._rng.shuffle(items)
+        check = ln.FixItCheckOf(
+            fix_it_id=fix_it.id, similar_id=pair.similar.id, contrast_id=pair.contrast.id
+        )
+        return check, tuple(items)
+
     def _open_view(self, state: ln.LearnerState) -> RoundView:
         """The learner's open round, as expired once past its expiry (answers refused)."""
         assert state.open_round is not None  # noqa: S101 - callers check
         open_ = state.open_round
         status = RoundState.EXPIRED if is_expired(open_.round, self._clock()) else RoundState.OPEN
-        return self._round_view(open_.round, open_.answers, status, state.time_zone)
+        return self._round_view(
+            open_.round,
+            open_.answers,
+            status,
+            state.time_zone,
+            corrections=open_.corrections,
+            kind=open_.kind,
+        )
 
     def _replay(self, user_id: str, round_id: str) -> RoundView:
         state = self._store.get_learner(user_id)
@@ -337,10 +578,18 @@ class ProgressionService:
         record = self._store.get_closed_round(user_id, round_id)
         if record is None:
             raise ln.RoundNotOpenError
-        return self._round_view(record.round, record.answers, RoundState.CLOSED, state.time_zone)
+        return self._round_view(
+            record.round,
+            record.answers,
+            RoundState.CLOSED,
+            state.time_zone,
+            corrections=record.corrections,
+            kind=record.kind,
+        )
 
     def current_round(self, user_id: str) -> RoundView:
-        state = self._store.get_learner(user_id)
+        """The open round; not found once it has expired (it is then settled and closed)."""
+        state = self._current(user_id)
         if state.open_round is None:
             raise ln.RoundNotOpenError
         return self._open_view(state)
@@ -348,43 +597,130 @@ class ProgressionService:
     def answer(self, user_id: str, round_id: str, item_id: str, verdict: Verdict) -> GradedView:
         now = self._clock()
 
-        def change(
-            state: ln.LearnerState,
-        ) -> tuple[_Change | None, tuple[ln.RecordedAnswer, XpChange]]:
+        type Answered = tuple[
+            ln.RecordedAnswer, XpChange, ln.LearnerState, ln.RoundCorrections | None
+        ]
+
+        def change(state: ln.LearnerState) -> tuple[_Change | None, Answered]:
             unchanged = XpChange.of(state.total_xp, state.total_xp)
             try:
                 new_state, outcome = ln.answer(
                     state, round_id=round_id, item_id=item_id, verdict=verdict, now=now
                 )
             except ln.RoundNotOpenError:
-                return None, (self._recorded_in_closed(user_id, round_id, item_id), unchanged)
+                recorded, phase = self._recorded_in_closed(user_id, round_id, item_id)
+                return None, (recorded, unchanged, state, phase)
+            open_ = new_state.open_round
+            assert open_ is not None  # noqa: S101 - answering keeps the round open
+            phase = ln.corrections_of(open_.round, open_.answers, open_.corrections)
             if not outcome.new:
-                return None, (outcome.recorded, unchanged)
+                return None, (outcome.recorded, unchanged, state, phase)
             xp = XpChange.of(state.total_xp, new_state.total_xp)
-            return _Change(state=new_state), (outcome.recorded, xp)
+            return _Change(state=new_state), (outcome.recorded, xp, new_state, phase)
 
-        recorded, xp = self._mutate(user_id, change)
-        return GradedView.of(self._entry(item_id).scenario, recorded.verdict, recorded.xp, xp)
+        recorded, xp, state, phase = self._mutate(user_id, change)
+        entry = self._entry(item_id)
+        return GradedView.of(
+            entry.scenario,
+            recorded.verdict,
+            recorded.xp,
+            xp,
+            module=recorded.module or ln.unscored_change(state, entry.item),
+            corrections=phase,
+        )
 
-    def _recorded_in_closed(self, user_id: str, round_id: str, item_id: str) -> ln.RecordedAnswer:
-        """The answer a closed round recorded for the item (a retry after the round
-        closed); refused when the round closed without it, not found otherwise."""
+    def _closed_record(self, user_id: str, round_id: str) -> ln.ClosedRecord:
         record = self._store.get_closed_round(user_id, round_id)
         if record is None:
             raise ln.RoundNotOpenError
+        return record
+
+    def _recorded_in_closed(
+        self, user_id: str, round_id: str, item_id: str
+    ) -> tuple[ln.RecordedAnswer, ln.RoundCorrections | None]:
+        """The answer a closed round recorded for the item (a retry after the round
+        closed) and the round's correction phase; refused when the round closed without
+        it, not found otherwise."""
+        record = self._closed_record(user_id, round_id)
         recorded = record.answers.get(item_id)
         if recorded is not None:
-            return recorded
+            return recorded, ln.corrections_of(record.round, record.answers, record.corrections)
         if any(served.item.id == item_id for served in record.round.items):
-            raise ln.RoundClosedError
+            raise _late(record)
         raise ln.RoundItemNotFoundError
 
-    def complete(self, user_id: str, round_id: str) -> ln.RoundSummary:
+    def correct(
+        self, user_id: str, round_id: str, item_id: str, verdict: Verdict, attempt: int
+    ) -> CorrectionView:
+        """answerRoundItemCorrection: answer again an item answered wrongly, in the round's
+        correction phase. Earns nothing; a retried attempt returns what was recorded."""
+        now = self._clock()
+        type Corrected = tuple[ln.CorrectionOutcome, ln.RoundCorrections | None]
+
+        def change(state: ln.LearnerState) -> tuple[_Change | None, Corrected]:
+            try:
+                new_state, outcome = ln.correct(
+                    state,
+                    round_id=round_id,
+                    item_id=item_id,
+                    verdict=verdict,
+                    attempt=attempt,
+                    now=now,
+                )
+            except ln.RoundNotOpenError:
+                return None, self._correction_in_closed(
+                    user_id, round_id, item_id, attempt, verdict
+                )
+            open_ = new_state.open_round
+            assert open_ is not None  # noqa: S101 - correcting keeps the round open
+            phase = ln.corrections_of(open_.round, open_.answers, open_.corrections)
+            if new_state is state:
+                return None, (outcome, phase)
+            return _Change(state=new_state), (outcome, phase)
+
+        outcome, phase = self._mutate(user_id, change)
+        assert phase is not None  # noqa: S101 - only a round with the phase is corrected
+        graded = GradedView.of(self._entry(item_id).scenario, outcome.verdict, 0)
+        return CorrectionView(
+            **graded.model_dump(
+                include={"verdict", "correct", "answer", "red_flags", "explanation"}
+            ),
+            attempt=outcome.attempt,
+            xp_awarded=0,
+            corrections=phase,
+        )
+
+    def _correction_in_closed(
+        self, user_id: str, round_id: str, item_id: str, attempt: int, verdict: Verdict
+    ) -> tuple[ln.CorrectionOutcome, ln.RoundCorrections | None]:
+        """A correction retried after its round closed returns what was recorded; any other
+        is refused, as an answer after the round closed is."""
+        record = self._closed_record(user_id, round_id)
+        served = next((s for s in record.round.items if s.item.id == item_id), None)
+        if served is None:
+            raise ln.RoundItemNotFoundError
+        correction = (record.corrections or {}).get(item_id)
+        if correction is None:
+            raise ln.CorrectionNotOpenError
+        replay = ln.recorded_correction(served.item, correction, attempt, verdict)
+        if replay is None:
+            raise _late(record)
+        return replay, ln.corrections_of(record.round, record.answers, record.corrections)
+
+    def complete(
+        self, user_id: str, round_id: str, *, corrections: bool = False
+    ) -> ln.RoundSummary:
+        """completeRound. `corrections` says the client shows the correction phase: such a
+        client is refused while corrections are pending; any other completes the round as
+        one without the phase (docs/architecture.md, Deploys and versions)."""
         now = self._clock()
 
         def change(state: ln.LearnerState) -> tuple[_Change | None, ln.RoundSummary]:
             if state.open_round is not None and state.open_round.round.id == round_id:
-                new_state, record = ln.close_open_round(state, now)
+                ln.ensure_completable(state, round_id, now, corrections=corrections)
+                new_state, record = ln.close_open_round(
+                    state, now, corrections_required=corrections
+                )
                 assert record is not None  # noqa: S101 - a round was open
                 return _Change(state=new_state, closed=record), record.summary
             record = self._store.get_closed_round(user_id, round_id)
@@ -458,8 +794,10 @@ class ProgressionService:
         `pool` quota. Refusals (out of practice, already enough, a fill for them in
         progress) come before the quota counts."""
         self._store.adopt_parked(PRACTICE)  # also when the scheduled filler is off
-        state = self._store.get_learner(user_id)
-        seen = self._seen(user_id, state.served_count)
+        state = self._current(user_id)
+        practice = self._practice_snapshot(user_id, state)
+        # What an ordinary round can serve: the items held for fix-it checks count as seen.
+        seen = ServedSets(ids=practice.round_seen_ids, templates=practice.round_seen_templates)
         tiers = preferred_tiers(state.skill)
         weak = ln.weakest_categories(state)
 
@@ -486,7 +824,7 @@ class ProgressionService:
         try:
             fill = self._fill(choose, lambda: self._quota.consume(user_id, QuotaKind.POOL))
         except OutOfPracticeError as error:
-            raise error.explained(self._practice(user_id, state)) from None
+            raise error.explained(self._practice_view(user_id, state, practice)) from None
         # A parked item is part of the pool as read, as an indexed one is.
         kept = fill.outcome is not PoolAddOutcome.DUPLICATE
         pool = [*fill.pool, fill.item] if kept else fill.pool
@@ -614,56 +952,172 @@ class ProgressionService:
         """The progress page, whether a round can start (practice) and the open round, so
         the dashboard needs no other request to choose what to show."""
         now = self._clock()
-        state = self._store.get_learner(user_id)
-        page = ln.progression(state, now)
-        open_round = None
-        if state.open_round is not None:
-            round_ = state.open_round.round
-            open_round = OpenRoundView(
-                id=round_.id,
-                status=RoundState.EXPIRED if is_expired(round_, now) else RoundState.OPEN,
-                opened_at=round_.opened_at,
-                expires_at=round_.expires_at,
-                item_count=len(round_.items),
-                answered=len(state.open_round.answers),
-            )
+        state = self._current(user_id)
+        practice = self._practice_snapshot(user_id, state)
+        page = ln.progression(state, now, practice.held)
         return ProgressionView(
             **{name: getattr(page, name) for name in ln.Progression.model_fields},
-            practice=self._practice(user_id, state),
-            open_round=open_round,
+            practice=self._practice_view(user_id, state, practice),
+            open_round=self._open_round_view(state, now),
+        )
+
+    @staticmethod
+    def _open_round_view(state: ln.LearnerState, now: datetime) -> OpenRoundView | None:
+        """The learner's open round without its items (getProgression's `openRound`, and
+        what a refused conditional start returns), or None when none is open."""
+        open_ = state.open_round
+        if open_ is None:
+            return None
+        round_ = open_.round
+        return OpenRoundView(
+            id=round_.id,
+            status=RoundState.EXPIRED if is_expired(round_, now) else RoundState.OPEN,
+            opened_at=round_.opened_at,
+            expires_at=round_.expires_at,
+            item_count=len(round_.items),
+            answered=len(open_.answers),
+            corrections=ln.corrections_of(round_, open_.answers, open_.corrections),
+            kind=open_.kind,
         )
 
     def practice(self, user_id: str) -> PracticeView:
-        return self._practice(user_id, self._store.get_learner(user_id))
+        state = self._current(user_id)
+        return self._practice_view(user_id, state, self._practice_snapshot(user_id, state))
 
-    def _practice(self, user_id: str, state: ln.LearnerState) -> PracticeView:
-        """Whether a round that counts can start for this learner, in aggregate counts."""
-        seen = self._seen(user_id, state.served_count)
-        snapshot = self._pool()
-        reserved = live_reservations(snapshot.reserved, self._clock())
-        pool = snapshot.items
-        needed = items_needed(pool, seen.ids, seen.templates)
-        if not practice_left(pool, reserved, seen.ids, seen.templates):
+    def _practice_view(
+        self, user_id: str, state: ln.LearnerState, practice: _Practice
+    ) -> PracticeView:
+        """Whether a round that counts can start for this learner, in aggregate counts, and
+        how many fix-it checks can start now (a way forward when no round can)."""
+        seen_ids, seen_templates = practice.round_seen_ids, practice.round_seen_templates
+        reserved = list(practice.reserved)
+        pool = practice.pool
+        needed = items_needed(pool, seen_ids, seen_templates)
+        if not practice_left(pool, reserved, seen_ids, seen_templates):
             status = PracticeStatus.OUT_OF_PRACTICE
         elif needed == 0:
             status = PracticeStatus.READY
         else:
             status = PracticeStatus.PREPARING
+        checks = ln.fix_it_summary(state, self._clock(), practice.held).ready
         return PracticeView(
             status=status,
             items_needed=needed,
             fills_available=self._quota.available(user_id, QuotaKind.POOL),
-            fresh_rounds_left=fresh_rounds_left(pool, reserved, seen.ids, seen.templates),
+            fresh_rounds_left=fresh_rounds_left(pool, reserved, seen_ids, seen_templates),
+            fix_it_checks_ready=checks,
         )
 
+    # Fix-its and records
+
+    def _fix_it_view(
+        self, fix_it: FixIt, state: ln.LearnerState, held: dict[str, fx.CheckPair]
+    ) -> FixItView:
+        scenario = self._entry(fix_it.id).scenario
+        return FixItView.of(fix_it, scenario, state_of(fix_it, self._clock(), fix_it.id in held))
+
+    def fix_its(self, user_id: str) -> FixItListView:
+        """getFixIts: the open fix-its, those waiting on the learner first."""
+        state = self._current(user_id)
+        held = self._practice_snapshot(user_id, state).held
+        now = self._clock()
+        order = {
+            FixItState.SEE_WHY: 0,
+            FixItState.READY: 1,
+            FixItState.WAITING: 2,
+            FixItState.WAITING_FOR_CONTENT: 3,
+        }
+        ranked = sorted(
+            state.fix_its,
+            key=lambda f: (order[state_of(f, now, f.id in held)], f.opened_at, f.id),
+        )
+        return FixItListView(
+            items=tuple(self._fix_it_view(f, state, held) for f in ranked[:FIX_IT_PAGE]),
+            total=len(state.fix_its),
+        )
+
+    def acknowledge_fix_it(self, user_id: str, item_id: str) -> FixItView:
+        """acknowledgeFixIt: the fix-it's first step, recorded once."""
+        now = self._clock()
+
+        def change(state: ln.LearnerState) -> tuple[_Change | None, tuple[FixIt, ln.LearnerState]]:
+            new_state, fix_it = ln.acknowledge_fix_it(state, item_id, now)
+            if new_state == state:
+                return None, (fix_it, state)
+            return _Change(state=new_state), (fix_it, new_state)
+
+        fix_it, state = self._mutate(user_id, change)
+        return self._fix_it_view(fix_it, state, self._practice_snapshot(user_id, state).held)
+
+    def records(self, user_id: str, cursor: str | None = None) -> LearnerRecordsView:
+        """getLearnerRecords: the learner's own module scores and one page of each log, from
+        `cursor` (None: the start); `next_cursor` names the next page until both logs are
+        read. A page holds at most RECORDS_PAGE entries of each log, so a response stays
+        small however long the learner's history. What a migration in memory recorded and
+        has not written yet is read after the stored entries, numbered as it will be."""
+        state = self._current(user_id)
+        answers_from, events_from = _records_cursor(cursor)
+        pending = state.outbox
+        answers = self._log_page(
+            answers_from,
+            state.answer_log_count,
+            pending.answers,
+            lambda start, stop: self._store.get_answer_log(user_id, start, stop),
+        )
+        events = self._log_page(
+            events_from,
+            state.module_event_count,
+            pending.events,
+            lambda start, stop: self._store.get_module_events(user_id, start, stop),
+        )
+        answers_to = answers_from + len(answers)
+        events_to = events_from + len(events)
+        more = answers_to < state.answer_log_count + len(pending.answers) or (
+            events_to < state.module_event_count + len(pending.events)
+        )
+        return LearnerRecordsView.of(
+            generated_at=self._clock(),
+            modules=tuple(ln.module_view(state, m) for m in MODULES),
+            answers=answers,
+            answers_from=answers_from,
+            events=events,
+            events_from=events_from,
+            next_cursor=f"{answers_to}.{events_to}" if more else None,
+        )
+
+    @staticmethod
+    def _log_page[E](
+        start: int,
+        stored: int,
+        pending: tuple[E, ...],
+        read: Callable[[int, int], tuple[E, ...]],
+    ) -> tuple[E, ...]:
+        """Entries start .. start + RECORDS_PAGE of a log whose first `stored` entries are
+        in the store and whose next ones are `pending`."""
+        total = stored + len(pending)
+        if start > total:
+            raise RecordsCursorError
+        stop = min(total, start + RECORDS_PAGE)
+        from_store = read(start, min(stop, stored)) if start < stored else ()
+        return (*from_store, *pending[max(0, start - stored) : max(0, stop - stored)])
+
     def reviews(self, user_id: str) -> list[ReviewItemView]:
-        state = self._store.get_learner(user_id)
+        state = self._current(user_id)
         return [
-            ReviewItemView(scenario=self._entry(e.item_id).scenario.view(), missed_at=e.missed_at)
+            ReviewItemView(
+                scenario=self._entry(e.item_id).scenario.view(),
+                missed_at=e.missed_at,
+                attempts=e.attempts,
+            )
             for e in ln.pending_reviews(state)
         ]
 
-    def review(self, user_id: str, item_id: str, verdict: Verdict) -> GradedView:
+    def review(
+        self, user_id: str, item_id: str, verdict: Verdict, attempt: int | None = None
+    ) -> ReviewGradeView:
+        """answerReviewItem: one numbered attempt (None: the next one, as a client before
+        1.7.0 sends it). A retried attempt returns what was recorded and writes nothing; one
+        out of step is refused (learner.AttemptOutOfStepError)."""
         now = self._clock()
         ln_state = self._store.get_learner(user_id)
         ln.find_review(ln_state, item_id)  # 404 before reading the pool
@@ -671,13 +1125,14 @@ class ProgressionService:
 
         def change(
             state: ln.LearnerState,
-        ) -> tuple[_Change | None, tuple[ln.ReviewOutcome, XpChange]]:
-            new_state, outcome = ln.review(state, entry.item, verdict, now)
+        ) -> tuple[_Change | None, tuple[ln.ReviewGrade, XpChange]]:
+            new_state, grade = ln.review(state, entry.item, verdict, now, attempt)
             xp = XpChange.of(state.total_xp, new_state.total_xp)
-            return (None if new_state == state else _Change(state=new_state)), (outcome, xp)
+            return (None if new_state == state else _Change(state=new_state)), (grade, xp)
 
-        outcome, xp = self._mutate(user_id, change)
-        return GradedView.of(entry.scenario, outcome.verdict, outcome.xp, xp)
+        grade, xp = self._mutate(user_id, change)
+        graded = GradedView.of(entry.scenario, grade.verdict, grade.xp, xp)
+        return ReviewGradeView(**graded.model_dump(), attempt=grade.attempt)
 
     def record_analysis(self, user_id: str) -> ln.AnalysisAward:
         now = self._clock()

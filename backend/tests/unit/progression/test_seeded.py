@@ -7,8 +7,9 @@ from pathlib import Path
 import pytest
 
 from phishai.domain.models import ScenarioType, Verdict
-from phishai.domain.progression.pool import current_premise, template_catalog
+from phishai.domain.progression.pool import template_catalog
 from phishai.domain.progression.seeded import SEEDED_PREMISES
+from phishai.domain.progression.standing import current_premise
 from tests.unit.progression import seed_library
 from tests.unit.progression.seed_library import SeedCommitMissingError, seeded_table
 

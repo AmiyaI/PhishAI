@@ -1,0 +1,1436 @@
+{
+  "description": "Stored progression records as contract 1.7.0 writes them (LearnerState, with its OpenRound and RecordedAnswer; ClosedRecord), each the JSON the DynamoDB adapter stores. The release gate compatibility-release-before-1.7.0 has the recorded compatibility release's own models read each and write it back whole (.github/scripts/compat_probe.py). Built and checked by backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1 rewrites it).",
+  "contract": "1.7.0",
+  "records": [
+    {
+      "model": "phishai.domain.progression.learner:LearnerState",
+      "what": "a round with corrections open, partly answered",
+      "stored": {
+        "version": 0,
+        "totalXp": 190,
+        "ledger": {
+          "day": {
+            "day": "2026-11-24",
+            "endsAt": "2026-11-25T05:00:00Z"
+          },
+          "firstRoundPaid": false,
+          "reviews": 0,
+          "analyses": 0
+        },
+        "streak": {
+          "current": 1,
+          "longest": 1,
+          "day": {
+            "day": "2026-11-23",
+            "endsAt": "2026-11-24T05:00:00Z"
+          },
+          "lastFreezeDay": null
+        },
+        "skill": {
+          "channels": {
+            "email": {
+              "rating": 1041.4057359610226,
+              "uncertainty": 300.08125,
+              "lastPlayedAt": "2026-11-23T12:02:50Z"
+            },
+            "voice": {
+              "rating": 1027.9321632190133,
+              "uncertainty": 300.08125,
+              "lastPlayedAt": "2026-11-23T12:02:50Z"
+            },
+            "web": {
+              "rating": 1091.703881768202,
+              "uncertainty": 315.875,
+              "lastPlayedAt": "2026-11-23T12:02:50Z"
+            }
+          }
+        },
+        "achievements": {
+          "earned": [
+            "first_catch",
+            "no_overreach"
+          ],
+          "phishingCaught": 3,
+          "cleanRounds": 0,
+          "noOverreachRounds": 1,
+          "longestStreak": 1,
+          "hardLegitimateRun": 1,
+          "bestHardLegitimateRun": 1,
+          "correctByChannel": {
+            "email": 3,
+            "voice": 2,
+            "web": 2
+          },
+          "categoryWindows": {
+            "lookalike_domain": [
+              false,
+              true,
+              true,
+              true
+            ]
+          },
+          "legitimateWindow": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "onceWeak": [],
+          "analyses": 0,
+          "certificatesPassed": 0
+        },
+        "byChannel": {
+          "email": {
+            "answered": 5,
+            "correct": 5
+          },
+          "voice": {
+            "answered": 5,
+            "correct": 4
+          },
+          "web": {
+            "answered": 4,
+            "correct": 3
+          }
+        },
+        "byCategory": {
+          "lookalike_domain": {
+            "seen": 6,
+            "caught": 4
+          }
+        },
+        "recentCalls": [
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "phishing",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "phishing",
+            "verdict": "phishing"
+          },
+          {
+            "answer": "phishing",
+            "verdict": "phishing"
+          },
+          {
+            "answer": "phishing",
+            "verdict": "phishing"
+          },
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "phishing",
+            "verdict": "phishing"
+          },
+          {
+            "answer": "phishing",
+            "verdict": "legitimate"
+          }
+        ],
+        "timeZone": "America/New_York",
+        "timeZoneSetAt": "2026-11-23T12:00:00Z",
+        "servedCount": 18,
+        "openRound": {
+          "round": {
+            "id": "round-3",
+            "items": [
+              {
+                "item": {
+                  "id": "b0",
+                  "templateId": "t-b0",
+                  "channel": "email",
+                  "answer": "legitimate",
+                  "tier": 1,
+                  "categories": [],
+                  "use": "practice",
+                  "organization": null,
+                  "generation": 0,
+                  "checked": "edeee0f74bb355c6",
+                  "premise": null,
+                  "rejected": null
+                },
+                "fresh": true
+              },
+              {
+                "item": {
+                  "id": "b1",
+                  "templateId": "t-b1",
+                  "channel": "voice",
+                  "answer": "legitimate",
+                  "tier": 2,
+                  "categories": [],
+                  "use": "practice",
+                  "organization": null,
+                  "generation": 0,
+                  "checked": "edeee0f74bb355c6",
+                  "premise": null,
+                  "rejected": null
+                },
+                "fresh": true
+              },
+              {
+                "item": {
+                  "id": "b2",
+                  "templateId": "t-b2",
+                  "channel": "web",
+                  "answer": "legitimate",
+                  "tier": 3,
+                  "categories": [],
+                  "use": "practice",
+                  "organization": null,
+                  "generation": 0,
+                  "checked": "edeee0f74bb355c6",
+                  "premise": null,
+                  "rejected": null
+                },
+                "fresh": true
+              },
+              {
+                "item": {
+                  "id": "b3",
+                  "templateId": "t-b3",
+                  "channel": "email",
+                  "answer": "legitimate",
+                  "tier": 1,
+                  "categories": [],
+                  "use": "practice",
+                  "organization": null,
+                  "generation": 0,
+                  "checked": "edeee0f74bb355c6",
+                  "premise": null,
+                  "rejected": null
+                },
+                "fresh": true
+              },
+              {
+                "item": {
+                  "id": "b4",
+                  "templateId": "t-b4",
+                  "channel": "voice",
+                  "answer": "phishing",
+                  "tier": 2,
+                  "categories": [
+                    "lookalike_domain"
+                  ],
+                  "use": "practice",
+                  "organization": null,
+                  "generation": 0,
+                  "checked": "edeee0f74bb355c6",
+                  "premise": null,
+                  "rejected": null
+                },
+                "fresh": true
+              },
+              {
+                "item": {
+                  "id": "b5",
+                  "templateId": "t-b5",
+                  "channel": "web",
+                  "answer": "phishing",
+                  "tier": 3,
+                  "categories": [
+                    "lookalike_domain"
+                  ],
+                  "use": "practice",
+                  "organization": null,
+                  "generation": 0,
+                  "checked": "edeee0f74bb355c6",
+                  "premise": null,
+                  "rejected": null
+                },
+                "fresh": true
+              },
+              {
+                "item": {
+                  "id": "b6",
+                  "templateId": "t-b6",
+                  "channel": "email",
+                  "answer": "phishing",
+                  "tier": 1,
+                  "categories": [
+                    "lookalike_domain"
+                  ],
+                  "use": "practice",
+                  "organization": null,
+                  "generation": 0,
+                  "checked": "edeee0f74bb355c6",
+                  "premise": null,
+                  "rejected": null
+                },
+                "fresh": true
+              },
+              {
+                "item": {
+                  "id": "b7",
+                  "templateId": "t-b7",
+                  "channel": "voice",
+                  "answer": "phishing",
+                  "tier": 2,
+                  "categories": [
+                    "lookalike_domain"
+                  ],
+                  "use": "practice",
+                  "organization": null,
+                  "generation": 0,
+                  "checked": "edeee0f74bb355c6",
+                  "premise": null,
+                  "rejected": null
+                },
+                "fresh": true
+              }
+            ],
+            "openedAt": "2026-11-24T14:05:40Z",
+            "expiresAt": "2026-11-24T14:35:40Z"
+          },
+          "answers": {
+            "b0": {
+              "verdict": "legitimate",
+              "secondsTaken": 20.0,
+              "answeredAt": "2026-11-24T14:06:00Z",
+              "xp": 10,
+              "module": {
+                "module": "email",
+                "scoreBefore": null,
+                "scoreAfter": null,
+                "statusBefore": "not_shown",
+                "statusAfter": "not_shown",
+                "counted": true,
+                "fixItOpened": false,
+                "fixItCleared": false
+              }
+            },
+            "b1": {
+              "verdict": "legitimate",
+              "secondsTaken": 20.0,
+              "answeredAt": "2026-11-24T14:06:20Z",
+              "xp": 15,
+              "module": {
+                "module": "voice",
+                "scoreBefore": null,
+                "scoreAfter": null,
+                "statusBefore": "not_shown",
+                "statusAfter": "not_shown",
+                "counted": true,
+                "fixItOpened": false,
+                "fixItCleared": false
+              }
+            },
+            "b2": {
+              "verdict": "legitimate",
+              "secondsTaken": 20.0,
+              "answeredAt": "2026-11-24T14:06:40Z",
+              "xp": 20,
+              "module": {
+                "module": "web",
+                "scoreBefore": null,
+                "scoreAfter": null,
+                "statusBefore": "not_shown",
+                "statusAfter": "not_shown",
+                "counted": true,
+                "fixItOpened": false,
+                "fixItCleared": false
+              }
+            },
+            "b3": {
+              "verdict": "legitimate",
+              "secondsTaken": 20.0,
+              "answeredAt": "2026-11-24T14:07:00Z",
+              "xp": 10,
+              "module": {
+                "module": "email",
+                "scoreBefore": null,
+                "scoreAfter": null,
+                "statusBefore": "not_shown",
+                "statusAfter": "not_shown",
+                "counted": true,
+                "fixItOpened": false,
+                "fixItCleared": false
+              }
+            },
+            "b4": {
+              "verdict": "phishing",
+              "secondsTaken": 20.0,
+              "answeredAt": "2026-11-24T14:07:20Z",
+              "xp": 15,
+              "module": {
+                "module": "voice",
+                "scoreBefore": null,
+                "scoreAfter": null,
+                "statusBefore": "not_shown",
+                "statusAfter": "not_shown",
+                "counted": true,
+                "fixItOpened": false,
+                "fixItCleared": false
+              }
+            },
+            "b5": {
+              "verdict": "legitimate",
+              "secondsTaken": 20.0,
+              "answeredAt": "2026-11-24T14:07:40Z",
+              "xp": 0,
+              "module": {
+                "module": "web",
+                "scoreBefore": null,
+                "scoreAfter": null,
+                "statusBefore": "not_shown",
+                "statusAfter": "not_shown",
+                "counted": true,
+                "fixItOpened": true,
+                "fixItCleared": false
+              }
+            }
+          },
+          "xpAtOpen": 120,
+          "corrections": {
+            "b5": {
+              "attempts": 0,
+              "correctedAt": null
+            }
+          },
+          "check": null
+        },
+        "reviews": [
+          {
+            "itemId": "b5",
+            "missedAt": "2026-11-24T14:07:40Z",
+            "outcome": null,
+            "attempts": 0,
+            "wrongLoggedOn": null
+          },
+          {
+            "itemId": "a4",
+            "missedAt": "2026-11-23T12:01:40Z",
+            "outcome": null,
+            "attempts": 1,
+            "wrongLoggedOn": {
+              "day": "2026-11-23",
+              "endsAt": "2026-11-24T05:00:00Z"
+            }
+          }
+        ],
+        "modules": {
+          "email": {
+            "phishing": [
+              {
+                "itemId": "a6",
+                "tier": 1,
+                "correct": true,
+                "at": "2026-11-23T12:02:20Z"
+              }
+            ],
+            "genuine": [
+              {
+                "itemId": "a0",
+                "tier": 1,
+                "correct": true,
+                "at": "2026-11-23T12:00:20Z"
+              },
+              {
+                "itemId": "a3",
+                "tier": 1,
+                "correct": true,
+                "at": "2026-11-23T12:01:20Z"
+              },
+              {
+                "itemId": "b0",
+                "tier": 1,
+                "correct": true,
+                "at": "2026-11-24T14:06:00Z"
+              },
+              {
+                "itemId": "b3",
+                "tier": 1,
+                "correct": true,
+                "at": "2026-11-24T14:07:00Z"
+              }
+            ],
+            "phishingHistory": {
+              "answered": 1,
+              "correct": 1,
+              "harderCorrect": 0
+            },
+            "genuineHistory": {
+              "answered": 4,
+              "correct": 4,
+              "harderCorrect": 0
+            },
+            "status": "not_shown",
+            "firstProficientAt": null,
+            "masteredAt": null,
+            "lastEvidenceAt": "2026-11-24T14:07:00Z"
+          },
+          "voice": {
+            "phishing": [
+              {
+                "itemId": "a4",
+                "tier": 2,
+                "correct": false,
+                "at": "2026-11-23T12:01:40Z"
+              },
+              {
+                "itemId": "a7",
+                "tier": 2,
+                "correct": true,
+                "at": "2026-11-23T12:02:40Z"
+              },
+              {
+                "itemId": "b4",
+                "tier": 2,
+                "correct": true,
+                "at": "2026-11-24T14:07:20Z"
+              }
+            ],
+            "genuine": [
+              {
+                "itemId": "a1",
+                "tier": 2,
+                "correct": true,
+                "at": "2026-11-23T12:00:40Z"
+              },
+              {
+                "itemId": "b1",
+                "tier": 2,
+                "correct": true,
+                "at": "2026-11-24T14:06:20Z"
+              }
+            ],
+            "phishingHistory": {
+              "answered": 3,
+              "correct": 2,
+              "harderCorrect": 2
+            },
+            "genuineHistory": {
+              "answered": 2,
+              "correct": 2,
+              "harderCorrect": 2
+            },
+            "status": "not_shown",
+            "firstProficientAt": null,
+            "masteredAt": null,
+            "lastEvidenceAt": "2026-11-24T14:07:20Z"
+          },
+          "web": {
+            "phishing": [
+              {
+                "itemId": "a5",
+                "tier": 3,
+                "correct": true,
+                "at": "2026-11-23T12:02:00Z"
+              },
+              {
+                "itemId": "b5",
+                "tier": 3,
+                "correct": false,
+                "at": "2026-11-24T14:07:40Z"
+              }
+            ],
+            "genuine": [
+              {
+                "itemId": "a2",
+                "tier": 3,
+                "correct": true,
+                "at": "2026-11-23T12:01:00Z"
+              },
+              {
+                "itemId": "b2",
+                "tier": 3,
+                "correct": true,
+                "at": "2026-11-24T14:06:40Z"
+              }
+            ],
+            "phishingHistory": {
+              "answered": 2,
+              "correct": 1,
+              "harderCorrect": 1
+            },
+            "genuineHistory": {
+              "answered": 2,
+              "correct": 2,
+              "harderCorrect": 2
+            },
+            "status": "not_shown",
+            "firstProficientAt": null,
+            "masteredAt": null,
+            "lastEvidenceAt": "2026-11-24T14:07:40Z"
+          }
+        },
+        "fixIts": [
+          {
+            "id": "b5",
+            "module": "web",
+            "kind": "phishing",
+            "templateId": "t-b5",
+            "cause": "wrong",
+            "roundId": "round-3",
+            "verdict": "legitimate",
+            "openedAt": "2026-11-24T14:07:40Z",
+            "notBefore": {
+              "day": "2026-11-24",
+              "endsAt": "2026-11-25T05:00:00Z"
+            },
+            "seenAt": null,
+            "seenBy": null,
+            "failedAttempts": 0,
+            "lastFailedAt": null
+          }
+        ],
+        "answerLogCount": 19,
+        "moduleEventCount": 4,
+        "modulesMigrated": true
+      }
+    },
+    {
+      "model": "phishai.domain.progression.learner:LearnerState",
+      "what": "a fix-it check open, one answer given",
+      "stored": {
+        "version": 0,
+        "totalXp": 120,
+        "ledger": {
+          "day": {
+            "day": "2026-11-23",
+            "endsAt": "2026-11-24T05:00:00Z"
+          },
+          "firstRoundPaid": true,
+          "reviews": 0,
+          "analyses": 0
+        },
+        "streak": {
+          "current": 1,
+          "longest": 1,
+          "day": {
+            "day": "2026-11-23",
+            "endsAt": "2026-11-24T05:00:00Z"
+          },
+          "lastFreezeDay": null
+        },
+        "skill": {
+          "channels": {
+            "email": {
+              "rating": 1041.4057359610226,
+              "uncertainty": 300.08125,
+              "lastPlayedAt": "2026-11-23T12:02:50Z"
+            },
+            "voice": {
+              "rating": 1027.9321632190133,
+              "uncertainty": 300.08125,
+              "lastPlayedAt": "2026-11-23T12:02:50Z"
+            },
+            "web": {
+              "rating": 1091.703881768202,
+              "uncertainty": 315.875,
+              "lastPlayedAt": "2026-11-23T12:02:50Z"
+            }
+          }
+        },
+        "achievements": {
+          "earned": [
+            "first_catch",
+            "no_overreach"
+          ],
+          "phishingCaught": 3,
+          "cleanRounds": 0,
+          "noOverreachRounds": 1,
+          "longestStreak": 1,
+          "hardLegitimateRun": 1,
+          "bestHardLegitimateRun": 1,
+          "correctByChannel": {
+            "email": 3,
+            "voice": 2,
+            "web": 2
+          },
+          "categoryWindows": {
+            "lookalike_domain": [
+              false,
+              true,
+              true,
+              true
+            ]
+          },
+          "legitimateWindow": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "onceWeak": [],
+          "analyses": 0,
+          "certificatesPassed": 0
+        },
+        "byChannel": {
+          "email": {
+            "answered": 3,
+            "correct": 3
+          },
+          "voice": {
+            "answered": 3,
+            "correct": 2
+          },
+          "web": {
+            "answered": 2,
+            "correct": 2
+          }
+        },
+        "byCategory": {
+          "lookalike_domain": {
+            "seen": 4,
+            "caught": 3
+          }
+        },
+        "recentCalls": [
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "phishing",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "phishing",
+            "verdict": "phishing"
+          },
+          {
+            "answer": "phishing",
+            "verdict": "phishing"
+          },
+          {
+            "answer": "phishing",
+            "verdict": "phishing"
+          }
+        ],
+        "timeZone": "America/New_York",
+        "timeZoneSetAt": "2026-11-23T12:00:00Z",
+        "servedCount": 10,
+        "openRound": {
+          "round": {
+            "id": "round-2",
+            "items": [
+              {
+                "item": {
+                  "id": "c-con",
+                  "templateId": "t-c-con",
+                  "channel": "voice",
+                  "answer": "legitimate",
+                  "tier": 1,
+                  "categories": [],
+                  "use": "practice",
+                  "organization": null,
+                  "generation": 0,
+                  "checked": "edeee0f74bb355c6",
+                  "premise": null,
+                  "rejected": null
+                },
+                "fresh": true
+              },
+              {
+                "item": {
+                  "id": "c-sim",
+                  "templateId": "t-c-sim",
+                  "channel": "voice",
+                  "answer": "phishing",
+                  "tier": 1,
+                  "categories": [],
+                  "use": "practice",
+                  "organization": null,
+                  "generation": 0,
+                  "checked": "edeee0f74bb355c6",
+                  "premise": null,
+                  "rejected": null
+                },
+                "fresh": true
+              }
+            ],
+            "openedAt": "2026-11-24T14:00:00Z",
+            "expiresAt": "2026-11-24T14:30:00Z"
+          },
+          "answers": {
+            "c-con": {
+              "verdict": "legitimate",
+              "secondsTaken": 20.0,
+              "answeredAt": "2026-11-24T14:00:20Z",
+              "xp": 0,
+              "module": {
+                "module": "voice",
+                "scoreBefore": null,
+                "scoreAfter": null,
+                "statusBefore": "not_shown",
+                "statusAfter": "not_shown",
+                "counted": false,
+                "fixItOpened": false,
+                "fixItCleared": false
+              }
+            }
+          },
+          "xpAtOpen": 120,
+          "corrections": null,
+          "check": {
+            "fixItId": "a4",
+            "similarId": "c-sim",
+            "contrastId": "c-con"
+          }
+        },
+        "reviews": [
+          {
+            "itemId": "a4",
+            "missedAt": "2026-11-23T12:01:40Z",
+            "outcome": null,
+            "attempts": 1,
+            "wrongLoggedOn": {
+              "day": "2026-11-23",
+              "endsAt": "2026-11-24T05:00:00Z"
+            }
+          }
+        ],
+        "modules": {
+          "email": {
+            "phishing": [
+              {
+                "itemId": "a6",
+                "tier": 1,
+                "correct": true,
+                "at": "2026-11-23T12:02:20Z"
+              }
+            ],
+            "genuine": [
+              {
+                "itemId": "a0",
+                "tier": 1,
+                "correct": true,
+                "at": "2026-11-23T12:00:20Z"
+              },
+              {
+                "itemId": "a3",
+                "tier": 1,
+                "correct": true,
+                "at": "2026-11-23T12:01:20Z"
+              }
+            ],
+            "phishingHistory": {
+              "answered": 1,
+              "correct": 1,
+              "harderCorrect": 0
+            },
+            "genuineHistory": {
+              "answered": 2,
+              "correct": 2,
+              "harderCorrect": 0
+            },
+            "status": "not_shown",
+            "firstProficientAt": null,
+            "masteredAt": null,
+            "lastEvidenceAt": "2026-11-23T12:02:20Z"
+          },
+          "voice": {
+            "phishing": [
+              {
+                "itemId": "a4",
+                "tier": 2,
+                "correct": false,
+                "at": "2026-11-23T12:01:40Z"
+              },
+              {
+                "itemId": "a7",
+                "tier": 2,
+                "correct": true,
+                "at": "2026-11-23T12:02:40Z"
+              }
+            ],
+            "genuine": [
+              {
+                "itemId": "a1",
+                "tier": 2,
+                "correct": true,
+                "at": "2026-11-23T12:00:40Z"
+              }
+            ],
+            "phishingHistory": {
+              "answered": 2,
+              "correct": 1,
+              "harderCorrect": 1
+            },
+            "genuineHistory": {
+              "answered": 1,
+              "correct": 1,
+              "harderCorrect": 1
+            },
+            "status": "not_shown",
+            "firstProficientAt": null,
+            "masteredAt": null,
+            "lastEvidenceAt": "2026-11-23T12:02:40Z"
+          },
+          "web": {
+            "phishing": [
+              {
+                "itemId": "a5",
+                "tier": 3,
+                "correct": true,
+                "at": "2026-11-23T12:02:00Z"
+              }
+            ],
+            "genuine": [
+              {
+                "itemId": "a2",
+                "tier": 3,
+                "correct": true,
+                "at": "2026-11-23T12:01:00Z"
+              }
+            ],
+            "phishingHistory": {
+              "answered": 1,
+              "correct": 1,
+              "harderCorrect": 1
+            },
+            "genuineHistory": {
+              "answered": 1,
+              "correct": 1,
+              "harderCorrect": 1
+            },
+            "status": "not_shown",
+            "firstProficientAt": null,
+            "masteredAt": null,
+            "lastEvidenceAt": "2026-11-23T12:02:00Z"
+          }
+        },
+        "fixIts": [
+          {
+            "id": "a4",
+            "module": "voice",
+            "kind": "phishing",
+            "templateId": "t-a4",
+            "cause": "wrong",
+            "roundId": "round-1",
+            "verdict": "legitimate",
+            "openedAt": "2026-11-23T12:01:40Z",
+            "notBefore": {
+              "day": "2026-11-23",
+              "endsAt": "2026-11-24T05:00:00Z"
+            },
+            "seenAt": "2026-11-23T12:02:50Z",
+            "seenBy": "corrected",
+            "failedAttempts": 0,
+            "lastFailedAt": null
+          }
+        ],
+        "answerLogCount": 12,
+        "moduleEventCount": 2,
+        "modulesMigrated": false
+      }
+    },
+    {
+      "model": "phishai.domain.progression.learner:ClosedRecord",
+      "what": "a closed round with a correction phase",
+      "stored": {
+        "round": {
+          "id": "round-1",
+          "items": [
+            {
+              "item": {
+                "id": "a0",
+                "templateId": "t-a0",
+                "channel": "email",
+                "answer": "legitimate",
+                "tier": 1,
+                "categories": [],
+                "use": "practice",
+                "organization": null,
+                "generation": 0,
+                "checked": "edeee0f74bb355c6",
+                "premise": null,
+                "rejected": null
+              },
+              "fresh": true
+            },
+            {
+              "item": {
+                "id": "a1",
+                "templateId": "t-a1",
+                "channel": "voice",
+                "answer": "legitimate",
+                "tier": 2,
+                "categories": [],
+                "use": "practice",
+                "organization": null,
+                "generation": 0,
+                "checked": "edeee0f74bb355c6",
+                "premise": null,
+                "rejected": null
+              },
+              "fresh": true
+            },
+            {
+              "item": {
+                "id": "a2",
+                "templateId": "t-a2",
+                "channel": "web",
+                "answer": "legitimate",
+                "tier": 3,
+                "categories": [],
+                "use": "practice",
+                "organization": null,
+                "generation": 0,
+                "checked": "edeee0f74bb355c6",
+                "premise": null,
+                "rejected": null
+              },
+              "fresh": true
+            },
+            {
+              "item": {
+                "id": "a3",
+                "templateId": "t-a3",
+                "channel": "email",
+                "answer": "legitimate",
+                "tier": 1,
+                "categories": [],
+                "use": "practice",
+                "organization": null,
+                "generation": 0,
+                "checked": "edeee0f74bb355c6",
+                "premise": null,
+                "rejected": null
+              },
+              "fresh": true
+            },
+            {
+              "item": {
+                "id": "a4",
+                "templateId": "t-a4",
+                "channel": "voice",
+                "answer": "phishing",
+                "tier": 2,
+                "categories": [
+                  "lookalike_domain"
+                ],
+                "use": "practice",
+                "organization": null,
+                "generation": 0,
+                "checked": "edeee0f74bb355c6",
+                "premise": null,
+                "rejected": null
+              },
+              "fresh": true
+            },
+            {
+              "item": {
+                "id": "a5",
+                "templateId": "t-a5",
+                "channel": "web",
+                "answer": "phishing",
+                "tier": 3,
+                "categories": [
+                  "lookalike_domain"
+                ],
+                "use": "practice",
+                "organization": null,
+                "generation": 0,
+                "checked": "edeee0f74bb355c6",
+                "premise": null,
+                "rejected": null
+              },
+              "fresh": true
+            },
+            {
+              "item": {
+                "id": "a6",
+                "templateId": "t-a6",
+                "channel": "email",
+                "answer": "phishing",
+                "tier": 1,
+                "categories": [
+                  "lookalike_domain"
+                ],
+                "use": "practice",
+                "organization": null,
+                "generation": 0,
+                "checked": "edeee0f74bb355c6",
+                "premise": null,
+                "rejected": null
+              },
+              "fresh": true
+            },
+            {
+              "item": {
+                "id": "a7",
+                "templateId": "t-a7",
+                "channel": "voice",
+                "answer": "phishing",
+                "tier": 2,
+                "categories": [
+                  "lookalike_domain"
+                ],
+                "use": "practice",
+                "organization": null,
+                "generation": 0,
+                "checked": "edeee0f74bb355c6",
+                "premise": null,
+                "rejected": null
+              },
+              "fresh": true
+            }
+          ],
+          "openedAt": "2026-11-23T12:00:00Z",
+          "expiresAt": "2026-11-23T12:30:00Z"
+        },
+        "answers": {
+          "a0": {
+            "verdict": "legitimate",
+            "secondsTaken": 20.0,
+            "answeredAt": "2026-11-23T12:00:20Z",
+            "xp": 10,
+            "module": {
+              "module": "email",
+              "scoreBefore": null,
+              "scoreAfter": null,
+              "statusBefore": "not_shown",
+              "statusAfter": "not_shown",
+              "counted": true,
+              "fixItOpened": false,
+              "fixItCleared": false
+            }
+          },
+          "a1": {
+            "verdict": "legitimate",
+            "secondsTaken": 20.0,
+            "answeredAt": "2026-11-23T12:00:40Z",
+            "xp": 15,
+            "module": {
+              "module": "voice",
+              "scoreBefore": null,
+              "scoreAfter": null,
+              "statusBefore": "not_shown",
+              "statusAfter": "not_shown",
+              "counted": true,
+              "fixItOpened": false,
+              "fixItCleared": false
+            }
+          },
+          "a2": {
+            "verdict": "legitimate",
+            "secondsTaken": 20.0,
+            "answeredAt": "2026-11-23T12:01:00Z",
+            "xp": 20,
+            "module": {
+              "module": "web",
+              "scoreBefore": null,
+              "scoreAfter": null,
+              "statusBefore": "not_shown",
+              "statusAfter": "not_shown",
+              "counted": true,
+              "fixItOpened": false,
+              "fixItCleared": false
+            }
+          },
+          "a3": {
+            "verdict": "legitimate",
+            "secondsTaken": 20.0,
+            "answeredAt": "2026-11-23T12:01:20Z",
+            "xp": 10,
+            "module": {
+              "module": "email",
+              "scoreBefore": null,
+              "scoreAfter": null,
+              "statusBefore": "not_shown",
+              "statusAfter": "not_shown",
+              "counted": true,
+              "fixItOpened": false,
+              "fixItCleared": false
+            }
+          },
+          "a4": {
+            "verdict": "legitimate",
+            "secondsTaken": 20.0,
+            "answeredAt": "2026-11-23T12:01:40Z",
+            "xp": 0,
+            "module": {
+              "module": "voice",
+              "scoreBefore": null,
+              "scoreAfter": null,
+              "statusBefore": "not_shown",
+              "statusAfter": "not_shown",
+              "counted": true,
+              "fixItOpened": true,
+              "fixItCleared": false
+            }
+          },
+          "a5": {
+            "verdict": "phishing",
+            "secondsTaken": 20.0,
+            "answeredAt": "2026-11-23T12:02:00Z",
+            "xp": 20,
+            "module": {
+              "module": "web",
+              "scoreBefore": null,
+              "scoreAfter": null,
+              "statusBefore": "not_shown",
+              "statusAfter": "not_shown",
+              "counted": true,
+              "fixItOpened": false,
+              "fixItCleared": false
+            }
+          },
+          "a6": {
+            "verdict": "phishing",
+            "secondsTaken": 20.0,
+            "answeredAt": "2026-11-23T12:02:20Z",
+            "xp": 10,
+            "module": {
+              "module": "email",
+              "scoreBefore": null,
+              "scoreAfter": null,
+              "statusBefore": "not_shown",
+              "statusAfter": "not_shown",
+              "counted": true,
+              "fixItOpened": false,
+              "fixItCleared": false
+            }
+          },
+          "a7": {
+            "verdict": "phishing",
+            "secondsTaken": 20.0,
+            "answeredAt": "2026-11-23T12:02:40Z",
+            "xp": 15,
+            "module": {
+              "module": "voice",
+              "scoreBefore": null,
+              "scoreAfter": null,
+              "statusBefore": "not_shown",
+              "statusAfter": "not_shown",
+              "counted": true,
+              "fixItOpened": false,
+              "fixItCleared": false
+            }
+          }
+        },
+        "summary": {
+          "roundId": "round-1",
+          "status": "counts",
+          "closedAt": "2026-11-23T12:02:50Z",
+          "xp": {
+            "answers": 100,
+            "completionBonus": 10,
+            "firstRoundBonus": 10,
+            "total": 120
+          },
+          "totalXp": 120,
+          "level": {
+            "level": 2,
+            "title": "Trainee",
+            "totalXp": 120,
+            "xpIntoLevel": 40,
+            "xpForNextLevel": 100,
+            "xpToNextLevel": 60,
+            "fraction": 0.4
+          },
+          "levelsGained": [
+            2
+          ],
+          "calibration": {
+            "hits": 3,
+            "misses": 1,
+            "falseAlarms": 0,
+            "correctRejections": 4,
+            "hitRate": 0.75,
+            "falseAlarmRate": 0.0,
+            "bias": "balanced"
+          },
+          "streak": {
+            "change": "extended",
+            "days": 1,
+            "longest": 1,
+            "frozenDay": null,
+            "milestone": null
+          },
+          "achievementsEarned": [
+            {
+              "id": "first_catch",
+              "name": "First catch",
+              "criterion": "Identify a phishing message correctly.",
+              "earned": true
+            },
+            {
+              "id": "no_overreach",
+              "name": "No overreach",
+              "criterion": "Finish a round with at least 3 legitimate messages and no false alarms, catching most of the phishing.",
+              "earned": true
+            }
+          ]
+        },
+        "corrections": {
+          "a4": {
+            "attempts": 2,
+            "correctedAt": "2026-11-23T12:02:50Z"
+          }
+        },
+        "check": null
+      }
+    },
+    {
+      "model": "phishai.domain.progression.learner:ClosedRecord",
+      "what": "a closed fix-it check",
+      "stored": {
+        "round": {
+          "id": "round-2",
+          "items": [
+            {
+              "item": {
+                "id": "c-con",
+                "templateId": "t-c-con",
+                "channel": "voice",
+                "answer": "legitimate",
+                "tier": 1,
+                "categories": [],
+                "use": "practice",
+                "organization": null,
+                "generation": 0,
+                "checked": "edeee0f74bb355c6",
+                "premise": null,
+                "rejected": null
+              },
+              "fresh": true
+            },
+            {
+              "item": {
+                "id": "c-sim",
+                "templateId": "t-c-sim",
+                "channel": "voice",
+                "answer": "phishing",
+                "tier": 1,
+                "categories": [],
+                "use": "practice",
+                "organization": null,
+                "generation": 0,
+                "checked": "edeee0f74bb355c6",
+                "premise": null,
+                "rejected": null
+              },
+              "fresh": true
+            }
+          ],
+          "openedAt": "2026-11-24T14:00:00Z",
+          "expiresAt": "2026-11-24T14:30:00Z"
+        },
+        "answers": {
+          "c-con": {
+            "verdict": "legitimate",
+            "secondsTaken": 20.0,
+            "answeredAt": "2026-11-24T14:00:20Z",
+            "xp": 0,
+            "module": {
+              "module": "voice",
+              "scoreBefore": null,
+              "scoreAfter": null,
+              "statusBefore": "not_shown",
+              "statusAfter": "not_shown",
+              "counted": false,
+              "fixItOpened": false,
+              "fixItCleared": false
+            }
+          },
+          "c-sim": {
+            "verdict": "phishing",
+            "secondsTaken": 20.0,
+            "answeredAt": "2026-11-24T14:00:40Z",
+            "xp": 0,
+            "module": {
+              "module": "voice",
+              "scoreBefore": null,
+              "scoreAfter": null,
+              "statusBefore": "not_shown",
+              "statusAfter": "not_shown",
+              "counted": false,
+              "fixItOpened": false,
+              "fixItCleared": true
+            }
+          }
+        },
+        "summary": {
+          "roundId": "round-2",
+          "status": "too_small",
+          "closedAt": "2026-11-24T14:00:40Z",
+          "xp": {
+            "answers": 0,
+            "completionBonus": 0,
+            "firstRoundBonus": 0,
+            "total": 0
+          },
+          "totalXp": 120,
+          "level": {
+            "level": 2,
+            "title": "Trainee",
+            "totalXp": 120,
+            "xpIntoLevel": 40,
+            "xpForNextLevel": 100,
+            "xpToNextLevel": 60,
+            "fraction": 0.4
+          },
+          "levelsGained": [],
+          "calibration": {
+            "hits": 1,
+            "misses": 0,
+            "falseAlarms": 0,
+            "correctRejections": 1,
+            "hitRate": 1.0,
+            "falseAlarmRate": 0.0,
+            "bias": "balanced"
+          },
+          "streak": {
+            "change": "not_counted",
+            "days": 1,
+            "longest": 1,
+            "frozenDay": null,
+            "milestone": null
+          },
+          "achievementsEarned": []
+        },
+        "corrections": null,
+        "check": {
+          "fixItId": "a4",
+          "similarId": "c-sim",
+          "contrastId": "c-con"
+        }
+      }
+    }
+  ]
+}

@@ -31,19 +31,21 @@ from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.pool import (
     TIERS,
     FillTarget,
-    ItemState,
     cell_templates,
-    current_premise,
-    item_state,
     plan_fill,
     pool_item,
-    premise_changed,
     template_catalog,
+)
+from phishai.domain.progression.seeded import SEEDED_PREMISES
+from phishai.domain.progression.standing import (
+    ItemState,
+    current_premise,
+    item_state,
+    premise_changed,
     template_companies,
     template_id,
     withdrawn,
 )
-from phishai.domain.progression.seeded import SEEDED_PREMISES
 from phishai.progression_service import ProgressionService
 from tests.unit.progression.test_seeded import CHANGED_SINCE_SEED
 from tests.unit.progression_fakes import FakeAudio, FakeProgressionStore

@@ -33,7 +33,10 @@ function openEnum(type: ts.TypeNode, options: { schema?: unknown }): ts.TypeNode
 }
 
 export async function renderApiTypes(): Promise<string> {
-  const ast = await openapiTS(CONTRACT_URL, { silent: true, postTransform: openEnum })
+  // A property with a `default` stays optional: the contract's defaults are request fields
+  // the server fills when absent (startRound's `corrections`, `fixItCheck`), so a client
+  // that never sends them, as a site before 1.7.0 never did, type checks as it runs.
+  const ast = await openapiTS(CONTRACT_URL, { silent: true, postTransform: openEnum, defaultNonNullable: false })
   return HEADER + astToString(ast)
 }
 

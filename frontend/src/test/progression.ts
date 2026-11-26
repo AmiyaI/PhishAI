@@ -239,6 +239,32 @@ export function achievement(id: AchievementId): Achievement {
   return { ...entry, earned: true }
 }
 
+const MODULE_NAMES = { email: 'Email', voice: 'Phone calls', web: 'Sign-in pages' } as const
+
+/**
+ * The three module scores (contract 1.7.0) of a learner with no answer counted in a module
+ * yet, as getProgression sends them. The site does not show modules yet, so the learners
+ * below carry these whatever they have played.
+ */
+export const untestedModules: Progression['modules'] = (['email', 'voice', 'web'] as const).map((module) => ({
+  module,
+  name: MODULE_NAMES[module],
+  status: 'not_shown',
+  passMark: 80,
+  answersToShow: 8,
+  record: { phishing: [], genuine: [] },
+  history: { phishingAnswered: 0, phishingCaught: 0, genuineAnswered: 0, genuineFlagged: 0 },
+  historyBarMet: false,
+  capped: false,
+  capReasons: ['record_not_full', 'harder_items_needed', 'history_below_bar'],
+  missing: { phishingAnswers: 8, genuineAnswers: 8, phishingMistakes: 0, genuineMistakes: 0, harderPhishing: 2, harderGenuine: 2 },
+  openFixIts: 0,
+  rulesVersion: 1,
+}))
+
+/** No open fix-it. */
+export const noFixIts: Progression['fixIts'] = { open: 0, seeWhy: 0, ready: 0 }
+
 /** A learner who has never played: level 1, no streak, nothing earned. */
 export const newLearner: Progression = {
   totalXp: 0,
@@ -251,6 +277,8 @@ export const newLearner: Progression = {
   calibration: { hits: 0, misses: 0, falseAlarms: 0, correctRejections: 0 },
   today: { reviewXpLeft: 3, analysisXpLeft: 2 },
   timeZone: TIME_ZONE,
+  modules: untestedModules,
+  fixIts: noFixIts,
 }
 
 /** A learner a few days in: level 3, a 4 day streak due today, a few achievements, a cautious lean. */
@@ -270,6 +298,8 @@ export const regularLearner: Progression = {
   calibration: { hits: 15, misses: 2, falseAlarms: 4, correctRejections: 11, hitRate: 15 / 17, falseAlarmRate: 4 / 15, bias: 'cautious' },
   today: { reviewXpLeft: 3, analysisXpLeft: 2 },
   timeZone: TIME_ZONE,
+  modules: untestedModules,
+  fixIts: noFixIts,
 }
 
 /** The summary of the test round answered all right, as the learner's first round of the day. */
