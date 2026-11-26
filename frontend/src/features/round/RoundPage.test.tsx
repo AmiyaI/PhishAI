@@ -15,7 +15,7 @@ import { answersXp } from './roundState.ts'
 import { soundKeys } from '../../reward/sound/soundStore.ts'
 import { gatewayError, problem, quotaExceeded, server } from '../../test/server.ts'
 
-/** The synthesiser, as the round plays it: which step, how far up (sound/engine.ts). */
+/** The sound engine, as the round plays it: which step, how far up (sound/engine.ts). */
 const soundEngine = vi.hoisted(() => ({ play: vi.fn(), stop: vi.fn() }))
 vi.mock('../../reward/sound/engine.ts', async (original) => ({ ...(await original<typeof import('../../reward/sound/engine.ts')>()), createEngine: () => soundEngine }))
 
@@ -1899,7 +1899,8 @@ describe('sound in a round', () => {
       })
       await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
     }
-    expect(played()).toEqual(['tick:0', 'tick:1', 'glint:0'])
+    // The third answer's glint lands on the run's third note (sound/cues.ts MARK_LIFT): lifted as far as the run's tick would be.
+    expect(played()).toEqual(['tick:0', 'tick:1', 'glint:2'])
   })
 
   it('plays the summary’s one step once; drawn again after a reload, it is silent', async () => {

@@ -387,19 +387,32 @@ e2e/            Playwright specs and API mocks
   group in the footer of the signed in pages (with the motion pause, and
   vibration only on a device that can: Chromium browsers on Android), and one
   offer, after the learner's first right answer, above Next, counted as made
-  once it was presented (answered, focused, or in view for a moment). Every step's sound is synthesised in the page
-  with the Web Audio API (`synth.ts`: struck glass, built from the modes of a
-  glass with a short strike, a synthesised room and a balanced stereo width,
-  on one E major pentatonic scale; no audio files and no change to the
-  Content-Security-Policy); no AudioContext exists before a press, each moment
-  sounds once as it starts, by its playback, a skip stops it, and every output
-  reads the learner's stored setting as it plays (never a copy another tab's
-  change may not have reached yet; with storage unreadable, only a setting this
-  page turned on itself counts). `e2e/reward-sound.spec.ts` renders
-  every step offline and fails on a sound that clips, outlasts its step, breaks
-  the loudness ladder, turns harsh or leans to one side; with
-  `REWARD_SOUND_OUT=<folder>` it also writes the WAV files and their
-  measurements. The round page speaks through one polite
+  once it was presented (answered, focused, or in view for a moment). Every step's sound is played
+  from recordings of real instruments: CC0 one-shots from Kenney's Interface
+  Sounds (a glass tap, a soft felt thump) and VS Chamber Orchestra 2 Community
+  Edition (marimba, glockenspiel, tubular bell, wind chimes), listed with their
+  sources in `src/reward/sound/samples/README.md`. `sampler.ts` sequences and
+  retunes them on the Web Audio API (a run climbs the C major scale, one degree
+  per right answer), shapes each instrument's tone, adds a small balanced room,
+  and limits the output with a soft ceiling. The recordings are 13 MP3 files,
+  about 120 KB in all (`scripts/reward-sounds.test.ts` holds them to 150 KB),
+  rebuilt from the originals by `scripts/reward-sounds.sh` (ffmpeg and LAME;
+  the WAV masters stay outside the repository). They ship inside one lazy
+  script chunk (`sampleData.ts`, base64), so `script-src 'self'` admits them
+  and the Content-Security-Policy needs nothing new (`connect-src` lists only
+  the API and Cognito, so they are not fetched with `fetch()`); that chunk is
+  fetched, and decoded once, only when the engine is made: after the learner
+  turned sound on and pressed. A sound asked for while they decode plays when
+  they arrive within 150 ms, or not at all, never late; one that cannot load is
+  silent and is tried again later. No AudioContext exists before a press, each
+  moment sounds once as it starts, by its playback, a skip stops it, and every
+  output reads the learner's stored setting as it plays (never a copy another
+  tab's change may not have reached yet; with storage unreadable, only a
+  setting this page turned on itself counts). `e2e/reward-sound.spec.ts`
+  renders every step offline from the same code and files and fails on a sound
+  that clips, outlasts its step, breaks the loudness ladder, turns harsh, leans
+  to one side or climbs out of tune; with `REWARD_SOUND_OUT=<folder>` it also
+  writes the WAV files and their measurements. The round page speaks through one polite
   live region (`components/Announcer.tsx`), which every screen and moment on it
   uses with the focus handoff: a heading that took focus is read out itself and
   the region says only the rest, once per moment. Review

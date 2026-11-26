@@ -1,8 +1,10 @@
-// The reward sounds rendered offline, in a real browser, from the code the site plays
-// (src/reward/sound/synth.ts and the ladder's sound table), and measured: every step's peak and
-// RMS level, how long it sounds, its brightness (spectral centroid) and its share of high
-// energy, so a sound that clips, outlasts its step, or turns harsh fails here, without anyone
-// having to listen. One look is enough: sound does not depend on the theme or the width.
+// The reward sounds rendered offline, in a real browser, from the code and the recordings the
+// site plays (src/reward/sound/sampler.ts, the MP3 files in src/reward/sound/samples/ and the
+// ladder's sound table), and measured: every step's peak and loudness, how long it sounds, its
+// brightness (spectral centroid), its share of high energy and the pitch of a run's ticks, so a
+// sound that clips, outlasts its step, breaks the loudness ladder, turns harsh or climbs out of
+// tune fails here, without anyone having to listen. One look is enough: sound does not depend
+// on the theme or the width.
 //
 // With REWARD_SOUND_OUT=<folder>, it also writes each step as a WAV file, a round's sequence
 // (ticks climbing, the three run glints, then the summary), and a short report, for a person to
@@ -13,12 +15,15 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { LADDER, STEPS, type Step } from '../src/reward/ladder.ts'
 import { answerHarmony, answerLift } from '../src/reward/sound/cues.ts'
+import { liftSemitones, topLine } from '../src/reward/sound/sampler.ts'
 
 /** A made up origin the page loads the sound modules from, as plain JavaScript stripped of their types. */
 const ORIGIN = 'http://sound.test'
 const SRC = new URL('../src/', import.meta.url).pathname
 /** The modules the offline render needs; each imports only types from the others, or one of these. */
-const MODULES = new Set(['reward/ladder.ts', 'reward/sound/synth.ts', 'reward/sound/cues.ts'])
+const MODULES = new Set(['reward/ladder.ts', 'reward/sound/sampler.ts', 'reward/sound/bank.ts', 'reward/sound/cues.ts'])
+/** The recordings, served as the site's files are: the encoded bytes, decoded in the page. */
+const RECORDINGS = /^reward\/sound\/samples\/[a-z0-9-]+\.mp3$/
 const RATE = 48_000
 
 type Measure = {
@@ -47,12 +52,16 @@ type Measure = {
   dc: number
   balance: number
 }
-type Rendered = { measure: Measure; left: number[]; right: number[] }
+/** The first 250 ms's spectrum on a log frequency grid (PITCH_GRID), for comparing pitches. */
+type Rendered = { measure: Measure; left: number[]; right: number[]; spectrum: number[] }
+/** The grid a sound's pitch is compared on: from 250 Hz, in 5 cent steps, over five octaves. */
+const PITCH_GRID = { from: 250, cents: 5, bins: 1200 } as const
 
 async function openHarness(page: Page) {
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname.slice(1)
     if (path === '') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>sound</title>' })
+    if (RECORDINGS.test(path)) return route.fulfill({ contentType: 'audio/mpeg', body: readFileSync(join(SRC, path)) })
     if (!MODULES.has(path)) return route.fulfill({ status: 404, body: '' })
     const code = stripTypeScriptTypes(readFileSync(join(SRC, path), 'utf8'))
     return route.fulfill({ contentType: 'text/javascript', body: code })
@@ -68,17 +77,31 @@ type Part = { step: Step; lift: number; at: number; harmony?: readonly number[] 
 
 function render(page: Page, name: string, parts: Part[], length: number, keep: boolean): Promise<Rendered> {
   return page.evaluate(
-    async ({ origin, name, parts, length, rate, keep }) => {
-      const synth = (await import(`${origin}/reward/sound/synth.ts`)) as typeof import('../src/reward/sound/synth.ts')
+    async ({ origin, name, parts, length, rate, keep, grid }) => {
+      const sampler = (await import(`${origin}/reward/sound/sampler.ts`)) as typeof import('../src/reward/sound/sampler.ts')
+      const { SAMPLES } = (await import(`${origin}/reward/sound/bank.ts`)) as typeof import('../src/reward/sound/bank.ts')
       const { LADDER } = (await import(`${origin}/reward/ladder.ts`)) as typeof import('../src/reward/ladder.ts')
+      // Every recording, fetched and decoded once for the page, as the site's engine does.
+      const scope = globalThis as { recordings?: Promise<Map<string, import('../src/reward/sound/sampler.ts').Recording>> }
+      scope.recordings ??= (async () => {
+        const decoder = new OfflineAudioContext({ numberOfChannels: 1, length: 1, sampleRate: rate })
+        const entries = await Promise.all(
+          [...new Set(SAMPLES.map((sample) => sample.id))].map(async (id) => {
+            const bytes = await (await fetch(`${origin}/reward/sound/samples/${id}.mp3`)).arrayBuffer()
+            return [id, sampler.recording(await decoder.decodeAudioData(bytes))] as const
+          }),
+        )
+        return new Map(entries)
+      })()
+      const recordings = await scope.recordings
       // A short lead-in, cut off before anything is measured, so the first strike is never at frame 0.
       const lead = 0.05
       const leadFrames = Math.round(lead * rate)
       // At least 400 ms, one loudness block, however short the sound.
       const frames = Math.max(Math.ceil((rate * length) / 1000), Math.ceil(rate * 0.4))
       const context = new OfflineAudioContext({ numberOfChannels: 2, length: leadFrames + frames, sampleRate: rate })
-      const chain = synth.createChain(context)
-      for (const part of parts) synth.playCue(context, chain, LADDER[part.step].sound, { when: lead + part.at / 1000, lift: part.lift, harmony: part.harmony ?? [] })
+      const chain = sampler.createChain(context)
+      for (const part of parts) sampler.playCue(context, chain, recordings, LADDER[part.step].sound, { when: lead + part.at / 1000, lift: part.lift, harmony: part.harmony ?? [] })
       const buffer = await context.startRendering()
       const left = buffer.getChannelData(0).slice(leadFrames)
       const right = buffer.getChannelData(1).slice(leadFrames)
@@ -261,6 +284,20 @@ function render(page: Page, name: string, parts: Part[], length: number, keep: b
         for (let bin = 1; bin < size / 2; bin++) sustainedEnergy += (re[bin] ?? 0) ** 2 + (im[bin] ?? 0) ** 2
       }
       const ratio = (a: number, b: number) => (b > 0 ? a / b : 0)
+      // The first 250 ms's power spectrum (Hann window, zero padded to 16384 points), on a log
+      // frequency grid, so two sounds' pitches compare by how far one's spectrum is shifted.
+      const span = Math.min(count - onset, Math.round(rate * 0.25))
+      const padded = 16384
+      const re = new Float64Array(padded)
+      const im = new Float64Array(padded)
+      for (let index = 0; index < span; index++) re[index] = (mono[onset + index] ?? 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * index) / (span - 1)))
+      fft(re, im)
+      const spectrum = Array.from({ length: grid.bins }, (_, bin) => {
+        const position = ((grid.from * 2 ** ((bin * grid.cents) / 1200)) * padded) / rate
+        const low = Math.floor(position)
+        const power = (k: number) => (re[k] ?? 0) ** 2 + (im[k] ?? 0) ** 2
+        return Math.log10(1e-12 + power(low) + (position - low) * (power(low + 1) - power(low)))
+      })
       return {
         measure: {
           step: name,
@@ -284,9 +321,10 @@ function render(page: Page, name: string, parts: Part[], length: number, keep: b
         },
         left: keep ? Array.from(left) : [],
         right: keep ? Array.from(right) : [],
+        spectrum,
       }
     },
-    { origin: ORIGIN, name, parts, length, rate: RATE, keep },
+    { origin: ORIGIN, name, parts, length, rate: RATE, keep, grid: PITCH_GRID },
   )
 }
 
@@ -406,7 +444,7 @@ test.describe('the reward sounds', () => {
       expect(Math.abs(measure.balance), `${name} balance`).toBeLessThan(0.5)
       // Crisp but never harsh (each number is explained in docs/design-rules.md, B7):
       // - the strike is defined: a phrase that opens with a struck note reaches its first peak within 6 ms (one that opens bowed, swelling in, is soft by design);
-      if ((sound.notes[0]?.swell ?? sound.swell) === 0) expect(measure.attack, `${name} attack`).toBeLessThanOrEqual(6)
+      if ((sound.notes[0]?.swell ?? 0) === 0) expect(measure.attack, `${name} attack`).toBeLessThanOrEqual(6)
       // - its brightness is only the strike's: after the first 30 ms, under 4% of the energy is above 4 kHz;
       expect(measure.highSustained, `${name} share above 4 kHz after the strike`).toBeLessThan(0.04)
       // - and in all, under 12% above 4 kHz and under 1% above 8 kHz (no hiss or sizzle);
@@ -451,18 +489,42 @@ test.describe('the reward sounds', () => {
     expect(round.measure.truePeak, 'round true peak').toBeLessThan(-1)
   })
 
-  test('an in-a-row step climbs the scale, and the round never plays one sound three times in a row', async ({ page }) => {
+  test('a run climbs the notes of C major, its marks land on the run, and round complete starts where it ends', async ({ page }) => {
     await openHarness(page)
-    const pitches = await page.evaluate(async (origin) => {
-      const synth = (await import(`${origin}/reward/sound/synth.ts`)) as typeof import('../src/reward/sound/synth.ts')
-      const cues = (await import(`${origin}/reward/sound/cues.ts`)) as typeof import('../src/reward/sound/cues.ts')
-      const { LADDER } = (await import(`${origin}/reward/ladder.ts`)) as typeof import('../src/reward/ladder.ts')
-      // The note a glint lands on: its loudest (the run's note; the light above it is quieter).
-      const landing = LADDER.glint.sound.notes.reduce((loudest, note) => (note.level > loudest.level ? note : loudest))
-      const top = (lift: number) => synth.frequencyOf(landing.degree + lift)
-      return [3, 5, 8].map((mark) => top(cues.answerLift({ step: 'glint', run: mark, mark })))
-    }, ORIGIN)
-    // B4, E5, B5: each mark lands on the run's own note (sound/cues.ts).
-    expect(pitches.map((hz) => Math.round(hz))).toEqual([494, 659, 988])
+    // The ticks of a run, as heard: each one's spectrum (its magnitude on a log frequency grid)
+    // slid against the first's until the two line up best, so the measured step is how far the
+    // whole sound moved, all its partials together, not one partial that a filter favours.
+    const magnitudes: number[][] = []
+    for (const lift of [0, 1, 2, 3, 4, 5, 6, 7]) magnitudes.push((await render(page, 'tick', [{ step: 'tick', lift, at: 0 }], LADDER.tick.sound.duration, false)).spectrum.map((power) => Math.sqrt(10 ** power)))
+    const shift = (base: number[], other: number[]) => {
+      let best = { lag: 0, score: -Infinity }
+      // Up to two octaves up: the score is the normalised correlation over the overlap.
+      for (let lag = -40; lag <= (2 * 1200) / PITCH_GRID.cents; lag++) {
+        let sum = 0
+        let a2 = 0
+        let b2 = 0
+        for (let bin = Math.max(0, -lag); bin < base.length && bin + lag < other.length; bin++) {
+          const a = base[bin] ?? 0
+          const b = other[bin + lag] ?? 0
+          sum += a * b
+          a2 += a * a
+          b2 += b * b
+        }
+        const score = a2 > 0 && b2 > 0 ? sum / Math.sqrt(a2 * b2) : -Infinity
+        if (score > best.score) best = { lag, score }
+      }
+      return best.lag * PITCH_GRID.cents
+    }
+    const cents = magnitudes.map((spectrum) => shift(magnitudes[0] ?? [], spectrum))
+    // Each tick a degree of the scale (a whole tone or, from E to F and B to C, a semitone) above the one before, to within 15 cents.
+    for (const [lift, measured] of cents.entries()) expect(Math.abs(measured - liftSemitones(lift) * 100), `tick ${String(lift)} up: ${String(measured)} cents`).toBeLessThanOrEqual(15)
+    // The marks land on the run's own notes, and round complete starts at (or above) where a full run ends.
+    const glint = LADDER.glint.sound.notes.at(-1)?.pitch ?? 0
+    const tick = LADDER.tick.sound.notes[0]?.pitch ?? 0
+    const landings = [3, 5, 8].map((mark) => glint + liftSemitones(answerLift({ step: 'glint', run: mark, mark })))
+    expect(landings).toEqual([3, 5, 8].map((run) => tick + liftSemitones(answerLift({ step: 'tick', run, mark: null }))))
+    // Where it starts: the highest note of its first strike (sampler.ts `topLine`; the marimba under it doubles it an octave down).
+    const opening = topLine(LADDER.glow.sound)[0] ?? 0
+    expect(opening).toBeGreaterThanOrEqual(Math.max(...landings, tick + liftSemitones(answerLift({ step: 'tick', run: 99, mark: null }))))
   })
 })

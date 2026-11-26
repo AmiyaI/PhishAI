@@ -172,7 +172,8 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
         return false
       }
       if (!resumed || !loaded) return false
-      engine.current ??= loaded.createEngine(audio)
+      // A sound held while the recordings decode asks for consent again as it plays.
+      engine.current ??= loaded.createEngine(audio, { allowed: () => consented('sound') })
       return audio.state === 'running'
     })
   }, [load, consented])

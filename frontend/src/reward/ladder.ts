@@ -15,12 +15,14 @@
  * (Refraction's total; the proposal said 700 ms). The step's own movement stays the proposal's.
  *
  * Each step also has its one sound and its one vibration, here and nowhere else: a short phrase
- * of glass notes on one pentatonic scale, synthesised in the page (reward/sound/synth.ts, no
- * audio files), and a pattern for navigator.vibrate. Both are off until the learner turns them
- * on (reward/sound/), and each is silent by its step's sound length (ladder.test.ts and the
- * offline render in e2e/reward-sound.spec.ts hold them to it).
+ * played on recordings of real instruments (CC0 one-shots: a glass tap, marimba, glockenspiel,
+ * tubular bell and wind chimes, reward/sound/bank.ts, sequenced and retuned in the page by
+ * reward/sound/sampler.ts), and a pattern for navigator.vibrate. Both are off until the learner
+ * turns them on (reward/sound/), and each is silent by its step's sound length (ladder.test.ts and
+ * the offline render in e2e/reward-sound.spec.ts hold them to it).
  */
 import type { CSSProperties } from 'react'
+import type { Instrument } from './sound/bank.ts'
 
 export const STEPS = ['steady', 'tick', 'glint', 'glow', 'refraction', 'spectrum'] as const
 export type Step = (typeof STEPS)[number]
@@ -38,48 +40,43 @@ export type StepMotion = {
 }
 
 /**
- * One note of a step's sound. Pitch is a degree of the app's one scale (E major pentatonic,
- * E F♯ G♯ B C♯; degree 0 is E4, 330 Hz, five degrees to the octave: synth.ts `frequencyOf`),
- * so every step sounds in the same key and an in-a-row step can climb it.
+ * One note of a step's sound: an instrument at a pitch. Pitches are sounding MIDI semitones (60
+ * is C4, 72 C5, 84 C6, 96 C7), all in C major; the player retunes the instrument's nearest
+ * recording to it (sound/sampler.ts), and a lifted phrase (a run climbing) moves up the C major
+ * scale a degree per step.
  */
 export type SoundNote = {
-  readonly degree: number
-  /** When it is struck, in ms from the start of the sound. */
+  readonly instrument: Instrument
+  /** Sounding pitch, MIDI semitones (unpitched chimes: 0, as recorded). */
+  readonly pitch: number
+  /** When it starts, in ms from the start of the sound. */
   readonly at: number
-  /** How long it rings, in ms, to about 30 dB down (the step's gate fades the rest). */
-  readonly ring: number
-  /** Its level against the sound's other notes, 0 to 1. */
+  /** Its level, in dB against the phrase (0 at most). */
   readonly level: number
-  /** ms it takes to swell in, bowed rather than struck; the cue's `swell` when absent. */
+  /** How long it sounds, in ms, its fade included: silent by `at + length`. */
+  readonly length: number
+  /** The fade that ends it, in ms (a smooth raised cosine, so no tail stops dead). */
+  readonly fade: number
+  /** ms it takes to swell in, instead of the recording's own strike; 0 or absent strikes it. */
   readonly swell?: number
-  /** Semitones above its degree, for a note outside the scale (a chord of the rare steps: the fourth's A, the seventh's D♯); 0 when absent. */
-  readonly semitones?: number
+  /** Stays where it is when the phrase is lifted (a shimmer above, not part of the melody). */
+  readonly fixed?: boolean
 }
 
-/** A step's sound: a short phrase of struck glass notes, silent by `duration`. */
+/** A step's sound: a short phrase of recorded notes, silent by `duration`. */
 export type SoundCue = {
-  /** In the order they are struck. The phrase's top line never falls: each strike's highest note is at or above the one before. */
+  /** In the order they start. The phrase's top line never falls: each strike's highest note (sound/sampler.ts `topLine`) at or above the one before. */
   readonly notes: readonly SoundNote[]
-  /** Everything, ring and room included, has faded to silence by then (ms): the step's sound length, never longer than the step's motion. */
+  /** Everything has faded to silence by then (ms): the step's sound length, never longer than the step's motion. */
   readonly duration: number
-  /** The phrase's level, 0 to 1, before the app's master level: each step about 2.5 dB louder, as heard, than the one below (measured in e2e/reward-sound.spec.ts). */
+  /** The phrase's level, in dB before the app's master level: each step clearly louder, as heard, than the one below (measured in e2e/reward-sound.spec.ts). */
   readonly gain: number
-  /** `glass`: a struck glass note, a crisp strike that settles into a clear ring. `round`: a soft, low, rounded note (a miss, never a buzzer). */
-  readonly timbre: 'glass' | 'round'
-  /** ms the notes take to swell in (a chord that blooms); 0 strikes them. */
-  readonly swell: number
-  /** A shimmer of quiet high glass above the phrase, from this many ms, or null. */
-  readonly shimmerAt: number | null
-  /** The room around the notes: the length of its tail, in ms. */
+  /** dB added per step the sound is lifted (a run climbing): a run builds as well as rises. */
+  readonly climb: number
+  /** The room around the notes: the length of its tail, in ms (cut at `duration` regardless). */
   readonly room: number
   /** The room's share of the sound, 0 to 1: more space for the rarer steps. */
   readonly space: number
-  /** A quiet glass an octave above every note, at this level against it (0 for none): the glint's light. */
-  readonly octave: number
-  /** How hard the mallet strikes, 0 to 1: the frequent Tick is struck softly, so it never tires the ear. */
-  readonly bite: number
-  /** dB added per degree the sound is lifted (a run climbing): a run builds as well as rises. */
-  readonly climb: number
 }
 /** A vibration pattern for navigator.vibrate (on, off, on... in ms), or null for none. */
 export type HapticPattern = readonly number[]
@@ -115,22 +112,18 @@ export const LADDER: Readonly<Record<Step, StepValues>> = freeze({
     name: 'Steady',
     usedFor: 'A wrong answer: no light, the warning signs marked in the message',
     motion: { duration: 200, stagger: 0, countUp: 0, total: 200 },
-    // Two light taps on frosted glass that fall a step (E4, C♯4): unmistakably the same glass as a success, touched lightly and falling, soft and kind, never a buzzer.
+    // A frosted glass knock that falls a third (G4, E4) over a soft low felt thump (G3, Kenney's bong): kind, never a buzzer. A third miss in a row goes a degree lower, never higher (sound/cues.ts).
     sound: {
       notes: [
-        { degree: 0, at: 0, ring: 190, level: 1 },
-        { degree: -1, at: 62, ring: 138, level: 0.8 },
+        { instrument: 'felt', pitch: 55, at: 0, level: -6, length: 190, fade: 100 },
+        { instrument: 'frost', pitch: 67, at: 0, level: 0, length: 180, fade: 110 },
+        { instrument: 'frost', pitch: 64, at: 60, level: -3, length: 140, fade: 100 },
       ],
       duration: 200,
-      gain: 0.2,
-      timbre: 'round',
-      swell: 0,
-      shimmerAt: null,
-      room: 170,
-      space: 0.15,
-      octave: 0,
-      bite: 0.6,
+      gain: -13.8,
       climb: 0,
+      room: 180,
+      space: 0.2,
     },
     haptic: null,
   },
@@ -139,21 +132,16 @@ export const LADDER: Readonly<Record<Step, StepValues>> = freeze({
     name: 'Tick',
     usedFor: 'A right answer: the tick, the XP rising into the counter, its segment of the round bar lit',
     motion: { duration: 180, stagger: 0, countUp: 300, total: 480 },
-    // One struck glass note (F♯4), clear and warm, in the same airy space as every step; it climbs the scale one note per answer in a row, a little louder each step (sound/cues.ts).
+    // One glass tap (D5), short and warm; a run climbs the notes of C major one degree per right answer in a row, a full octave to D6 at eight, a little louder each step (sound/cues.ts).
     sound: {
       notes: [
-        { degree: 1, at: 0, ring: 300, level: 1 },
+        { instrument: 'glass', pitch: 74, at: 0, level: 0, length: 330, fade: 210 },
       ],
       duration: 360,
-      gain: 0.255,
-      timbre: 'glass',
-      swell: 0,
-      shimmerAt: null,
-      room: 330,
-      space: 0.15,
-      octave: 0,
-      bite: 0.45,
-      climb: 0.5,
+      gain: -12.2,
+      climb: 0.25,
+      room: 340,
+      space: 0.14,
     },
     haptic: [10],
   },
@@ -162,22 +150,19 @@ export const LADDER: Readonly<Record<Step, StepValues>> = freeze({
     name: 'Glint',
     usedFor: 'A hard one caught; 3, 5 and 8 right in a row: one thin light sweeps once',
     motion: { duration: 300, stagger: 0, countUp: 300, total: 600 },
-    // Two notes, the second higher: the run's note (B4), and the light catching it an octave up (B5); the run marks step up and grow richer: 3 lands on B4, 5 on E5 with a fourth under it, 8 on B5 over an E major triad.
+    // Two notes a fourth apart, the second higher (A4, D5): a soft marimba grace note, and on the beat the right answer's own glass tap on the marimba's second note, lit an octave up by a quiet glockenspiel. A run mark lands on the run's note: 3 in a row on F5, 5 on A5, 8 on D6 over a G major chord.
     sound: {
       notes: [
-        { degree: 3, at: 0, ring: 480, level: 1 },
-        { degree: 8, at: 72, ring: 440, level: 0.45 },
+        { instrument: 'marimba', pitch: 69, at: 0, level: -12, length: 560, fade: 380 },
+        { instrument: 'glass', pitch: 74, at: 45, level: 0, length: 330, fade: 210 },
+        { instrument: 'glock', pitch: 86, at: 48, level: -16, length: 552, fade: 380 },
+        { instrument: 'marimba', pitch: 74, at: 52, level: -5, length: 548, fade: 380 },
       ],
       duration: 600,
-      gain: 0.28,
-      timbre: 'glass',
-      swell: 0,
-      shimmerAt: null,
-      room: 520,
-      space: 0.27,
-      octave: 0,
-      bite: 0.8,
-      climb: 0.4,
+      gain: -10.1,
+      climb: 0.15,
+      room: 540,
+      space: 0.34,
     },
     haptic: [15],
   },
@@ -186,30 +171,25 @@ export const LADDER: Readonly<Record<Step, StepValues>> = freeze({
     name: 'Glow',
     usedFor: 'A round complete; a level reached; an achievement earned: the summary panel lights in reading order',
     motion: { duration: 900, stagger: 70, countUp: 600, total: 1800 },
-    // Round complete resolves the run with a real cadence: a suspended chord topped by B5 (where the longest run ends), its A falling to G♯ as the top rises to E6, the open E major chord ringing out and fading slowly.
+    // Round complete: from where a full run ends, D6 rises to G6 and resolves up onto C, 150 ms apart, the marimba and the glockenspiel in unison so the line is heard where it is (each passing note short so nothing rubs), landing on a C major chord in root position: C6 and C7 on top, E6 and G6 inside, a soft felt C4 and marimba C5 under it, lightly strummed, ringing out to the end.
     sound: {
       notes: [
-        { degree: 0, at: 0, ring: 520, level: 0.38 },
-        { degree: 0, at: 8, ring: 520, level: 0.38, semitones: 5 },
-        { degree: 3, at: 16, ring: 520, level: 0.36 },
-        { degree: 8, at: 24, ring: 560, level: 0.5 },
-        { degree: 0, at: 228, ring: 1420, level: 0.4 },
-        { degree: 2, at: 232, ring: 1400, level: 0.44 },
-        { degree: 5, at: 238, ring: 1400, level: 0.42 },
-        { degree: 7, at: 244, ring: 1390, level: 0.36 },
-        { degree: 8, at: 250, ring: 1380, level: 0.3 },
-        { degree: 10, at: 258, ring: 1420, level: 0.56 },
+        { instrument: 'marimba', pitch: 86, at: 0, level: -2, length: 450, fade: 300 },
+        { instrument: 'glock', pitch: 86, at: 6, level: -7, length: 450, fade: 300 },
+        { instrument: 'marimba', pitch: 91, at: 150, level: -2, length: 400, fade: 280 },
+        { instrument: 'glock', pitch: 91, at: 156, level: -7, length: 400, fade: 280 },
+        { instrument: 'felt', pitch: 60, at: 300, level: -6, length: 500, fade: 350 },
+        { instrument: 'marimba', pitch: 72, at: 302, level: -12, length: 1300, fade: 900 },
+        { instrument: 'marimba', pitch: 84, at: 306, level: -2, length: 1300, fade: 900 },
+        { instrument: 'glock', pitch: 88, at: 314, level: -11, length: 1380, fade: 900 },
+        { instrument: 'glock', pitch: 91, at: 320, level: -11, length: 1370, fade: 900 },
+        { instrument: 'glock', pitch: 96, at: 330, level: 0, length: 1370, fade: 900 },
       ],
       duration: 1700,
-      gain: 0.264,
-      timbre: 'glass',
-      swell: 0,
-      shimmerAt: null,
-      room: 1400,
-      space: 0.34,
-      octave: 0,
-      bite: 1,
+      gain: -8,
       climb: 0,
+      room: 1600,
+      space: 0.44,
     },
     haptic: [15, 40, 15],
   },
@@ -218,30 +198,27 @@ export const LADDER: Readonly<Record<Step, StepValues>> = freeze({
     name: 'Refraction',
     usedFor: 'A new title; a hidden achievement found: the biggest thing forms last and a band of light passes through it',
     motion: { duration: 700, stagger: 70, countUp: 600, total: 2000 },
-    // A new title, IV to I (the amen cadence): an A major chord rings into E major across two octaves, its top E6 ringing, with a shimmer above. A ceremony, not a repeat of round complete.
+    // A new title, a cadence of its own: an F major chord on the marimba (IV) blooms into C major (I), lightly strummed, the glockenspiel lighting it (C6, E6, G6) and rising to C7, then a high E7 that rings, the wind chimes shimmering above.
     sound: {
       notes: [
-        { degree: 0, at: 0, ring: 620, level: 0.4, semitones: 5 },
-        { degree: 4, at: 7, ring: 620, level: 0.38 },
-        { degree: 5, at: 14, ring: 620, level: 0.4 },
-        { degree: 5, at: 21, ring: 600, level: 0.34, semitones: 5 },
-        { degree: 0, at: 190, ring: 1500, level: 0.46 },
-        { degree: 2, at: 196, ring: 1490, level: 0.42 },
-        { degree: 3, at: 202, ring: 1490, level: 0.4 },
-        { degree: 5, at: 208, ring: 1480, level: 0.42 },
-        { degree: 7, at: 214, ring: 1480, level: 0.38 },
-        { degree: 10, at: 222, ring: 1480, level: 0.5 },
+        { instrument: 'marimba', pitch: 77, at: 0, level: -4, length: 600, fade: 400 },
+        { instrument: 'marimba', pitch: 81, at: 10, level: -4, length: 590, fade: 400 },
+        { instrument: 'marimba', pitch: 84, at: 20, level: -3, length: 580, fade: 400 },
+        { instrument: 'marimba', pitch: 72, at: 260, level: -3, length: 1000, fade: 700 },
+        { instrument: 'glock', pitch: 84, at: 266, level: -11, length: 1580, fade: 950 },
+        { instrument: 'marimba', pitch: 76, at: 272, level: -4, length: 990, fade: 700 },
+        { instrument: 'glock', pitch: 88, at: 278, level: -11, length: 1570, fade: 950 },
+        { instrument: 'marimba', pitch: 79, at: 284, level: -4, length: 980, fade: 700 },
+        { instrument: 'glock', pitch: 91, at: 290, level: -10, length: 1560, fade: 950 },
+        { instrument: 'chimes', pitch: 0, at: 320, level: -8, length: 1530, fade: 900, swell: 200, fixed: true },
+        { instrument: 'glock', pitch: 96, at: 410, level: -6, length: 1440, fade: 900 },
+        { instrument: 'glock', pitch: 100, at: 550, level: -7, length: 1300, fade: 900 },
       ],
       duration: 1850,
-      gain: 0.307,
-      timbre: 'glass',
-      swell: 0,
-      shimmerAt: 420,
-      room: 1500,
-      space: 0.38,
-      octave: 0,
-      bite: 0.8,
+      gain: -7.1,
       climb: 0,
+      room: 1700,
+      space: 0.48,
     },
     haptic: [15, 40, 25],
   },
@@ -250,30 +227,24 @@ export const LADDER: Readonly<Record<Step, StepValues>> = freeze({
     name: 'Spectrum',
     usedFor: 'A module mastered; a certificate earned (later releases): the light splits into a full spectrum',
     motion: { duration: 1600, stagger: 70, countUp: 600, total: 2000 },
-    // The rarest: a quick rising sweep onto E major with its seventh and ninth (D♯, F♯), open and luminous across two octaves, then a long shimmer spreading above as it rings.
+    // The rarest, unhurried and warm: an open fifth on the marimba (C5, G5) under a tubular bell's C6 swelling in; then a Cmaj9 chord on the glockenspiel (C6, E6, G6, B6, D7) strums slowly open above it while the wind chimes' slow ascent spreads in a wide room.
     sound: {
       notes: [
-        { degree: 5, at: 0, ring: 560, level: 0.36 },
-        { degree: 7, at: 34, ring: 560, level: 0.36 },
-        { degree: 8, at: 68, ring: 560, level: 0.38 },
-        { degree: 9, at: 102, ring: 560, level: 0.38 },
-        { degree: 0, at: 150, ring: 1800, level: 0.48 },
-        { degree: 3, at: 165, ring: 1790, level: 0.4 },
-        { degree: 3, at: 180, ring: 1780, level: 0.3, semitones: 16 },
-        { degree: 6, at: 195, ring: 1780, level: 0.32 },
-        { degree: 7, at: 210, ring: 1770, level: 0.34 },
-        { degree: 10, at: 226, ring: 1760, level: 0.44 },
+        { instrument: 'marimba', pitch: 72, at: 0, level: -7, length: 1000, fade: 700 },
+        { instrument: 'bell', pitch: 84, at: 0, level: -1, length: 2000, fade: 1200, swell: 400 },
+        { instrument: 'marimba', pitch: 79, at: 14, level: -7, length: 990, fade: 700 },
+        { instrument: 'glock', pitch: 84, at: 380, level: -13, length: 1620, fade: 1000 },
+        { instrument: 'chimesSlow', pitch: 0, at: 400, level: -5, length: 1600, fade: 900, swell: 600, fixed: true },
+        { instrument: 'glock', pitch: 88, at: 450, level: -13, length: 1550, fade: 1000 },
+        { instrument: 'glock', pitch: 91, at: 520, level: -12, length: 1480, fade: 1000 },
+        { instrument: 'glock', pitch: 95, at: 590, level: -13, length: 1410, fade: 1000 },
+        { instrument: 'glock', pitch: 98, at: 660, level: -12, length: 1340, fade: 1000 },
       ],
       duration: 2000,
-      gain: 0.41,
-      timbre: 'glass',
-      swell: 0,
-      shimmerAt: 330,
-      room: 1800,
-      space: 0.42,
-      octave: 0,
-      bite: 0.5,
+      gain: 1.5,
       climb: 0,
+      room: 1800,
+      space: 0.56,
     },
     haptic: [20, 50, 20, 50, 40],
   },

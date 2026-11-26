@@ -14,6 +14,7 @@ import { parseCsp, readSiteHeaders, serializeCsp, siteAppRoot } from '../scripts
 import { E2E_API_URL, E2E_AUDIO_ORIGIN } from './env.ts'
 import { POOL_AUDIO_URL } from './learner.ts'
 import { soundKeys } from '../src/reward/sound/soundStore.ts'
+import { SAMPLES } from '../src/reward/sound/bank.ts'
 import { DANA, json, learner, mockApi, signIn } from './support.ts'
 
 function testPolicy(): string {
@@ -176,13 +177,14 @@ test('the signed in app runs under the deployed policy, including call audio', a
   expect(browserErrors).toEqual([])
 })
 
-test('the reward sounds play under the deployed policy, and no audio starts before a press', async ({ page, isMobile }) => {
-  // Synthesised in the page (src/reward/sound): no audio file, so no media-src entry and no change to the policy.
+test('the reward sounds play under the deployed policy, and nothing of them loads or starts before a press', async ({ page, isMobile }) => {
+  // The recordings (src/reward/sound/samples) arrive as a script chunk from the site itself, so
+  // script-src 'self' admits them; connect-src and media-src need nothing new.
   await page.addInitScript((key) => {
     // The signed in learner's own setting (settings are per learner on the device).
     window.localStorage.setItem(key, 'on')
     window.localStorage.setItem('phishai-rounds-note', 'seen')
-    const audio = { made: [] as boolean[], notes: 0 }
+    const audio = { made: [] as boolean[], decoded: 0, failed: 0, played: 0 }
     Object.assign(window, { audioLog: audio })
     const Native = window.AudioContext
     window.AudioContext = class extends Native {
@@ -190,26 +192,59 @@ test('the reward sounds play under the deployed policy, and no audio starts befo
         super(options)
         audio.made.push(navigator.userActivation.isActive)
       }
-      override createOscillator() {
-        audio.notes += 1
-        return super.createOscillator()
+      override decodeAudioData(data: ArrayBuffer): Promise<AudioBuffer> {
+        const decoding = super.decodeAudioData(data)
+        decoding.then(
+          () => (audio.decoded += 1),
+          () => (audio.failed += 1),
+        )
+        return decoding
+      }
+      override createBufferSource() {
+        const source = super.createBufferSource()
+        const start = source.start.bind(source)
+        source.start = (...args: Parameters<AudioBufferSourceNode['start']>) => {
+          // A note of a recording: a decoded buffer, started.
+          if (source.buffer && source.buffer.duration > 0) audio.played += 1
+          start(...args)
+        }
+        return source
       }
     }
   }, soundKeys(DANA.sub).sound)
+  const recordings: string[] = []
+  page.on('request', (request) => {
+    if (/\/assets\/sampleData-[^/]+\.js$/.test(new URL(request.url()).pathname)) recordings.push(request.url())
+  })
   const fake = learner({ openAnswered: 0 })
   await mockApi(page, { learner: fake })
   await page.goto('/app/round')
   await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeVisible()
-  const log = () => page.evaluate(() => (window as unknown as { audioLog: { made: boolean[]; notes: number } }).audioLog)
-  expect(await log()).toEqual({ made: [], notes: 0 })
-  const right = page.getByRole('group', { name: 'Your answer' }).getByRole('button', { name: fake.answerOf(0) === 'phishing' ? 'Phishing' : 'Legitimate' })
-  // On a phone, a tap: its pointerdown grants no activation, so the audio starts on its pointerup.
-  if (isMobile) await right.tap()
-  else await right.click()
-  await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
-  // One context, made inside the answer's press; the right answer's tick is synthesised once its moment starts.
-  await expect.poll(async () => (await log()).notes).toBeGreaterThan(0)
+  type Log = { made: boolean[]; decoded: number; failed: number; played: number }
+  const log = () => page.evaluate(() => (window as unknown as { audioLog: Log }).audioLog)
+  // Sound is on, but nothing was pressed: no context, and the recordings were not fetched.
+  expect(await log()).toEqual({ made: [], decoded: 0, failed: 0, played: 0 })
+  expect(recordings).toEqual([])
+  const answer = async (index: number) => {
+    const right = page.getByRole('group', { name: 'Your answer' }).getByRole('button', { name: fake.answerOf(index) === 'phishing' ? 'Phishing' : 'Legitimate' })
+    // On a phone, a tap: its pointerdown grants no activation, so the audio starts on its pointerup.
+    if (isMobile) await right.tap()
+    else await right.click()
+    await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
+  }
+  await answer(0)
+  // One context, made inside the answer's press; the recordings fetched once, from the site, and every one decoded.
+  await expect.poll(async () => (await log()).decoded).toBe(new Set(SAMPLES.map((sample) => sample.id)).size)
   expect((await log()).made).toEqual([true])
+  expect((await log()).failed).toBe(0)
+  expect(recordings).toHaveLength(1)
+  expect(new URL(recordings[0] ?? '').origin).toBe(new URL(page.url()).origin)
+  // The next right answer's tick plays from them (the first one plays too when they decoded in time, or is dropped, never late).
+  await page.getByRole('button', { name: 'Next message' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 2 of 8' })).toBeVisible()
+  await answer(1)
+  await expect.poll(async () => (await log()).played).toBeGreaterThan(0)
+  expect(recordings).toHaveLength(1)
   expect(await violations(page)).toEqual([])
   expect(browserErrors).toEqual([])
 })
