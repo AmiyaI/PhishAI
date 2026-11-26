@@ -29,6 +29,8 @@ class ProblemCode(StrEnum):
     CORRECTIONS_PENDING = "corrections_pending"
     ATTEMPT_OUT_OF_STEP = "attempt_out_of_step"
     OPEN_ROUND_MISMATCH = "open_round_mismatch"
+    SIGNUP_OPEN = "signup_open"
+    WAITLIST_FULL = "waitlist_full"
 
 
 STATUS: Mapping[ProblemCode, HTTPStatus] = MappingProxyType(
@@ -47,6 +49,8 @@ STATUS: Mapping[ProblemCode, HTTPStatus] = MappingProxyType(
         ProblemCode.CORRECTIONS_PENDING: HTTPStatus.CONFLICT,
         ProblemCode.ATTEMPT_OUT_OF_STEP: HTTPStatus.CONFLICT,
         ProblemCode.OPEN_ROUND_MISMATCH: HTTPStatus.CONFLICT,
+        ProblemCode.SIGNUP_OPEN: HTTPStatus.CONFLICT,
+        ProblemCode.WAITLIST_FULL: HTTPStatus.CONFLICT,
     }
 )
 

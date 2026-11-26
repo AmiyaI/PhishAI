@@ -790,6 +790,27 @@ def test_an_unnumbered_wrong_review_is_logged_at_most_once_a_learner_day() -> No
     assert logged == [1, 3]
 
 
+def test_an_unnumbered_retry_keeps_a_right_review_and_counts_one_after_a_wrong_one() -> None:
+    """What the site's review failure copy says (frontend/src/progression/copy.ts,
+    REVIEW_ANSWER_UNCONFIRMED: "if a right answer was recorded, it is kept, and if a wrong
+    one was, your new answer counts as another try"), for the request the site sends today,
+    which names no attempt. Codex (review round five): the old words promised a replay of
+    any recorded answer."""
+    state, missed = _with_fix_it()
+    wrong = other(missed.answer)
+    # A wrong answer was recorded; the retry is graded as attempt 2, and a right one pays.
+    state, first = ln.review(state, missed, wrong, LATER)
+    assert (first.attempt, first.correct) == (1, False)
+    state, retry = ln.review(state, missed, missed.answer, LATER)
+    assert (retry.attempt, retry.correct) == (2, True)
+    assert retry.xp > 0
+    # A right answer was recorded; every retry returns it, whatever it says, and pays nothing.
+    for verdict in (missed.answer, wrong):
+        again_state, again = ln.review(state, missed, verdict, LATER)
+        assert again == retry
+        assert again_state == state
+
+
 def test_a_second_device_s_answer_is_never_taken_for_a_retry() -> None:
     """Review C: after three wrong attempts on one device, another device that still
     believes attempt 1 is next and answers right is refused as out of step (it is told

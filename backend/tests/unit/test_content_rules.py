@@ -217,6 +217,61 @@ def test_content_rules_is_pinned_to_the_fingerprint_of_what_validation_reads() -
     )
 
 
+# Exactly the phishai modules stored-scenario validation reads, so a module that holds no
+# content rule cannot join the fingerprint unnoticed: a new import in this closure fails
+# here until it is listed, with the reason it decides a verdict. Quota kinds, problem
+# codes and the errors the API maps are not content: Codex's review of the waitlist found
+# that a new quota kind moved the pin through domain.errors, so validation's one shared
+# type (SchemaProblem) lives in domain.output_schema, which errors re-exports.
+CLOSURE = {
+    "phishai": "package root, imported by every module",
+    "phishai.domain": "package root",
+    "phishai.domain.analyzer": "package root of the URL parser",
+    "phishai.domain.analyzer.urls": "the one host parser: which host a link names",
+    "phishai.domain.analyzer.uts46": "how a host is normalised before it is compared",
+    "phishai.domain.call_statements": "what a company says about calls it never makes",
+    "phishai.domain.difficulty": "the difficulty a profile asks for",
+    "phishai.domain.generation": "the root: build_scenario and check_stored_scenario",
+    "phishai.domain.lookalikes": "which attacker hosts may be drawn",
+    "phishai.domain.models": "the scenario schema",
+    "phishai.domain.organization_facts": "what each company offers",
+    "phishai.domain.organizations": "each company's names and true domains",
+    "phishai.domain.output_schema": "the schema rules stated to the model",
+    "phishai.domain.pretext_library": "what an entry says and requires",
+    "phishai.domain.pretext_model": "the entry rules",
+    "phishai.domain.pretext_sources": "the public source each entry names",
+    "phishai.domain.pretexts": "which premise a scenario follows",
+    "phishai.domain.profile": "the learner profile a scenario is aimed at",
+}
+
+
+def test_the_fingerprint_covers_exactly_the_named_modules() -> None:
+    covered = set(closure())
+    assert covered == set(CLOSURE), (
+        f"joined: {sorted(covered - set(CLOSURE))}, left: {sorted(set(CLOSURE) - covered)}. "
+        "List a module here only if a stored scenario's verdict can depend on it; otherwise "
+        "move what validation needs out of it"
+    )
+    assert not covered & {"phishai.domain.errors", "phishai.domain.quota"}
+
+
+def test_a_new_quota_kind_or_error_leaves_the_pin_alone() -> None:
+    """Codex's review of the waitlist: a quota kind is not content, yet adding one made
+    every pooled item unverified. Validation's shared type moved out of domain.errors."""
+    quota = _path("phishai.domain.quota").read_text(encoding="utf-8")
+    errors = _path("phishai.domain.errors").read_text(encoding="utf-8")
+    kind = quota.replace('    WAITLIST = "waitlist"', '    WAITLIST = "waitlist"\n    NEW = "new"')
+    error = f"{errors}\n\nclass NewError(PhishAIError):\n    pass\n"
+    assert kind != quota
+    base = fingerprint()
+    assert fingerprint({"phishai.domain.quota": kind, "phishai.domain.errors": error}) == base
+    # Validation's own types still count.
+    schema = _path("phishai.domain.output_schema").read_text(encoding="utf-8")
+    changed = schema.replace('UNEXPECTED_FIELD = "<unexpected field>"', 'UNEXPECTED_FIELD = "<x>"')
+    assert changed != schema
+    assert fingerprint({"phishai.domain.output_schema": changed}) != base
+
+
 def test_the_fingerprint_covers_the_library_facts_hosts_and_rules() -> None:
     covered = set(closure())
     assert {

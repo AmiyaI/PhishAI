@@ -18,6 +18,14 @@ NON_EMPTY = "Never empty."
 # which the model wrote, so it may carry any text, even pasted analyzer content.
 UNEXPECTED_FIELD = "<unexpected field>"
 
+# Where a schema check failed (field path, with aliases) and its rule, such as
+# (("content", "WebContent", "submitLabel"), "string_too_short"). Never the value, and
+# never a key the model wrote: any other name is UNEXPECTED_FIELD. Here, not with the
+# errors that carry it (phishai.domain.errors), because validation reads it: what
+# validation imports is fingerprinted (phishai.domain.content_rules), and errors are not
+# content.
+SchemaProblem = tuple[tuple[str | int, ...], str]
+
 
 def at_most(characters: int) -> str:
     return f"At most {characters} characters."

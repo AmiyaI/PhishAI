@@ -40,10 +40,18 @@ from phishai.domain.progression.records import AnswerPhase, ModuleEventKind
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, Bias, RoundStatus
 from phishai.domain.progression.streak import MILESTONES, StreakChange, StreakStatus
 from phishai.domain.quota import QuotaKind, QuotaScope
+from phishai.domain.waitlist import (
+    MAX_EMAIL_CHARS,
+    MAX_HONEYPOT_CHARS,
+    MIN_EMAIL_CHARS,
+    ConsentVersion,
+    WaitlistSource,
+)
 from tests.api.harness import NOW, AlwaysPhishing, build_api, http_event, invoke
 from tests.bedrock_stubs import text_response
 from tests.contract.openapi import (
     CONTRACT_VERSION,
+    SPEC_PATH,
     documented_statuses,
     has_default_response,
     operations,
@@ -78,6 +86,7 @@ LAMBDA_STATUSES = {
     "getFixIts": {200, 401},
     "acknowledgeFixIt": {200, 400, 401, 404, 503},
     "getLearnerRecords": {200, 400, 401},
+    "joinWaitlist": {202, 400, 409, 429, 503},
 }
 # The operations that write to the table. Contention that outlasts the retries is a 503
 # service_unavailable with Retry-After on each of them.
@@ -94,15 +103,28 @@ WRITING_OPERATIONS = {
     "createPoolItemAudio",
     "answerReviewItem",
     "acknowledgeFixIt",
+    "joinWaitlist",
 }
 # Answered by API Gateway before the Lambda runs: stage throttling on every route, and
-# the JWT authorizer on every route except the public demo.
-PUBLIC = {"listDemoScenarios", "submitDemoAttempt"}
+# the JWT authorizer on every route except the public demo and the waitlist.
+PUBLIC = {"listDemoScenarios", "submitDemoAttempt", "joinWaitlist"}
 GATEWAY_STATUSES = {op: {429} if op in PUBLIC else {401, 429} for op in LAMBDA_STATUSES}
 
 
 def test_contract_version_is_the_one_this_backend_implements() -> None:
     assert spec()["info"]["version"] == CONTRACT_VERSION
+
+
+def test_each_contract_version_is_one_changelog_section_newest_first() -> None:
+    """Two pull requests once both took 1.7.0 (PR #23 and the waitlist): a merge that
+    keeps both entries under one heading fails here, and so does a version bump without
+    its section (api/CHANGELOG.md)."""
+    changelog = (SPEC_PATH.parent / "CHANGELOG.md").read_text()
+    headings = re.findall(r"^## (\d+)\.(\d+)\.(\d+)$", changelog, re.MULTILINE)
+    versions = [tuple(int(part) for part in heading) for heading in headings]
+    assert versions, "no version sections"
+    assert ".".join(map(str, versions[0])) == spec()["info"]["version"]
+    assert versions == sorted(set(versions), reverse=True), "duplicate or out of order"
 
 
 def test_every_documented_status_is_produced_by_the_lambda_or_the_gateway() -> None:
@@ -132,6 +154,8 @@ def test_every_operation_has_a_route(dynamodb: DynamoDBClient, operation_id: str
         ("IndicatorCategory", [c.value for c in IndicatorCategory]),
         ("RoundStatus", [s.value for s in RoundStatus]),
         ("AchievementId", [a.id.value for a in ACHIEVEMENTS]),
+        ("WaitlistSource", [s.value for s in WaitlistSource]),
+        ("WaitlistConsentVersion", [v.value for v in ConsentVersion]),
     ],
 )
 def test_domain_enums_match_the_contract(schema: str, values: list[str]) -> None:
@@ -148,12 +172,16 @@ OPEN_ENUMS = {
     "FixItState": fx.FixItState,
     "AnswerPhase": AnswerPhase,
     "ModuleEventKind": ModuleEventKind,
+    # 1.8.0: problem codes and quota kinds, so a new operation can add its own.
+    "ProblemCode": ProblemCode,
+    "QuotaKind": QuotaKind,
 }
 
 
 def test_the_open_enums_are_exactly_the_ones_meant_to_grow() -> None:
     # A client accepts an unknown value of an open enum by its pattern, so every known
     # value must match it too; every other enum stays closed (docs/architecture.md).
+    # Exactly these: a new open enum is a reviewed change to this list.
     open_enums = {name for name, schema in SCHEMAS.items() if schema.get("x-open-enum")}
     assert open_enums == set(OPEN_ENUMS)
     for name, values in OPEN_ENUMS.items():
@@ -164,7 +192,8 @@ def test_the_open_enums_are_exactly_the_ones_meant_to_grow() -> None:
 
 
 def test_problem_codes_match_the_contract() -> None:
-    assert SCHEMAS["Problem"]["properties"]["code"]["enum"] == [c.value for c in ProblemCode]
+    assert SCHEMAS["Problem"]["properties"]["code"] == {"$ref": "#/components/schemas/ProblemCode"}
+    assert SCHEMAS["ProblemCode"]["enum"] == [c.value for c in ProblemCode]
     assert set(STATUS) == set(ProblemCode)
     assert SCHEMAS["Problem"]["required"] == ["type", "title", "status", "code"]
     assert PROBLEM_TYPE_PREFIX == "urn:phishai:problem:"
@@ -173,7 +202,8 @@ def test_problem_codes_match_the_contract() -> None:
 def test_quota_member_enums_match_the_domain() -> None:
     quota = SCHEMAS["Problem"]["properties"]["quota"]
     assert quota["required"] == ["kind", "scope"]
-    assert quota["properties"]["kind"]["enum"] == [k.value for k in QuotaKind]
+    assert quota["properties"]["kind"] == {"$ref": "#/components/schemas/QuotaKind"}
+    assert SCHEMAS["QuotaKind"]["enum"] == [k.value for k in QuotaKind]
     assert quota["properties"]["scope"]["enum"] == [s.value for s in QuotaScope]
 
 
@@ -222,6 +252,20 @@ def test_writing_operations_document_service_unavailable_with_retry_after() -> N
     unavailable = spec()["components"]["responses"]["ServiceUnavailable"]
     assert unavailable["headers"]["Retry-After"]["schema"] == {"type": "integer", "minimum": 1}
     assert STATUS[ProblemCode.SERVICE_UNAVAILABLE] == 503
+
+
+def test_waitlist_request_limits_match_the_contract() -> None:
+    request = SCHEMAS["WaitlistRequest"]
+    assert request["required"] == ["email", "consentVersion"]
+    assert request["additionalProperties"] is False
+    email = request["properties"]["email"]
+    assert (email["minLength"], email["maxLength"]) == (MIN_EMAIL_CHARS, MAX_EMAIL_CHARS)
+    assert request["properties"]["website"]["maxLength"] == MAX_HONEYPOT_CHARS
+    assert SCHEMAS["WaitlistReceipt"]["properties"]["status"]["enum"] == ["received"]
+    method, path = operations()["joinWaitlist"]
+    operation = spec()["paths"][path][method.lower()]
+    assert operation["security"] == []
+    assert STATUS[ProblemCode.SIGNUP_OPEN] == STATUS[ProblemCode.WAITLIST_FULL] == 409
 
 
 def test_limits_match_the_contract() -> None:

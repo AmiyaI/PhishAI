@@ -2,7 +2,7 @@
 // with server.use() to exercise an error response from the contract.
 import { HttpResponse, http } from 'msw/http'
 import { setupServer } from 'msw/node'
-import type { AnalysisRequest, AttemptResult, Problem, ProblemCode, ScenarioType, Verdict } from '../api/types.ts'
+import type { AnalysisRequest, AttemptResult, KnownProblemCode, Problem, ScenarioType, Verdict, WaitlistRequest } from '../api/types.ts'
 import { SCENARIO_TYPES } from '../api/types.ts'
 import {
   API_URL,
@@ -50,7 +50,7 @@ export function callerOf(request: Request): string | null {
 /** A problem details response from the application. */
 export function problem(
   status: number,
-  code: ProblemCode,
+  code: KnownProblemCode,
   extra: Pick<Partial<Problem>, 'detail' | 'requestId' | 'quota' | 'practice'> = {},
   headers: Record<string, string> = {},
 ): Response {
@@ -128,6 +128,13 @@ export const handlers = [
     if (!authorized(request)) return unauthorized()
     const { verdict } = (await request.json()) as { verdict: Verdict }
     return HttpResponse.json(reviewResult(String(params['itemId']).includes('voice') ? 'call' : 'web', verdict))
+  }),
+  // Public: the same 202 for a new and an already listed address (api/openapi.yaml).
+  http.post(`${API_URL}/v1/waitlist`, async ({ request }) => {
+    const body = (await request.json()) as Partial<WaitlistRequest>
+    if (request.headers.has('Authorization')) return problem(400, 'validation_error')
+    if (typeof body.email !== 'string' || body.consentVersion !== '2026-11-25') return problem(400, 'validation_error')
+    return HttpResponse.json({ status: 'received' }, { status: 202 })
   }),
 ]
 
