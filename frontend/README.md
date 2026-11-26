@@ -28,6 +28,32 @@ API contract is `../api/openapi.yaml`.
 
 Run `pnpm exec playwright install chromium firefox` once before the end to end tests (Firefox runs one project: the landing page without scroll driven animations).
 
+CI splits the end to end suite across machines: each runs `pnpm test:e2e` with
+`E2E_SHARD=<shard>/<shards>` (`e2e/shard.ts`, the same split as Playwright's
+`--shard`) and uploads a blob report with its own listing. Unset, as locally,
+the whole suite runs. A last job merges the reports into one HTML report (the
+`playwright-report` artifact, traces and screenshots of failures included) and
+fails unless:
+
+- every shard from 1 to the last reported, selected at least one test and ran
+  exactly the tests it selected;
+- every test `pnpm exec playwright test --list` selects is in exactly one
+  shard's report, with a result;
+- the tests that skipped (by a `test.skip` condition, such as one look only or
+  `SCREENSHOTS` unset) are exactly those in `e2e/expected-skips.json`, per
+  project. Every other test executed; the job summary counts executed and
+  skipped tests per project and per shard.
+
+So a change to what skips is a reviewed change to `e2e/expected-skips.json`.
+The report artifact holds the file as the run saw it (`expected-skips.json`):
+when the change is intended, commit that. To produce it locally from a full
+run:
+
+```sh
+CI=1 PLAYWRIGHT_JSON_OUTPUT_NAME=test-results/ran.json pnpm exec playwright test --reporter=json
+python3 ../.github/scripts/check_e2e_coverage.py expected-skips --ran test-results/ran.json --out e2e/expected-skips.json
+```
+
 `SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts` refreshes the
 review screenshots in `docs/screenshots/` for every page in both themes at
 390px and 1280px, and in `docs/screenshots/<look>/brands/` one shot of every
