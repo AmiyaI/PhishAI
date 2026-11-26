@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { AnnouncerContext, type Announce } from './announce.ts'
+import { RecentKeys } from './recentKeys.ts'
 
 /** Makes a repeat of the region's words a change, so a screen reader reads them again. */
 const NO_BREAK_SPACE = ' '
@@ -18,11 +19,15 @@ const NO_BREAK_SPACE = ' '
  *
  * Each key is said once, with the first words given for it: a re-render or a refreshed copy of
  * the same result never repeats it. A new moment whose words match what the region already
- * holds still changes it (by a no-break space), so it is read again.
+ * holds still changes it (by a no-break space), so it is read again. The keys heard are bounded
+ * (HEARD_LIMIT, the newest kept), so a page open round after round never grows without end.
  */
+/** How many keys the region remembers as said: far more than one screen and its moments use. */
+const HEARD_LIMIT = 64
+
 export function Announcer({ children }: { children: ReactNode }) {
   const [said, setSaid] = useState('')
-  const heard = useRef(new Set<string>())
+  const heard = useRef(new RecentKeys(HEARD_LIMIT))
   const announce = useCallback<Announce>((key, text) => {
     if (text === '' || heard.current.has(key)) return
     heard.current.add(key)

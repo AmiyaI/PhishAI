@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { footer } from '../features/landing/content.ts'
 import { MotionToggle } from '../motion/MotionToggle.tsx'
@@ -8,11 +9,14 @@ const LINKS = [
   { label: 'Terms', to: '/terms' },
 ] as const
 
-const FOOTER_ACTION =
+export const FOOTER_ACTION =
   'rounded-full px-3 py-2 body-5 text-ink-muted transition-colors duration-300 ease-base hover:bg-surface-2 hover:text-ink'
 
-/** The footer of every page, public and signed in. */
-export function Footer() {
+/**
+ * The footer of every page, public and signed in. `preferences` takes the motion control's place
+ * with a fuller group (the signed in app's Sound and motion, which holds that control too).
+ */
+export function Footer({ preferences }: { preferences?: ReactNode } = {}) {
   return (
     <footer className="mx-auto w-full max-w-6xl px-4 pb-12 pt-24 sm:px-6">
       <div className="flex flex-col gap-8 rounded-3xl bg-surface p-6 sm:p-8">
@@ -33,7 +37,7 @@ export function Footer() {
                 ))}
               </ul>
             </nav>
-            <MotionToggle className={`${FOOTER_ACTION} inline-flex items-center gap-2 self-start sm:self-end`} />
+            {preferences ?? <MotionToggle className={`${FOOTER_ACTION} inline-flex items-center gap-2 self-start sm:self-end`} />}
             <p className="caption-5 px-3 text-ink-muted">© {new Date().getFullYear()} PhishAI</p>
           </div>
         </div>

@@ -6,7 +6,8 @@
 import { expect, test, type Page } from '@playwright/test'
 import { LADDER, type Step } from '../src/reward/ladder.ts'
 import { HARD_ROUND_ITEMS } from './learner.ts'
-import { expectAccessible, expectHeaderContrastOverContent, expectNoHorizontalOverflow, learner, mockApi, signIn } from './support.ts'
+import { soundKeys } from '../src/reward/sound/soundStore.ts'
+import { DANA, expectAccessible, expectHeaderContrastOverContent, expectNoHorizontalOverflow, learner, mockApi, signIn } from './support.ts'
 
 const VERDICT = { phishing: 'Phishing', legitimate: 'Legitimate' } as const
 
@@ -200,6 +201,43 @@ test('a new title refracts, within the refraction’s time', async ({ page }) =>
   await expectAccessible(page)
 })
 
+/** How opaque `selector` is drawn with every animation in the summary held at its first frame (its own opacity and its ancestors' within the stage). */
+function opacityAtFirstFrame(page: Page, selector: string) {
+  return page.evaluate((target) => {
+    const stage = document.querySelector('.moment-stage')
+    for (const animation of stage?.getAnimations({ subtree: true }) ?? []) {
+      animation.pause()
+      animation.currentTime = 0
+    }
+    let element = document.querySelector(target)
+    if (!element) throw new Error(`No ${target}`)
+    let opacity = 1
+    while (element && element !== stage?.parentElement) {
+      opacity *= Number.parseFloat(getComputedStyle(element).opacity)
+      element = element.parentElement
+    }
+    return opacity
+  }, selector)
+}
+
+test('the summary says something from its first frame: the heading, the score and the level, and a new title’s mark only with its words', async ({ page }) => {
+  const fake = learner({ openAnswered: 7, totalXp: 430 })
+  await mockApi(page, { learner: fake })
+  await page.goto('/app/round')
+  await answer(page, fake.answerOf(7))
+  await page.getByRole('button', { name: 'See your results' }).click()
+  const stage = page.getByRole('region', { name: 'Round complete' })
+  await expect(stage).toHaveAttribute('data-step', 'refraction')
+  // Held at the first frame (also while the page settles): the heading and the score are already there, whole.
+  expect(await opacityAtFirstFrame(page, '#summary-heading')).toBe(1)
+  expect(await opacityAtFirstFrame(page, '.moment-stage .heading-3')).toBe(1)
+  expect(await opacityAtFirstFrame(page, '.moment-level-track')).toBe(1)
+  // The reveal's mark never shows without its words: the mark is inside them, one element that forms as one (its card is there first, quiet).
+  const mark = await opacityAtFirstFrame(page, '.moment-reveal-words > :first-child')
+  const words = await opacityAtFirstFrame(page, '.moment-reveal-words')
+  expect(mark).toBeCloseTo(words, 5)
+})
+
 test('reduced motion: the same words, every moment at its final state at once', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const fake = await openRound(page, 2, HARD_ROUND_ITEMS)
@@ -302,4 +340,79 @@ test('a frosted band keeps scrolled content out of view around the header and th
   // The band goes with the round's bar.
   await page.getByRole('button', { name: 'Next message' }).click()
   await expect(page.locator('.round-band')).toHaveCount(1)
+})
+
+test('sound is offered once, after the first right answer, above Next message, without taking focus, and turned on in one press', async ({ page }) => {
+  const fake = await openRound(page, 0)
+  await answer(page, fake.answerOf(0))
+  await expect(page.getByRole('heading', { level: 2, name: 'Correct' })).toBeFocused()
+  const offer = page.getByRole('group', { name: /^Sound (and vibration )?can mark right answers and milestones\./ })
+  await expect(offer).toBeAttached()
+  // In the page, after the feedback and above Next message (met before moving on, at phone width too), never a dialog.
+  const next = page.getByRole('button', { name: 'Next message' })
+  // Measured once the answer's moment has settled (its parts rise into place).
+  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'))
+  const card = await offer.boundingBox()
+  const button = await next.boundingBox()
+  if (!card || !button) throw new Error('No offer or Next.')
+  expect(card.y + card.height).toBeLessThanOrEqual(button.y)
+  // A keyboard meets it first: Tab from the offer's last button reaches Next.
+  await offer.getByRole('button', { name: 'No thanks' }).focus()
+  await page.keyboard.press('Tab')
+  await expect(next).toBeFocused()
+  await page.getByRole('heading', { level: 2, name: 'Correct' }).focus()
+  await offer.scrollIntoViewIfNeeded()
+  await expect(offer).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expectAccessible(page)
+  await expectNoHorizontalOverflow(page)
+  // The round bar's speaker says the same setting, off.
+  const speaker = page.locator('.moment-bar').getByRole('switch', { name: 'Sound' })
+  await expect(speaker).toHaveAttribute('aria-checked', 'false')
+  await offer.getByRole('button', { name: /^Turn (on sound|them on)$/ }).click()
+  const line = page.getByText(/^Sound (and vibration are|is) on\./)
+  await expect(line).toBeFocused()
+  await expect(speaker).toHaveAttribute('aria-checked', 'true')
+  // The footer's Sound and motion group holds every setting, the same one.
+  const settings = page.getByRole('contentinfo').getByRole('group', { name: 'Sound and motion' })
+  await expect(settings.getByRole('switch', { name: 'Sound' })).toHaveAttribute('aria-checked', 'true')
+  await expect(settings.getByRole('button', { name: 'Pause animations' })).toBeVisible()
+  await expectAccessible(page)
+  // Never offered again: the next right answer, and after a reload.
+  await page.getByRole('button', { name: 'Next message' }).click()
+  await answer(page, fake.answerOf(1))
+  await expect(page.getByRole('heading', { level: 2, name: 'Correct' })).toBeVisible()
+  await expect(offer).toHaveCount(0)
+  await page.reload()
+  await expect(speaker).toHaveAttribute('aria-checked', 'true')
+})
+
+test('the speaker in the round bar turns sound on and off in one press, in view and without widening the page', async ({ page }) => {
+  await page.addInitScript((key) => {
+    window.localStorage.setItem(key, 'made')
+  }, soundKeys(DANA.sub).offer)
+  await openRound(page, 0)
+  const speaker = page.locator('.moment-bar').getByRole('switch', { name: 'Sound' })
+  await expect(speaker).toBeVisible()
+  await expect(speaker).toHaveAttribute('aria-checked', 'false')
+  // The bar keeps its height: the speaker sits inside it.
+  const bar = await page.locator('.moment-bar').boundingBox()
+  const button = await speaker.boundingBox()
+  if (!bar || !button) throw new Error('No bar or speaker.')
+  expect(button.y).toBeGreaterThanOrEqual(bar.y - 1)
+  expect(button.y + button.height).toBeLessThanOrEqual(bar.y + bar.height + 1)
+  // Its press area is at least 44 px square (the independent review of #32): a press 8 px beyond its drawn edge still lands on it.
+  const centre = { x: button.x + button.width / 2, y: button.y + button.height / 2 }
+  for (const [dx, dy] of [[-22 + 1, 0], [22 - 1, 0], [0, -22 + 1], [0, 22 - 1]] as const) {
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[role="switch"]')?.getAttribute('aria-label') ?? null, { x: centre.x + dx, y: centre.y + dy }), `${String(dx)}, ${String(dy)}`).toBe('Sound')
+  }
+  await speaker.click()
+  await expect(speaker).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByText('Sound on.', { exact: true })).toBeAttached()
+  await speaker.click()
+  await expect(speaker).toHaveAttribute('aria-checked', 'false')
+  await expectAccessible(page)
+  await expectNoHorizontalOverflow(page)
+  // The footer says where vibration works, on a device that cannot.
+  await expect(page.getByRole('contentinfo').getByText(/Vibration works on Android phones|Vibration follows your phone/)).toBeVisible()
 })
