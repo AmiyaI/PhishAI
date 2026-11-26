@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useLayoutEffect } from 'react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -883,6 +883,166 @@ describe('the line that a setting could not be saved (Codex’s fourth pass on #
     await userEvent.click(speaker())
     expect(probe.feedback?.sound).toBe(true)
     expect(group()).not.toHaveTextContent('could not save')
+  })
+
+  it('goes when a read finds the on that could not be saved here saved after all (Codex’s review of #38): the switch and the line never disagree', async () => {
+    const realSet = Storage.prototype.setItem.bind(window.localStorage)
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    renderSound()
+    await userEvent.click(speaker())
+    expect(probe.feedback?.sound).toBe(false)
+    expect(probe.feedback?.unsaved.sound).toBe(true)
+    // Storage recovers, and another tab saves sound on.
+    write.mockRestore()
+    realSet(SOUND_STORAGE_KEY, 'on')
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: SOUND_STORAGE_KEY }))
+    })
+    expect(probe.feedback?.sound).toBe(true)
+    expect(probe.feedback?.unsaved).toEqual({ sound: false, vibration: false })
+    expect(group()).not.toHaveTextContent('could not save')
+    expect(speaker()).not.toHaveAttribute('title')
+    // Off again in the other tab: off, and nothing about a save that failed long ago comes back.
+    window.localStorage.removeItem(SOUND_STORAGE_KEY)
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: SOUND_STORAGE_KEY }))
+    })
+    expect(probe.feedback?.sound).toBe(false)
+    expect(group()).not.toHaveTextContent('could not save')
+  })
+
+  it('says only what holds, in two tabs, whatever toggles, storage failures, recoveries and late events do; and output still needs the stored setting on at that moment', async () => {
+    vibrationDevice()
+    const vibrate = vi.fn<(pattern: number | number[]) => boolean>(() => true)
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vibrate })
+    const realGet = Storage.prototype.getItem.bind(window.localStorage)
+    const realSet = Storage.prototype.setItem.bind(window.localStorage)
+    const realRemove = Storage.prototype.removeItem.bind(window.localStorage)
+    let state = 0x5eed
+    const random = () => {
+      state = (state * 1664525 + 1013904223) >>> 0
+      return state / 4294967296
+    }
+    const KINDS = ['sound', 'vibration'] as const
+    for (let run = 0; run < 40; run++) {
+      window.localStorage.clear()
+      engine.play.mockReset()
+      vibrate.mockReset()
+      made = []
+      const failing = { reads: false, writes: false }
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key: string) => {
+        if (failing.reads) throw new Error('blocked')
+        return realGet(key)
+      })
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
+        if (failing.writes) throw new Error('full')
+        realSet(key, value)
+      })
+      vi.spyOn(Storage.prototype, 'removeItem').mockImplementation((key: string) => {
+        if (failing.writes) throw new Error('blocked')
+        realRemove(key)
+      })
+      const allowed = (key: string) => !failing.reads && realGet(key) === 'on'
+      const steps: string[] = []
+      const violations: string[] = []
+      engine.play.mockImplementation((step: Step) => {
+        if (!allowed(SOUND_STORAGE_KEY)) violations.push(`sound ${step} after ${steps.join(', ')}`)
+      })
+      vibrate.mockImplementation((pattern: number | number[]) => {
+        const buzzes = Array.isArray(pattern) ? pattern.some((part, index) => index % 2 === 0 && part > 0) : pattern > 0
+        if (buzzes && !allowed(VIBRATION_STORAGE_KEY)) violations.push(`vibration after ${steps.join(', ')}`)
+        return true
+      })
+      // Two tabs of one learner: each its own provider, sharing the one storage. A storage event
+      // reaches both here (a browser skips the tab that wrote; reading its own write again is harmless).
+      const tabs = [0, 1].map(() => {
+        const seen: { feedback: Feedback | null } = { feedback: null }
+        function TabProbe() {
+          const value = useFeedback()
+          useLayoutEffect(() => {
+            seen.feedback = value
+          })
+          return null
+        }
+        const view = render(
+          <MotionProvider>
+            <SoundProvider owner={LEARNER} loadEngine={loadEngine}>
+              <TabProbe />
+              <SoundToggle />
+              <SoundAndMotion action="" />
+            </SoundProvider>
+          </MotionProvider>,
+        )
+        return { seen, view }
+      })
+      const queued: string[] = []
+      /** What each tab says against what it does: a switch that is on is never said to stay off. */
+      const check = () => {
+        tabs.forEach(({ seen, view }, at) => {
+          const feedback = seen.feedback
+          if (!feedback) return
+          const scope = within(view.container)
+          const line = unsavedLine(feedback.unsaved)
+          const footer = scope.getByRole('group', { name: 'Sound and motion' })
+          for (const kind of KINDS) {
+            const on = feedback[kind]
+            const name = kind === 'sound' ? 'Sound' : 'Vibration'
+            for (const control of scope.getAllByRole('switch', { name })) {
+              if ((control.getAttribute('aria-checked') === 'true') !== on) violations.push(`tab ${String(at)}: ${name} switch is not ${on ? 'on' : 'off'} after ${steps.join(', ')}`)
+            }
+            if (feedback.unsaved[kind] && on) violations.push(`tab ${String(at)}: ${kind} on but said to stay off after ${steps.join(', ')}`)
+          }
+          const said = footer.textContent ?? ''
+          if (line === null ? said.includes('could not save') : !said.includes(line)) violations.push(`tab ${String(at)}: the line is not "${line ?? 'none'}" after ${steps.join(', ')}`)
+          const title = scope.getAllByRole('switch', { name: 'Sound' })[0]?.getAttribute('title') ?? ''
+          if (title.includes('could not save') && feedback.sound) violations.push(`tab ${String(at)}: the speaker says sound stays off while on after ${steps.join(', ')}`)
+        })
+      }
+      for (let step = 0; step < 18; step++) {
+        const roll = random()
+        await act(async () => {
+          const kind = random() < 0.5 ? 'sound' : 'vibration'
+          const key = kind === 'sound' ? SOUND_STORAGE_KEY : VIBRATION_STORAGE_KEY
+          const at = random() < 0.5 ? 0 : 1
+          const feedback = tabs[at]?.seen.feedback
+          if (roll < 0.3) {
+            const on = random() < 0.6
+            steps.push(`tab ${String(at)}: ${kind} ${on ? 'on' : 'off'}`)
+            const before = realGet(key)
+            if (kind === 'sound') feedback?.setSound(on)
+            else feedback?.setVibration(on)
+            if (realGet(key) !== before) queued.push(key)
+          } else if (roll < 0.42) {
+            steps.push('events delivered')
+            for (const waiting of queued.splice(0)) window.dispatchEvent(new StorageEvent('storage', { key: waiting }))
+          } else if (roll < 0.54) {
+            failing.reads = !failing.reads
+            steps.push(`reads ${failing.reads ? 'fail' : 'work'}`)
+          } else if (roll < 0.68) {
+            failing.writes = !failing.writes
+            steps.push(`writes ${failing.writes ? 'fail' : 'work'}`)
+          } else if (roll < 0.82) {
+            steps.push(`tab ${String(at)}: a moment plays`)
+            feedback?.play(random() < 0.5 ? 'tick' : 'glow', 0)
+          } else if (roll < 0.9) {
+            steps.push('a press')
+            fireEvent.pointerUp(window)
+          } else {
+            steps.push('shown again')
+            window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+          }
+          for (let turn = 0; turn < Math.floor(random() * 4); turn++) await Promise.resolve()
+        })
+        check()
+      }
+      await settle()
+      check()
+      for (const { view } of tabs) view.unmount()
+      vi.restoreAllMocks()
+      expect(violations, `run ${String(run)}`).toEqual([])
+    }
   })
 
   it('words each case for what failed', () => {

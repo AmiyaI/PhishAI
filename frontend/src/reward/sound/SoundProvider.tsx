@@ -86,13 +86,15 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
   /**
    * Why each setting is shown as not saved, if it is: its stored value could not be read when it
    * was needed (cleared by the next read that succeeds), or an on could not be saved (cleared by
-   * the next save that succeeds, or an off). Each setting is said for itself (unsavedLine).
+   * the next save that succeeds, an off, or a read that finds it on after all). Each setting is
+   * said for itself (unsavedLine), and only while it is off (`unsaved`).
    */
   const [failures, setFailures] = useState<Record<Kind, 'read' | 'write' | null>>({ sound: null, vibration: null })
   const fail = useCallback((kind: Kind, reason: 'read' | 'write' | null, only?: 'read' | 'write') => {
     setFailures((current) => (current[kind] === reason || (only !== undefined && current[kind] !== only) ? current : { ...current, [kind]: reason }))
   }, [])
-  const unsaved = useMemo<Unsaved>(() => ({ sound: failures.sound !== null, vibration: failures.vibration !== null }), [failures])
+  // Said only of a setting that is off: the line says it stays off, so it can never stand beside a switch that is on.
+  const unsaved = useMemo<Unsaved>(() => ({ sound: failures.sound !== null && !sound, vibration: failures.vibration !== null && !vibration }), [failures, sound, vibration])
   /** Bumped by everything that cancels what is on its way: a setting turned off, a skip, a move, leaving. */
   const epoch = useRef(0)
   const context = useRef<AudioContext | null>(null)
@@ -123,8 +125,10 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
       const on = stored === true && !unsavedOff.current[kind]
       const held = kind === 'sound' ? soundOn : vibrationOn
       if (stored === null && held.current) fail(kind, 'read')
-      // Read: storage works again, so a failed read no longer stands (a failed save stays until a save succeeds).
-      if (stored !== null) fail(kind, null, 'read')
+      // Read and on: what the learner asked for is kept after all (saved here once storage came back, or in another tab), so nothing failed stands.
+      if (on) fail(kind, null)
+      // Read: storage works again, so a failed read no longer stands (a failed save of an on stays until that on is kept).
+      else if (stored !== null) fail(kind, null, 'read')
       if (held.current === on) return on
       held.current = on
       if (kind === 'sound') setSoundOn(on)

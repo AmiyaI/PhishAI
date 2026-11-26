@@ -55,15 +55,17 @@ function inViewNow(element: Element): boolean {
 const SETTINGS_WHERE = 'Sound and motion at the foot of the page has every setting.'
 
 /**
- * The line that replaces the offer once the learner turned them on: what was actually turned on,
- * and, naming it alone, any setting this browser could not save (unsavedLine).
+ * The line that replaces the offer once the learner answered it: what is on now, followed live,
+ * so a setting switched on the same screen afterwards (the speaker, the footer, another tab) never
+ * leaves it saying something that no longer holds; and, naming it alone, any setting this browser
+ * could not save (unsavedLine), which the provider says only of a setting that is off.
  */
-function offerOutcome(saved: { sound: boolean; vibration: boolean }, both: boolean): string {
-  const failed = unsavedLine({ sound: !saved.sound, vibration: both && !saved.vibration })
-  if (saved.sound && (!both || saved.vibration)) return `${both ? 'Sound and vibration are' : 'Sound is'} on. The speaker in the round bar turns sound off, and ${SETTINGS_WHERE}`
-  if (saved.sound) return `Sound is on. ${String(failed)} The speaker in the round bar turns sound off, and ${SETTINGS_WHERE}`
-  if (both && saved.vibration) return `Vibration is on. ${String(failed)} ${SETTINGS_WHERE}`
-  return String(failed)
+function offerOutcome(now: { sound: boolean; vibration: boolean }, unsaved: { sound: boolean; vibration: boolean }, both: boolean): string {
+  const failed = unsavedLine({ sound: unsaved.sound, vibration: both && unsaved.vibration })
+  if (now.sound && (!both || now.vibration)) return `${both ? 'Sound and vibration are' : 'Sound is'} on. The speaker in the round bar turns sound off, and ${SETTINGS_WHERE}`
+  if (now.sound) return `Sound is on. ${failed ?? 'Vibration is off.'} The speaker in the round bar turns sound off, and ${SETTINGS_WHERE}`
+  if (both && now.vibration) return `Vibration is on. ${failed ?? 'Sound is off.'} ${SETTINGS_WHERE}`
+  return failed ?? `${both ? 'Sound and vibration stay' : 'Sound stays'} off. The speaker in the round bar turns sound on whenever you like.`
 }
 
 /**
@@ -82,8 +84,8 @@ function offerOutcome(saved: { sound: boolean; vibration: boolean }, both: boole
 export function SoundOffer({ event, eligible }: { event: string | null; eligible: boolean }) {
   const feedback = useFeedback()
   const offered = feedback !== null && event !== null && feedback.offerFor === event
-  /** The learner's answer, and when they turned them on, what was actually saved. */
-  const [choice, setChoice] = useState<{ kind: 'on'; sound: boolean; vibration: boolean } | { kind: 'no' } | null>(null)
+  /** The learner's answer. What it left on is read live (offerOutcome), never kept from the press. */
+  const [choice, setChoice] = useState<'on' | 'no' | null>(null)
   const card = useRef<HTMLDivElement>(null)
   const done = useRef<HTMLParagraphElement>(null)
   const label = useId()
@@ -179,11 +181,10 @@ export function SoundOffer({ event, eligible }: { event: string | null; eligible
   if (!feedback || !offered || (feedback.sound && choice === null)) return null
   const both = feedback.canVibrate
   if (choice !== null) {
-    const soundOn = choice.kind === 'on' && choice.sound
     return (
       <p ref={done} tabIndex={-1} className="flex items-center gap-2 rounded-2xl border border-line px-4 py-3 body-5 focus:outline-none">
-        {soundOn ? <SpeakerHighIcon aria-hidden size={18} weight="bold" className="shrink-0 text-accent-ink" /> : <SpeakerSlashIcon aria-hidden size={18} weight="bold" className="shrink-0 text-ink-muted" />}
-        {choice.kind === 'on' ? offerOutcome(choice, both) : `${both ? 'Sound and vibration stay' : 'Sound stays'} off. The speaker in the round bar turns sound on whenever you like.`}
+        {feedback.sound ? <SpeakerHighIcon aria-hidden size={18} weight="bold" className="shrink-0 text-accent-ink" /> : <SpeakerSlashIcon aria-hidden size={18} weight="bold" className="shrink-0 text-ink-muted" />}
+        {offerOutcome({ sound: feedback.sound, vibration: feedback.vibration }, feedback.unsaved, both)}
       </p>
     )
   }
@@ -200,12 +201,12 @@ export function SoundOffer({ event, eligible }: { event: string | null; eligible
           onClick={() => {
             // One confirmation for both settings, not two that replace each other. The line that
             // replaces the card says it in words, so the region stays quiet here (said once, not
-            // twice). Each is saved on its own, and the line says what was actually turned on.
+            // twice). Each is saved on its own, and the line says what is actually on.
             // Vibration first: a vibration that cannot be saved cancels what is on its way, which
             // must not be the tick that confirms sound.
-            const vibration = both && feedback.setVibration(true, { said: '' })
-            const sound = feedback.setSound(true, { said: '' })
-            setChoice({ kind: 'on', sound, vibration })
+            if (both) feedback.setVibration(true, { said: '' })
+            feedback.setSound(true, { said: '' })
+            setChoice('on')
           }}
         >
           {both ? 'Turn them on' : 'Turn on sound'}
@@ -215,7 +216,7 @@ export function SoundOffer({ event, eligible }: { event: string | null; eligible
           className="btn btn-ghost btn-sm"
           onClick={() => {
             feedback.offerSeen(event)
-            setChoice({ kind: 'no' })
+            setChoice('no')
           }}
         >
           No thanks
