@@ -1,22 +1,203 @@
 /*
- * The app's one luminous moment (design rules B4): the round summary, where a
- * finished round, a level reached, a streak milestone and new achievements are
- * shown. Everywhere else the signed in screens are flat and still, so reading
- * and deciding stay quiet; light and motion are kept for the moment that earns
- * them. It is the calm form of the landing page's light: violet and blue only,
- * at the strengths text may sit on, one entrance and no loop.
+ * The app's earned light (design rules B4). The signed in screens are flat and
+ * still while the learner reads and decides; light and motion come only after
+ * something was earned, at the size of its step on the intensity ladder
+ * (src/reward/ladder.ts):
  *
- * RoundSummary.tsx imports this file, so it arrives with the round's chunk and
- * never weighs on the landing page. Same layer as index.css's components, so the
- * utilities still win. The design rule guards read it with the other two files
- * as one stylesheet.
+ * - .moment-bar: the round bar, after an answer only (data-phase="result"): the
+ *   new segment lights as it fills, XP rises into the counter, a run of 3, 5 or
+ *   8 gains a blue edge. Tick and Glint.
+ * - .moment-answer: the result panel of a round answer, which exists only once
+ *   the answer is graded: a soft glow behind a right answer's outcome, and one
+ *   sweep of light across it for a hard catch or a run mark. Tick and Glint. A
+ *   miss (Steady) has no light at all.
+ * - .moment-stage: the round summary, the peak of every round. Glow, and
+ *   Refraction for a new title or a hidden achievement found.
+ *
+ * Things settle on the base curve; light that travels (a sweep, a glint) moves
+ * on the sine curve, so it crosses at an even pace instead of braking.
+ *
+ * Every duration and delay here comes from the moment's step (--step-duration,
+ * --step-stagger, --step-count, set on the root by stepStyle), so a moment can
+ * never borrow a bigger step's timing; scripts/design-rules.test.ts holds this
+ * file to that. Violet and blue carry the light, cyan only in a refraction's
+ * band; behind text the light keeps to the caps of B4. Every animation follows
+ * its root's motion state (useSectionMotion), and the final state is the
+ * resting style, so paused or reduced motion shows the composed screen at once.
+ *
+ * RoundPage.tsx imports this file, so it arrives with the round's chunk and
+ * never weighs on the landing page. Same layer as index.css's components, so
+ * the utilities still win. The design rule guards read it with the other two
+ * files as one stylesheet.
  */
 @layer components {
+  /* The round bar: segments, counter and in-a-row label, kept in view under the site header. */
+  .moment-bar {
+    .moment-segment {
+      position: relative;
+      flex: 1;
+      height: calc(var(--spacing) * 1.5);
+      border-radius: 9999px;
+      background-color: var(--surface-3);
+    }
+    .moment-segment[data-state='current'] {
+      background-color: var(--ink-muted);
+    }
+    /* A miss stays hollow: an outline, not a colour, says it was missed. */
+    .moment-segment[data-state='missed'] {
+      background-color: transparent;
+      box-shadow: inset 0 0 0 1px var(--ink-muted);
+    }
+    .moment-segment-fill {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background-color: var(--accent);
+      transform: scaleX(0);
+      transform-origin: left;
+    }
+    .moment-segment[data-state='right'] .moment-segment-fill {
+      transform: none;
+    }
+    .moment-run {
+      border-radius: 9999px;
+      background-color: var(--surface-2);
+      padding: calc(var(--spacing) * 0.5) calc(var(--spacing) * 2);
+      color: var(--ink);
+    }
+    /* The award and the number share one place, so the award never covers other words. */
+    .moment-counter {
+      display: inline-grid;
+      > * {
+        grid-area: 1 / 1;
+        justify-self: end;
+      }
+    }
+    .moment-chip {
+      color: var(--accent-ink);
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+
+  /* After an answer only. A right answer's segment fills from the left and lights. */
+  .moment-bar[data-phase='result'] .moment-segment[data-new][data-state='right'] .moment-segment-fill {
+    animation: moment-fill-in var(--step-duration) var(--ease-base) both;
+  }
+  .moment-bar[data-phase='result'] .moment-segment[data-new][data-state='right']::after {
+    content: '';
+    position: absolute;
+    inset: calc(var(--spacing) * -1) calc(var(--spacing) * -0.5);
+    border-radius: 9999px;
+    box-shadow: 0 0 calc(var(--spacing) * 3) color-mix(in srgb, var(--glow-violet) 75%, transparent);
+    opacity: 0.7;
+    pointer-events: none;
+    animation: moment-flare calc(var(--step-duration) * 2) var(--ease-base) both;
+  }
+  /* A run of 3, 5 or 8: the lit run gains a blue edge, and one light runs along it. */
+  .moment-bar[data-phase='result'] .moment-segment[data-run] {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--glow-blue) 80%, transparent),
+      0 0 calc(var(--spacing) * 2) color-mix(in srgb, var(--glow-blue) 55%, transparent);
+  }
+  .moment-bar[data-phase='result'][data-step='glint'] .moment-segment[data-run] .moment-segment-fill {
+    overflow: hidden;
+  }
+  .moment-bar[data-phase='result'][data-step='glint'] .moment-segment[data-run] .moment-segment-fill::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    background: linear-gradient(90deg, transparent, var(--pulse-core), transparent);
+    opacity: 0;
+    pointer-events: none;
+    animation: moment-shine var(--step-duration) var(--ease-sine) calc(var(--at, 0) * var(--step-stagger)) both;
+  }
+  .moment-bar[data-phase='result'] .moment-run {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--glow-blue) 70%, transparent);
+    animation: moment-rise-in var(--step-duration) var(--ease-base) both;
+  }
+  /* The award rises into the counter's place and gives way to the number, which counts up to take it in. */
+  .moment-bar[data-phase='result'] .moment-chip {
+    animation: moment-chip calc(var(--step-duration) * 1.1) var(--ease-base) both;
+  }
+  .moment-bar[data-phase='result'] .moment-counter:has(.moment-chip) .moment-counter-value {
+    animation: moment-value-in calc(var(--step-duration) * 1.1) var(--ease-base) both;
+  }
+  /* Before the app knows the setting, reduced motion still stops the round bar. */
+  @media (prefers-reduced-motion: reduce) {
+    .moment-bar,
+    .moment-bar *,
+    .moment-bar *::before,
+    .moment-bar *::after {
+      animation: none !important;
+    }
+  }
+
+  /* A round answer's result panel. The panel itself arrives at its step's pace; a miss only fades, without movement. */
+  .moment-answer {
+    > section {
+      animation: moment-panel var(--step-duration) var(--ease-base) both;
+    }
+    .moment-answer-light {
+      position: absolute;
+      inset-inline: 0;
+      top: 0;
+      z-index: -1;
+      height: calc(var(--spacing) * 32);
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .moment-answer-glow {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(50% 110% at 4% 0%, color-mix(in srgb, var(--glow-violet) var(--tone-glow), transparent), transparent 72%),
+        radial-gradient(34% 80% at 34% 0%, color-mix(in srgb, var(--glow-blue) var(--cta-glow-b), transparent), transparent 70%);
+      animation: moment-glow calc(var(--step-duration) * 2) var(--ease-base) both;
+    }
+    .moment-answer-sweep {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      width: 45%;
+      background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--glow-violet) var(--tone-glow), transparent) 45%, color-mix(in srgb, var(--glow-blue) var(--tone-glow), transparent) 60%, transparent);
+      mask-image: linear-gradient(90deg, transparent, black 30%, black 70%, transparent);
+      opacity: 0;
+      transform: translateX(-100%);
+    }
+  }
+  .moment-answer[data-step='steady'] > section {
+    animation-name: moment-fade;
+  }
+  /* A hard catch, or a run mark: one sweep of light across the outcome, once. */
+  .moment-answer[data-step='glint'] .moment-answer-sweep {
+    animation: moment-sweep calc(var(--step-duration) * 2) var(--ease-sine) calc(var(--step-duration) * 0.2) both;
+  }
+  .moment-answer[data-outcome='right'] [data-part='outcome-icon'] {
+    animation: moment-tick var(--step-duration) var(--ease-base) both;
+  }
+  .moment-answer[data-outcome='right'] .moment-answer-award,
+  .moment-answer .moment-answer-line {
+    animation: moment-rise-in var(--step-duration) var(--ease-base) calc(var(--step-duration) * 0.5) both;
+  }
+  /* Before the app knows the setting, reduced motion still stops the answer's moment. */
+  @media (prefers-reduced-motion: reduce) {
+    .moment-answer,
+    .moment-answer *,
+    .moment-answer *::before,
+    .moment-answer *::after {
+      animation: none !important;
+    }
+  }
+
+  /* The round summary: the peak of every round. */
   .moment-stage {
     position: relative;
     isolation: isolate;
 
-    /* The light of the lit panel only (the blocks below sit on flat surfaces): violet over most of it, blue toward one corner. */
+    /* The light of the lit panel only (the blocks below sit on flat surfaces): violet over most of it, blue toward one corner. It blooms in once. */
     .moment-light {
       position: absolute;
       inset: 0;
@@ -25,7 +206,7 @@
       background:
         radial-gradient(70% 90% at 22% 0%, color-mix(in srgb, var(--glow-violet) var(--tone-glow), transparent), transparent 72%),
         radial-gradient(45% 70% at 92% 8%, color-mix(in srgb, var(--glow-blue) var(--cta-glow-b), transparent), transparent 70%);
-      animation: moment-light 900ms var(--ease-base) both;
+      animation: moment-bloom var(--step-duration) var(--ease-base) both;
     }
     .moment-grain {
       position: absolute;
@@ -35,18 +216,127 @@
       opacity: var(--grain-opacity);
       mix-blend-mode: overlay;
     }
+    /* One band of light crosses the panel as it opens. */
+    .moment-sweep {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      z-index: -1;
+      width: 80%;
+      pointer-events: none;
+      background: linear-gradient(115deg, transparent 8%, color-mix(in srgb, var(--glow-violet) var(--tone-glow), transparent) 44%, color-mix(in srgb, var(--glow-blue) var(--tone-glow), transparent) 58%, transparent 92%);
+      mask-image: linear-gradient(90deg, transparent, black 30%, black 70%, transparent);
+      opacity: 0;
+      transform: translateX(-100%);
+      animation: moment-sweep calc(var(--step-duration) * 1.4) var(--ease-sine) var(--step-stagger) both;
+    }
+    /* The glass edge: a fine line of light along the top of the panel, where no text sits. */
+    .moment-edge {
+      position: absolute;
+      inset-inline: 8%;
+      top: 0;
+      height: 1px;
+      pointer-events: none;
+      background: linear-gradient(90deg, transparent, var(--glow-violet) 30%, var(--glow-blue) 70%, transparent);
+      animation: moment-fade var(--step-duration) var(--ease-base) both;
+    }
 
-    /* The parts arrive in reading order, each rising a short way, all within about 900ms. */
+    /* The parts arrive in reading order, each rising a short way. */
     .moment-rise {
-      animation: moment-rise 500ms var(--ease-base) both;
-      animation-delay: calc(var(--order, 0) * 70ms);
+      animation: moment-rise calc(var(--step-duration) * 0.6) var(--ease-base) both;
+      animation-delay: calc(var(--order, 0) * var(--step-stagger));
     }
 
-    /* A level reached settles into place once. */
-    .moment-level {
-      animation: moment-level 500ms var(--ease-base) both;
-      animation-delay: 280ms;
+    /*
+     * The XP pours into the level bar once it has mostly counted up (B: 2 staggers and 40% of
+     * the count in). Without a new level the bar fills from where the round began. With one,
+     * the old level's bar fills to the end under the old level's name and holds there while a
+     * glint runs along it; at the handoff (2 staggers and 110% of the count in) it fades as the
+     * new level's name and bar take over, filling from empty.
+     */
+    .moment-level-fill {
+      animation: moment-level calc(var(--step-count) * 0.6) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.4) both;
     }
+    &[data-wraps] .moment-level-fill {
+      animation: moment-level-new calc(var(--step-count) * 0.55) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 1.1) both;
+    }
+    .moment-level-old {
+      position: absolute;
+      inset: 0;
+      transform-origin: left;
+      border-radius: inherit;
+      background-color: var(--accent);
+      opacity: 0;
+      animation:
+        moment-level-end calc(var(--step-count) * 0.4) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.4) both,
+        moment-level-out calc(var(--step-count) * 0.25) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 1.1) both;
+    }
+    .moment-level-glint {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      width: 40%;
+      background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--glow-blue) 80%, transparent) 35%, var(--pulse-core) 55%, transparent);
+      opacity: 0;
+      transform: translateX(-100%);
+      animation: moment-glint calc(var(--step-count) * 0.45) var(--ease-sine) calc(var(--step-stagger) * 2 + var(--step-count) * 0.78) both;
+    }
+    /* The two names share one place: the old level's until the handoff, then the new one's. */
+    .moment-level-names {
+      display: grid;
+      > * {
+        grid-area: 1 / 1;
+      }
+    }
+    .moment-level-was {
+      opacity: 0;
+      animation: moment-level-out calc(var(--step-count) * 0.25) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 1.1) both;
+    }
+    &[data-wraps] .moment-level-now {
+      animation: moment-fade calc(var(--step-count) * 0.25) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 1.1) both;
+    }
+
+    /* The biggest thing earned, revealed last: it forms, and a band of light passes through it. Its glass edge stays lit. */
+    .moment-reveal {
+      box-shadow:
+        inset 0 0 0 1px color-mix(in srgb, var(--glow-violet) 45%, transparent),
+        0 0 calc(var(--spacing) * 8) calc(var(--spacing) * -2) color-mix(in srgb, var(--glow-violet) 40%, transparent);
+      animation: moment-form calc(var(--step-duration) * 0.5) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.9) both;
+    }
+    .moment-reveal[data-kind='title'] {
+      box-shadow:
+        inset 0 0 0 1px color-mix(in srgb, var(--glow-blue) 55%, transparent),
+        0 0 calc(var(--spacing) * 8) calc(var(--spacing) * -2) color-mix(in srgb, var(--glow-violet) 45%, transparent),
+        0 0 calc(var(--spacing) * 12) calc(var(--spacing) * -4) color-mix(in srgb, var(--glow-cyan) 30%, transparent);
+    }
+    .moment-reveal-band {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      z-index: -1;
+      width: 60%;
+      pointer-events: none;
+      background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--glow-violet) var(--tone-glow), transparent) 40%, color-mix(in srgb, var(--glow-blue) var(--tone-glow), transparent) 62%, transparent);
+      mask-image: linear-gradient(90deg, transparent, black 30%, black 70%, transparent);
+      opacity: 0;
+      transform: translateX(-100%);
+      animation: moment-sweep calc(var(--step-duration) * 0.5) var(--ease-sine) calc(var(--step-stagger) * 2 + var(--step-count) * 1) both;
+    }
+    /* A refraction (a new title, a hidden achievement found): the band splits into violet, blue and cyan. */
+    .moment-reveal[data-kind='title'] .moment-reveal-band {
+      background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--glow-violet) var(--tone-glow), transparent) 30%, color-mix(in srgb, var(--glow-blue) var(--tone-glow), transparent) 55%, color-mix(in srgb, var(--glow-cyan) 18%, transparent) 72%, transparent);
+    }
+  }
+  /* With a new level, the reveal waits for the bar to fill again. */
+  .moment-stage[data-wraps] .moment-reveal {
+    animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.25);
+  }
+  .moment-stage[data-wraps] .moment-reveal-band {
+    animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.35);
+  }
+  /* A refraction's band takes longer to pass: the one moment a learner meets only a few times. */
+  .moment-stage[data-step='refraction'] .moment-reveal-band {
+    animation-duration: calc(var(--step-duration) * 0.8);
   }
   :root[data-theme='light'] .moment-stage .moment-grain {
     display: none;
@@ -57,10 +347,14 @@
       radial-gradient(70% 90% at 22% 0%, color-mix(in srgb, var(--glow-violet) 42%, transparent), transparent 72%),
       radial-gradient(45% 70% at 92% 8%, color-mix(in srgb, var(--glow-blue) 38%, transparent), transparent 70%);
   }
+  :root[data-theme='light'] .moment-stage .moment-reveal[data-kind='title'] .moment-reveal-band {
+    background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--glow-violet) var(--tone-glow), transparent) 30%, color-mix(in srgb, var(--glow-blue) var(--tone-glow), transparent) 55%, color-mix(in srgb, var(--glow-cyan) 14%, transparent) 72%, transparent);
+  }
 
-  @keyframes moment-light {
+  @keyframes moment-bloom {
     from {
       opacity: 0;
+      transform: scale(1.08);
     }
   }
   @keyframes moment-rise {
@@ -69,10 +363,145 @@
       transform: translateY(calc(var(--spacing) * 4));
     }
   }
-  @keyframes moment-level {
+  @keyframes moment-rise-in {
     from {
       opacity: 0;
-      transform: scale(0.96);
+      transform: translateY(calc(var(--spacing) * 2));
+    }
+  }
+  @keyframes moment-panel {
+    from {
+      opacity: 0;
+      transform: translateY(calc(var(--spacing) * 2));
+    }
+  }
+  @keyframes moment-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes moment-glow {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes moment-tick {
+    from {
+      opacity: 0;
+      transform: scale(0.6) rotate(-14deg);
+    }
+  }
+  @keyframes moment-fill-in {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes moment-flare {
+    0% {
+      opacity: 0;
+    }
+    35% {
+      opacity: 1;
+    }
+  }
+  @keyframes moment-shine {
+    0% {
+      opacity: 0;
+      transform: translateX(-100%);
+    }
+    30% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translateX(100%);
+    }
+  }
+  @keyframes moment-chip {
+    0% {
+      opacity: 0;
+      transform: translateY(calc(var(--spacing) * 2));
+    }
+    35%,
+    60% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(calc(var(--spacing) * -2));
+    }
+  }
+  @keyframes moment-value-in {
+    0%,
+    55% {
+      opacity: 0;
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+  @keyframes moment-sweep {
+    0% {
+      opacity: 0;
+      transform: translateX(-100%);
+    }
+    25% {
+      opacity: 1;
+    }
+    75% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translateX(230%);
+    }
+  }
+  @keyframes moment-level {
+    from {
+      transform: scaleX(var(--from));
+    }
+  }
+  @keyframes moment-level-new {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes moment-level-end {
+    from {
+      opacity: 1;
+      transform: scaleX(var(--from));
+    }
+    to {
+      opacity: 1;
+      transform: scaleX(1);
+    }
+  }
+  @keyframes moment-level-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes moment-glint {
+    0% {
+      opacity: 0;
+      transform: translateX(-100%);
+    }
+    20% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translateX(250%);
+    }
+  }
+  @keyframes moment-form {
+    from {
+      opacity: 0;
+      transform: scale(0.92);
     }
   }
 

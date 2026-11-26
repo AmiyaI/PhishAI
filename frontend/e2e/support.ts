@@ -62,9 +62,9 @@ export type ApiOverrides = Partial<{
   strict: boolean
 }>
 
-/** A learner for mockApi, playing the shipped demo scenarios as a round. */
-export function learner(setup: LearnerSetup = {}): FakeLearner {
-  return new FakeLearner(plannedRound(SHIPPED_DEMO, ORGANIZATIONS), setup)
+/** A learner for mockApi, playing the shipped demo scenarios as a round (`items`: which ones, in order). */
+export function learner(setup: LearnerSetup = {}, items?: readonly string[]): FakeLearner {
+  return new FakeLearner(plannedRound(SHIPPED_DEMO, ORGANIZATIONS, items), setup)
 }
 
 /** Which override, if any, a progression request is for. */
@@ -312,15 +312,16 @@ export async function expectAccessible(page: Page) {
  * The floating header holds its contrast over whatever scrolls beneath it: a light simulated
  * email in the dark theme is the hard case. Scrolls the page in steps, so the header sits over
  * every part of it (the frame's light body included), and checks the header's text at each.
+ * `floating` names another bar that floats over the content the same way (the round bar).
  */
-export async function expectHeaderContrastOverContent(page: Page) {
+export async function expectHeaderContrastOverContent(page: Page, floating = 'header') {
   const height = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)
   const failures: unknown[] = []
   for (let y = 0; y <= Math.max(0, height); y += 120) {
     await page.evaluate((top) => {
       window.scrollTo({ top, behavior: 'instant' })
     }, y)
-    const results = await new AxeBuilder({ page }).include('header').withRules(['color-contrast']).analyze()
+    const results = await new AxeBuilder({ page }).include(floating).withRules(['color-contrast']).analyze()
     for (const violation of results.violations) failures.push({ at: y, id: violation.id, targets: violation.nodes.map((node) => node.target) })
   }
   expect(failures).toEqual([])

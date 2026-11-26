@@ -722,6 +722,17 @@
       max-height: max(20rem, calc(100svh - 18.5rem));
     }
   }
+  /* A round keeps its round bar in view above the message: 1rem more than the rows above allow for. */
+  @media (min-width: 40rem) {
+    [data-round-bar] .scenario-frame[data-fit] {
+      max-height: max(20rem, calc(100svh - 20rem));
+    }
+  }
+  @media (min-width: 64rem) {
+    [data-round-bar] .scenario-frame[data-fit] {
+      max-height: max(20rem, calc(100svh - 19.5rem));
+    }
+  }
 
   /*
    * On a phone the page scrolls, so the answer buttons ride the bottom edge while the

@@ -621,7 +621,7 @@ test('the next step is in view with the score on the summary, on a phone and on 
     await page.evaluate(() => {
       window.scrollTo({ top: 0, behavior: 'instant' })
     })
-    for (const target of [page.getByRole('heading', { level: 1, name: 'Round complete' }), page.getByText('earned this round'), page.getByRole('button', { name: 'Next round' })]) {
+    for (const target of [page.getByRole('heading', { level: 1, name: 'Round complete' }), page.getByText('earned this round', { exact: true }), page.getByRole('button', { name: 'Next round' })]) {
       const box = await target.boundingBox()
       expect(box, `${size.width}x${size.height}`).not.toBeNull()
       expect((box?.y ?? 0) + (box?.height ?? 0), `${size.width}x${size.height} bottom edge`).toBeLessThanOrEqual(size.height)

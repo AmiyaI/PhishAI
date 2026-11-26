@@ -41,7 +41,7 @@ const CSS_FILES = files.filter((file) => file.path.endsWith('.css'))
 const INDEX_CSS = CSS_FILES.find((file) => file.path === 'styles/index.css')?.text ?? ''
 /** The luminous sections after the hero, split out so they load with their chunk (BelowTheFold.tsx). */
 const SECTIONS_CSS = CSS_FILES.find((file) => file.path === 'styles/sections.css')?.text ?? ''
-/** The app's luminous moment, split out so it loads with the round's chunk (RoundSummary.tsx). */
+/** The app's earned light, split out so it loads with the round's chunk (RoundPage.tsx). */
 const MOMENTS_CSS = CSS_FILES.find((file) => file.path === 'styles/moments.css')?.text ?? ''
 /** The stylesheet as the browser resolves it, all files as one: nesting flattened, colours and durations normalised (css-guards.ts). */
 const RULES = parseRules(`${INDEX_CSS}\n${SECTIONS_CSS}\n${MOMENTS_CSS}`)
@@ -49,6 +49,8 @@ const RULES = parseRules(`${INDEX_CSS}\n${SECTIONS_CSS}\n${MOMENTS_CSS}`)
 const ROOT_HOME: Record<string, RegExp> = {
   ...Object.fromEntries(LANDING_ROOTS.map((root) => [root, /^features\/landing\/\w+\.tsx$/])),
   'moment-stage': /^features\/round\/RoundSummary\.tsx$/,
+  'moment-answer': /^features\/round\/AnswerMoment\.tsx$/,
+  'moment-bar': /^features\/round\/RoundBar\.tsx$/,
 }
 const DOCS = readFileSync(new URL('../../docs/design-rules.md', import.meta.url), 'utf8')
 
@@ -115,12 +117,12 @@ describe('design rules', () => {
     for (const root of later) expect(SECTIONS_CSS, root).toContain(`.${root} {`)
     // Only the chunk after the hero brings it in.
     expect(files.filter((file) => file.text.includes("styles/sections.css'")).map((file) => file.path)).toEqual(['features/landing/BelowTheFold.tsx'])
-    // The app's moment lives only in moments.css, which only the round summary brings in, so the landing page never loads it.
+    // The app's moments live only in moments.css, which only the round page brings in, so the landing page never loads them.
     for (const root of MOMENT_ROOTS) expect(MOMENTS_CSS, root).toContain(`.${root} {`)
     const elsewhere = parseRules(`${INDEX_CSS}\n${SECTIONS_CSS}`).filter((rule) => MOMENT_ROOTS.some((root) => rule.selector.includes(root)))
     expect(elsewhere.map((rule) => rule.selector)).toEqual([])
     expect(parseRules(MOMENTS_CSS).filter((rule) => !rule.at.some((at) => at.startsWith('@keyframes')) && sectionOf(rule.selector) === null && !rule.selector.startsWith(':root[data-theme')).map((rule) => rule.selector)).toEqual([])
-    expect(files.filter((file) => file.text.includes("styles/moments.css'")).map((file) => file.path)).toEqual(['features/round/RoundSummary.tsx'])
+    expect(files.filter((file) => file.text.includes("styles/moments.css'")).map((file) => file.path)).toEqual(['features/round/RoundPage.tsx'])
   })
 
   it('reads the stylesheet as the browser resolves it, nested rules included', () => {
@@ -235,6 +237,43 @@ describe('design rules', () => {
     // Before the app knows the setting, reduced motion still stops every section.
     expect(INDEX_CSS).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*:is\(\.hero-stage, \.stakes-stage, \.benefits-stage, \.steps-stage, \.trace-stage, \.prism-stage, \.cta-stage\)/)
     expect(MOMENTS_CSS).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.moment-stage,\s*\.moment-stage \* \{\s*animation: none !important;/)
+    for (const root of ['moment-answer', 'moment-bar']) {
+      expect(MOMENTS_CSS, root).toMatch(new RegExp(String.raw`@media \(prefers-reduced-motion: reduce\) \{\s*\.${root},\s*\.${root} \*,\s*\.${root} \*::before,\s*\.${root} \*::after \{\s*animation: none !important;`))
+    }
+  })
+
+  it('times every moment by its ladder step: no duration or delay in moments.css but the step’s own (B7, src/reward/ladder.ts)', () => {
+    const timed = (css: string) => {
+      const found: string[] = []
+      for (const rule of parseRules(css)) {
+        if (rule.at.some((at) => at.startsWith('@keyframes'))) continue
+        for (const { property, value } of rule.declarations) {
+          if (!/^animation(?:-duration|-delay)?$/.test(property) || value === 'none') continue
+          // Every time in the value must be built from a step token; a bare time is a value the ladder does not own.
+          const bare = value.replace(/calc\((?:[^()]|\([^()]*\))*\)/g, (expression) => (/var\(--step-(?:duration|stagger|count)\)/.test(expression) && !/\d(?:ms|s)\b/.test(expression) ? ' ' : expression)).replace(/var\(--step-(?:duration|stagger|count)\)/g, ' ')
+          if (/(?<![\w-])[\d.]+m?s\b/.test(bare)) found.push(`${rule.selector} { ${property}: ${value} }`)
+        }
+      }
+      return found
+    }
+    expect(timed(MOMENTS_CSS)).toEqual([])
+    expect(timed('.moment-stage .x { animation: moment-rise 500ms var(--ease-base) both; }')).not.toEqual([])
+    expect(timed('.moment-stage .x { animation-delay: calc(var(--step-stagger) + 70ms); }')).not.toEqual([])
+    expect(timed('.moment-stage .x { animation: moment-rise calc(var(--step-duration) * 0.6) var(--ease-base) calc(var(--order) * var(--step-stagger)) both; }')).toEqual([])
+  })
+
+  it('keeps the round bar flat and still while the learner decides: its light and motion only after an answer (B4)', () => {
+    const lit = (rule: { declarations: readonly { property: string; value: string }[] }) =>
+      rule.declarations.some(({ property, value }) => /var\(--(?:glow-|tone\b|pulse-core)/.test(value) || value.includes('gradient(') || (property.startsWith('animation') && value !== 'none'))
+    const bar = RULES.filter((rule) => sectionOf(rule.selector) === 'moment-bar' && !rule.at.some((at) => at.startsWith('@media')))
+    expect(bar.length).toBeGreaterThan(3)
+    expect(bar.filter(lit).filter((rule) => !rule.selector.startsWith(".moment-bar[data-phase='result']") && !rule.selector.startsWith('.moment-bar[data-phase="result"]')).map((rule) => rule.selector)).toEqual([])
+    // The answer's panel is rendered only once the answer is graded (RoundPlayer.tsx), so its light cannot reach a screen being read.
+    const player = files.find((file) => file.path === 'features/round/RoundPlayer.tsx')?.text ?? ''
+    expect(player).toMatch(/\{result && moment \? \(\s*<AnswerMoment/)
+    // The rules name the amendment and the roots it allows.
+    expect(DOCS).toMatch(/moment-answer/)
+    expect(DOCS).toMatch(/moment-bar/)
   })
 
   it('keeps the glow behind text within the caps the rules state (B4)', () => {
