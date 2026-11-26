@@ -19,7 +19,7 @@ import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { claimArrival, claimFocus, handOffFocus, placeFocus, type FocusClaim } from '../../components/focusHandoff.ts'
 import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
 import { roundClosesLine, roundLengthLine, score } from '../../progression/copy.ts'
-import { celebratesHere, claimCompletion, forgetCompletedRound, markCelebrated, recallCompletedRound, releaseCompletion } from '../../progression/lastRound.ts'
+import { consumeCelebration, forgetCompletedRound, mayCelebrate, noteOwnCompletion, prepareCompletion, recallCompletedRound } from '../../progression/lastRound.ts'
 import { currentRoundQuery, useCurrentRound, useProgressionChanged } from '../../progression/queries.ts'
 import { isSettled, roundEntry, settleRound } from '../../progression/roundEntry.ts'
 import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
@@ -168,10 +168,10 @@ function RoundScreens() {
 
   const [position, setPosition] = useState<number | null>(null)
   /**
-   * The summary on screen, and whether it celebrates: only when this tab moved the round from open
-   * to complete, first, and its moment has not played yet (lastRound.ts, claimCompletion). Another
-   * tab completing the same round, a repeated completion or a start that closed a finished round
-   * shows it calmly (RoundSummary `celebrate`).
+   * The summary on screen, and whether it may celebrate: this page completed the round and no
+   * page on this device has celebrated it yet (lastRound.ts). Which page does is decided when the
+   * moment would start (RoundSummary `arbitrate`): one page, once. A start that closed a finished
+   * round shows it calmly.
    */
   const [shown, setShown] = useState<{ summary: Summary; itemCount: number; celebrate: boolean } | null>(null)
   const [prepares, setPrepares] = useState(0)
@@ -297,8 +297,11 @@ function RoundScreens() {
     if (missing) forgetCompletedRound(userId)
   }, [missing, userId])
   const restoring = missing ? null : remembered
-  // Drawn again after a reload: calmly, unless this tab closed the round and its moment never played (the reload came before the completion's answer). The round's own items are not known any more, and every one was answered, so its answers are its count.
-  const summary = shown ?? (restoring !== null && restored.data ? { summary: restored.data, itemCount: itemsAnswered(restored.data), celebrate: celebratesHere(userId, restored.data.roundId) } : null)
+  // Drawn again after a reload: calmly, unless no page on this device has celebrated it yet (the reload came before the completion's answer, or after an uncertain failure); decided once per round, as it first arrives. The round's own items are not known any more, and every one was answered, so its answers are its count.
+  const [restoredCelebrates, setRestoredCelebrates] = useState<{ roundId: string; celebrate: boolean } | null>(null)
+  const restoredId = restoring !== null && restored.data ? restored.data.roundId : null
+  if (restoredId !== null && restoredCelebrates?.roundId !== restoredId) setRestoredCelebrates({ roundId: restoredId, celebrate: mayCelebrate(userId, restoredId) })
+  const summary = shown ?? (restoring !== null && restored.data ? { summary: restored.data, itemCount: itemsAnswered(restored.data), celebrate: restoredCelebrates?.roundId === restored.data.roundId && restoredCelebrates.celebrate } : null)
   const view = roundView({ entry, summary, position, now })
   const item = view.kind === 'item' ? view.round.items[view.index] : undefined
 
@@ -327,20 +330,19 @@ function RoundScreens() {
     mutationFn: (value: Round, session) => {
       // Before it is sent: a reload while the request is on its way, or after the server closed the
       // round and before its answer arrived, still redraws the summary from the recorded
-      // completion; and this tab claims the celebration unless another tab asked first.
-      claimCompletion(userId, value.id)
+      // completion. A failure keeps it too (it does not prove the server did not close the round),
+      // and no page has celebrated it, so the summary and its one celebration survive a retry or a
+      // reload.
+      prepareCompletion(userId, value.id)
       return session.api.completeRound(value.id)
     },
     onSuccess: (result, value) => {
       // The next start is a new one: it needs an id of its own.
       startId.current = null
-      setShown({ summary: result, itemCount: value.items.length, celebrate: celebratesHere(userId, value.id) })
+      noteOwnCompletion(userId, value.id)
+      setShown({ summary: result, itemCount: value.items.length, celebrate: mayCelebrate(userId, value.id) })
       queryClient.setQueryData(roundKey, null)
       changed({ reviews: true })
-    },
-    onError: (_error, value) => {
-      // Nobody saw it complete: a retry, here or in another tab, may celebrate it.
-      releaseCompletion(userId, value.id)
     },
   })
 
@@ -503,9 +505,7 @@ function RoundScreens() {
           summary={view.summary}
           itemCount={view.itemCount}
           celebrate={summary?.celebrate ?? false}
-          onCelebrate={() => {
-            markCelebrated(userId, view.summary.roundId)
-          }}
+          arbitrate={() => consumeCelebration(userId, view.summary.roundId)}
           claim={led}
           next={
             entry.kind === 'failed'

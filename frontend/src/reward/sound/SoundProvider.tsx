@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Step } from '../ladder.ts'
 import type { Engine } from './engine.ts'
-import { FeedbackContext, OFFER_STORAGE_KEY, readOfferMade, readSetting, SOUND_STORAGE_KEY, storeOfferMade, storeSetting, VIBRATION_STORAGE_KEY, type Feedback } from './soundStore.ts'
+import { FeedbackContext, readOfferMade, readSetting, soundKeys, storeOfferMade, storeSetting, type Feedback } from './soundStore.ts'
 import { stopVibration, vibrate, vibrationSupported } from './vibration.ts'
 
 type EngineModule = typeof import('./engine.ts')
@@ -20,6 +20,18 @@ function inGesture(): boolean {
   return activation === undefined || activation.isActive
 }
 
+type Props = {
+  children: ReactNode
+  /** Whose settings these are: the signed in account's id (soundStore.ts, per learner on this device). */
+  owner: string
+  /** Where the learner is (the route): moving elsewhere cancels anything about to play. */
+  place?: string
+  /** Fetches the synthesiser (its own chunk). Tests replace it to make the download late or fail. */
+  loadEngine?: () => Promise<EngineModule>
+}
+
+const importEngine = () => import('./engine.ts')
+
 /**
  * The signed in app's reward sounds and vibration (design rules B7, Sound and vibration). Both
  * are off by default and have their own settings, separate from the motion controller: the tab
@@ -28,45 +40,78 @@ function inGesture(): boolean {
  * - No AudioContext before a press. It is made, or resumed, only inside a press or a key
  *   handler: the press that turns sound on, or with sound on, the learner's next press anywhere
  *   (an answer). The synthesiser (engine.ts) loads once sound or vibration is on.
- * - Nothing plays unless its setting is on, and each moment's sound is tied to its playback
- *   (useMomentSound): it sounds once, when the moment starts, and stops at once when skipped.
- * - The device's volume and mute apply as to any page; the app never asks the platform to play
- *   over a silent switch (no audio session change), so a muted iPhone stays silent.
- * - Settings live on the device (soundStore.ts), follow other tabs, and work without storage.
+ * - Consent is checked at the moment of output. Every sound and vibration, the confirmations
+ *   included, reads the setting as it is right then, not as it was when it was asked for; and
+ *   turning a setting off, skipping a moment, moving to another page or leaving the app cancels
+ *   anything still on its way (a confirmation waiting for the synthesiser or for the audio to
+ *   resume). Audio that resumes after sound was turned off is suspended again at once.
+ * - Each moment's sound is tied to its playback (useMomentSound): it sounds once, when the
+ *   moment starts, and stops at once when skipped.
+ * - A synthesiser that cannot be fetched (offline, a failed download) is reported, never thrown:
+ *   the moments stay silent, training goes on, and the next press or setting change tries again.
+ * - The device's volume applies as to any page, and the app never changes the platform's audio
+ *   session (`navigator.audioSession`), so it plays in the browser's default category. On an
+ *   iPhone that category normally keeps Web Audio silent while the silent switch is on, but once
+ *   the page has played an `<audio>` element (a call scenario's recording) iOS can treat the page
+ *   as media playback, and Web Audio may then sound through the switch (WebKit bug 237322). Not
+ *   verified on a device: a check for the owner.
+ * - Settings are per learner on this device (soundStore.ts), follow other tabs, and work without
+ *   storage.
  *
  * It also holds the one polite region that confirms a change the learner made to these settings.
  */
-export function SoundProvider({ children }: { children: ReactNode }) {
-  const [sound, setSoundOn] = useState(() => readSetting(SOUND_STORAGE_KEY))
-  const [vibration, setVibrationOn] = useState(() => readSetting(VIBRATION_STORAGE_KEY))
+export function SoundProvider({ children, owner, place = '', loadEngine = importEngine }: Props) {
+  const keys = useMemo(() => soundKeys(owner), [owner])
+  const [sound, setSoundOn] = useState(() => readSetting(keys.sound))
+  const [vibration, setVibrationOn] = useState(() => readSetting(keys.vibration))
   const [canVibrate] = useState(vibrationSupported)
+  const [unavailable, setUnavailable] = useState(false)
   const [offerFor, setOfferFor] = useState<string | null>(null)
-  const offerMade = useRef(readOfferMade())
+  const offerMade = useRef(readOfferMade(keys.offer))
   const [said, setSaid] = useState('')
+  /** The settings as they are now, for output decided later than the render that asked for it. */
+  const soundOn = useRef(sound)
+  const vibrationOn = useRef(vibration)
+  /** Bumped by everything that cancels what is on its way: a setting turned off, a skip, a move, leaving. */
+  const epoch = useRef(0)
   const context = useRef<AudioContext | null>(null)
   const engine = useRef<Engine | null>(null)
   const engineModule = useRef<EngineModule | null>(null)
-  const loading = useRef<Promise<EngineModule> | null>(null)
+  const loading = useRef<Promise<EngineModule | null> | null>(null)
+
+  const cancel = useCallback(() => {
+    epoch.current += 1
+  }, [])
 
   /** Sound off: what plays stops, and the audio is suspended until a press turns it on again. */
   const quiet = useCallback(() => {
+    cancel()
     engine.current?.stop()
     if (context.current?.state === 'running') void context.current.suspend().catch(() => undefined)
-  }, [])
+  }, [cancel])
 
   const say = useCallback((text: string) => {
     setSaid((previous) => (previous === text ? `${text}${NO_BREAK_SPACE}` : text))
   }, [])
 
-  const load = useCallback((): Promise<EngineModule> => {
-    loading.current ??= import('./engine.ts').then((loaded) => {
-      engineModule.current = loaded
-      return loaded
-    })
+  /** The synthesiser, fetched once. Never rejects: a failed fetch resolves null, is reported, and the next call tries again. */
+  const load = useCallback((): Promise<EngineModule | null> => {
+    loading.current ??= loadEngine().then(
+      (loaded) => {
+        engineModule.current = loaded
+        setUnavailable(false)
+        return loaded
+      },
+      () => {
+        loading.current = null
+        setUnavailable(true)
+        return null
+      },
+    )
     return loading.current
-  }, [])
+  }, [loadEngine])
 
-  /** Only inside a press or a key: makes the AudioContext the first time, resumes it after that. Resolves true once it runs. */
+  /** Only inside a press or a key: makes the AudioContext the first time, resumes it after that. Resolves true once it runs and sound is still wanted. */
   const unlock = useCallback((): Promise<boolean> => {
     if (!inGesture()) return Promise.resolve(false)
     if (!context.current) {
@@ -81,12 +126,16 @@ export function SoundProvider({ children }: { children: ReactNode }) {
     const audio = context.current
     // Resumed in the press itself, as Safari requires.
     const running = audio.state === 'running' ? Promise.resolve() : audio.resume()
-    return Promise.all([running, load()])
-      .then(([, loaded]) => {
-        engine.current ??= loaded.createEngine(audio)
-        return audio.state === 'running'
-      })
-      .catch(() => false)
+    return Promise.all([running.then(() => true, () => false), load()]).then(([resumed, loaded]) => {
+      // Turned off (or the app left) while it resumed: suspended again, nothing plays.
+      if (!soundOn.current || context.current !== audio) {
+        if (audio.state === 'running') void audio.suspend().catch(() => undefined)
+        return false
+      }
+      if (!resumed || !loaded) return false
+      engine.current ??= loaded.createEngine(audio)
+      return audio.state === 'running'
+    })
   }, [load])
 
   // With sound on, the learner's next press anywhere starts (or resumes) the audio: an answer is
@@ -95,7 +144,7 @@ export function SoundProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!sound) return
     const press = () => {
-      if (context.current?.state !== 'running') void unlock()
+      if (context.current?.state !== 'running' || !engine.current) void unlock()
     }
     const events = ['pointerdown', 'pointerup', 'click', 'keydown'] as const
     for (const name of events) window.addEventListener(name, press, { capture: true })
@@ -112,93 +161,139 @@ export function SoundProvider({ children }: { children: ReactNode }) {
   // Another tab changed a setting: this one follows.
   useEffect(() => {
     const changed = (event: StorageEvent) => {
-      if (event.key === SOUND_STORAGE_KEY || event.key === null) {
-        const on = readSetting(SOUND_STORAGE_KEY)
+      if (event.key === keys.sound || event.key === null) {
+        const on = readSetting(keys.sound)
+        soundOn.current = on
         setSoundOn(on)
         if (!on) quiet()
       }
-      if (event.key === VIBRATION_STORAGE_KEY || event.key === null) {
-        const on = readSetting(VIBRATION_STORAGE_KEY)
+      if (event.key === keys.vibration || event.key === null) {
+        const on = readSetting(keys.vibration)
+        vibrationOn.current = on
         setVibrationOn(on)
-        if (!on) stopVibration()
+        if (!on) {
+          cancel()
+          stopVibration()
+        }
       }
-      if (event.key === OFFER_STORAGE_KEY || event.key === null) offerMade.current ||= readOfferMade()
+      if (event.key === keys.offer || event.key === null) offerMade.current ||= readOfferMade(keys.offer)
     }
     window.addEventListener('storage', changed)
     return () => {
       window.removeEventListener('storage', changed)
     }
-  }, [quiet])
+  }, [keys, quiet, cancel])
 
-  // Signed out (the layout goes): the audio is closed.
+  // Another page: whatever was on its way for the last one is cancelled.
+  useEffect(() => {
+    cancel()
+  }, [place, cancel])
+
+  // Signed out (the layout goes): anything on its way is cancelled and the audio is closed.
   useEffect(
     () => () => {
+      cancel()
       engine.current?.stop()
+      if (canVibrate && vibrationOn.current) stopVibration()
       void context.current?.close().catch(() => undefined)
       context.current = null
       engine.current = null
     },
-    [],
+    [cancel, canVibrate],
   )
 
   const stop = useCallback(() => {
+    cancel()
     engine.current?.stop()
-    if (vibration && canVibrate) stopVibration()
-  }, [vibration, canVibrate])
+    if (vibrationOn.current && canVibrate) stopVibration()
+  }, [cancel, canVibrate])
 
   const play = useCallback(
-    (step: Step, lift: number) => {
-      if (sound) engine.current?.play(step, lift)
-      const pattern = vibration && canVibrate ? engineModule.current?.hapticOf(step) : null
+    (step: Step, lift: number, harmony: readonly number[] = []) => {
+      if (soundOn.current) engine.current?.play(step, lift, harmony)
+      const pattern = vibrationOn.current && canVibrate ? engineModule.current?.hapticOf(step) : null
       if (pattern) vibrate(pattern)
+      // Neither ready yet (the first moment after a reload, before any press): fetched for the next.
+      if ((soundOn.current || (vibrationOn.current && canVibrate)) && !engineModule.current) void load()
     },
-    [sound, vibration, canVibrate],
+    [canVibrate, load],
   )
+
+  const madeOffer = useCallback(() => {
+    if (offerMade.current) return
+    offerMade.current = true
+    storeOfferMade(keys.offer)
+  }, [keys])
 
   const setSound = useCallback(
     (on: boolean, { said }: { said?: string } = {}) => {
-      storeSetting(SOUND_STORAGE_KEY, on)
+      storeSetting(keys.sound, on)
+      soundOn.current = on
       setSoundOn(on)
-      say(said ?? (on ? 'Sound on.' : 'Sound off.'))
+      // The learner chose: the offer has nothing left to ask.
+      madeOffer()
+      // An empty `said` leaves the words to the caller (the offer's own line says what changed).
+      if (said !== '') say(said ?? (on ? 'Sound on.' : 'Sound off.'))
       if (!on) {
         quiet()
         return
       }
-      // In the press: the audio starts here, and a tick says what sound is now on.
+      // In the press: the audio starts here, and a tick says what sound is now on, unless sound
+      // was turned off, or the moment skipped or left, before it could play.
+      const asked = epoch.current
       void unlock().then((running) => {
-        if (running) engine.current?.play('tick', 0)
+        if (running && soundOn.current && epoch.current === asked) engine.current?.play('tick', 0)
       })
     },
-    [say, unlock, quiet],
+    [keys, madeOffer, say, unlock, quiet],
   )
 
   const setVibration = useCallback(
     (on: boolean, { said }: { said?: string } = {}) => {
-      storeSetting(VIBRATION_STORAGE_KEY, on)
+      storeSetting(keys.vibration, on)
+      vibrationOn.current = on
       setVibrationOn(on)
+      madeOffer()
       // An empty `said` leaves the words to the caller (the offer says both settings at once).
       if (said !== '') say(said ?? (on ? 'Vibration on.' : 'Vibration off.'))
       if (!on) {
+        cancel()
         stopVibration()
         return
       }
-      // One tap, so the learner feels what is now on.
+      // One tap, so the learner feels what is now on: only if it is still on when the patterns arrive.
+      const asked = epoch.current
       void load().then((loaded) => {
-        const pattern = loaded.hapticOf('tick')
-        if (pattern) vibrate(pattern)
+        const pattern = loaded?.hapticOf('tick') ?? null
+        if (pattern && canVibrate && vibrationOn.current && epoch.current === asked) vibrate(pattern)
       })
     },
-    [say, load],
+    [keys, madeOffer, say, load, cancel, canVibrate],
   )
 
   const claimOffer = useCallback((event: string) => {
     if (offerMade.current) return
-    offerMade.current = true
-    storeOfferMade()
-    setOfferFor(event)
+    setOfferFor((current) => current ?? event)
   }, [])
 
-  const value = useMemo<Feedback>(() => ({ sound, vibration, canVibrate, setSound, setVibration, offerFor, claimOffer, play, stop }), [sound, vibration, canVibrate, setSound, setVibration, offerFor, claimOffer, play, stop])
+  const offerSeen = useCallback(
+    (event: string) => {
+      setOfferFor((current) => current ?? event)
+      madeOffer()
+    },
+    [madeOffer],
+  )
+
+  const releaseOffer = useCallback((event: string) => {
+    // Seen or answered, it stays made; unseen, the next right answer may show it.
+    if (offerMade.current) return
+    setOfferFor((current) => (current === event ? null : current))
+  }, [])
+
+  const value = useMemo<Feedback>(
+    () => ({ sound, vibration, canVibrate, unavailable, setSound, setVibration, offerFor, claimOffer, offerSeen, releaseOffer, play, stop }),
+    [sound, vibration, canVibrate, unavailable, setSound, setVibration, offerFor, claimOffer, offerSeen, releaseOffer, play, stop],
+  )
   return (
     <FeedbackContext value={value}>
       {children}

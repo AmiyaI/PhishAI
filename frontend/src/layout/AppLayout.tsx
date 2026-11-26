@@ -1,7 +1,7 @@
 import { SignOutIcon } from '@phosphor-icons/react'
 import { lazy, Suspense, useRef, useState } from 'react'
-import { Outlet, ScrollRestoration } from 'react-router'
-import { useAuth } from '../auth/useAuth.ts'
+import { Outlet, ScrollRestoration, useLocation } from 'react-router'
+import { useAuth, useSignedInUser } from '../auth/useAuth.ts'
 import { MotionToggle } from '../motion/MotionToggle.tsx'
 import { SoundProvider } from '../reward/sound/SoundProvider.tsx'
 import { Footer, FOOTER_ACTION } from './Footer.tsx'
@@ -22,6 +22,8 @@ const ITEMS: readonly NavItem[] = [
 /** Signed in pages. ProtectedRoute guarantees a session before this renders. */
 export function AppLayout() {
   const { signOut } = useAuth()
+  const { userId } = useSignedInUser()
+  const { pathname } = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const main = useRef<HTMLElement>(null)
@@ -36,8 +38,8 @@ export function AppLayout() {
   }
 
   return (
-    // The learner's sound and vibration, for every signed in page (off unless turned on).
-    <SoundProvider>
+    // The learner's sound and vibration, for every signed in page (off unless turned on), per account on this device; a new account starts afresh.
+    <SoundProvider key={userId} owner={userId} place={pathname}>
       <SkipLink />
       <SkipMotion />
       <p className="sr-only" role="status" aria-live="polite">

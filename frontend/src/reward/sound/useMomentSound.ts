@@ -17,12 +17,14 @@ import { useFeedback } from './soundStore.ts'
  * Call it once per screen, with the screen's one step (the ladder's one step per screen), so a
  * screen never plays two sounds.
  */
-export function useMomentSound(event: string | null, playback: Playback, step: Step, lift = 0): void {
+const NONE: readonly number[] = []
+
+export function useMomentSound(event: string | null, playback: Playback, step: Step, lift = 0, harmony: readonly number[] = NONE): void {
   const feedback = useFeedback()
   const played = useRef<string | null>(null)
   const begins = event !== null && playback.fresh && playback.ready && !playback.skipped
   const play = useEffectEvent(() => {
-    feedback?.play(step, lift)
+    feedback?.play(step, lift, harmony)
   })
   const stop = useEffectEvent(() => {
     feedback?.stop()

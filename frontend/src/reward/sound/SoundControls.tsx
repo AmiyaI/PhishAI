@@ -1,6 +1,6 @@
 import { SpeakerHighIcon, SpeakerSlashIcon } from '@phosphor-icons/react'
-import { useEffect, useId, useRef, useState } from 'react'
-import { useFeedback } from './soundStore.ts'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { SOUND_UNAVAILABLE, useFeedback } from './soundStore.ts'
 
 /**
  * The speaker in the round bar: one press turns the round's sounds on or off, always in view
@@ -17,8 +17,9 @@ export function SoundToggle({ className = '' }: { className?: string }) {
       role="switch"
       aria-checked={sound}
       aria-label="Sound"
-      title={sound ? 'Sound is on' : 'Sound is off'}
-      className={`icon-button ${className}`}
+      title={feedback.unavailable ? SOUND_UNAVAILABLE : undefined}
+      // hit-target: the press area is at least 44 px square on a phone, while the button keeps the bar's height.
+      className={`icon-button hit-target ${className}`}
       onClick={() => {
         setSound(!sound)
       }}
@@ -28,30 +29,73 @@ export function SoundToggle({ className = '' }: { className?: string }) {
   )
 }
 
+/** The share of the offer that has to be on screen for it to count as seen. */
+const SEEN_SHARE = 0.6
+
 /**
- * Sound, offered once: after the learner's first right answer on this device, below its
- * feedback, as a quiet card in the page (never a dialog, and it takes no focus). Either answer,
- * or none (moving on), and it is never offered again. Everything a sound says is on screen in
- * words already, so turning it down loses nothing.
+ * Sound, offered once: after the learner's first right answer here, between its feedback and
+ * "Next message", so it is met before moving on (in reading, focus and screen reader order), as a
+ * quiet card in the page (never a dialog, and it takes no focus). It counts as made only once it
+ * was seen (most of it in view) or answered: a learner who moved on without it on screen is
+ * offered it with their next right answer. Either answer, or none once seen, and it is never
+ * offered again. Everything a sound says is on screen in words already, so turning it down
+ * loses nothing.
  */
 export function SoundOffer({ event, eligible }: { event: string | null; eligible: boolean }) {
   const feedback = useFeedback()
-  const claimOffer = feedback?.claimOffer
   const offered = feedback !== null && event !== null && feedback.offerFor === event
   const [choice, setChoice] = useState<'on' | 'no' | null>(null)
+  const card = useRef<HTMLDivElement>(null)
   const done = useRef<HTMLParagraphElement>(null)
   const label = useId()
+  const asking = offered && choice === null && !feedback.sound
+  const claim = useEffectEvent((value: string) => {
+    // A learner who already turned sound on is not asked.
+    if (!feedback?.sound) feedback?.claimOffer(value)
+  })
+  const seen = useEffectEvent((value: string) => {
+    feedback?.offerSeen(value)
+  })
+  const release = useEffectEvent((value: string) => {
+    feedback?.releaseOffer(value)
+  })
 
   useEffect(() => {
-    if (eligible && event !== null) claimOffer?.(event)
-  }, [eligible, event, claimOffer])
+    if (!eligible || event === null) return
+    claim(event)
+    return () => {
+      release(event)
+    }
+  }, [eligible, event])
+
+  // Made once it is on screen (or answered, which the provider counts). Without an observer (an old browser), being drawn counts.
+  useEffect(() => {
+    const element = card.current
+    if (!asking || !element) return
+    if (!('IntersectionObserver' in window)) {
+      seen(event)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting && entry.intersectionRatio >= SEEN_SHARE)) {
+          seen(event)
+          observer.disconnect()
+        }
+      },
+      { threshold: [SEEN_SHARE] },
+    )
+    observer.observe(element)
+    return () => {
+      observer.disconnect()
+    }
+  }, [asking, event])
 
   // The pressed button is gone: focus goes to the line that took its place, so it is not lost.
   useEffect(() => {
     if (choice !== null) done.current?.focus()
   }, [choice])
 
-  // Claimed either way, but a learner who already turned sound on is not asked.
   if (!feedback || !offered || (feedback.sound && choice === null)) return null
   const both = feedback.canVibrate
   if (choice !== null) {
@@ -65,7 +109,7 @@ export function SoundOffer({ event, eligible }: { event: string | null; eligible
     )
   }
   return (
-    <div role="group" aria-labelledby={label} className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-6">
+    <div ref={card} role="group" aria-labelledby={label} data-sound-offer="" className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-6">
       <p id={label} className="flex items-start gap-3 body-5">
         <SpeakerHighIcon aria-hidden size={20} weight="bold" className="mt-0.5 shrink-0 text-accent-ink" />
         <span>{both ? 'Sound and vibration can mark right answers and milestones. Both are off now.' : 'Sound can mark right answers and milestones. It is off now.'}</span>
@@ -75,8 +119,9 @@ export function SoundOffer({ event, eligible }: { event: string | null; eligible
           type="button"
           className="btn btn-secondary btn-sm"
           onClick={() => {
-            // One confirmation for both settings, not two that replace each other.
-            feedback.setSound(true, both ? { said: 'Sound and vibration on.' } : {})
+            // One confirmation for both settings, not two that replace each other. The line that
+            // replaces the card says it in words, so the region stays quiet here (said once, not twice).
+            feedback.setSound(true, { said: '' })
             if (both) feedback.setVibration(true, { said: '' })
             setChoice('on')
           }}
@@ -87,6 +132,7 @@ export function SoundOffer({ event, eligible }: { event: string | null; eligible
           type="button"
           className="btn btn-ghost btn-sm"
           onClick={() => {
+            feedback.offerSeen(event)
             setChoice('no')
           }}
         >

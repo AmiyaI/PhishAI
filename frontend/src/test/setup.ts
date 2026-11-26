@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll } from 'vitest'
+import { resetCelebrationsForTests } from '../progression/lastRound.ts'
 import { loadLogos } from '../scenario/brand/logoStore.ts'
 import { server } from './server.ts'
 
@@ -22,6 +23,8 @@ afterEach(() => {
   server.resetHandlers()
   window.localStorage.clear()
   window.sessionStorage.clear()
+  // A fresh page: what the last one decided about celebrations (lastRound.ts) is gone with it.
+  resetCelebrationsForTests()
 })
 
 afterAll(() => {

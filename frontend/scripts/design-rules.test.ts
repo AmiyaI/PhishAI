@@ -283,14 +283,34 @@ describe('design rules', () => {
     expect(DOCS).toMatch(/moment-bar/)
   })
 
+  /** Every capped strength set past its cap in either theme, as the browser would resolve it. */
+  const overCaps = (rules: Parameters<typeof themeTokens>[0]) => {
+    const { dark, light } = themeTokens(rules)
+    return Object.entries(TEXT_GLOW).flatMap(([token, cap]) => [
+      ...(Number.parseFloat(dark.get(token) ?? 'NaN') <= cap.dark ? [] : [`${token} dark`]),
+      ...(Number.parseFloat(light.get(token) ?? 'NaN') <= cap.light ? [] : [`${token} light`]),
+    ])
+  }
+
   it('keeps the glow behind text within the caps the rules state (B4)', () => {
-    const { dark, light } = themeTokens(RULES)
-    for (const [token, cap] of Object.entries(TEXT_GLOW)) {
-      expect(Number.parseFloat(dark.get(token) ?? 'NaN'), `${token} dark`).toBeLessThanOrEqual(cap.dark)
-      expect(Number.parseFloat(light.get(token) ?? 'NaN'), `${token} light`).toBeLessThanOrEqual(cap.light)
-    }
+    expect(overCaps(RULES)).toEqual([])
     // The rules state the same caps.
     expect(DOCS).toMatch(/35% alpha in dark \(20% for cyan\) and 18% in light/)
+  })
+
+  it('reads every theme root the colour-cap guard exempts, so a selector list cannot slip a strength past the cap (Codex’s review of #32)', () => {
+    // Codex's reproduction: after the themes' own rules, a selector list of theme roots. The guard
+    // exempts it as a theme root, so the cap reader has to read it too: the browser applies 90%.
+    const smuggled = [...RULES, ...parseRules(':root, :root[data-theme="light"] { --moment-glow-a: 90%; }')]
+    expect(momentGlowViolations(smuggled, MOMENT_TEXT_GLOW)).toEqual([])
+    expect(themeTokens(smuggled).light.get('--moment-glow-a')).toBe('90%')
+    // In dark the theme's own `:root[data-theme='dark']` still wins over a bare `:root`; in light the later list's own selector wins.
+    expect(overCaps(smuggled)).toEqual(['--moment-glow-a light'])
+    // As in the browser: `:root` alone sets both themes but loses to a theme's own selector, whatever the order.
+    const weaker = [...RULES, ...parseRules(':root { --moment-glow-a: 90%; }')]
+    expect(overCaps(weaker)).toEqual([])
+    // A theme root inside an at-rule is not read as a theme's value, so it is not exempt either.
+    expect(momentGlowViolations(parseRules('@media (min-width: 1px) { :root[data-theme="light"] { --moment-glow-a: 90%; } }'), MOMENT_TEXT_GLOW)).not.toEqual([])
   })
 
   it('takes the light behind text in the app’s moments only from the capped strengths, in both themes (B4)', () => {

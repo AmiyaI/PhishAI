@@ -1,8 +1,9 @@
 // The round just completed in this tab, so a reload can draw its summary again: the page asks
 // the API for the completion once more, which returns the summary recorded when the round
 // closed (api/openapi.yaml, completeRound: safe to retry). It is kept before the completion is
-// sent (claimCompletion), so a reload while the request is on its way still finds the summary
-// the server recorded. Only the round id is kept, in
+// sent, and kept when the request fails (a failure does not prove the server did not close the
+// round), so a reload while the request is on its way, or after an uncertain failure, still
+// finds the summary the server recorded. Only the round id is kept, in
 // session storage (a reload keeps it, closing the tab drops it), per account. Whenever a
 // session is read (also the first read after a reload) only the signed in account's entry is
 // kept, and none once signed out (AuthProvider).
@@ -40,9 +41,9 @@ export function forgetCompletedRound(userId: string): void {
   }
 }
 
-/** Drops every remembered round, and every celebration claim, but those of `userId`: all of them when it is null (signed out). */
+/** Drops every remembered round, and every celebration record, but those of `userId`: all of them when it is null (signed out). */
 export function keepRememberedRoundOf(userId: string | null): void {
-  keepClaimsOf(userId)
+  keepCelebrationsOf(userId)
   try {
     const store = storage()
     if (!store) return
@@ -61,119 +62,210 @@ function deviceStorage(): Storage | null {
   }
 }
 
-// Which page may celebrate a round's completion. Completion is safe to repeat and the summary is
-// the same every time (completeRound), so a response proves nothing about who closed the round.
-// The page that asks first claims it, on this device, before its request is sent: the claim is
-// kept in local storage, shared by every tab, with the id of the tab that made it (in that tab's
-// session storage, which a reload keeps). Only that tab celebrates, once: the claim is marked
-// played when its moment starts. Another tab completing the same round, a repeated request, or
-// a reload after the moment played shows the summary calmly; a reload before it played (the
-// response was lost on the way) celebrates once the summary is read back. Without storage the
-// claim lives in this page only. A round closed from another device is not known here: that
-// needs the API to say which request closed it (a tracked follow-up).
-const CLAIM_PREFIX = 'phishai-round-celebration:'
-const TAB_KEY = 'phishai-tab'
+// Which page celebrates a round's completion: at most one, once, per account on this device.
+//
+// Completion is safe to repeat and the summary is the same every time (completeRound), so a
+// response proves nothing about who closed the round. Any page that completed the round, or
+// restored its summary after a reload, is only a candidate. The celebration is decided when its
+// moment would start (the page settled and in view), by an atomic arbitration over a ledger of
+// the round ids already celebrated on this device, kept per account in local storage (the
+// newest LEDGER_LIMIT, so an old round can never celebrate again from a stale tab):
+//
+// - With the Web Locks API (every current browser), the ledger is read and written under one
+//   exclusive lock for the account: the first page to ask records the round and celebrates;
+//   every other page, tab or reload finds it recorded and shows the summary calmly.
+// - Without locks, a claim is written with a random value and read back after a pause: only the
+//   page whose value is still there, and found no record, celebrates. Two pages racing at once
+//   both lose rather than both win.
+// - A page that cannot record anything (storage blocked) cannot coordinate with other pages, so
+//   it decides on its own facts alone and errs on the side of not celebrating twice: only a
+//   round its own request closed in this page, never one restored, and, where locks work, only
+//   while no other page holds that round's lock (held for this page's life). In the ordinary
+//   single-tab case, a private window included, that still celebrates.
+//
+// A round closed from another device is not known here: that needs the API to say which
+// request closed it (a tracked follow-up). A failed completion changes nothing here, since no
+// page has celebrated it: whichever page shows its summary first may.
+const LEDGER_PREFIX = 'phishai-celebrated:'
+const CLAIM_PREFIX = 'phishai-celebration-claim:'
+const LOCK_PREFIX = 'phishai-celebration:'
+/** How many celebrated rounds the ledger keeps per account. */
+export const LEDGER_LIMIT = 64
+/** Without locks: how long a page waits before reading its claim back (ms). */
+export const CLAIM_SETTLE_MS = 80
 
-type Claim = { roundId: string; tab: string; played: boolean }
+/** What this page decided, per account and round, so it never asks twice. */
+const decided = new Map<string, boolean>()
+/** The rounds this page's own completion request closed (not a restored summary). */
+const ownCompletions = new Set<string>()
 
-/** This page's claims, and its tab id, for when storage is blocked. */
-const pageClaims = new Map<string, Claim>()
-/** Accounts whose claim local storage refused to take (full): this page's own copy stands. */
-const refused = new Set<string>()
-let pageTab: string | null = null
+const keyOf = (userId: string, roundId: string) => `${userId}\n${roundId}`
 
-/** The site is served over https (or localhost), where randomUUID always exists. */
-function tabId(): string {
+function readLedger(store: Storage, userId: string): string[] {
+  const raw = store.getItem(`${LEDGER_PREFIX}${userId}`)
+  if (raw === null) return []
   try {
-    const known = window.sessionStorage.getItem(TAB_KEY)
-    if (known) return known
-    const made = crypto.randomUUID()
-    window.sessionStorage.setItem(TAB_KEY, made)
-    return made
-  } catch {
-    // Session storage blocked: this page's own id.
-    pageTab ??= crypto.randomUUID()
-    return pageTab
-  }
-}
-
-function isClaim(value: unknown): value is Claim {
-  if (typeof value !== 'object' || value === null) return false
-  const claim = value as Partial<Claim>
-  return typeof claim.roundId === 'string' && typeof claim.tab === 'string' && typeof claim.played === 'boolean'
-}
-
-function readClaim(userId: string): Claim | null {
-  try {
-    const device = deviceStorage()
-    if (!device) return pageClaims.get(userId) ?? null
-    const raw = device.getItem(`${CLAIM_PREFIX}${userId}`)
-    // Storage that refused this page's last write (full) holds an older claim: this page's own is the one.
-    if (refused.has(userId)) return pageClaims.get(userId) ?? null
-    if (raw === null) return null
     const parsed: unknown = JSON.parse(raw)
-    return isClaim(parsed) ? parsed : null
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []
   } catch {
-    return pageClaims.get(userId) ?? null
+    return []
   }
 }
 
-function writeClaim(userId: string, claim: Claim): void {
-  pageClaims.set(userId, claim)
+/** Records the round as celebrated. Throws when storage refuses (full or blocked): the caller then cannot coordinate. */
+function record(store: Storage, userId: string, roundId: string): void {
+  const kept = readLedger(store, userId).filter((id) => id !== roundId)
+  store.setItem(`${LEDGER_PREFIX}${userId}`, JSON.stringify([...kept, roundId].slice(-LEDGER_LIMIT)))
+  if (!readLedger(store, userId).includes(roundId)) throw new Error('not recorded')
+}
+
+/** Local storage that takes a write, or null. */
+function writableStorage(): Storage | null {
+  const store = deviceStorage()
+  if (!store) return null
   try {
-    deviceStorage()?.setItem(`${CLAIM_PREFIX}${userId}`, JSON.stringify(claim))
-    refused.delete(userId)
+    const probe = `${CLAIM_PREFIX}probe`
+    store.setItem(probe, '1')
+    store.removeItem(probe)
+    return store
   } catch {
-    // This page keeps it.
-    refused.add(userId)
+    return null
+  }
+}
+
+function lockManager(): LockManager | null {
+  const locks = (navigator as Partial<Navigator>).locks
+  return locks && typeof locks.request === 'function' ? locks : null
+}
+
+const pause = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms)
+  })
+
+/** Without locks: a claim written and read back after a pause; only the page whose claim survived, and found no record, wins. */
+async function claimByStorage(store: Storage, userId: string, roundId: string): Promise<boolean> {
+  const claimKey = `${CLAIM_PREFIX}${userId}:${roundId}`
+  if (readLedger(store, userId).includes(roundId) || store.getItem(claimKey) !== null) return false
+  const mine = crypto.randomUUID()
+  store.setItem(claimKey, mine)
+  await pause(CLAIM_SETTLE_MS)
+  try {
+    if (store.getItem(claimKey) !== mine || readLedger(store, userId).includes(roundId)) return false
+    record(store, userId, roundId)
+    return true
+  } finally {
+    if (store.getItem(claimKey) === mine) store.removeItem(claimKey)
+  }
+}
+
+/** Nothing can be recorded: only this page's own completion, and, where locks work, only while no other page holds the round. */
+function decideAlone(userId: string, roundId: string, locks: LockManager | null): Promise<boolean> {
+  if (!ownCompletions.has(keyOf(userId, roundId))) return Promise.resolve(false)
+  if (!locks) return Promise.resolve(true)
+  return new Promise((resolve) => {
+    locks
+      .request(`${LOCK_PREFIX}${userId}:${roundId}`, { ifAvailable: true }, (lock) => {
+        resolve(lock !== null)
+        // Held for this page's life: a second page asking about the same round finds it taken.
+        return lock ? new Promise<void>(() => undefined) : undefined
+      })
+      .catch(() => {
+        // Locks refused too (storage access denied): this page's own facts alone.
+        resolve(true)
+      })
+  })
+}
+
+async function arbitrate(userId: string, roundId: string): Promise<boolean> {
+  const store = writableStorage()
+  const locks = lockManager()
+  if (store && locks) {
+    try {
+      return await locks.request(`${LOCK_PREFIX}${userId}`, { mode: 'exclusive' }, () => {
+        if (readLedger(store, userId).includes(roundId)) return false
+        record(store, userId, roundId)
+        return true
+      })
+    } catch {
+      // Locks or storage refused in the middle: nothing could be recorded.
+      return decideAlone(userId, roundId, null)
+    }
+  }
+  if (store) {
+    try {
+      return await claimByStorage(store, userId, roundId)
+    } catch {
+      return decideAlone(userId, roundId, null)
+    }
+  }
+  return decideAlone(userId, roundId, locks)
+}
+
+/** Before a completion is sent: remember the round, so a reload while the request is on its way, or after an uncertain failure, can read its summary back. */
+export function prepareCompletion(userId: string, roundId: string): void {
+  rememberCompletedRound(userId, roundId)
+}
+
+/** This page's own completion request closed the round (its answer arrived here). */
+export function noteOwnCompletion(userId: string, roundId: string): void {
+  ownCompletions.add(keyOf(userId, roundId))
+}
+
+/**
+ * Whether this page may still celebrate the round, as far as it can tell at once: not decided
+ * here already, not in the ledger, and, when nothing can be recorded, its own completion. A
+ * candidate still has to win `consumeCelebration` when its moment starts.
+ */
+export function mayCelebrate(userId: string, roundId: string): boolean {
+  if (decided.has(keyOf(userId, roundId))) return false
+  const store = writableStorage()
+  if (!store) return ownCompletions.has(keyOf(userId, roundId))
+  try {
+    return !readLedger(store, userId).includes(roundId)
+  } catch {
+    return false
   }
 }
 
 /**
- * Before a completion is sent: remember the round, so a reload while the request is on its way
- * can read its summary back, and claim its celebration for this tab unless another tab did first.
+ * The arbitration, when the round's celebration would start: true for exactly one page on this
+ * device (this one, if it asked first), false for every other and for any later ask, here too.
+ * Never rejects.
  */
-export function claimCompletion(userId: string, roundId: string): void {
-  rememberCompletedRound(userId, roundId)
-  if (readClaim(userId)?.roundId === roundId) return
-  writeClaim(userId, { roundId, tab: tabId(), played: false })
+export async function consumeCelebration(userId: string, roundId: string): Promise<boolean> {
+  const key = keyOf(userId, roundId)
+  if (decided.has(key)) return false
+  // Decided here at once, so a second ask from this page, even while this one waits, loses.
+  decided.set(key, false)
+  const won = await arbitrate(userId, roundId).catch(() => false)
+  decided.set(key, won)
+  return won
 }
 
-/** Whether this tab closed the round (it claimed it first) and its celebration has not played yet. */
-export function celebratesHere(userId: string, roundId: string): boolean {
-  const claim = readClaim(userId)
-  return claim !== null && claim.roundId === roundId && claim.tab === tabId() && !claim.played
-}
-
-/** The completion failed: this tab's claim goes, so a retry here or in another tab may celebrate (nobody saw it). */
-export function releaseCompletion(userId: string, roundId: string): void {
-  const claim = readClaim(userId)
-  if (claim?.roundId !== roundId || claim.tab !== tabId() || claim.played) return
-  pageClaims.delete(userId)
-  refused.delete(userId)
-  try {
-    deviceStorage()?.removeItem(`${CLAIM_PREFIX}${userId}`)
-  } catch {
-    // Nothing to release.
+/** Drops every celebration record but those of `userId`: all of them when it is null (signed out). */
+function keepCelebrationsOf(userId: string | null): void {
+  for (const key of [...decided.keys(), ...ownCompletions]) {
+    if (userId === null || !key.startsWith(`${userId}\n`)) {
+      decided.delete(key)
+      ownCompletions.delete(key)
+    }
   }
-}
-
-/** The round's celebration started: never again, in any tab. */
-export function markCelebrated(userId: string, roundId: string): void {
-  const claim = readClaim(userId)
-  if (claim?.roundId === roundId && !claim.played) writeClaim(userId, { ...claim, played: true })
-}
-
-/** Drops every claim but the one of `userId`: all of them when it is null (signed out). */
-function keepClaimsOf(userId: string | null): void {
-  for (const key of pageClaims.keys()) if (key !== userId) pageClaims.delete(key)
-  for (const key of refused) if (key !== userId) refused.delete(key)
   try {
     const device = deviceStorage()
     if (!device) return
-    const kept = userId === null ? null : `${CLAIM_PREFIX}${userId}`
-    for (const key of Object.keys(device)) if (key.startsWith(CLAIM_PREFIX) && key !== kept) device.removeItem(key)
+    for (const key of Object.keys(device)) {
+      if (!key.startsWith(LEDGER_PREFIX) && !key.startsWith(CLAIM_PREFIX)) continue
+      const owner = key.startsWith(LEDGER_PREFIX) ? key.slice(LEDGER_PREFIX.length) : key.slice(CLAIM_PREFIX.length).split(':')[0]
+      if (userId === null || owner !== userId) device.removeItem(key)
+    }
   } catch {
     // Nothing to forget.
   }
+}
+
+/** For tests: forget what this page decided, as a new page would. */
+export function resetCelebrationsForTests(): void {
+  decided.clear()
+  ownCompletions.clear()
 }

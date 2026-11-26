@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useEffectEvent, useLayoutEffect, useState } from 'react'
+import { createContext, use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { SectionMotion } from '../motion/motionStore.ts'
 
 /**
@@ -51,9 +51,15 @@ export type PlaybackOptions = {
   celebrate?: boolean
   /** Called once, when this event's moment starts (the page settled) or is skipped before it could: it has been seen. Never for one shown again. */
   onStart?: (() => void) | undefined
+  /**
+   * For a moment only one page may play (a round's celebration, lastRound.ts): asked once, when
+   * the moment would start (settled, and the page in view) or is skipped first. The moment holds
+   * at its first frame until it answers; true plays it, false shows its final state at once.
+   */
+  arbitrate?: (() => Promise<boolean>) | undefined
 }
 
-export function useMomentPlayback(event: string | null, { celebrate = true, onStart }: PlaybackOptions = {}): Playback {
+export function useMomentPlayback(event: string | null, { celebrate = true, onStart, arbitrate }: PlaybackOptions = {}): Playback {
   const shared = use(LedgerContext)
   const [own] = useState(() => new Set<string>())
   const ledger = shared ?? own
@@ -61,14 +67,52 @@ export function useMomentPlayback(event: string | null, { celebrate = true, onSt
   const [decided, setDecided] = useState<{ event: string; fresh: boolean } | null>(null)
   const first = event !== null && celebrate && !ledger.has(event)
   if (event === null ? decided !== null : decided?.event !== event) setDecided(event === null ? null : { event, fresh: first })
-  const fresh = event !== null && (decided?.event === event ? decided.fresh : first)
+  const candidate = event !== null && (decided?.event === event ? decided.fresh : first)
+  /** The arbitration's answer for the event, when the moment needs one. */
+  const [verdict, setVerdict] = useState<{ event: string; won: boolean } | null>(null)
+  const asked = useRef<string | null>(null)
+  const answered = verdict !== null && verdict.event === event
+  const fresh = candidate && !(answered && !verdict.won)
+  const waiting = candidate && arbitrate !== undefined && !answered
   const [settled, setSettled] = useState<string | null>(null)
   const [skipped, setSkipped] = useState<string | null>(null)
-  const ready = event !== null && (!fresh || settled === event)
+  const ready = event !== null && (!fresh || (settled === event && !waiting))
   const wasSkipped = event !== null && skipped === event
   const started = useEffectEvent(() => {
     onStart?.()
   })
+  const ask = useEffectEvent((value: string) => {
+    asked.current = value
+    const decide = (won: boolean) => {
+      setVerdict((current) => (current?.event === value ? current : { event: value, won }))
+    }
+    void (arbitrate?.() ?? Promise.resolve(true)).then(decide, () => {
+      decide(false)
+    })
+  })
+
+  // A moment only one page may play asks, once, when it would start: settled and in view (a
+  // hidden tab waits until it is shown), or skipped first (it was seen either way).
+  useEffect(() => {
+    if (event === null || !candidate || arbitrate === undefined || asked.current === event) return
+    if (skipped === event) {
+      ask(event)
+      return
+    }
+    if (settled !== event) return
+    if (document.visibilityState !== 'hidden') {
+      ask(event)
+      return
+    }
+    const shown = () => {
+      if (document.visibilityState === 'hidden' || asked.current === event) return
+      ask(event)
+    }
+    document.addEventListener('visibilitychange', shown)
+    return () => {
+      document.removeEventListener('visibilitychange', shown)
+    }
+  }, [event, candidate, arbitrate, settled, skipped])
 
   // Played once it was seen: a moment shown at its final state at once (not fresh) is seen as it
   // mounts; a fresh one only when it starts, or is skipped. One that leaves before either (the
@@ -85,7 +129,7 @@ export function useMomentPlayback(event: string | null, { celebrate = true, onSt
   }, [event, ledger, fresh, ready, wasSkipped])
   // Held until the page stops scrolling (the focus handoff's scroll into view).
   useEffect(() => {
-    if (event === null || !fresh) return
+    if (event === null || !candidate) return
     const settle = () => {
       setSettled(event)
     }
@@ -103,11 +147,11 @@ export function useMomentPlayback(event: string | null, { celebrate = true, onSt
       window.removeEventListener('scroll', scrolled)
       window.removeEventListener('scrollend', settle)
     }
-  }, [event, fresh])
+  }, [event, candidate])
 
   // Any key or press skips, for as long as the moment is shown.
   useEffect(() => {
-    if (event === null || !fresh) return
+    if (event === null || !candidate) return
     const skip = () => {
       setSkipped(event)
     }
@@ -117,7 +161,7 @@ export function useMomentPlayback(event: string | null, { celebrate = true, onSt
       window.removeEventListener('keydown', skip)
       window.removeEventListener('pointerdown', skip)
     }
-  }, [event, fresh])
+  }, [event, candidate])
 
   return { fresh, skipped: wasSkipped, ready }
 }

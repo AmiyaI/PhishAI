@@ -10,7 +10,7 @@ import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
 import { formatAward, levelsGainedLine } from '../../progression/levels.ts'
 import { answerMoments, isHard } from '../../reward/moments.ts'
 import { useMomentPlayback } from '../../reward/playback.ts'
-import { answerLift } from '../../reward/sound/cues.ts'
+import { answerHarmony, answerLift } from '../../reward/sound/cues.ts'
 import { SoundOffer } from '../../reward/sound/SoundControls.tsx'
 import { useMomentSound } from '../../reward/sound/useMomentSound.ts'
 import { CallAudioButton } from '../../scenario/CallAudioButton.tsx'
@@ -81,7 +81,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
   const event = moment && scenario ? `answer:${round.id}:${scenario.id}` : null
   const playback = useMomentPlayback(event)
   // Heard (when the learner turned sound on) once, as the moment starts; a run climbs the scale.
-  useMomentSound(event, playback, moment?.step ?? 'steady', moment ? answerLift(moment) : 0)
+  useMomentSound(event, playback, moment?.step ?? 'steady', moment ? answerLift(moment) : 0, moment ? answerHarmony(moment) : undefined)
   // Before an answer, the message is announced when its heading could not take focus.
   useAnnouncement(`${round.id}:${String(index)}:arrival`, arrived)
 
@@ -145,6 +145,8 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
             </p>
           )}
           {completeError !== null && <ErrorMessage error={describeError(completeError, COMPLETE_ERRORS)} />}
+          {/* Sound, offered once ever to this learner on this device: after their first right answer, above Next so it is met before moving on, taking no focus. */}
+          <SoundOffer event={event} eligible={moment.correct && playback.fresh} />
         </ResultPanel>
         </AnswerMoment>
       ) : (
@@ -159,8 +161,6 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
           />
         </>
       )}
-      {/* Sound, offered once ever on this device: after the first right answer, below its feedback, taking no focus. */}
-      {result && moment && <SoundOffer event={event} eligible={moment.correct && playback.fresh} />}
     </div>
   )
 }

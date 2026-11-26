@@ -13,7 +13,8 @@ import { SHIPPED_DEMO_AUDIO_URL, callScenario } from '../src/test/fixtures.ts'
 import { parseCsp, readSiteHeaders, serializeCsp, siteAppRoot } from '../scripts/hosting.ts'
 import { E2E_API_URL, E2E_AUDIO_ORIGIN } from './env.ts'
 import { POOL_AUDIO_URL } from './learner.ts'
-import { json, learner, mockApi, signIn } from './support.ts'
+import { soundKeys } from '../src/reward/sound/soundStore.ts'
+import { DANA, json, learner, mockApi, signIn } from './support.ts'
 
 function testPolicy(): string {
   const deployed = readSiteHeaders(siteAppRoot()).get('content-security-policy')
@@ -177,8 +178,9 @@ test('the signed in app runs under the deployed policy, including call audio', a
 
 test('the reward sounds play under the deployed policy, and no audio starts before a press', async ({ page, isMobile }) => {
   // Synthesised in the page (src/reward/sound): no audio file, so no media-src entry and no change to the policy.
-  await page.addInitScript(() => {
-    window.localStorage.setItem('phishai-sound', 'on')
+  await page.addInitScript((key) => {
+    // The signed in learner's own setting (settings are per learner on the device).
+    window.localStorage.setItem(key, 'on')
     window.localStorage.setItem('phishai-rounds-note', 'seen')
     const audio = { made: [] as boolean[], notes: 0 }
     Object.assign(window, { audioLog: audio })
@@ -193,7 +195,7 @@ test('the reward sounds play under the deployed policy, and no audio starts befo
         return super.createOscillator()
       }
     }
-  })
+  }, soundKeys(DANA.sub).sound)
   const fake = learner({ openAnswered: 0 })
   await mockApi(page, { learner: fake })
   await page.goto('/app/round')

@@ -12,8 +12,8 @@ import { soundKey, varied } from './cues.ts'
 import { createChain, playCue, type Voice } from './synth.ts'
 
 export type Engine = {
-  /** Plays a step's sound now, `lift` degrees up. Nothing when the context is not running (a press will resume it). */
-  play: (step: Step, lift: number) => void
+  /** Plays a step's sound now, `lift` degrees up, with `harmony` under its last note (degrees below it). Nothing when the context is not running (a press will resume it). */
+  play: (step: Step, lift: number, harmony?: readonly number[]) => void
   stop: () => void
 }
 
@@ -27,14 +27,14 @@ export function createEngine(context: AudioContext): Engine {
     voice = null
   }
   return {
-    play: (step, lift) => {
+    play: (step, lift, harmony = []) => {
       // A sound that cannot start now is dropped, never played late.
       if (context.state !== 'running') return
       stop()
       const heard = varied(recent, step, lift)
       recent = [...recent.slice(-1), soundKey(step, heard)]
       // A few milliseconds ahead, so the first note's attack is never cut.
-      voice = playCue(context, chain, LADDER[step].sound, { when: context.currentTime + 0.01, lift: heard })
+      voice = playCue(context, chain, LADDER[step].sound, { when: context.currentTime + 0.01, lift: heard, harmony })
     },
     stop,
   }

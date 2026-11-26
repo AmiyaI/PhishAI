@@ -310,16 +310,23 @@ e2e/            Playwright specs and API mocks
   (or is skipped), not when it mounts, so one the learner left before it ran
   plays when shown again (`src/reward/playback.ts`). Sound and vibration
   (`src/reward/sound/`, design rules B7) are off by default and have their own
-  settings, kept on the device: a speaker in the round bar, a Sound and motion
+  settings, kept per learner on the device (removed on sign out with the
+  other per account entries): a speaker in the round bar, a Sound and motion
   group in the footer of the signed in pages (with the motion pause, and
   vibration only on a device that can: Chromium browsers on Android), and one
-  offer, after the learner's first right answer on the device, never shown
-  again. Every step's sound is synthesised in the page with the Web Audio API
-  (`synth.ts`: glass notes on one E major pentatonic scale, no audio files and
-  no change to the Content-Security-Policy); no AudioContext exists before a
-  press, each moment sounds once as it starts, by its playback, and a skip stops
-  it. `e2e/reward-sound.spec.ts` renders every step offline and fails on a sound
-  that clips, outlasts its step, turns bright or leans to one side; with
+  offer, after the learner's first right answer, above Next, counted as made
+  once it was seen or answered. Every step's sound is synthesised in the page
+  with the Web Audio API (`synth.ts`: struck glass, built from the modes of a
+  glass with a short strike, a synthesised room and a balanced stereo width,
+  on one E major pentatonic scale; no audio files and no change to the
+  Content-Security-Policy); no AudioContext exists before a press, each moment
+  sounds once as it starts, by its playback, a skip stops it, and every output
+  checks its setting as it plays. A round's celebration belongs to its round
+  id and plays in one page only, decided as it starts
+  (`src/progression/lastRound.ts`: Web Locks over a bounded ledger of
+  celebrated rounds in local storage). `e2e/reward-sound.spec.ts` renders
+  every step offline and fails on a sound that clips, outlasts its step, breaks
+  the loudness ladder, turns harsh or leans to one side; with
   `REWARD_SOUND_OUT=<folder>` it also writes the WAV files and their
   measurements. The round page speaks through one polite
   live region (`components/Announcer.tsx`), which every screen and moment on it

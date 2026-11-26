@@ -12,6 +12,7 @@ import { FIRST_PLANNED, PLANNED, ROUND_ID, asItemResult, gradedAnswer, outOfPrac
 import { renderApp } from '../../test/render.tsx'
 import { formatXp } from '../../progression/levels.ts'
 import { answersXp } from './roundState.ts'
+import { soundKeys } from '../../reward/sound/soundStore.ts'
 import { gatewayError, problem, quotaExceeded, server } from '../../test/server.ts'
 
 /** The synthesiser, as the round plays it: which step, how far up (sound/engine.ts). */
@@ -1655,6 +1656,42 @@ describe('who celebrates a completed round', () => {
   })
 })
 
+describe('who celebrates, when a completion fails uncertainly (Codex’s review of #32)', () => {
+  const stage = () => screen.getByRole('region', { name: 'Round complete' })
+
+  it('keeps the summary and its one celebration through a network failure after the server closed the round', async () => {
+    let closed = false
+    roundServer({ open: roundWith({ answered: 8 }) })
+    server.use(
+      http.post(`${API_URL}/v1/rounds/:roundId/completion`, () => {
+        // The server closes the round, then the connection drops before its answer.
+        closed = true
+        return HttpResponse.error()
+      }),
+    )
+    const before = renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    await waitFor(() => {
+      expect(closed).toBe(true)
+    })
+    before.unmount()
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')),
+      http.post(`${API_URL}/v1/rounds/:roundId/completion`, ({ params }) => HttpResponse.json({ ...summaryOf({ xpBefore: regularLearner.totalXp }), roundId: String(params['roundId']) })),
+    )
+    const reloaded = renderRound()
+    expect(await heading('Round complete')).toBeInTheDocument()
+    // Nobody saw it, so it celebrates now, once.
+    await waitFor(() => {
+      expect(stage()).toHaveAttribute('data-motion', 'running')
+    })
+    reloaded.unmount()
+    renderRound()
+    await heading('Round complete')
+    expect(stage()).toHaveAttribute('data-motion', 'still')
+  })
+})
+
 describe('sound in a round', () => {
   class RunningContext {
     state: AudioContextState = 'suspended'
@@ -1671,7 +1708,7 @@ describe('sound in a round', () => {
   }
   let contexts: RunningContext[] = []
   const soundOn = () => {
-    window.localStorage.setItem('phishai-sound', 'on')
+    window.localStorage.setItem(soundKeys(TEST_USER.userId).sound, 'on')
   }
   const played = () => soundEngine.play.mock.calls.map(([step, lift]) => `${String(step)}:${String(lift)}`)
 
@@ -1725,7 +1762,7 @@ describe('sound in a round', () => {
     expect(soundEngine.stop).toHaveBeenCalled()
   })
 
-  it('climbs with a run: a tick a degree higher for the second right answer, the third’s glint higher still', async () => {
+  it('climbs with a run: a tick a degree higher for the second right answer, the third’s glint landing higher still (on the run’s next note)', async () => {
     soundOn()
     roundServer({ open: roundWith() })
     renderRound()
@@ -1738,7 +1775,7 @@ describe('sound in a round', () => {
       })
       await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
     }
-    expect(played()).toEqual(['tick:0', 'tick:1', 'glint:1'])
+    expect(played()).toEqual(['tick:0', 'tick:1', 'glint:0'])
   })
 
   it('plays the summary’s one step once; drawn again after a reload, it is silent', async () => {
@@ -1781,7 +1818,7 @@ describe('sound in a round', () => {
     await userEvent.click(within(offer() ?? document.body).getByRole('button', { name: 'No thanks' }))
     const line = screen.getByText(/Sound stays off/)
     expect(line).toHaveFocus()
-    expect(window.localStorage.getItem('phishai-sound')).toBeNull()
+    expect(window.localStorage.getItem(soundKeys(TEST_USER.userId).sound)).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
     await heading('Message 3 of 8')
     await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
@@ -1809,10 +1846,75 @@ describe('sound in a round', () => {
     })
     expect(screen.getByText(/Sound is on/)).toHaveFocus()
     expect(screen.getAllByRole('switch', { name: 'Sound' })[0]).toBeChecked()
-    expect(window.localStorage.getItem('phishai-sound')).toBe('on')
-    // Said once, outside the round's own region.
-    expect(screen.getByText('Sound on.')).toBeInTheDocument()
+    expect(window.localStorage.getItem(soundKeys(TEST_USER.userId).sound)).toBe('on')
+    // Said once: by the line that took focus, not again by the settings' region (the independent review of #32); the round keeps its one region.
+    expect(document.querySelector('[data-sound-status]')?.textContent).toBe('')
     expect(document.querySelectorAll('main [aria-live="polite"]')).toHaveLength(1)
+  })
+
+  it('places the offer before Next message, in reading and focus order, so a learner meets it before moving on (the independent review of #32)', async () => {
+    roundServer({ open: roundWith() })
+    renderRound()
+    await heading('Message 1 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { name: 'Correct' })
+    const offer = screen.getByRole('group', { name: 'Sound can mark right answers and milestones. It is off now.' })
+    const next = screen.getByRole('button', { name: 'Next message' })
+    expect(offer.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Tab order: the offer's buttons come before Next.
+    const turnOn = within(offer).getByRole('button', { name: 'Turn on sound' })
+    expect(turnOn.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('counts the offer as made only once it was seen: moved past unseen, it comes back with the next right answer (the independent review of #32)', async () => {
+    // An observer the test drives: the offer is below the fold until it says otherwise.
+    const observers: { callback: IntersectionObserverCallback; targets: Element[] }[] = []
+    class Observer {
+      targets: Element[] = []
+      constructor(public callback: IntersectionObserverCallback) {
+        observers.push(this)
+      }
+      observe(target: Element) {
+        this.targets.push(target)
+      }
+      disconnect() {
+        this.targets = []
+      }
+      unobserve() {
+        this.targets = []
+      }
+      takeRecords() {
+        return []
+      }
+    }
+    vi.stubGlobal('IntersectionObserver', Observer)
+    roundServer({ open: roundWith() })
+    renderRound()
+    const offer = () => screen.queryByRole('group', { name: 'Sound can mark right answers and milestones. It is off now.' })
+    await heading('Message 1 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { name: 'Correct' })
+    expect(offer()).toBeInTheDocument()
+    // Never scrolled into view: the learner taps Next.
+    await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
+    expect(window.localStorage.getItem(soundKeys(TEST_USER.userId).offer)).toBeNull()
+    await heading('Message 2 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
+    await screen.findByRole('heading', { name: 'Correct' })
+    expect(offer()).toBeInTheDocument()
+    // Now it is seen: made, once and for all.
+    const element = offer()
+    act(() => {
+      for (const observer of observers) {
+        if (element && observer.targets.includes(element)) observer.callback([{ isIntersecting: true, intersectionRatio: 1, target: element } as unknown as IntersectionObserverEntry], observer as unknown as IntersectionObserver)
+      }
+    })
+    expect(window.localStorage.getItem(soundKeys(TEST_USER.userId).offer)).toBe('made')
+    await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
+    await heading('Message 3 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { name: 'Correct' })
+    expect(offer()).toBeNull()
   })
 
   it('keeps playing with the animations paused: motion and sound are separate settings', async () => {

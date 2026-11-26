@@ -7,25 +7,36 @@ import { LADDER, type Step } from '../ladder.ts'
 import { SoundToggle } from './SoundControls.tsx'
 import { SoundAndMotion, VIBRATION_SUPPORT } from './SoundSettings.tsx'
 import { SoundProvider } from './SoundProvider.tsx'
-import { OFFER_STORAGE_KEY, SOUND_STORAGE_KEY, useFeedback, VIBRATION_STORAGE_KEY, type Feedback } from './soundStore.ts'
+import { keepSoundSettingsOf, soundKeys, useFeedback, type Feedback } from './soundStore.ts'
 import { MotionProvider } from '../../motion/MotionProvider.tsx'
 
-const engine = vi.hoisted(() => ({ play: vi.fn(), stop: vi.fn() }))
-vi.mock('./engine.ts', () => ({
-  createEngine: () => engine,
-  hapticOf: (step: Step) => LADDER[step].haptic,
-}))
+const engine = { play: vi.fn(), stop: vi.fn() }
+/** How the synthesiser's download goes: at once (the default), held until released, or failing. */
+const fetching = { gate: null as Promise<void> | null, fail: 0 }
+const loadEngine = async () => {
+  if (fetching.gate) await fetching.gate
+  if (fetching.fail > 0) {
+    fetching.fail -= 1
+    throw new TypeError('Failed to fetch dynamically imported module')
+  }
+  return { createEngine: () => engine, hapticOf: (step: Step) => LADDER[step].haptic } as unknown as typeof import('./engine.ts')
+}
+
+const LEARNER = 'sub-learner'
+const { sound: SOUND_STORAGE_KEY, vibration: VIBRATION_STORAGE_KEY, offer: OFFER_STORAGE_KEY } = soundKeys(LEARNER)
 
 /** Every AudioContext the page made. */
 let made: FakeContext[] = []
+/** When set, a resume waits for it (the audio starting late, as on a slow phone). */
+let resumeGate: Promise<void> | null = null
 class FakeContext {
   state: AudioContextState = 'suspended'
   constructor() {
     made.push(this)
   }
-  resume() {
-    this.state = 'running'
-    return Promise.resolve()
+  async resume() {
+    if (resumeGate) await resumeGate
+    if (this.state !== 'closed') this.state = 'running'
   }
   suspend() {
     this.state = 'suspended'
@@ -49,10 +60,10 @@ function Probe() {
   return null
 }
 
-function renderSound() {
+function renderSound(owner = LEARNER) {
   return render(
     <MotionProvider>
-      <SoundProvider>
+      <SoundProvider owner={owner} loadEngine={loadEngine}>
         <Probe />
         <SoundToggle />
         <SoundAndMotion action="" />
@@ -65,7 +76,25 @@ function activation(isActive: boolean, hasBeenActive = isActive) {
   Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { isActive, hasBeenActive } })
 }
 
+function deferred() {
+  let release: () => void = () => undefined
+  const promise = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return { promise, release }
+}
+
+/** Lets pending promises (a download, a resume) run. */
+async function settle() {
+  await act(async () => {
+    for (let turn = 0; turn < 6; turn++) await Promise.resolve()
+  })
+}
+
 beforeEach(() => {
+  fetching.gate = null
+  fetching.fail = 0
+  resumeGate = null
   made = []
   probe.feedback = null
   engine.play.mockClear()
@@ -117,7 +146,7 @@ describe('sound and vibration', () => {
     act(() => {
       probe.feedback?.play('tick', 2)
     })
-    expect(engine.play).toHaveBeenCalledWith('tick', 2)
+    expect(engine.play).toHaveBeenCalledWith('tick', 2, [])
   })
 
   it('turn on with one press of the speaker, which starts the audio there, plays a tick, remembers it and says so', async () => {
@@ -185,12 +214,12 @@ describe('sound and vibration', () => {
     })
     renderSound()
     expect(probe.feedback?.sound).toBe(false)
-    await userEvent.click(speaker())
-    expect(probe.feedback?.sound).toBe(true)
     act(() => {
       probe.feedback?.claimOffer('answer:a')
     })
     expect(probe.feedback?.offerFor).toBe('answer:a')
+    await userEvent.click(speaker())
+    expect(probe.feedback?.sound).toBe(true)
   })
 
   it('follow a change made in another tab', () => {
@@ -202,13 +231,18 @@ describe('sound and vibration', () => {
     expect(probe.feedback?.sound).toBe(true)
   })
 
-  it('offer sound once, ever, on this device: to the first event that claims it, and to none after', () => {
+  it('offer sound once, ever, to this learner on this device: shown with the first event that claims it, made once seen, and to none after', () => {
     const view = renderSound()
     act(() => {
       probe.feedback?.claimOffer('answer:first')
       probe.feedback?.claimOffer('answer:second')
     })
     expect(probe.feedback?.offerFor).toBe('answer:first')
+    // Claimed is not made: only seen (or answered) is.
+    expect(window.localStorage.getItem(OFFER_STORAGE_KEY)).toBeNull()
+    act(() => {
+      probe.feedback?.offerSeen('answer:first')
+    })
     expect(window.localStorage.getItem(OFFER_STORAGE_KEY)).toBe('made')
     view.unmount()
     renderSound()
@@ -218,7 +252,46 @@ describe('sound and vibration', () => {
     expect(probe.feedback?.offerFor).toBeNull()
   })
 
-  it('never change the device’s audio session, so a muted phone stays silent', async () => {
+  it('make the offer again with the next event when it left the screen unseen', () => {
+    renderSound()
+    act(() => {
+      probe.feedback?.claimOffer('answer:first')
+    })
+    act(() => {
+      probe.feedback?.releaseOffer('answer:first')
+    })
+    expect(probe.feedback?.offerFor).toBeNull()
+    act(() => {
+      probe.feedback?.claimOffer('answer:second')
+    })
+    expect(probe.feedback?.offerFor).toBe('answer:second')
+  })
+
+  it('count a setting the learner changed themselves as the offer answered', async () => {
+    renderSound()
+    await userEvent.click(speaker())
+    expect(window.localStorage.getItem(OFFER_STORAGE_KEY)).toBe('made')
+  })
+
+  it('belong to the learner: on a shared device the next account hears nothing it did not turn on, and is offered the choice itself (the independent review of #32)', async () => {
+    const first = renderSound('sub-first')
+    await userEvent.click(speaker())
+    expect(probe.feedback?.sound).toBe(true)
+    first.unmount()
+    renderSound('sub-next')
+    expect(probe.feedback?.sound).toBe(false)
+    act(() => {
+      probe.feedback?.claimOffer('answer:a')
+    })
+    expect(probe.feedback?.offerFor).toBe('answer:a')
+    // Signed out: no learner's entries stay on the device; another sign in keeps only its own.
+    keepSoundSettingsOf('sub-next')
+    expect(Object.keys(window.localStorage).filter((key) => key.includes('sub-first'))).toEqual([])
+    keepSoundSettingsOf(null)
+    expect(Object.keys(window.localStorage).filter((key) => key.startsWith('phishai-sound:'))).toEqual([])
+  })
+
+  it('never change the device’s audio session: the app never asks to play over a silent switch (what iOS then does is for a real device to show)', async () => {
     const session = { type: 'auto' }
     Object.defineProperty(navigator, 'audioSession', { configurable: true, value: session })
     renderSound()
@@ -278,5 +351,205 @@ describe('vibration', () => {
     expect(vibrate).toHaveBeenCalledWith(0)
     // Sound stays off: vibration is its own setting.
     expect(probe.feedback?.sound).toBe(false)
+  })
+})
+
+describe('consent at the moment of output (Codex’s review of #32)', () => {
+  function vibrationDevice() {
+    const vibrate = vi.fn<(pattern: number | number[]) => boolean>(() => true)
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vibrate })
+    mockMatchMedia({ '(pointer: coarse)': true })
+    return vibrate
+  }
+  const felt = (vibrate: ReturnType<typeof vi.fn>) => vibrate.mock.calls.filter(([pattern]) => pattern !== 0 && !(Array.isArray(pattern) && pattern.every((part) => part === 0)))
+
+  it('plays no confirmation when sound and vibration are turned on while the synthesiser loads, then off again', async () => {
+    const vibrate = vibrationDevice()
+    const download = deferred()
+    fetching.gate = download.promise
+    renderSound()
+    act(() => {
+      probe.feedback?.setSound(true)
+      probe.feedback?.setVibration(true)
+    })
+    act(() => {
+      probe.feedback?.setSound(false)
+      probe.feedback?.setVibration(false)
+    })
+    download.release()
+    await settle()
+    expect(engine.play).not.toHaveBeenCalled()
+    expect(felt(vibrate)).toEqual([])
+  })
+
+  it('suspends audio that resumes after sound was turned off, and plays nothing on it', async () => {
+    const resumed = deferred()
+    resumeGate = resumed.promise
+    renderSound()
+    act(() => {
+      probe.feedback?.setSound(true)
+    })
+    act(() => {
+      probe.feedback?.setSound(false)
+    })
+    resumed.release()
+    await settle()
+    expect(engine.play).not.toHaveBeenCalled()
+    expect(made[0]?.state).toBe('suspended')
+  })
+
+  it('cancels a confirmation on its way when the moment is skipped or the learner moves to another page', async () => {
+    const download = deferred()
+    fetching.gate = download.promise
+    const view = renderSound()
+    act(() => {
+      probe.feedback?.setSound(true)
+    })
+    act(() => {
+      probe.feedback?.stop()
+    })
+    download.release()
+    await settle()
+    expect(engine.play).not.toHaveBeenCalled()
+    // Sound stays on: a skip cancels what was on its way, not the setting.
+    expect(probe.feedback?.sound).toBe(true)
+    view.unmount()
+  })
+
+  it('cancels a confirmation on its way when the page changes', async () => {
+    const download = deferred()
+    fetching.gate = download.promise
+    const view = render(
+      <MotionProvider>
+        <SoundProvider owner={LEARNER} place="/app/round" loadEngine={loadEngine}>
+          <Probe />
+        </SoundProvider>
+      </MotionProvider>,
+    )
+    act(() => {
+      probe.feedback?.setSound(true)
+    })
+    view.rerender(
+      <MotionProvider>
+        <SoundProvider owner={LEARNER} place="/app/progress" loadEngine={loadEngine}>
+          <Probe />
+        </SoundProvider>
+      </MotionProvider>,
+    )
+    download.release()
+    await settle()
+    expect(engine.play).not.toHaveBeenCalled()
+  })
+
+  it('never produces output while its setting is off, whatever the order of presses, toggles, late downloads, late resumes, skips and other tabs', async () => {
+    // A seeded generator, so a failure names the sequence that produced it.
+    let state = 0x5eed
+    const random = () => {
+      state = (state * 1664525 + 1013904223) >>> 0
+      return state / 4294967296
+    }
+    for (let run = 0; run < 60; run++) {
+      window.localStorage.clear()
+      engine.play.mockReset()
+      made = []
+      const vibrate = vibrationDevice()
+      const download = deferred()
+      const resumed = deferred()
+      fetching.gate = download.promise
+      resumeGate = resumed.promise
+      /** The settings as the learner left them, at every moment. */
+      const truth = { sound: false, vibration: false }
+      const steps: string[] = []
+      const violations: string[] = []
+      engine.play.mockImplementation((step: Step) => {
+        if (!truth.sound) violations.push(`sound ${step} after ${steps.join(', ')}`)
+      })
+      vibrate.mockImplementation((pattern: number | number[]) => {
+        const buzzes = Array.isArray(pattern) ? pattern.some((part, index) => index % 2 === 0 && part > 0) : pattern > 0
+        if (buzzes && !truth.vibration) violations.push(`vibration after ${steps.join(', ')}`)
+        return true
+      })
+      const view = renderSound()
+      for (let step = 0; step < 14; step++) {
+        const roll = random()
+        await act(async () => {
+          if (roll < 0.2) {
+            truth.sound = !truth.sound
+            steps.push(`sound ${truth.sound ? 'on' : 'off'}`)
+            probe.feedback?.setSound(truth.sound)
+          } else if (roll < 0.35) {
+            truth.vibration = !truth.vibration
+            steps.push(`vibration ${truth.vibration ? 'on' : 'off'}`)
+            probe.feedback?.setVibration(truth.vibration)
+          } else if (roll < 0.45) {
+            steps.push('download arrives')
+            download.release()
+          } else if (roll < 0.55) {
+            steps.push('audio resumes')
+            resumed.release()
+          } else if (roll < 0.7) {
+            steps.push('a moment plays')
+            probe.feedback?.play(random() < 0.5 ? 'tick' : 'glow', 0)
+          } else if (roll < 0.8) {
+            steps.push('skipped')
+            probe.feedback?.stop()
+          } else if (roll < 0.9) {
+            steps.push('a press')
+            fireEvent.pointerUp(window)
+          } else {
+            truth.sound = false
+            steps.push('another tab turns sound off')
+            window.localStorage.removeItem(SOUND_STORAGE_KEY)
+            window.dispatchEvent(new StorageEvent('storage', { key: SOUND_STORAGE_KEY }))
+          }
+          for (let turn = 0; turn < Math.floor(random() * 4); turn++) await Promise.resolve()
+        })
+      }
+      download.release()
+      resumed.release()
+      await settle()
+      view.unmount()
+      expect(violations, `run ${String(run)}`).toEqual([])
+    }
+  })
+})
+
+describe('a synthesiser that cannot be downloaded (Codex’s review of #32)', () => {
+  it('is reported, never thrown, and tried again on the next press', async () => {
+    fetching.fail = 1
+    window.localStorage.setItem(SOUND_STORAGE_KEY, 'on')
+    renderSound()
+    await settle()
+    expect(probe.feedback?.unavailable).toBe(true)
+    expect(speaker()).toHaveAttribute('title', 'Sound could not load. It tries again with your next press.')
+    fireEvent.pointerUp(window)
+    await settle()
+    expect(probe.feedback?.unavailable).toBe(false)
+    act(() => {
+      probe.feedback?.play('tick', 0)
+    })
+    expect(engine.play).toHaveBeenCalledWith('tick', 0, [])
+  })
+
+  it('leaves vibration’s confirmation silent and recoverable too', async () => {
+    const vibrate = vi.fn(() => true)
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vibrate })
+    mockMatchMedia({ '(pointer: coarse)': true })
+    fetching.fail = 1
+    renderSound()
+    act(() => {
+      probe.feedback?.setVibration(true)
+    })
+    await settle()
+    expect(probe.feedback?.unavailable).toBe(true)
+    expect(vibrate).not.toHaveBeenCalled()
+    act(() => {
+      probe.feedback?.setVibration(false)
+    })
+    act(() => {
+      probe.feedback?.setVibration(true)
+    })
+    await settle()
+    expect(vibrate).toHaveBeenCalledWith([10])
   })
 })

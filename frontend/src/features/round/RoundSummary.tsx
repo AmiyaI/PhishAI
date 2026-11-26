@@ -95,12 +95,12 @@ type Props = {
   /** The learner is going elsewhere: the summary need not be drawn again after a reload. */
   onLeave: () => void
   /**
-   * Whether this summary was just earned here (this tab moved the round from open to complete,
-   * and its moment has not played). Any other shows its final state calmly.
+   * Whether this summary may celebrate: this page completed the round, or restored its summary,
+   * and no page on this device has celebrated it yet. Any other shows its final state calmly.
    */
   celebrate: boolean
-  /** Its moment started: it never celebrates again, in any tab. */
-  onCelebrate?: () => void
+  /** Decides, when the moment would start, whether this page is the one that celebrates (lastRound.ts consumeCelebration): one page, once. */
+  arbitrate?: () => Promise<boolean>
 }
 
 /**
@@ -115,10 +115,10 @@ type Props = {
  * everything at once (playback.ts). All of it is in the page and legible without motion, and
  * follows the site's motion controller (useSectionMotion).
  */
-export function RoundSummary({ summary, itemCount, claim, onNextRound, next, startError, onLeave, celebrate, onCelebrate }: Props) {
+export function RoundSummary({ summary, itemCount, claim, onNextRound, next, startError, onLeave, celebrate, arbitrate }: Props) {
   const stage = useRef<HTMLElement>(null)
   const event = `summary:${summary.roundId}`
-  const playback = useMomentPlayback(event, { celebrate, onStart: onCelebrate })
+  const playback = useMomentPlayback(event, { celebrate, arbitrate })
   const motion = momentMotion(useSectionMotion(stage), playback)
   const moment = useMemo(() => summaryMoment(summary, itemCount), [summary, itemCount])
   // The screen's one sound, its one step's (when the learner turned sound on), once as the moment starts.
