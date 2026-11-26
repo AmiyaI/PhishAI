@@ -4,12 +4,15 @@ simulated play nothing a learner sees before answering tells an item's answer.""
 import importlib.util
 import math
 import sys
+from fractions import Fraction
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 
+from phishai.domain.models import ScenarioType, Verdict
+from phishai.domain.pretexts import never_calls_organizations
 from phishai.domain.progression import modules as md
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "simulate_module_reach.py"
@@ -117,6 +120,54 @@ def test_in_simulated_play_channels_and_positions_say_nothing() -> None:
     assert found.worst_position_sd < 4
     # A call about a company that says it never phones is phishing: the lesson, not a leak.
     assert found.company_never_calls > 0.99
+    # Every other item: the library's known limit (docs/progression.md, Known limits),
+    # 56.8 percent from the company alone with the library's frequencies, pinned a point
+    # above so no library change raises it unnoticed.
+    assert found.company_rest <= COMPANY_REST_PIN, found.company_rest
+
+
+# The company's advantage outside the never-calls lane, measured on this branch's library
+# and pinned a point above (docs/progression.md, Known limits: the work list that lowers
+# it is the library's). Lower them when a library change lowers the measure.
+COMPANY_REST_PIN = 0.578
+COMPANY_BY_CHANNEL_PIN = {"email": 0.537, "voice": 0.671, "web": 0.534}
+
+
+def test_the_company_tells_no_more_than_the_known_limit_in_any_channel() -> None:
+    """Over whole pools (every template once, three pools the filler builds), guessing each
+    item's kind from its company with the library's frequencies (12 other pools): emails
+    52.7 percent, calls 66.1 (outside the never-calls lane), sign-in pages 52.4, each
+    pinned a point above."""
+    library = SIM._library_company_counts(12)
+    never = {o.id for o in never_calls_organizations(ScenarioType.VOICE)}
+    companies = len({c for _, c, _ in library})
+    for channel in ScenarioType:
+        per_kind = {
+            v: sum(n for (c, _, k), n in library.items() if c is channel and k is v)
+            for v in Verdict
+        }
+        right, items = Fraction(0), 0
+        for k in range(3):
+            for i in SIM.filler_pool(f"1:{k}"):
+                if i.channel is not channel or (
+                    channel is ScenarioType.VOICE and i.organization in never
+                ):
+                    continue
+                items += 1
+                right += SIM._call(
+                    i,
+                    {
+                        v: Fraction(
+                            library[channel, i.organization, v] + 1, per_kind[v] + companies
+                        )
+                        for v in Verdict
+                    },
+                )
+        assert items > 150
+        assert right / items <= COMPANY_BY_CHANNEL_PIN[channel.value], (
+            channel,
+            float(right / items),
+        )
 
 
 def test_the_table_and_the_audit_print(capsys: pytest.CaptureFixture[str]) -> None:

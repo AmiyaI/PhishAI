@@ -1142,8 +1142,12 @@ which applies the older API first while the newer site is still live.
   written back unchanged. What a rollback changes is a rule, not a record: a
   round still open then closes under the earlier rule, which counts a round
   only with 3 new items of each kind, so one holding fewer earns no round bonus
-  or streak day (its answers keep their XP and their place in the records);
-  closed rounds keep the status stored with them.
+  or streak day: a learner who finishes such a round after a rollback can lose
+  that day of their streak (its answers keep their XP and their place in the
+  records); closed rounds keep the status stored with them. Readiness while a
+  round is open, and which item each place holds, are rules too (read on each
+  request, never stored), so a rollback only returns them to counting an open
+  round's items by kind.
 - **1.8.0** adds `joinWaitlist` and its schemas, makes `ProblemCode` and
   `QuotaKind` named open enums, and adds to them the codes `signup_open` and
   `waitlist_full` and the quota kind `waitlist`, which only `joinWaitlist`

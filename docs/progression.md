@@ -113,14 +113,19 @@ learner history and pool state, an adversary who knows the serving rules,
 the learner's whole history and everything the round shows before an
 answer (each item's channel, company and place, how many items the round
 holds, and the grades of the items already answered in it), but not the
-item text, cannot predict an item's verdict better than one half. Exactly,
-for everything the composer chooses by (the channel, the size, the order,
-the grades); within the library's own bound for the company, which
+item text, cannot predict an item's verdict better than one half. That
+holds for everything the learner can read or set off while the round is open
+too (the practice block, a fill and its response or refusal, a start in its
+place, a fix-it check and which fix-its hold one), and for all an answered
+item's result tells (its difficulty, its red flags): none of it depends on
+the kind of an item not answered yet (What an open round shows, below).
+Exactly, for everything the composer chooses by (the channel, the size, the
+order, the grades); within the library's own bound for the company, which
 generation binds to an item (below). An item's difficulty is not shown
 before its answer (contract 1.9.0: a round's item not answered yet comes
 without it, and the answer tells it, so the site's "Hard" tag appears once
 the item is answered); rounds keep it following the learner inside each
-kind, so shown before the answer it could tell the answer. Three reviewed
+kind, so shown before the answer it could tell the answer. Five reviewed
 leaks broke the invariant before this change, and each is a test that
 failed on the rules before (`test_composition_leaks.py` at the domain,
 `test_composition_leaks_service.py` through the service,
@@ -131,6 +136,8 @@ failed on the rules before (`test_composition_leaks.py` at the domain,
 | Channel: readiness and composition balanced verdicts overall, so a learner who had met every genuine email got only phishing emails (PR #31, finding 4) | 175 of 175 emails phishing; in simulated play the worst channel 6.2 SD off half | a channel holding one kind for the learner gets no place; in simulated play every channel within 0.1 SD of half |
 | Difficulty: each kind's items were chosen by tier and the tier was shown before the answer (PR #30) | "Hard means phishing" right on 800 of 800 | the difficulty is not shown before the answer: nothing to condition on |
 | The bounded split: every round held 3 to 5 genuine items, so the grades so far predicted the rest | the best blind play right 139 / 240 = 57.9 percent, exactly; 58.4 percent simulated | each place's kind is its own coin: exactly one half for any strategy; 50.4 percent simulated |
+| Readiness during an open round: its items count as served when it opens, and the practice block, fills, refusals and fix-it holds counted them by kind (PR #36, first review round) | 8 fresh phishing and 8 fresh genuine emails: `itemsNeeded` read 6, 5 or 4 by the round's split, and at 6 one grade told the other seven (best blind play 279 / 512); on lopsided pools the exact Bayes adversary reading it after the round opens and after each answer was right 67.7 percent of the time | an unanswered place counts by its channel alone (`standing.Counted`): every read is the same for all 256 kind vectors before any answer and for every vector agreeing on the grades after each; the same adversary is right exactly one half |
+| Item assignment: each kind's nearest items went to however many places drew it, so an answered item's difficulty or red flags told how many of its kind the round held (found by the all-vectors test) | the item an answered place held differed with the kinds of the places not answered yet | each place takes its slot's item of its own kind (`rounds._slots`): the same item whatever the other places drew |
 
 **Composition** (`compose_round`):
 
@@ -157,10 +164,17 @@ In this order:
 4. **Each place's item**: a new item of its channel and kind, at most one of
    a template, at the tier the skill estimate prefers for the channel
    (`skill.preferred_tiers`) or the nearest the pool has, so difficulty
-   adapts per learner and per channel. About half the places of each kind
-   (rounded up) take the nearest item carrying the learner's weakest red flag
-   categories, in turn from the weakest, when there is one (genuine items
-   carry none). The company is never looked at.
+   adapts per learner and per channel. Chosen slot by slot before any kind
+   is drawn (`_slots`): each of a channel's places is a slot (the order the
+   places got the channel), and each slot gets an item of each kind, the
+   nearest the tier; the first half of a channel's slots (rounded up) take
+   the nearest carrying the learner's weakest red flag categories, in turn
+   from the weakest, when there is one (genuine items carry none). A place
+   takes its slot's item of the kind its coin drew. So the item a place
+   holds depends on its channel, its slot and its own kind alone: giving
+   each kind's nearest items to however many places drew it would let an
+   answered item's tier or red flags (told with its answer) say how many of
+   its kind the round holds. The company is never looked at.
 5. The items are shuffled.
 
 Only practice items the learner has never been served, by scenario or by
@@ -189,8 +203,51 @@ before its answer (the XP an answer earned, which follows its tier, comes
 with its grade, as the difficulty does). A fix-it check's two items show no
 difficulty either. `practice` (below) holds counts only, a function of what
 the learner has met and the pool holds, never of the kinds a round will
-draw. The text, its length and a call's recording are the content, which is
-what the learner is there to judge.
+draw, nor of those an open round has not told yet (next). The text, its
+length and a call's recording are the content, which is what the learner is
+there to judge.
+
+**What an open round shows** (`standing.Counted`). A round's items are
+served when it opens, but each kind is told only as its item is answered.
+So while a practice round is open, every count the learner can read or set
+off reads it this way: each item not answered yet counts as new, and its
+place as taking one item of each kind in its channel (`Supply.less`); an
+answered item counts as met, by the kind its grade showed. That is what
+readiness, `itemsNeeded`, `freshRoundsLeft` and the status read, what a
+fill is admitted on and aims at, what its response and every refusal carry,
+and which fix-its hold a check pair (`fixits.holds` gives a module no more
+pairs than the room left after those places; a pair is one item of each
+kind). Every way the coins fell gives each place its item (a channel never
+holds more places than it has items of either kind), so the counts are
+never negative, and never above what the learner really has (a place takes
+one item, counted as two): ready and fillable stay true when said. A start
+that closes a round with items left unanswered is decided on the same count
+(a refusal leaves that round open, so it must not tell its kinds), and the
+new round, or the check, is then made from what the learner really met,
+which holds at least as much. A fix-it check's two items are one of each
+kind by rule, so counting them by kind tells nothing: they count as met.
+
+The cost is a pessimistic count until the round is answered: with 8 + 8
+emails, `itemsNeeded` reads 12 while the round is open (4 once it is
+finished, by its split), and falls as each answer tells a kind. The site
+reads `practice` only when no round is open (its start screen, and the
+refusal of a start), so a learner sees it only when they start another
+round over one left unanswered: near the end of their practice, that start
+can be refused (and the fills the site then makes are counted) where the
+real count would have let it start. Finishing the round, or letting it
+expire, ends it.
+
+The proofs: over random worlds (pools, histories, open fix-its, tiers, weak
+categories) every count, hold and fill decision is the same for all 256
+kind vectors before any answer, and for every vector agreeing on the grades
+after each answer, and so is the item each answered place holds
+(`test_composition_leaks.py`); through the service, the same for the
+progress page whole, the fix-its, the round as shown and the answered items'
+results, with a fill, a replacing start and a fix-it check decided before
+any answer, after one and halfway, on the reviewers' 8 + 8 emails and on a
+lopsided pool with a check ready (`test_composition_leaks_service.py`); and
+the second review's exact Bayes adversary at both levels: 67.7 percent read
+by kind, exactly one half as counted.
 
 **The company.** The composer never looks at it; it was drawn when the item
 was generated, by draws alike for both kinds of a channel
@@ -199,13 +256,17 @@ it tells is the lesson itself: some companies say they never phone their
 customers, so a call "from" one of them is phishing (the never-calls lane;
 the explanation quotes the company's own words). That is knowledge to learn,
 not a leak, and it is 1.2 percent of the items served (right 100 percent of
-the time). The rest is an artefact of which companies the library's entries
-admit for each kind: guessing every other item's kind from its company with
-the library's frequencies per kind and channel (learned from 12 other pools)
-is right 57.4 percent of the time in simulated play (57.0 under the rules
-before; over whole pools, 54.2 for emails, 58.8 for calls and 55.1 for
-sign-in pages). Closing it is the library's and the planner's job (company
-weights alike for both kinds of a channel; Left for later). A learner who
+the time). The rest is an artefact of how often the library's entries and
+weights give each company to each kind: guessing every other item's kind
+from its company with the library's frequencies per kind and channel
+(learned from 12 other pools) is right 57.2 percent of the time in simulated
+play (300 learners, one round a day; over whole pools, 52.7 for emails, 66.1
+for calls and 52.4 for sign-in pages). Using it takes mining the public
+library: a learner going by their own answered items is right 48.4 percent
+(without replacement, what they met of a company's kind is what is left
+less often). Tests pin these figures a point above
+(`test_simulate_module_reach.py`), so a library change cannot raise them
+unnoticed. A learner who
 knows their own remaining items by channel, company and kind could do
 better (82.8), but that knowledge is an answer key, which a second account
 in the shared pool already gives (every item's answer); the shared pool
@@ -223,6 +284,19 @@ coin. XP expectations are unchanged (they are linear in the kinds: XP,
 below). The 8 + 8 module record and the history bar read answers per kind,
 so the mix of a round does not matter to them, and fix-it checks, held pairs
 and their scoring are unchanged.
+
+**A round of one kind** happens: all 8 phishing or all 8 genuine, 1 round in
+128 (about 15 percent of learners meet one in 21 rounds, 7.9 percent an
+all-genuine one). It is not prevented, because any rule that does (at least
+one of each kind) makes the grades tell the rest: the best blind play is
+then 1023 / 2032 = 50.34 percent at 8 places, 50.7 at 7 and 51.3 at 6.
+Played, it is a round like any other (tested through the service, both
+kinds): it counts (its XP, round bonus and streak day), a clean one earns
+Clean round, the summary names no lean (it needs 3 answers of each kind),
+and what needs the other kind waits for it (No overreach needs 3 genuine
+items, First catch a phishing one). What the site says about it is the
+screens release's (one line, such as "all real this time: it happens about
+1 round in 128").
 
 **Playing.** A `Round` is the declared list of served items, each marked
 fresh or not, with the time it opened and its expiry (30 elapsed minutes
@@ -1078,8 +1152,9 @@ What the approved proposal has that this release does not build, and why:
   above, has the figures). Spaced revisits, counted as fresh evidence, are
   the planned way out.
 - **Company weights alike for both kinds** of a channel, so the company tells
-  nothing beyond the never-calls lane (Rounds, The company); a library and
-  planner change under the content rules' fingerprint.
+  nothing beyond the never-calls lane (Rounds, The company; Known limits has
+  the work list and why the composer does not do it); a library and planner
+  change under the content rules' fingerprint.
 - **XP changes, focus rounds, the proving zone and refresh cycles** (the next
   release). Mastered does not expire until refresh cycles land; learners who
   reach 80 or 100 before milestone XP exists are not paid it later ("no
@@ -1327,10 +1402,10 @@ item.
   items (below) are not in it, their replacements are.
 - **Templates a learner never meets.** When a channel's scarcer kind runs out
   for a learner, the rest of the channel is never served to them: on average
-  27 templates when a learner stops (90 percent right, one round a day; 12
-  under the rules before; 37 had the tier been a cell too). Where they sit
-  (per learner): phishing 19.5 (calls 7.8, sign-in pages 6.6, emails 5.1) and
-  genuine 7.3. Two parts: the library's surplus of phishing (123 against 112:
+  28 templates when a learner stops (90 percent right, one round a day; 12
+  under the rules before; 37 had the tier been a cell too). Where they sat
+  in the first round of review (27 then, per learner): phishing 19.5 (calls
+  7.8, sign-in pages 6.6, emails 5.1) and genuine 7.3. Two parts: the library's surplus of phishing (123 against 112:
   5 calls, 4 sign-in pages and 2 emails), and the coins, which empty one kind
   of a channel before the other (in a channel of n of each, about the square
   root of n is left). What shrinks it: genuine entries where phishing is in
@@ -1339,12 +1414,41 @@ item.
   grow).
 - **The company** tells the answer partly by design (a call about a company
   that never phones is phishing, the lesson of those calls, 1.2 percent of
-  items) and partly by the library's admission of companies for each kind
-  (57.4 percent right on every other item from the company alone with the
-  library's frequencies): Rounds has the figures. Closing the second part is
-  the library's and the planner's job (company weights alike for both kinds
-  of a channel), under the content rules' fingerprint, so not in this
-  change.
+  items) and partly by how often the library gives each company to each kind
+  (57.2 percent right on every other item from the company alone with the
+  library's frequencies; Rounds has the figures, pinned by tests). The
+  composer could close it, at a cost no learner should pay. Measured (300
+  learners, one round a day, the library adversary on every other item;
+  all three at 80 / all three at 100 / stuck below 80 / templates never met
+  at 90 percent right, then 85 and 95):
+
+  | Composition | Company adversary | 90 percent | 85 percent | 95 percent | Rounds |
+  |---|---|---|---|---|---|
+  | today: channel, coin, nearest tier | 57.2 | 84 / 19 / 16% / 28 | 37 / 2 / 63% / 25 | 99 / 76 / 1% / 30 | 21 |
+  | the company before the kind: each place a cell of channel and company holding both kinds | 50.2 (and the never-calls lane is never served: it holds one kind) | 9 / 2 / 91% / 146 | 1 / 0 / 99% / 137 | 33 / 5 / 67% / 153 | 9 |
+  | the company drawn after the coin with one weight for both kinds (companies holding both kinds in the channel; the lane kept) | 51.0 | 11 / 1 / 89% / 144 | 2 / 0 / 98% / 136 | 33 / 7 / 67% / 151 | 9 |
+
+  Either strands every item of a company's surplus kind, about 145 of the
+  235 templates per learner, so neither is taken. The fix belongs to the
+  library and the planner (under the content rules' fingerprint): each
+  company should be given both kinds of each channel about equally often.
+  Every company the library admits for a channel is admitted for both kinds
+  (the never-calls lane aside); the work list is the companies whose
+  frequencies, in pools the filler builds, are two or more times apart
+  between the kinds:
+  - Emails, leaning phishing: Okta 2.9x, TikTok 2.9x, Norton 2.7x, Twitch
+    2.5x, PayPal 2.5x, UPS 2.2x; leaning genuine: DoorDash 3.5x, Steam
+    3.1x, Spotify 2.5x, Cash App 2.3x, Facebook 2.3x, Gusto 2.1x, LinkedIn
+    2.1x, Ticketmaster 2.1x.
+  - Calls, leaning phishing: Airbnb (never genuine), Norton 7.1x, Target
+    4.0x, DoorDash 2.9x, Netflix 2.2x; leaning genuine: Intuit 4.2x, AT&T
+    3.4x, Robinhood 2.3x, Wells Fargo 2.3x. The never-calls lane (Coinbase,
+    Google, Spotify calls) is phishing by design.
+  - Sign-in pages, leaning phishing: Okta and Roblox (never genuine), Google
+    8.0x, Coinbase 3.9x, Twitch 3.1x, YouTube 3.1x, USPS 3.0x, Norton 2.1x;
+    leaning genuine: Steam 7.5x, Instagram 5.6x, Chase 3.7x, Etsy 2.9x,
+    Bank of America 2.8x, Discover 2.2x, Instacart 2.2x, Netflix 2.2x,
+    Snapchat 2.2x, DoorDash 2.0x, Facebook 2.0x.
 - **Withdrawn pool items.** The library can stop standing behind an item it
   once published: its entry was retired (its premise was found wrong or no
   company was confirmed to do it), made an alias of another entry, no longer
@@ -1441,21 +1545,21 @@ item.
 
   | Play | Right | Email | Phone calls | Sign-in pages | All 80 | All 100 | Any 100 | Checks cleared | Never met |
   |---|---|---|---|---|---|---|---|---|---|
-  | one round a day | 85 percent | 83 / 40% | 61 / 21% | 68 / 21% | 38% | 2% | 65% | 72% | 25 |
-  | one round a day | 90 percent | 98 / 72% | 87 / 53% | 88 / 54% | 75% | 22% | 94% | 81% | 27 |
-  | one round a day | 95 percent | 100 / 97% | 99 / 85% | 100 / 89% | 99% | 73% | 100% | 90% | 29 |
-  | all rounds on day 1 | 85 percent | 89 / 4% | 70 / 5% | 72 / 5% | 46% | 0% | 13% | 72% | 22 |
-  | all rounds on day 1 | 90 percent | 99 / 21% | 89 / 18% | 93 / 19% | 81% | 0% | 48% | 81% | 25 |
-  | all rounds on day 1 | 95 percent | 100 / 58% | 99 / 55% | 100 / 55% | 99% | 19% | 92% | 90% | 27 |
-  | a day, 1 in 20 left halfway | 85 percent | 74 / 29% | 47 / 17% | 58 / 17% | 25% | 2% | 50% | 72% | 24 |
-  | a day, 1 in 20 left halfway | 90 percent | 95 / 58% | 79 / 41% | 84 / 44% | 64% | 12% | 83% | 81% | 27 |
-  | a day, 1 in 20 left halfway | 95 percent | 100 / 90% | 96 / 70% | 98 / 78% | 94% | 51% | 99% | 90% | 29 |
-  | a day, "see why" late | 85 percent | 89 / 3% | 68 / 6% | 73 / 4% | 45% | 0% | 13% | 72% | 22 |
-  | a day, "see why" late | 90 percent | 99 / 22% | 91 / 18% | 92 / 19% | 81% | 0% | 47% | 81% | 25 |
-  | a day, "see why" late | 95 percent | 100 / 59% | 99 / 53% | 100 / 56% | 99% | 19% | 92% | 90% | 27 |
-  | a day, "see why" never | 85 percent | 89 / 1% | 68 / 4% | 73 / 2% | 45% | 0% | 7% | none | 75 |
-  | a day, "see why" never | 90 percent | 99 / 9% | 91 / 7% | 92 / 7% | 81% | 0% | 22% | none | 62 |
-  | a day, "see why" never | 95 percent | 100 / 32% | 99 / 28% | 100 / 28% | 99% | 2% | 66% | none | 47 |
+  | one round a day | 85 percent | 86 / 34% | 63 / 27% | 67 / 22% | 37% | 2% | 63% | 73% | 25 |
+  | one round a day | 90 percent | 99 / 70% | 91 / 52% | 93 / 55% | 84% | 19% | 93% | 81% | 28 |
+  | one round a day | 95 percent | 100 / 96% | 99 / 86% | 100 / 90% | 99% | 76% | 100% | 90% | 30 |
+  | all rounds on day 1 | 85 percent | 88 / 4% | 67 / 6% | 71 / 5% | 43% | 0% | 14% | 72% | 22 |
+  | all rounds on day 1 | 90 percent | 98 / 18% | 90 / 21% | 93 / 21% | 81% | 0% | 48% | 81% | 24 |
+  | all rounds on day 1 | 95 percent | 100 / 57% | 98 / 56% | 100 / 56% | 98% | 16% | 93% | 91% | 28 |
+  | a day, 1 in 20 left halfway | 85 percent | 75 / 26% | 51 / 20% | 59 / 19% | 26% | 2% | 50% | 73% | 25 |
+  | a day, 1 in 20 left halfway | 90 percent | 95 / 57% | 80 / 43% | 84 / 42% | 64% | 15% | 83% | 81% | 28 |
+  | a day, 1 in 20 left halfway | 95 percent | 100 / 89% | 96 / 71% | 98 / 72% | 94% | 49% | 98% | 91% | 29 |
+  | a day, "see why" late | 85 percent | 88 / 3% | 67 / 7% | 70 / 5% | 44% | 0% | 15% | 72% | 21 |
+  | a day, "see why" late | 90 percent | 98 / 17% | 89 / 21% | 94 / 22% | 82% | 0% | 49% | 81% | 24 |
+  | a day, "see why" late | 95 percent | 100 / 56% | 99 / 55% | 99 / 57% | 98% | 16% | 93% | 91% | 28 |
+  | a day, "see why" never | 85 percent | 88 / 1% | 67 / 3% | 70 / 2% | 44% | 0% | 7% | none | 74 |
+  | a day, "see why" never | 90 percent | 98 / 6% | 89 / 9% | 94 / 10% | 82% | 0% | 23% | none | 62 |
+  | a day, "see why" never | 95 percent | 100 / 28% | 99 / 30% | 99 / 29% | 98% | 1% | 66% | none | 47 |
 
   **Before and after this rule** (`--rules both`, one round a day; "before"
   replays the composer it replaced, `compose_by_class` in the script, served
@@ -1465,16 +1569,22 @@ item.
   the same pool and learners). All three at 80 / all three at 100 / stuck
   below 80 in some module / templates never met:
 
-  | Learner | Before | After (channel cells, difficulty after the answer) | Channel and tier cells |
-  |---|---|---|---|
-  | honest, 85 percent | 37 / 2 / 63% / 12 | 38 / 2 / 62% / 25 | 31 / 1 / 69% / 32 |
-  | honest, 90 percent | 81 / 22 / 19% / 12 | 75 / 22 / 25% / 27 | 71 / 14 / 29% / 37 |
-  | honest, 95 percent | 99 / 76 / 1% / 13 | 99 / 73 / 1% / 29 | 96 / 65 / 4% / 42 |
-  | strongest blind guesser | any 80 2.0%; right on 58.4% of round items | any 80 0%; right on 50.4% | |
+  | Learner | Before | Now (channel cells, difficulty after the answer, slots, an open round counted by channel) | The first round of review (the nearest items to however many places drew each kind) | Channel and tier cells |
+  |---|---|---|---|---|
+  | honest, 85 percent | 37 / 2 / 63% / 12 | 37 / 2 / 63% / 25 | 38 / 2 / 62% / 25 | 31 / 1 / 69% / 32 |
+  | honest, 90 percent | 81 / 22 / 19% / 12 | 84 / 19 / 16% / 28 | 75 / 22 / 25% / 27 | 71 / 14 / 29% / 37 |
+  | honest, 95 percent | 99 / 76 / 1% / 13 | 99 / 76 / 1% / 30 | 99 / 73 / 1% / 29 | 96 / 65 / 4% / 42 |
+  | strongest blind guesser | any 80 2.0%; right on 58.4% of round items | any 80 0%; right on 50.5% | any 80 0%; right on 50.4% | |
+
+  On dev's own pool (read from the environment on 2026-11-26: 235 live
+  templates, every one the catalog holds, email 51 / 49, calls 35 / 30,
+  sign-in pages 37 / 33, tiers spread evenly): 40 / 2 / 60% / 25, 84 / 22 /
+  16% / 27 and 97 / 71 / 3% / 29 at 85, 90 and 95 percent right, a median
+  of 19, 21 and 23 rounds; the same as the simulated pool within sampling.
 
   Per module, stuck below 80 at 85 / 90 percent right: Email 17 / 3 before
-  and 17 / 2 after, Phone calls 35 / 9 and 39 / 13, Sign-in pages 30 / 8 and
-  32 / 12.
+  and 14 / 1 now, Phone calls 35 / 9 and 37 / 9, Sign-in pages 30 / 8 and
+  33 / 7.
 
   The strongest blind guesser never reads an item: in a round it answers the
   kind most likely given the grades shown so far (exact, under each rule's
@@ -1482,14 +1592,17 @@ item.
   grade, so it clears half its checks. Before, the bounded split made it
   right on 58.4 percent of round items (the exact figure for full rounds,
   139 / 240, is 57.9), enough to reach 80 in some module 2 percent of the
-  time; now 50.4, a coin, and it never reaches 80.
+  time; now 50.5, a coin, and it never reaches 80.
 
   The cost to honest learners is the templates a learner never meets: a
   channel's surplus kind once its scarcer kind is used up (Known limits,
-  Templates a learner never meets): 27 instead of 12. At 85 and 95 percent
-  right it costs almost nothing; at 90 percent all three at 80 falls from 81
-  to 75 percent and all three at 100 stays at 22. Keeping the difficulty
-  shown would have cost more (71 / 14, 37 never met). Smaller rounds at the
+  Templates a learner never meets): 28 instead of 12. At 85 and 95 percent
+  right it costs almost nothing; at 90 percent all three at 80 is 84 percent
+  (81 before) and all three at 100 19 (22 before). The slots moved these
+  from the first round of review (75 / 22 at 90 percent, 73 at 100 at 95):
+  the items each place holds differ, and with them which first answers a
+  learner gets wrong; the figures are paired, the same learners and items.
+  Keeping the difficulty shown would have cost more (71 / 14, 37 never met). Smaller rounds at the
   end (a round of 3 served when 6 cannot be) were not taken: such rounds
   would not count, and a real round stays 6 items or more.
 
@@ -1528,9 +1641,9 @@ item.
   are needed to push it out, and none are left), and for 11 to 52 percent of
   them a fix-it is open too, its pair used by a failed check with no other
   left. A learner who runs out of library below 80 stays there: at 85
-  percent right, one round a day, 17 percent of learners never reach 80 in
-  Email, 39 percent in Phone calls and 32 percent in Sign-in pages (at 90
-  percent: 2, 13 and 12; under the composer before this rule, 17, 35 and 30,
+  percent right, one round a day, 14 percent of learners never reach 80 in
+  Email, 37 percent in Phone calls and 33 percent in Sign-in pages (at 90
+  percent: 1, 9 and 7; under the composer before this rule, 17, 35 and 30,
   and 3, 9 and 8). Spaced revisits counted as fresh evidence are the
   planned way out (Left for later). A learner who plays everything in one
   sitting has nothing left on later days to push late mistakes out or to
