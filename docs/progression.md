@@ -174,7 +174,14 @@ In this order:
    holds depends on its channel, its slot and its own kind alone: giving
    each kind's nearest items to however many places drew it would let an
    answered item's tier or red flags (told with its answer) say how many of
-   its kind the round holds. The company is never looked at.
+   its kind the round holds. The price is paid in nearness and focus, not
+   in reach: a place can serve an item farther from the preferred tier while
+   a nearer one of its kind goes unused (with two items of each kind left at
+   the preferred tier and plenty one tier away, a round of 8 serves exactly
+   two at the preferred tier, where taking each kind's nearest served about
+   four, 251 / 64), and a round whose phishing places all fall in the back
+   half of their channels' slots targets no weak category (the share a
+   learner gets over rounds is unchanged). The company is never looked at.
 5. The items are shuffled.
 
 Only practice items the learner has never been served, by scenario or by
@@ -210,32 +217,44 @@ there to judge.
 **What an open round shows** (`standing.Counted`). A round's items are
 served when it opens, but each kind is told only as its item is answered.
 So while a practice round is open, every count the learner can read or set
-off reads it this way: each item not answered yet counts as new, and its
-place as taking one item of each kind in its channel (`Supply.less`); an
-answered item counts as met, by the kind its grade showed. That is what
-readiness, `itemsNeeded`, `freshRoundsLeft` and the status read, what a
-fill is admitted on and aims at, what its response and every refusal carry,
-and which fix-its hold a check pair (`fixits.holds` gives a module no more
-pairs than the room left after those places; a pair is one item of each
-kind). Every way the coins fell gives each place its item (a channel never
-holds more places than it has items of either kind), so the counts are
-never negative, and never above what the learner really has (a place takes
-one item, counted as two): ready and fillable stay true when said. A start
-that closes a round with items left unanswered is decided on the same count
-(a refusal leaves that round open, so it must not tell its kinds), and the
-new round, or the check, is then made from what the learner really met,
-which holds at least as much. A fix-it check's two items are one of each
-kind by rule, so counting them by kind tells nothing: they count as met.
+off says what starting another round now would do, whatever kinds the open
+round drew. Each item not answered yet counts as new, and its place by what
+it then takes in its channel: its own item, of a kind not told (one of each
+kind), and the pair its item's fix-it holds once the round is left (one more
+of each), so two of each kind (`Counted.taken`, `Supply.less`). The pairs
+already held for fix-its come first, from what the places leave after their
+own items (`fixits.holds`). An answered item counts as met, by the kind its
+grade showed. That is the fewest the learner can have once the round is
+left, over every way its coins fell, so it never depends on a kind not yet
+told, and it is the most a rule that depends on no kind can promise.
+
+One picture, read everywhere: readiness, `itemsNeeded`, `freshRoundsLeft`
+and the status; a start over the open round (admitted exactly when the read
+says `ready`: what it admits always composes, from what the learner really
+has once the round is closed); its refusal (which carries exactly what the
+read says, and leaves the round open); a fix-it check (started exactly when
+`fixItChecksReady` says one is ready); and a fill, its admission and its
+response. A channel can be left owing (a count below zero: the abandoned
+items' fix-its would hold their pairs before any round is served), and the
+count keeps the debt rather than clamping it, so a fill there is counted the
+same planned as published. While places are unanswered a fill aims only at
+letting a round start, never at a fuller round at the learner's tiers, so a
+fill is paid for only when it changes what the learner may start, and each
+lowers `itemsNeeded` by one: a start refused for supply is always followed
+by an admitted fill, and with no fill admitted no start is refused for
+supply (tested through the service, with the second review's reproduction:
+20 + 20 emails and a round of 4 + 4 left unanswered, where a start had been
+refused while its fill was refused too).
 
 The cost is a pessimistic count until the round is answered: with 8 + 8
-emails, `itemsNeeded` reads 12 while the round is open (4 once it is
+emails, `itemsNeeded` reads 12 while the round is open (4, 5 or 6 once it is
 finished, by its split), and falls as each answer tells a kind. The site
-reads `practice` only when no round is open (its start screen, and the
-refusal of a start), so a learner sees it only when they start another
-round over one left unanswered: near the end of their practice, that start
-can be refused (and the fills the site then makes are counted) where the
-real count would have let it start. Finishing the round, or letting it
-expire, ends it.
+reads `practice` only when no round is open (an expired round is settled
+before any read), so on the site a learner sees the true count; the
+pessimistic one is met by a client that starts or fills over a round left
+unanswered, and costs it at most the fills the count asks for (each one
+publishes a catalog template the learner will meet). Finishing the round,
+or letting it expire, ends it.
 
 The proofs: over random worlds (pools, histories, open fix-its, tiers, weak
 categories) every count, hold and fill decision is the same for all 256

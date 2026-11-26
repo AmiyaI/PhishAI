@@ -283,10 +283,13 @@ paths:
         model and counts against no quota.
       description: >
         Items are ones the learner has never been served, by scenario or by template. Each
-        place's channel is chosen first, among channels holding both kinds for the learner;
-        then its kind, by a fair coin of its own; then the item of that channel and kind
-        nearest the learner's difficulty. So nothing shown before an answer (channel, place,
-        how many items, earlier grades and what they told) tells it; an item's difficulty is
+        place's channel is chosen first, among channels holding both kinds for the learner,
+        and given one item of each kind in advance, ordered by nearness to the learner's
+        difficulty across the channel's places (the first half aimed at the learner's
+        weakest red flags); then its kind, by a fair coin of its own, picks one of the two.
+        So a place can serve an item farther from the learner's difficulty while a nearer
+        one of its kind goes unused, and nothing shown before an answer (channel, place, how
+        many items, earlier grades and what they told) tells it; an item's difficulty is
         told only with its answer. Starting a round closes the learner's open round first, which
         is recorded (abandoned unless every item was answered before it expired) and
         returned as `closedRound`. Safe to retry: the client chooses `roundId`, and a request
@@ -1632,9 +1635,12 @@ components:
       description: >
         Whether this learner can start a round that counts, in aggregate counts only (never
         per kind: they follow from what the learner has met and the pool holds, never from
-        the kinds a round will draw). While a round is open, each of its items not answered
-        yet counts as taking one scenario of each kind in its channel, so these counts never
-        tell its kind; they may read fewer than the learner will have once it is answered.
+        the kinds a round will draw). While a round is open, these counts say what starting
+        another round now would do, whatever kinds its unanswered items hold: each counts as
+        taking two scenarios of each kind in its channel (its own, and the pair its fix-it
+        would then hold), so they never tell its kind, and startRound, addPracticePoolItem
+        and their responses agree with them. They may read fewer than the learner will have
+        once the round is answered, and fills made then only let a round start.
       required: [status, itemsNeeded, fillsAvailable, freshRoundsLeft]
       properties:
         status:
@@ -1665,7 +1671,7 @@ components:
             About this many more rounds of 8 scenarios new to this learner can be made from
             the current library (in the pool or still to be generated): a round places items
             only in channels where both kinds are left (each place's kind is a coin drawn
-            after its channel, then the item of that kind nearest the learner's difficulty),
+            after its channel, between the items of each kind it was given in advance),
             so this counts the scenarios that could stand there. Usually a few fewer, since a
             round's coins can use up one kind of a channel first. 0 when out of practice.
         fixItChecksReady:

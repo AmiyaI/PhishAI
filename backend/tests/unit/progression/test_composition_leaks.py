@@ -365,7 +365,7 @@ def _reads(
     )
     held_ids, held_templates = _held_ids(held)
     seen_ids, seen_templates = seen.ids | held_ids, seen.templates | held_templates
-    places = seen.open_places
+    places = seen.taken  # what the places take if a round starts over them
     reads: tuple[object, ...] = (
         items_needed(pool, seen_ids, seen_templates, open_places=places),
         practice_left(pool, (), seen_ids, seen_templates, open_places=places),

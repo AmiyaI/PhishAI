@@ -81,6 +81,7 @@ from phishai.domain.progression.standing import (
     counted,
     item_state,
     new_to_learner,
+    taken_by,
     withdrawn,
 )
 from phishai.domain.progression.views import (
@@ -370,21 +371,14 @@ class ProgressionService:
                     items[review.item_id] = entry.item
         return ln.migrate(state, items)
 
-    def _practice_snapshot(
-        self,
-        user_id: str,
-        state: ln.LearnerState,
-        unanswered: Collection[PoolItem] | None = None,
-    ) -> _Practice:
+    def _practice_snapshot(self, user_id: str, state: ln.LearnerState) -> _Practice:
         """What this learner may be served next, read once: every path that picks an item
-        (rounds, fix-it checks, practice status, fix-it states) reads it from here. The
-        items of the open practice round not answered yet (or `unanswered`, those of the
-        round a start is closing) are counted as standing.Counted says, so nothing read
-        from it depends on a kind the round has not told; with none, it is what the
-        learner has really met, which rounds are composed from."""
-        if unanswered is None:
-            unanswered = _unanswered(state.open_round)
-        seen = self._seen(user_id, state.served_count, unanswered)
+        (rounds, fix-it checks, practice status, fix-it states, fills) reads it from here.
+        The items of the open practice round not answered yet are counted as
+        standing.Counted says (what a start over that round does, whatever kinds it drew),
+        so nothing read from it depends on a kind the round has not told; with none, it is
+        what the learner has really met, which rounds are composed from."""
+        seen = self._seen(user_id, state.served_count, _unanswered(state.open_round))
         snapshot = self._pool()
         held = fx.holds(
             state.fix_its,
@@ -505,28 +499,32 @@ class ProgressionService:
             if if_open_round is not None and not ln.open_round_is(state, if_open_round.round_id):
                 raise OpenRoundMismatchError(self._open_round_view(state, now))
             served_from = state.served_count
-            abandoned = _unanswered(state.open_round)
+            before = state
+            # A start over a round with items left unanswered is decided on exactly what the
+            # learner reads (standing.Counted: what a start does whatever kinds that round
+            # drew), so a refusal, which leaves it open, tells none of them, and reads, fills
+            # and their responses agree with it. What that admits, the learner really has
+            # once the round is closed, and the round is composed from that.
+            abandoned = bool(_unanswered(before.open_round))
+            public = self._practice_snapshot(user_id, before) if abandoned else None
             state, closed = ln.prepare_start(state, time_zone, now)
             practice = self._practice_snapshot(user_id, state)
-            # Whether the start may go ahead is decided on what the learner can read, as
-            # standing.Counted counts the round it closes (its items left unanswered, by
-            # channel alone): a refusal leaves that round open, so it must not depend on
-            # their kinds. What that allows, the learner really has (Counted never counts
-            # more), and the round is then composed from that.
-            public = self._practice_snapshot(user_id, state, abandoned) if abandoned else practice
+            public = public or practice
+            told = before if abandoned else state  # the state the decision was read from
             check = None
             if fix_it_check:
                 check, items = self._check_items(state, practice, fix_it_id, now, public)
             else:
                 try:
                     if abandoned:
-                        self._admit(user_id, state, public)
+                        self._admit(user_id, told, public)
                     items = self._round_items(state, practice)
                 except (OutOfPracticeError, PoolExhaustedError) as error:
-                    # Explained by the state the start was decided on: with the open round
-                    # closed (its fix-its holding their pairs), which the store does not
-                    # hold yet.
-                    raise error.explained(self._practice_view(user_id, state, public)) from None
+                    # Explained by what the start was decided on: what the learner reads
+                    # when a round with unanswered items is open; otherwise the state with
+                    # the open round closed (its fix-its holding their pairs), which the
+                    # store does not hold yet.
+                    raise error.explained(self._practice_view(user_id, told, public)) from None
             served = ln.serve(items, practice.seen_ids, practice.seen_templates)
             new_state, _ = ln.start(
                 state, served, round_id=round_id, now=now, corrections=corrections, check=check
@@ -569,7 +567,7 @@ class ProgressionService:
             list(public.reserved),
             public.round_seen_ids,
             public.round_seen_templates,
-            open_places=public.open_places,
+            open_places=taken_by(public.open_places),
         ):
             raise OutOfPracticeError
         raise PoolExhaustedError
@@ -885,7 +883,7 @@ class ProgressionService:
                 seen_templates=seen.templates,
                 tiers=tiers,
                 rng=self._rng,
-                open_places=seen.open_places,
+                open_places=taken_by(seen.open_places),
             )
             return target, plan_fill(
                 target,
@@ -904,7 +902,9 @@ class ProgressionService:
         kept = fill.outcome is not PoolAddOutcome.DUPLICATE
         pool = [*fill.pool, fill.item] if kept else fill.pool
         return PoolFillView(
-            items_needed=items_needed(pool, seen.ids, seen.templates, open_places=seen.open_places)
+            items_needed=items_needed(
+                pool, seen.ids, seen.templates, open_places=taken_by(seen.open_places)
+            )
         )
 
     def stock_pool(self, charge: Callable[[], None] | None = None) -> StockResult:
@@ -1068,7 +1068,7 @@ class ProgressionService:
         how many fix-it checks can start now (a way forward when no round can)."""
         seen_ids, seen_templates = practice.round_seen_ids, practice.round_seen_templates
         reserved = list(practice.reserved)
-        pool, places = practice.pool, practice.open_places
+        pool, places = practice.pool, taken_by(practice.open_places)
         needed = items_needed(pool, seen_ids, seen_templates, reserved=reserved, open_places=places)
         if not practice_left(pool, reserved, seen_ids, seen_templates, open_places=places):
             status = PracticeStatus.OUT_OF_PRACTICE

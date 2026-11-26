@@ -26,10 +26,10 @@ from phishai.domain.models import (
 from phishai.domain.organizations import ORGANIZATIONS_BY_ID
 from phishai.domain.progression import rounds as rounds_module
 from phishai.domain.progression.items import ItemUse
-from phishai.domain.progression.pool import pool_item
+from phishai.domain.progression.pool import PoolExhaustedError, pool_item
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundStatus
 from phishai.domain.progression.standing import template_companies
-from phishai.domain.progression.views import PoolFillView, UnansweredScenarioView
+from phishai.domain.progression.views import PoolFillView, PracticeStatus, UnansweredScenarioView
 from phishai.progression_service import ProgressionService
 from tests.pool_templates import library_templates
 from tests.unit.progression.test_composition_leaks import _adversary_share
@@ -214,11 +214,42 @@ def _decisions(store: FakeProgressionStore, clock: Clock, user: str) -> PolicyRe
             return result.model_dump(mode="json")
         return "started"
 
-    return (
-        attempt(lambda s: s.add_pool_item(user)),
-        attempt(lambda s: s.start_round(user, "round-next", "UTC")),
-        attempt(lambda s: s.start_round(user, "check-next", "UTC", fix_it_check=True)),
-    )
+    fill = attempt(lambda s: s.add_pool_item(user))
+    start = attempt(lambda s: s.start_round(user, "round-next", "UTC"))
+    check = attempt(lambda s: s.start_round(user, "check-next", "UTC", fix_it_check=True))
+    _consistent(store, clock, user, fill=fill, start=start, check=check)
+    return fill, start, check
+
+
+def _consistent(
+    store: FakeProgressionStore,
+    clock: Clock,
+    user: str,
+    *,
+    fill: object,
+    start: object,
+    check: object,
+) -> None:
+    """One picture (PR #36's second review, blocker): what the learner reads is what a start
+    does; a start refused for supply carries what the read said, and a fill is then
+    admitted and moves them toward a start; with no fill admitted, no start is refused for
+    supply; a check starts exactly when one is read as ready."""
+    practice = _filling(store, clock, Quota(), Generator()).practice(user)
+    read = practice.model_dump(mode="json")
+    assert (start == "started") is (practice.status is PracticeStatus.READY), (start, read)
+    if start != "started":
+        assert start == (
+            "PoolExhaustedError"
+            if practice.status is PracticeStatus.PREPARING
+            else "OutOfPracticeError",
+            read,
+        )
+    if start == ("PoolExhaustedError", read):
+        assert isinstance(fill, dict), fill
+        assert fill["itemsNeeded"] == practice.items_needed - 1
+    if isinstance(fill, tuple) and fill[0] == "PoolAlreadySufficientError":
+        assert start == "started"
+    assert (check == "started") is (practice.fix_it_checks_ready > 0), (check, read)
 
 
 def _reads(store: FakeProgressionStore, clock: Clock, user: str) -> PolicyRead:
@@ -417,3 +448,40 @@ def test_a_round_of_one_kind_counts_and_every_surface_says_what_it_can(
     assert ("first_catch" in earned) is (kind is PHISHING)
     page = service.progression(USER)
     assert page.calibration.bias is None  # a lean over the learner's history needs both kinds
+
+
+def test_a_start_over_an_unanswered_round_and_its_fills_agree(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The second review's reproduction: 20 fresh phishing and 20 fresh genuine emails, a
+    round of 4 + 4 left unanswered. Progression read ready while a start in its place was
+    refused (4 needed) and the fill it suggested was refused as already sufficient, so the
+    learner looped. Now the read, the start, the fills and their responses tell one
+    story: what a start over the open round does whatever kinds it drew. Each fill is
+    admitted, lowers what is needed by one and is charged once; then the start succeeds.
+    The site never fills over an open round, but nothing may loop for a client that does."""
+    queue = _forced_kinds(monkeypatch)
+    store, clock = FakeProgressionStore(), Clock()
+    store.pool[ItemUse.PRACTICE] = []
+    _stock(store, [(EMAIL, PHISHING, 1, 20), (EMAIL, LEGITIMATE, 1, 20)])
+    quota = Quota()
+    service = _filling(store, clock, quota, Generator())
+    queue.append([PHISHING, LEGITIMATE] * 4)
+    assert len(service.start_round(USER, "round-left", "UTC").view.round.items) == SIZE
+    read = service.progression(USER).practice
+    assert read.status is PracticeStatus.PREPARING
+    needed = read.items_needed
+    assert needed > 0
+    for _ in range(read.items_needed):
+        with pytest.raises(PoolExhaustedError) as refused:
+            service.start_round(USER, "round-next", "UTC")
+        assert refused.value.practice == service.practice(USER)  # the read, exactly
+        assert refused.value.practice.items_needed == needed
+        filled = service.add_pool_item(USER)
+        assert filled.items_needed == needed - 1
+        assert service.practice(USER).items_needed == filled.items_needed
+        needed = filled.items_needed
+    started = service.start_round(USER, "round-next", "UTC").view.round
+    assert needed == 0
+    assert len(quota.charged) == read.items_needed  # one charge per fill, no more
+    assert len(started.items) >= DEFAULT_ROUND_RULES.min_size

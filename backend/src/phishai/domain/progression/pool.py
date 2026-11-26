@@ -25,7 +25,9 @@ For a learner:
 Readiness (items_needed), practice status (practice_left, fresh_rounds_left) and fill
 admission read the same supply, so a learner is never told ready when no round can be
 composed, nor out of practice while a fill would help. While a round is open they read it
-as standing.Counted says (`open_places`): its unanswered places by channel, never by kind.
+as standing.Counted says (`open_places`: what its unanswered places take of each kind in
+their channels, standing.Counted.taken), never by kind, and a fill then only ever aims at
+letting a round start (a fuller round can wait for the open one to end).
 The template is picked from the computed set of templates still available, so a refusal
 always means none is left (no random draw decides exhaustion). When no fill could ever give
 a round, that is its own honest state (OutOfPracticeError), not a retry.
@@ -481,7 +483,10 @@ def fill_target(
 ) -> FillTarget:
     """What to generate next for this learner. `reserved` are the live fills in progress.
     While a round is open, everything here reads it as standing.Counted says
-    (`open_places`), so neither the fill nor a refusal depends on a kind not yet told.
+    (`open_places`, Counted.taken), so neither the fill nor a refusal depends on a kind not
+    yet told, and only a fill that lets a round start is made: the fuller round at the
+    learner's tiers waits for the open round to end, so no fill is paid for that cannot
+    change what the learner may start.
 
     By the same rule as readiness (standing.Supply): first what lets a round start (the
     fewest fills, and of fills equally good, one that gives a channel holding one kind its
@@ -497,8 +502,7 @@ def fill_target(
         raise OutOfPracticeError
     unavailable = unavailable_templates(pool, reserved)
     goals: tuple[tuple[int, Mapping[ScenarioType, int] | None], ...] = (
-        (rules.min_size, None),
-        (rules.size, tiers),
+        ((rules.min_size, None),) if open_places else ((rules.min_size, None), (rules.size, tiers))
     )
     for places, at in goals:
         pending = _in_progress(
@@ -540,7 +544,7 @@ def fill_target(
         ).capacity
         >= rules.size
     )
-    if published.capacity < rules.min_size or (full_pending and not full_now):
+    if published.capacity < rules.min_size or (not open_places and full_pending and not full_now):
         raise FillInProgressError
     raise PoolAlreadySufficientError
 

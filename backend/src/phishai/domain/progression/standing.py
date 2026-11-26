@@ -23,6 +23,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cache
+from itertools import product
 from types import MappingProxyType
 from typing import NewType
 
@@ -263,13 +264,16 @@ class Counted:
     answered. Counting an unanswered item by its kind would let these counts tell it
     (with eight phishing and eight genuine emails, itemsNeeded read 6, 5 or 4 by the
     round's split). So an unanswered place counts as its channel alone: the item it holds
-    is counted as new (`ids` and `templates` leave it out), and the place as taking one
-    item of each kind in its channel (`open_places`, Supply.less), which every way its
-    coin fell can give (the composer never gives a channel more places than it holds
-    items of either kind). An answered item counts as met, by the kind its grade showed.
-    So the counts depend on the channels shown and the answers given, never on a kind
-    not yet told; they are never above what the learner really has (a place takes one
-    item, counted as two), so ready and fillable stay true when said.
+    is counted as new (`ids` and `templates` leave it out), and the place by what it
+    takes, whatever its coin drew, when another round starts over it (the counts say what
+    a start would do now): its own item, of a kind not told, so one of each kind in its
+    channel; and the pair the fix-it its item then opens holds, one more of each kind
+    (`taken`, Supply.less). The pairs already held for fix-its come first, from what the
+    places leave after their own items (`open_places`, fixits.holds). An answered item
+    counts as met, by the kind its grade showed. So the counts depend on the channels
+    shown and the answers given, never on a kind not yet told. They are the fewest the
+    learner can have once the round is left, over every way its coins fell: a start the
+    counts admit always composes, and the counts are never above what the learner has.
 
     `ids` and `templates` are never what a round is composed from while a round is open:
     starting one closes the open round first, and composes from what the learner has
@@ -278,6 +282,20 @@ class Counted:
     ids: frozenset[str]
     templates: frozenset[str]
     open_places: Places = NO_PLACES
+
+    @property
+    def taken(self) -> Places:
+        return taken_by(self.open_places)
+
+
+# What an unanswered place takes of each kind in its channel when a round starts over it:
+# its own item, of a kind not told, and the pair its item's fix-it then holds (Counted).
+PLACE_TAKES = 2
+
+
+def taken_by(open_places: Places) -> Places:
+    """What these unanswered places take of each kind, by channel (Counted.taken)."""
+    return MappingProxyType({c: PLACE_TAKES * n for c, n in open_places.items()})
 
 
 def counted(
@@ -317,7 +335,7 @@ class Supply:
     could: Mapping[tuple[ScenarioType, Verdict], int] = field(default_factory=dict)
 
     def both(self, channel: ScenarioType) -> int:
-        return min(self.have.get((channel, v), 0) for v in Verdict)
+        return max(0, min(self.have.get((channel, v), 0) for v in Verdict))
 
     @property
     def capacity(self) -> int:
@@ -326,9 +344,9 @@ class Supply:
     def one_sided(self) -> dict[ScenarioType, Verdict]:
         """The channels holding one kind only, with the kind each lacks."""
         return {
-            c: next(v for v in Verdict if not self.have.get((c, v)))
+            c: next(v for v in Verdict if self.have.get((c, v), 0) <= 0)
             for c in ScenarioType
-            if not self.both(c) and any(self.have.get((c, v)) for v in Verdict)
+            if not self.both(c) and any(self.have.get((c, v), 0) > 0 for v in Verdict)
         }
 
     def in_two_sided_channels(self) -> int:
@@ -336,12 +354,19 @@ class Supply:
         return sum(self.have.get((c, v), 0) for c in ScenarioType if self.both(c) for v in Verdict)
 
     def less(self, places: Places) -> Supply:
-        """The supply with each place in `places` taking one item of each kind in its
-        channel (Counted): what the learner is counted as having while those places are
-        not answered, whatever kinds they hold."""
+        """The supply with each place in `places` taking that many items of each kind in
+        its channel (standing.Counted.taken): what the learner is counted as having while
+        an open round's places are not answered, whatever kinds they hold. A channel can be
+        left owing (a count below zero): the fix-its of a round left unanswered hold their
+        pairs before any round is served, so fills there pay that first. Kept, not
+        clamped, so a fill counts the same planned (added to this) as published (added,
+        then the places taken)."""
         if not places:
             return self
-        have = {(c, v): max(0, n - places.get(c, 0)) for (c, v), n in self.have.items()}
+        have = dict(self.have)
+        for c, n in places.items():
+            for v in Verdict:
+                have[c, v] = have.get((c, v), 0) - n
         return Supply(have=have, could=self.could)
 
     def adding(self, verdict: Verdict, channel: ScenarioType) -> Supply:
@@ -353,33 +378,46 @@ class Supply:
         could[channel, verdict] -= 1
         return Supply(have=have, could=could)
 
-    def _pair_costs(self, channel: ScenarioType) -> list[int]:
-        """What each further place in `channel` costs in fills, cheapest first: none while
-        both kinds are had, one while an item had of the more plentiful kind waits for
-        its other kind, two for a pair of fills."""
-        p, g = (self.have.get((channel, v), 0) for v in (Verdict.PHISHING, Verdict.LEGITIMATE))
-        cp, cg = (self.could.get((channel, v), 0) for v in (Verdict.PHISHING, Verdict.LEGITIMATE))
-        free = min(p, g)
-        # Each fill of the scarcer kind pairs with an item had of the other.
-        one = min(p - g, cg) if p > g else min(g - p, cp)
-        if p > g:
-            cg -= one
-        else:
-            cp -= one
-        two = min(cp, cg)
-        return [0] * free + [1] * one + [2] * two
+    def _cost(self, channel: ScenarioType, places: int) -> int | None:
+        """The fills that give `channel` this many places (one item of each kind behind
+        each), None when fills cannot; 0 places cost nothing, even in a channel owing."""
+        if not places:
+            return 0
+        total = 0
+        for v in Verdict:
+            short = max(0, places - self.have.get((channel, v), 0))
+            if short > self.could.get((channel, v), 0):
+                return None
+            total += short
+        return total
+
+    def _most(self, channel: ScenarioType) -> int:
+        """The most places `channel` can hold with every fill made."""
+        return max(
+            0,
+            min(self.have.get((channel, v), 0) + self.could.get((channel, v), 0) for v in Verdict),
+        )
 
     def additions(self, places: int) -> int | None:
         """The fewest fills that would let a round of `places` places be made; 0 when one
-        can be made now, None when even every fill could not. Exact: within a channel each
-        further place costs no less than the one before (0, then 1, then 2), and channels
-        are independent, so the cheapest places across channels are the answer."""
-        costs = sorted(cost for c in ScenarioType for cost in self._pair_costs(c))
-        return sum(costs[:places]) if len(costs) >= places else None
+        can be made now, None when even every fill could not. Exact: every split of the
+        places among the three channels is tried (a channel's cost is the items short of
+        each kind, so a channel owing items pays them before its first place)."""
+        costs = [[self._cost(c, k) for k in range(places + 1)] for c in ScenarioType]
+        best: int | None = None
+        for split in product(range(places + 1), repeat=len(costs) - 1):
+            last = places - sum(split)
+            if last < 0:
+                continue
+            parts = [cost[k] for cost, k in zip(costs, (*split, last), strict=True)]
+            if all(part is not None for part in parts):
+                total = sum(part for part in parts if part is not None)
+                best = total if best is None else min(best, total)
+        return best
 
     def reach(self) -> int:
         """The largest capacity what is had and every fill could give."""
-        return sum(len(self._pair_costs(c)) for c in ScenarioType)
+        return sum(self._most(c) for c in ScenarioType)
 
 
 def supply_of(
