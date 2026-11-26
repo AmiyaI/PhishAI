@@ -3,6 +3,7 @@ import { useRef, type ReactNode } from 'react'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
 import { stepStyle } from '../../reward/ladder.ts'
 import type { AnswerMoment as Moment } from '../../reward/moments.ts'
+import { momentMotion, type Playback } from '../../reward/playback.ts'
 
 /**
  * The light behind an answer's outcome, inside the result panel (ResultPanel `backdrop`): it
@@ -15,6 +16,7 @@ export function AnswerLight() {
   return (
     <div aria-hidden className="moment-answer-light">
       <div className="moment-answer-glow" />
+      <div className="moment-answer-edge" />
       <div className="moment-answer-sweep" />
     </div>
   )
@@ -23,11 +25,12 @@ export function AnswerLight() {
 /**
  * Wraps a round answer's result panel in that answer's moment (design rules B4: earned light on
  * the result panel, after an answer only). It exists only once the answer is graded, takes its
- * timing from the answer's ladder step and follows the motion controller.
+ * timing from the answer's ladder step, and plays by the answer's playback, shared with the round
+ * bar: once, after the page settles from the scroll to the feedback, skipped by any key or press.
  */
-export function AnswerMoment({ moment, children }: { moment: Moment; children: ReactNode }) {
+export function AnswerMoment({ moment, playback, children }: { moment: Moment; playback: Playback; children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null)
-  const motion = useSectionMotion(root)
+  const motion = momentMotion(useSectionMotion(root), playback)
   return (
     <div ref={root} className="moment-answer" data-motion={motion} data-step={moment.step} data-outcome={moment.correct ? 'right' : 'missed'} style={stepStyle(moment.step)}>
       {children}

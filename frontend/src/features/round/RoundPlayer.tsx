@@ -9,6 +9,7 @@ import type { FocusClaim } from '../../components/focusHandoff.ts'
 import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
 import { formatAward, levelsGainedLine } from '../../progression/levels.ts'
 import { answerMoments, isHard } from '../../reward/moments.ts'
+import { useMomentPlayback } from '../../reward/playback.ts'
 import { CallAudioButton } from '../../scenario/CallAudioButton.tsx'
 import { ResultPanel } from '../../scenario/ResultPanel.tsx'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
@@ -17,15 +18,20 @@ import { VerdictButtons } from '../../scenario/VerdictButtons.tsx'
 import { AnswerLight, AnswerMoment, HardLine } from './AnswerMoment.tsx'
 import { ANSWER_ERRORS, COMPLETE_ERRORS } from './copy.ts'
 import { RoundBar } from './RoundBar.tsx'
-import { useScreenTop } from './useScreenTop.ts'
 import { answeredCount } from './roundState.ts'
 
-/** Shown before the answer on the hardest tier's items: a catch feels earned and a miss stings less. It reveals the difficulty, never the answer. */
+/**
+ * Shown before the answer on the hardest tier's items: a catch feels earned and a miss stings
+ * less. It reveals the difficulty, never the answer. It sits inside the message's heading, so a
+ * screen reader landing on the heading hears it as words ("Message 3 of 8, Hard"), not a colour.
+ */
 function HardTag() {
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 caption-3 text-ink">
       <MountainsIcon aria-hidden size={14} weight="bold" className="text-accent-ink" />
-      Hard
+      <span aria-hidden>Hard</span>
+      {/* One text with its comma, so the heading is heard as "Message 3 of 8, Hard". */}
+      <span className="sr-only">, Hard</span>
     </span>
   )
 }
@@ -61,12 +67,16 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
   // reads out. A round that arrives late finds the learner where they were: if they moved focus
   // or pressed anything else meanwhile, it stays there and the message is announced instead
   // (focusHandoff.ts). The same heading is not focused again for its own feedback.
-  const { ref: headingRef, said: arrived } = useFocusHandoff<HTMLHeadingElement>(claim, `Message ${String(index + 1)} of ${String(round.items.length)}.`, `${round.id}:${String(index)}`)
+  // The screen starts at the top of the page when it takes focus (the last message's feedback was often scrolled down).
+  const hard = scenario !== undefined && isHard(scenario)
+  const { ref: headingRef, said: arrived } = useFocusHandoff<HTMLHeadingElement>(claim, `Message ${String(index + 1)} of ${String(round.items.length)}${hard ? ', Hard' : ''}.`, `${round.id}:${String(index)}`, { toTop: true })
 
-  useScreenTop(`${round.id}:${String(index)}`)
   // Each answer's moment, from this round's results only, with the round's Glint budget spent in order.
   const moments = useMemo(() => answerMoments(round), [round])
   const moment = moments[index] ?? null
+  // One earned event per answer: the feedback and the round bar's counter play it once, after the page settles, and skip together.
+  const event = moment && scenario ? `answer:${round.id}:${scenario.id}` : null
+  const playback = useMomentPlayback(event)
   // Before an answer, the message is announced when its heading could not take focus.
   useAnnouncement(`${round.id}:${String(index)}:arrival`, arrived)
 
@@ -80,19 +90,17 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
     <div className="flex flex-col gap-4" data-round-bar="">
       {/* One row above the message, so on a laptop the frame and both answers fit the first screen. */}
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <div className="flex items-center gap-3">
-          <h1 data-focus-handoff ref={headingRef} tabIndex={-1} className="heading-6 focus:outline-none">
-            Message {index + 1} of {round.items.length}
-          </h1>
-          {isHard(scenario) && <HardTag />}
-        </div>
+        <h1 data-focus-handoff ref={headingRef} tabIndex={-1} className="flex items-center gap-3 heading-6 focus:outline-none">
+          Message {index + 1} of {round.items.length}
+          {hard && <HardTag />}
+        </h1>
         <Link to="/app" className="btn btn-ghost btn-sm -me-3">
           Save and leave
           <XIcon aria-hidden size={16} weight="bold" />
         </Link>
       </header>
       {/* A direct child of the round's column, so it stays in view under the site header for the whole round. */}
-      <RoundBar round={round} index={index} moment={moment} />
+      <RoundBar round={round} index={index} moment={moment} event={event} playback={playback} />
 
       <div key={scenario.id} className="enter">
         <ScenarioView
@@ -108,7 +116,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
       <CallAudioButton audio={audio} />
 
       {result && moment ? (
-        <AnswerMoment moment={moment}>
+        <AnswerMoment moment={moment} playback={playback}>
         <ResultPanel
           headingLevel={2}
           result={result}

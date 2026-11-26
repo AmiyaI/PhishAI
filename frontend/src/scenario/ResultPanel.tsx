@@ -105,7 +105,8 @@ export function ResultPanel({ result, channel, submitted, nextLabel, onNext, awa
             </Outcome>
             {award}
           </div>
-          <p className="body-3 text-ink-muted">{outcomeLine(result, earlierAnswerKept)}</p>
+          {/* Over a moment's light, running text takes the full ink colour (design rules B4). */}
+          <p className={`body-3 ${backdrop ? 'text-ink' : 'text-ink-muted'}`}>{outcomeLine(result, earlierAnswerKept)}</p>
           {lead}
         </div>
       </div>

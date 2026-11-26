@@ -105,6 +105,9 @@ test('a miss meets no light and no red: what it was, the explanation first, a ho
 test('a hard item is tagged before the answer, and a hard catch leads its feedback with one glint', async ({ page }) => {
   const fake = await openRound(page, 2, HARD_ROUND_ITEMS)
   await expect(page.getByText('Hard', { exact: true })).toBeVisible()
+  // Said as words in the heading a screen reader lands on, before the answer.
+  // (Browsers set the tag apart with a space before its comma; the words are the same.)
+  await expect(page.getByRole('heading', { level: 1, name: /^Message 3 of 8 ?, Hard$/ })).toBeFocused()
   await expectAccessible(page)
   await answer(page, fake.answerOf(2))
   await expect(page.getByText('Hard one. You caught it.', { exact: true })).toBeVisible()
@@ -156,10 +159,15 @@ test('the summary is the peak: it counts up, fills the level, reveals the level 
   await expect(next).toBeEnabled()
   expect(await next.evaluate((element) => getComputedStyle(element).opacity)).toBe('1')
   await expectWithinStep(page, '.moment-stage', 'glow')
-  // 262 XP before; level 4 starts at 300: the bar fills, empties at the new level and fills again.
+  // 262 XP before; level 4 starts at 300: the bar fills, glints, hands over to the new level and fills again. That is a plain level's moment: no card.
   await expect(stage).toHaveAttribute('data-wraps', '')
-  await expect(stage.getByRole('note', { name: 'Level reached' })).toContainText('Level 4 reached.')
-  await expect(stage).toContainText('Also earned: Clean round.')
+  await expect(stage).toHaveAttribute('data-light', '')
+  await expect(stage.getByText('Level 4 · Observer', { exact: true })).toBeVisible()
+  await expect(stage.getByText('New level', { exact: true })).toBeVisible()
+  await expect(stage.getByRole('note')).toHaveCount(0)
+  // Each earned thing once: the clean round is its pill, never also its achievement.
+  await expect(stage.getByText(/Clean round/)).toHaveCount(1)
+  await expect(stage.getByRole('region', { name: 'Also earned' })).toHaveCount(0)
   await expect(stage.getByText('earned this round')).toBeVisible()
   await expectAccessible(page)
   await expectNoHorizontalOverflow(page)
@@ -186,7 +194,8 @@ test('a new title refracts, within the refraction’s time', async ({ page }) =>
   await page.getByRole('button', { name: 'See your results' }).click()
   const stage = page.getByRole('region', { name: 'Round complete' })
   await expect(stage).toHaveAttribute('data-step', 'refraction')
-  await expect(stage.getByRole('note', { name: 'Level reached' })).toContainText('New title: Analyst.')
+  await expect(stage.getByRole('note', { name: 'New title' })).toContainText('New title: Analyst.')
+  await expect(stage.getByText(/Analyst/)).toHaveCount(1)
   await expectWithinStep(page, '.moment-stage', 'refraction')
   await expectAccessible(page)
 })
@@ -201,4 +210,96 @@ test('reduced motion: the same words, every moment at its final state at once', 
   expect(await running()).toBe(0)
   // The counter shows the final number with no count up.
   await expect(page.locator('.moment-bar')).toContainText(`${String(fake.totalXp - fake.xpAtOpen)} XP`)
+})
+
+test('any key shows an answer’s moment at its final state at once: the feedback and the counter together', async ({ page }) => {
+  const fake = await openRound(page, 2, HARD_ROUND_ITEMS)
+  await answer(page, fake.answerOf(2))
+  const moment = page.locator('.moment-answer')
+  await expect(moment).toHaveAttribute('data-step', 'glint')
+  await page.keyboard.press('Shift')
+  await expect(moment).toHaveAttribute('data-motion', 'still')
+  await expect(page.locator('.moment-bar')).toHaveAttribute('data-motion', 'still')
+  // The counter shows the final XP at once.
+  await expect(page.locator('.moment-counter-value')).toHaveText(`${String(fake.totalXp - fake.xpAtOpen)} XP`)
+  // Nothing of the moment still plays (the rest of the page, such as the panel's own entrance, is not the moment's).
+  const playing = await page.evaluate(() =>
+    ['.moment-answer', '.moment-bar'].flatMap((selector) => document.querySelector(selector)?.getAnimations({ subtree: true }) ?? []).filter((animation) => animation.playState === 'running').map((animation) => (animation as CSSAnimation).animationName),
+  )
+  expect(playing).toEqual([])
+})
+
+test('a key still skips a moment that was held while the page settled or was off screen', async ({ page }) => {
+  const fake = await openRound(page, 7)
+  await answer(page, fake.answerOf(7))
+  await page.getByRole('button', { name: 'See your results' }).click()
+  const stage = page.getByRole('region', { name: 'Round complete' })
+  await expect(stage).toHaveAttribute('data-motion', /running|paused/)
+  // Long after the moment's own time: skipping is never taken away by the clock.
+  await page.waitForTimeout(LADDER.refraction.motion.total + 500)
+  await page.keyboard.press('Shift')
+  await expect(stage).toHaveAttribute('data-motion', 'still')
+})
+
+test('a round under 6 of 8 is Steady: the same information, calm, a line about what comes next, and no light', async ({ page }) => {
+  const fake = learner({ openAnswered: 0 })
+  // Three missed, four right, then the last one answered here: 5 of 8.
+  const roundId = fake.round?.id ?? ''
+  for (let index = 0; index < 7; index++) {
+    const item = fake.planned[index]
+    if (!item) throw new Error('No item.')
+    fake.answer(roundId, item.scenario.id, index < 3 ? (item.stored.answer === 'phishing' ? 'legitimate' : 'phishing') : item.stored.answer)
+  }
+  await mockApi(page, { learner: fake })
+  await page.goto('/app/round')
+  await answer(page, fake.answerOf(7))
+  await page.getByRole('button', { name: 'See your results' }).click()
+  const stage = page.getByRole('region', { name: 'Round complete' })
+  await expect(stage).toHaveAttribute('data-step', /steady|glow/)
+  await expect(stage).not.toHaveAttribute('data-light')
+  await expect(stage.locator('.moment-light, .moment-sweep, .moment-edge')).toHaveCount(0)
+  await expect(stage).toContainText('5 of 8')
+  await expect(stage.getByText('The ones you missed are in Review, with their warning signs marked.')).toBeVisible()
+  await expectAccessible(page)
+  await expectNoHorizontalOverflow(page)
+})
+
+test('a summary drawn again after a reload shows its final state calmly, not as if newly earned', async ({ page }) => {
+  const fake = await openRound(page, 7)
+  await answer(page, fake.answerOf(7))
+  await page.getByRole('button', { name: 'See your results' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Round complete' })).toBeFocused()
+  await page.reload()
+  const stage = page.getByRole('region', { name: 'Round complete' })
+  await expect(stage).toBeVisible()
+  await expect(stage).toHaveAttribute('data-motion', 'still')
+  expect(await page.evaluate(() => document.getAnimations().filter((animation) => animation.playState === 'running').length)).toBe(0)
+  await expect(stage).toContainText(`+${String(fake.summaries.values().next().value?.xp.total ?? 0)} XP`)
+})
+
+test('a frosted band keeps scrolled content out of view around the header and the round bar, and a focused control is never hidden under them', async ({ page }) => {
+  const fake = await openRound(page, 2)
+  await answer(page, fake.answerOf(2))
+  await expect(page.getByRole('heading', { level: 2, name: 'Correct' })).toBeFocused()
+  // Scrolled to the bottom: the bar is held under the header, with the feedback scrolling beneath both.
+  await page.evaluate(() => {
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
+  })
+  const viewport = page.viewportSize()
+  const band = await page.locator('.round-band').boundingBox()
+  const bar = await page.locator('.moment-bar').boundingBox()
+  const header = await page.locator('header nav').boundingBox()
+  if (!viewport || !band || !bar || !header) throw new Error('No band, bar or header.')
+  // From the top edge, across the whole width, to below the bar: nothing scrolls into view between or around them.
+  expect(band.y).toBe(0)
+  expect(band.width).toBe(viewport.width)
+  expect(band.y + band.height).toBeGreaterThan(bar.y + bar.height)
+  expect(band.y + band.height).toBeGreaterThan(header.y + header.height)
+  // A control near the top that takes focus comes into view below the bar.
+  const leave = page.getByRole('link', { name: 'Save and leave' })
+  await leave.focus()
+  await expect.poll(async () => (await leave.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(bar.y + bar.height)
+  // The band goes with the round's bar.
+  await page.getByRole('button', { name: 'Next message' }).click()
+  await expect(page.locator('.round-band')).toHaveCount(1)
 })

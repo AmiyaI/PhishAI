@@ -13,13 +13,13 @@ import { useVisitRead } from '../../api/useVisitRead.ts'
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { useSignedInUser } from '../../auth/useAuth.ts'
 import { Announcer } from '../../components/Announcer.tsx'
+import { MomentLedger } from '../../reward/MomentLedger.tsx'
 import { useAnnouncement } from '../../components/announce.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { claimArrival, claimFocus, handOffFocus, placeFocus, type FocusClaim } from '../../components/focusHandoff.ts'
 import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
-import { roundClosesLine, roundLengthLine } from '../../progression/copy.ts'
+import { roundClosesLine, roundLengthLine, score } from '../../progression/copy.ts'
 import { forgetCompletedRound, recallCompletedRound, rememberCompletedRound } from '../../progression/lastRound.ts'
-import { ROUND_ITEMS } from '../../progression/rules.ts'
 import { currentRoundQuery, useCurrentRound, useProgressionChanged } from '../../progression/queries.ts'
 import { isSettled, roundEntry, settleRound } from '../../progression/roundEntry.ts'
 import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
@@ -39,6 +39,11 @@ const RESTORE_ERRORS: ErrorCopy = { fallback: 'The results of your last round di
 const COMPLETION_MISSING: Refusal = { status: 404, codes: ['not_found'] }
 /** A start that keeps finding the pool short after preparing gives up here rather than looping. */
 const MAX_PREPARES = 3
+
+/** A closed round's items, from its answers: every item of a completed round was answered. */
+function itemsAnswered(summary: Summary): number {
+  return score(summary.calibration).answered
+}
 
 /** Where the learner came from asked for a new round (Home's start button), as router state. */
 type RoundIntent = { start?: boolean } | null
@@ -134,7 +139,9 @@ function RoundStage({ failure, claim, children }: { failure: ReactNode; claim: F
 export function RoundPage() {
   return (
     <Announcer>
-      <RoundScreens />
+      <MomentLedger>
+        <RoundScreens />
+      </MomentLedger>
     </Announcer>
   )
 }
@@ -160,7 +167,8 @@ function RoundScreens() {
   const round = entry.kind === 'open' || entry.kind === 'finished' || entry.kind === 'expired' ? entry.round : undefined
 
   const [position, setPosition] = useState<number | null>(null)
-  const [shown, setShown] = useState<{ summary: Summary; itemCount: number } | null>(null)
+  /** The summary on screen, and whether it was just earned here: only a round played to its end on this page celebrates (RoundSummary `celebrate`). */
+  const [shown, setShown] = useState<{ summary: Summary; itemCount: number; celebrate: boolean } | null>(null)
   const [prepares, setPrepares] = useState(0)
   const [outOfPractice, setOutOfPractice] = useState(false)
   // One id per start the learner asked for, kept until the start has a definite outcome
@@ -211,7 +219,7 @@ function RoundScreens() {
       forgetCompletedRound(userId)
       queryClient.setQueryData(roundKey, started)
       // Starting closed a round that had been finished (answered on another device after this page read it): its rewards come first, then Next round goes to the round now open.
-      setShown(closedRound?.status === 'counts' ? { summary: closedRound, itemCount: ROUND_ITEMS } : null)
+      setShown(closedRound?.status === 'counts' ? { summary: closedRound, itemCount: itemsAnswered(closedRound), celebrate: false } : null)
       setPosition(null)
       setPrepares(0)
       setNow(Date.now())
@@ -284,7 +292,8 @@ function RoundScreens() {
     if (missing) forgetCompletedRound(userId)
   }, [missing, userId])
   const restoring = missing ? null : remembered
-  const summary = shown ?? (restoring !== null && restored.data ? { summary: restored.data, itemCount: ROUND_ITEMS } : null)
+  // Drawn again after a reload: at its final state, calmly. The round's own items are not known any more, and every one was answered, so its answers are its count.
+  const summary = shown ?? (restoring !== null && restored.data ? { summary: restored.data, itemCount: itemsAnswered(restored.data), celebrate: false } : null)
   const view = roundView({ entry, summary, position, now })
   const item = view.kind === 'item' ? view.round.items[view.index] : undefined
 
@@ -316,7 +325,7 @@ function RoundScreens() {
       startId.current = null
       // A reload redraws this summary from the recorded completion.
       rememberCompletedRound(userId, value.id)
-      setShown({ summary: result, itemCount: value.items.length })
+      setShown({ summary: result, itemCount: value.items.length, celebrate: true })
       queryClient.setQueryData(roundKey, null)
       changed({ reviews: true })
     },
@@ -480,6 +489,7 @@ function RoundScreens() {
         <RoundSummary
           summary={view.summary}
           itemCount={view.itemCount}
+          celebrate={summary?.celebrate ?? false}
           claim={led}
           next={
             entry.kind === 'failed'

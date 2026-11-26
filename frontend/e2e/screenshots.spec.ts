@@ -219,8 +219,9 @@ test('round summary', async ({ page }, testInfo) => {
   }
   // The regular learner is at 262 XP and level 4 starts at 300: this round levels up.
   await expect(page.getByRole('heading', { level: 1, name: 'Round complete' })).toBeVisible()
-  await expect(page.getByRole('note', { name: 'Level reached' })).toBeVisible()
-  await page.waitForTimeout(1500)
+  await expect(page.getByText('New level', { exact: true })).toBeVisible()
+  // The whole moment, after the page settles: about 1.8 s at most (src/reward/ladder.ts).
+  await page.waitForTimeout(2200)
   await capture(page, 'round-summary', testInfo.project.name)
 })
 

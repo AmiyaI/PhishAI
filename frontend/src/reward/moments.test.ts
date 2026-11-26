@@ -4,7 +4,7 @@ import { levelStart } from '../progression/levels.ts'
 import { HARD_DIFFICULTY } from '../progression/rules.ts'
 import { PLANNED, achievement, levelAt, roundWith, summaryOf } from '../test/progression.ts'
 import { GLINTS_PER_ROUND, rankOf } from './ladder.ts'
-import { answerMoments, hardLine, isHard, levelBarMotion, runAt, summaryMoment } from './moments.ts'
+import { answerMoments, earnsLight, GLOW_MIN_RIGHT, hardLine, isHard, levelBarMotion, nextTitleLine, runAt, summaryMoment } from './moments.ts'
 
 const flip = (verdict: Verdict): Verdict => (verdict === 'phishing' ? 'legitimate' : 'phishing')
 
@@ -103,10 +103,12 @@ describe('the ladder rules within a round', () => {
 })
 
 describe('the round summary', () => {
-  it('glows for a finished round, and the bar fills from where the round began', () => {
+  it('glows for a round that earned it, and the bar fills from where the round began', () => {
     const summary = summaryOf({ xpBefore: 180, earned: [] })
     const moment = summaryMoment(summary, 8)
     expect(moment.step).toBe('glow')
+    expect(moment.light).toBe(true)
+    expect(moment.forward).toBeNull()
     expect(moment.reveal).toBeNull()
     expect(moment.clean).toBe(true)
     expect(moment.bar.wraps).toBe(false)
@@ -114,36 +116,79 @@ describe('the round summary', () => {
     expect(moment.bar.from).toBeCloseTo((180 - levelStart(summary.level.level)) / (summary.level.xpForNextLevel ?? 1))
   })
 
-  it('reveals a level reached last, and fills the bar to the end before it fills again', () => {
+  it('keeps its light for a round that counted with at least 6 of 8 first answers right', () => {
+    expect(GLOW_MIN_RIGHT).toBe(6)
+    for (const right of [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
+      const summary = summaryOf({ xpBefore: 180, right, earned: [] })
+      expect(earnsLight(summary), String(right)).toBe(right >= GLOW_MIN_RIGHT)
+      const moment = summaryMoment(summary, 8)
+      expect(moment.light, String(right)).toBe(right >= GLOW_MIN_RIGHT)
+      expect(moment.step, String(right)).toBe(right >= GLOW_MIN_RIGHT ? 'glow' : 'steady')
+    }
+  })
+
+  it('gives a round that did not count no light, however many were right', () => {
+    const moment = summaryMoment(summaryOf({ xpBefore: 180, status: 'too_few_fresh' }), 8)
+    expect(moment).toMatchObject({ light: false, step: 'steady', forward: 'The next round brings new messages.' })
+  })
+
+  it('makes any other round Steady: the same information, calm, and a line about what comes next', () => {
+    const summary = summaryOf({ xpBefore: 180, right: 3, earned: [] })
+    const moment = summaryMoment(summary, 8)
+    expect(moment).toMatchObject({ step: 'steady', light: false, clean: false, reveal: null, forward: 'The ones you missed are in Review, with their warning signs marked.' })
+    expect(moment.said).toBe(`3 of 8 right, +${String(summary.xp.total)} XP earned this round. The ones you missed are in Review, with their warning signs marked.`)
+  })
+
+  it('still plays a level reached in a Steady round: the XP was earned', () => {
+    // 3 right from 262 XP crosses 300, level 4.
+    const summary = summaryOf({ xpBefore: 262, right: 3, earned: [] })
+    expect(summary.levelsGained).toEqual([4])
+    const moment = summaryMoment(summary, 8)
+    expect(moment).toMatchObject({ step: 'glow', light: false, level: { kind: 'level', levels: 'Level 4' }, bar: { wraps: true } })
+  })
+
+  it('lets the level bar say a plain level: no card, and the level said once', () => {
     // 262 XP before; level 4 starts at 300, still an Observer.
     const summary = summaryOf({ xpBefore: 262, earned: ['clean_round'] })
     const moment = summaryMoment(summary, 8)
     expect(moment.step).toBe('glow')
-    expect(moment.reveal).toEqual({ kind: 'level', levels: 'Level 4' })
-    expect(moment.also).toEqual(['Achievement earned: Clean round.'])
+    expect(moment.level).toEqual({ kind: 'level', levels: 'Level 4' })
+    expect(moment.reveal).toBeNull()
     expect(moment.bar).toMatchObject({ wraps: true, to: summary.level.fraction })
-    expect(moment.said).toBe(`8 of 8 right, +${String(summary.xp.total)} XP earned this round. Clean round. Level 4 reached. Achievement earned: Clean round.`)
+    expect(moment.said).toBe(`8 of 8 right, +${String(summary.xp.total)} XP earned this round. Clean round. Level 4 reached.`)
+    expect(moment.said.match(/Level 4/g)).toHaveLength(1)
   })
 
-  it('refracts for a new title, and says the level with it', () => {
+  it('says a clean round once: its pill, never its achievement as well', () => {
+    const moment = summaryMoment(summaryOf({ xpBefore: 180, earned: ['first_catch', 'clean_round'] }), 8)
+    expect(moment.clean).toBe(true)
+    expect(moment.reveal).toMatchObject({ kind: 'achievement', achievement: achievement('first_catch') })
+    expect(moment.also).toEqual([])
+    expect(moment.said.match(/Clean round/g)).toHaveLength(1)
+  })
+
+  it('refracts for a new title, says the level and the title once each, and looks ahead to the next title', () => {
     // Level 5 starts at 500 and brings the title Analyst.
     const summary = summaryOf({ xpBefore: 430, earned: [] })
     expect(summary.levelsGained).toEqual([5])
     const moment = summaryMoment(summary, 8)
     expect(moment.step).toBe('refraction')
-    expect(moment.reveal).toEqual({ kind: 'title', title: 'Analyst', levels: 'Level 5' })
-    expect(moment.said).toContain('Level 5 reached. New title: Analyst.')
+    expect(moment.level).toEqual({ kind: 'title', levels: 'Level 5', title: 'Analyst' })
+    expect(moment.reveal).toEqual({ kind: 'title', title: 'Analyst', next: 'Next title: Investigator, at level 8.' })
+    expect(moment.said).toBe(`8 of 8 right, +${String(summary.xp.total)} XP earned this round. Clean round. Level 5 reached. New title: Analyst.`)
+    expect(nextTitleLine(20)).toBeNull()
   })
 
-  it('reveals an achievement when nothing bigger came, and refracts for a hidden one found', () => {
+  it('reveals an achievement when no title came, refracts for a hidden one found, and lists the rest once', () => {
     const plain = summaryMoment(summaryOf({ xpBefore: 180, earned: ['first_catch'] }), 8)
-    expect(plain).toMatchObject({ step: 'glow', reveal: { kind: 'achievement', hidden: false, achievement: achievement('first_catch') } })
+    expect(plain).toMatchObject({ step: 'glow', reveal: { kind: 'achievement', hidden: false, achievement: achievement('first_catch') }, also: [] })
     const base = summaryOf({ xpBefore: 180, earned: ['first_catch'] })
     const hidden: RoundSummary = { ...base, achievementsEarned: [achievement('first_catch'), achievement('comeback')] }
     const found = summaryMoment(hidden, 8)
     expect(found.step).toBe('refraction')
     expect(found.reveal).toMatchObject({ kind: 'achievement', hidden: true })
-    expect(found.also).toEqual(['Achievement earned: First catch.'])
+    expect(found.also).toEqual([achievement('first_catch')])
+    expect(found.said).toBe(`8 of 8 right, +${String(base.xp.total)} XP earned this round. Clean round. Achievement earned: Comeback. Achievement earned: First catch.`)
   })
 
   it('is not clean when anything was missed, or when the round did not count', () => {

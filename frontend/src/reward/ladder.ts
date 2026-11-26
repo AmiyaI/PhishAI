@@ -9,6 +9,11 @@
  * bigger step's timing (scripts/design-rules.test.ts holds the stylesheet to that). Moving a
  * moment to another step is an owner decision, recorded in docs/design-rules.md (B4).
  *
+ * Every value is the approved proposal's (ladder.test.ts holds each step to its own limits), with
+ * two owner decisions for stronger peaks, recorded in B4: a round complete with a level reached
+ * runs to about 1.8 s in all (Glow's total; the proposal said 900 ms), and a new title to 2 s
+ * (Refraction's total; the proposal said 700 ms). The step's own movement stays the proposal's.
+ *
  * Sound and vibration are not part of the site yet: each step has a `sound` and a `haptic` slot,
  * empty for now, so they attach to this one table when they arrive, and nowhere else.
  */
@@ -67,7 +72,7 @@ export const LADDER: Readonly<Record<Step, StepValues>> = freeze({
     rank: 1,
     name: 'Tick',
     usedFor: 'A right answer: the tick, the XP rising into the counter, its segment of the round bar lit',
-    motion: { duration: 240, stagger: 0, countUp: 360, total: 600 },
+    motion: { duration: 180, stagger: 0, countUp: 300, total: 480 },
     sound: null,
     haptic: null,
   },
@@ -75,7 +80,7 @@ export const LADDER: Readonly<Record<Step, StepValues>> = freeze({
     rank: 2,
     name: 'Glint',
     usedFor: 'A hard one caught; 3, 5 and 8 right in a row: one thin light sweeps once',
-    motion: { duration: 360, stagger: 60, countUp: 360, total: 800 },
+    motion: { duration: 300, stagger: 0, countUp: 300, total: 600 },
     sound: null,
     haptic: null,
   },
@@ -83,7 +88,7 @@ export const LADDER: Readonly<Record<Step, StepValues>> = freeze({
     rank: 3,
     name: 'Glow',
     usedFor: 'A round complete; a level reached; an achievement earned: the summary panel lights in reading order',
-    motion: { duration: 900, stagger: 110, countUp: 820, total: 1800 },
+    motion: { duration: 900, stagger: 70, countUp: 600, total: 1800 },
     sound: null,
     haptic: null,
   },
@@ -91,7 +96,7 @@ export const LADDER: Readonly<Record<Step, StepValues>> = freeze({
     rank: 4,
     name: 'Refraction',
     usedFor: 'A new title; a hidden achievement found: the biggest thing forms last and a band of light passes through it',
-    motion: { duration: 760, stagger: 110, countUp: 820, total: 2000 },
+    motion: { duration: 700, stagger: 70, countUp: 600, total: 2000 },
     sound: null,
     haptic: null,
   },
@@ -99,7 +104,7 @@ export const LADDER: Readonly<Record<Step, StepValues>> = freeze({
     rank: 5,
     name: 'Spectrum',
     usedFor: 'A module mastered; a certificate earned (later releases): the light splits into a full spectrum',
-    motion: { duration: 1600, stagger: 110, countUp: 820, total: 2000 },
+    motion: { duration: 1600, stagger: 70, countUp: 600, total: 2000 },
     sound: null,
     haptic: null,
   },

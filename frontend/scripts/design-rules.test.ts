@@ -12,6 +12,7 @@ import {
   keyframeViolations,
   gradientViolations,
   lightColourViolations,
+  momentGlowViolations,
   motionRulesPresent,
   parseRules,
   sectionOf,
@@ -71,7 +72,13 @@ const TEXT_GLOW: Record<string, { dark: number; light: number }> = {
   '--halo-edge': { dark: 35, light: 18 },
   '--cta-glow-a': { dark: 35, light: 18 },
   '--cta-glow-b': { dark: 35, light: 18 },
+  // The app's moments (styles/moments.css): the only strengths their light behind text may take.
+  '--moment-glow-a': { dark: 35, light: 18 },
+  '--moment-glow-b': { dark: 35, light: 18 },
+  '--moment-cyan': { dark: 20, light: 18 },
 }
+/** The strengths the app's moments may use for light behind text (momentGlowViolations). */
+const MOMENT_TEXT_GLOW = ['--moment-glow-a', '--moment-glow-b', '--moment-cyan']
 
 function findAll(pattern: RegExp): string[] {
   return markup.flatMap((file) => [...file.text.matchAll(pattern)].map((match) => `${file.path}: ${match[0]}`))
@@ -284,6 +291,22 @@ describe('design rules', () => {
     }
     // The rules state the same caps.
     expect(DOCS).toMatch(/35% alpha in dark \(20% for cyan\) and 18% in light/)
+  })
+
+  it('takes the light behind text in the app’s moments only from the capped strengths, in both themes (B4)', () => {
+    expect(MOMENT_TEXT_GLOW.every((token) => token in TEXT_GLOW)).toBe(true)
+    expect(momentGlowViolations(RULES, MOMENT_TEXT_GLOW)).toEqual([])
+    const caught = (css: string) => momentGlowViolations(parseRules(css), MOMENT_TEXT_GLOW)
+    // A literal strength in the light theme's own rule (the bypass this guard was written for).
+    expect(caught(":root[data-theme='light'] .moment-stage .moment-light { background: radial-gradient(70% 90% at 22% 0%, color-mix(in srgb, var(--glow-violet) 42%, transparent), transparent 72%); }")).not.toEqual([])
+    // A calculation, an uncapped token, a bare stop, and a background-image.
+    expect(caught('.moment-answer .x { background: linear-gradient(color-mix(in srgb, var(--glow-blue) calc(10% + 30%), transparent), transparent); }')).not.toEqual([])
+    expect(caught('.moment-stage .x { background: radial-gradient(color-mix(in srgb, var(--glow-violet) var(--halo-core), transparent), transparent); }')).not.toEqual([])
+    expect(caught('.moment-stage .x { background: linear-gradient(90deg, transparent, var(--glow-violet), transparent); }')).not.toEqual([])
+    expect(caught('.moment-bar .moment-run { background-image: linear-gradient(color-mix(in srgb, var(--glow-cyan) 60%, transparent), transparent); }')).not.toEqual([])
+    // A part where no text sits may be at full strength; the real thing passes.
+    expect(caught('.moment-stage .moment-edge::before { background: linear-gradient(90deg, transparent, var(--glow-violet) 30%, transparent); }')).toEqual([])
+    expect(caught('.moment-stage .x { background: radial-gradient(color-mix(in srgb, var(--glow-violet) var(--moment-glow-a), transparent), transparent); }')).toEqual([])
   })
 
   it('never borders only one side of a box (B4)', () => {

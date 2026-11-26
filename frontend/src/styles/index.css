@@ -125,6 +125,10 @@
   --tone-glow: 30%;
   --cta-glow-a: 35%;
   --cta-glow-b: 26%;
+  /* The app's earned light behind text (styles/moments.css): within B4's caps in each theme. */
+  --moment-glow-a: 30%;
+  --moment-glow-b: 26%;
+  --moment-cyan: 18%;
   --reed-light: rgb(255 255 255 / 0.08);
   --grain-opacity: 0.06;
   /* Static film grain over dark light, so gradients never band. A data: image (img-src 'self' data:). */
@@ -166,6 +170,9 @@
   --tone-glow: 16%;
   --cta-glow-a: 18%;
   --cta-glow-b: 14%;
+  --moment-glow-a: 18%;
+  --moment-glow-b: 18%;
+  --moment-cyan: 14%;
   --reed-light: rgb(0 0 0 / 0.035);
   --grain-opacity: 0;
   --glass-fill: color-mix(in oklab, #ffffff 80%, transparent);
@@ -371,6 +378,19 @@
     scroll-margin-top: calc(var(--spacing) * 24);
   }
 
+  /*
+   * During a round the chrome above the content is the floating site header and the sticky
+   * round bar, and the page measures where it ends (useRoundChrome.ts, --chrome-bottom). Every
+   * control that takes focus clears it, with room to spare (WCAG 2.4.11), and that clearance
+   * replaces the [id] margin above, so the two never add up.
+   */
+  :root[data-round-chrome] {
+    scroll-padding-top: calc(var(--chrome-bottom) + var(--spacing) * 4);
+  }
+  :root[data-round-chrome] [id] {
+    scroll-margin-top: 0;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;
@@ -476,6 +496,22 @@
   .theme-icon[data-active='false'] {
     opacity: 0;
     transform: rotate(-90deg) scale(0.8);
+  }
+
+  /*
+   * During a round, a frosted band behind the floating site header and the sticky round bar,
+   * from the top of the viewport to just under the bar (useRoundChrome.ts measures where that
+   * is), so no scrolled content shows between them or around them. It takes the page's own
+   * colour in either theme, as the header and the bar do, and is flat: no light, no motion.
+   */
+  .round-band {
+    position: fixed;
+    inset-inline: 0;
+    top: 0;
+    z-index: 20;
+    height: calc(var(--chrome-bottom, 0px) + var(--spacing) * 2);
+    background-color: color-mix(in oklab, var(--canvas) 88%, transparent);
+    backdrop-filter: blur(16px);
   }
 
   /* Mobile menu, design rules B7: a full height panel whose links arrive one after another. */
