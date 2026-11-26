@@ -51,7 +51,7 @@ function RevealCard({ reveal }: { reveal: Reveal }) {
     reveal.kind === 'achievement' ? (
       // The badge's glass assembles round its glyph as it arrives with its words (styles/moments.css, timed by the step).
       <span className="moment-reveal-badge shrink-0">
-        <BadgeArt id={reveal.achievement.id} state="earned" size={64} forming />
+        <BadgeArt id={reveal.achievement.id} state="earned" size={128} forming />
       </span>
     ) : (
       <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-on-accent">
@@ -63,7 +63,7 @@ function RevealCard({ reveal }: { reveal: Reveal }) {
       <div aria-hidden className="moment-reveal-edge" />
       <div aria-hidden className="moment-reveal-band" />
       {/* The mark and its words arrive as one, so the mark never shows alone. */}
-      <div className="moment-reveal-words flex min-w-0 items-center gap-3">
+      <div className={`moment-reveal-words flex min-w-0 gap-3 ${reveal.kind === 'achievement' ? 'flex-col items-start sm:flex-row sm:items-center sm:gap-4' : 'items-center'}`}>
         {icon}
         <p className="flex min-w-0 flex-col body-5">
           {reveal.kind === 'title' ? (

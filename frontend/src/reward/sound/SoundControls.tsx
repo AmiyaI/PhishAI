@@ -1,6 +1,6 @@
 import { SpeakerHighIcon, SpeakerSlashIcon } from '@phosphor-icons/react'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
-import { SETTING_UNSAVED, SOUND_UNAVAILABLE, useFeedback } from './soundStore.ts'
+import { SOUND_UNAVAILABLE, unsavedLine, useFeedback } from './soundStore.ts'
 
 /**
  * The speaker in the round bar: one press turns the round's sounds on or off, always in view
@@ -17,7 +17,8 @@ export function SoundToggle({ className = '' }: { className?: string }) {
       role="switch"
       aria-checked={sound}
       aria-label="Sound"
-      title={feedback.unsaved ? SETTING_UNSAVED : feedback.unavailable ? SOUND_UNAVAILABLE : undefined}
+      // The speaker is sound's own control: it warns of sound's setting alone.
+      title={feedback.unsaved.sound ? (unsavedLine({ sound: true, vibration: false }) ?? undefined) : feedback.unavailable ? SOUND_UNAVAILABLE : undefined}
       // hit-target: the press area is at least 44 px square on a phone, while the button keeps the bar's height.
       className={`icon-button hit-target ${className}`}
       onClick={() => {
@@ -51,6 +52,22 @@ function inViewNow(element: Element): boolean {
   return visible > 0 && (visible >= box.height * SEEN_SHARE || visible >= window_ * SEEN_SHARE)
 }
 
+const SETTINGS_WHERE = 'Sound and motion at the foot of the page has every setting.'
+
+/**
+ * The line that replaces the offer once the learner answered it: what is on now, followed live,
+ * so a setting switched on the same screen afterwards (the speaker, the footer, another tab) never
+ * leaves it saying something that no longer holds; and, naming it alone, any setting this browser
+ * could not save (unsavedLine), which the provider says only of a setting that is off.
+ */
+function offerOutcome(now: { sound: boolean; vibration: boolean }, unsaved: { sound: boolean; vibration: boolean }, both: boolean): string {
+  const failed = unsavedLine({ sound: unsaved.sound, vibration: both && unsaved.vibration })
+  if (now.sound && (!both || now.vibration)) return `${both ? 'Sound and vibration are' : 'Sound is'} on. The speaker in the round bar turns sound off, and ${SETTINGS_WHERE}`
+  if (now.sound) return `Sound is on. ${failed ?? 'Vibration is off.'} The speaker in the round bar turns sound off, and ${SETTINGS_WHERE}`
+  if (both && now.vibration) return `Vibration is on. ${failed ?? 'Sound is off.'} ${SETTINGS_WHERE}`
+  return failed ?? `${both ? 'Sound and vibration stay' : 'Sound stays'} off. The speaker in the round bar turns sound on whenever you like.`
+}
+
 /**
  * Sound, offered once: after the learner's first right answer here, between its feedback and
  * "Next message", so it is met before moving on (in reading, focus and screen reader order), as a
@@ -67,7 +84,8 @@ function inViewNow(element: Element): boolean {
 export function SoundOffer({ event, eligible }: { event: string | null; eligible: boolean }) {
   const feedback = useFeedback()
   const offered = feedback !== null && event !== null && feedback.offerFor === event
-  const [choice, setChoice] = useState<'on' | 'no' | 'unsaved' | null>(null)
+  /** The learner's answer. What it left on is read live (offerOutcome), never kept from the press. */
+  const [choice, setChoice] = useState<'on' | 'no' | null>(null)
   const card = useRef<HTMLDivElement>(null)
   const done = useRef<HTMLParagraphElement>(null)
   const label = useId()
@@ -165,12 +183,8 @@ export function SoundOffer({ event, eligible }: { event: string | null; eligible
   if (choice !== null) {
     return (
       <p ref={done} tabIndex={-1} className="flex items-center gap-2 rounded-2xl border border-line px-4 py-3 body-5 focus:outline-none">
-        {choice === 'on' ? <SpeakerHighIcon aria-hidden size={18} weight="bold" className="shrink-0 text-accent-ink" /> : <SpeakerSlashIcon aria-hidden size={18} weight="bold" className="shrink-0 text-ink-muted" />}
-        {choice === 'on'
-          ? `${both ? 'Sound and vibration are' : 'Sound is'} on. The speaker in the round bar turns sound off, and Sound and motion at the foot of the page has every setting.`
-          : choice === 'unsaved'
-            ? SETTING_UNSAVED
-            : `${both ? 'Sound and vibration stay' : 'Sound stays'} off. The speaker in the round bar turns sound on whenever you like.`}
+        {feedback.sound ? <SpeakerHighIcon aria-hidden size={18} weight="bold" className="shrink-0 text-accent-ink" /> : <SpeakerSlashIcon aria-hidden size={18} weight="bold" className="shrink-0 text-ink-muted" />}
+        {offerOutcome({ sound: feedback.sound, vibration: feedback.vibration }, feedback.unsaved, both)}
       </p>
     )
   }
@@ -186,10 +200,13 @@ export function SoundOffer({ event, eligible }: { event: string | null; eligible
           className="btn btn-secondary btn-sm"
           onClick={() => {
             // One confirmation for both settings, not two that replace each other. The line that
-            // replaces the card says it in words, so the region stays quiet here (said once, not twice).
-            const taken = feedback.setSound(true, { said: '' })
-            if (both && taken) feedback.setVibration(true, { said: '' })
-            setChoice(taken ? 'on' : 'unsaved')
+            // replaces the card says it in words, so the region stays quiet here (said once, not
+            // twice). Each is saved on its own, and the line says what is actually on.
+            // Vibration first: a vibration that cannot be saved cancels what is on its way, which
+            // must not be the tick that confirms sound.
+            if (both) feedback.setVibration(true, { said: '' })
+            feedback.setSound(true, { said: '' })
+            setChoice('on')
           }}
         >
           {both ? 'Turn them on' : 'Turn on sound'}

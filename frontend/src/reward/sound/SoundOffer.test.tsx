@@ -2,9 +2,9 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockMatchMedia } from '../../test/media.ts'
 import { MotionProvider } from '../../motion/MotionProvider.tsx'
-import { OFFER_DWELL_MS, SoundOffer } from './SoundControls.tsx'
+import { OFFER_DWELL_MS, SoundOffer, SoundToggle } from './SoundControls.tsx'
 import { SoundProvider } from './SoundProvider.tsx'
-import { SETTING_UNSAVED, soundKeys } from './soundStore.ts'
+import { soundKeys, unsavedLine } from './soundStore.ts'
 
 const LEARNER = 'sub-learner'
 const OFFER = soundKeys(LEARNER).offer
@@ -201,10 +201,69 @@ describe('the one time sound offer counts as made once it was presented (Codex�
     drivenObserver()
     renderOffer()
     fireEvent.click(screen.getByRole('button', { name: 'Turn on sound' }))
-    const line = screen.getByText(SETTING_UNSAVED, { selector: 'p[tabindex]' })
+    const line = screen.getByText(unsavedLine({ sound: true, vibration: false }) ?? 'missing', { selector: 'p[tabindex]' })
     expect(line).toHaveFocus()
     // Said once, by the line that took focus, not again by the region.
     expect(document.querySelector('[data-sound-status]')?.textContent).toBe('')
     vi.restoreAllMocks()
+  })
+
+  it('confirms only what was turned on: sound saved, vibration not (Codex’s fourth pass on #32)', () => {
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vi.fn(() => true) })
+    mockMatchMedia({ '(pointer: coarse)': true })
+    const realSet = Storage.prototype.setItem.bind(window.localStorage)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === soundKeys(LEARNER).vibration) throw new Error('full')
+      realSet(key, value)
+    })
+    drivenObserver()
+    renderOffer()
+    fireEvent.click(screen.getByRole('button', { name: 'Turn them on' }))
+    const line = screen.getByText(/^Sound is on\./, { selector: 'p[tabindex]' })
+    expect(line).toHaveFocus()
+    expect(line).toHaveTextContent('This browser could not save the vibration setting on this device, so vibration stays off.')
+    expect(line).not.toHaveTextContent('Sound and vibration are on')
+    expect(window.localStorage.getItem(soundKeys(LEARNER).sound)).toBe('on')
+    expect(window.localStorage.getItem(soundKeys(LEARNER).vibration)).toBeNull()
+    vi.restoreAllMocks()
+    Reflect.deleteProperty(navigator, 'vibrate')
+  })
+
+  it('follows what is on now: sound switched off on the same screen after turning it on is never said to be on (Codex’s review of #38)', () => {
+    drivenObserver()
+    render(
+      <MotionProvider>
+        <SoundProvider owner={LEARNER} loadEngine={() => new Promise(() => undefined)}>
+          <SoundOffer event="answer:first" eligible />
+          <SoundToggle />
+        </SoundProvider>
+      </MotionProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on sound' }))
+    const line = screen.getByText(/^Sound is on\./, { selector: 'p[tabindex]' })
+    fireEvent.click(screen.getByRole('switch', { name: 'Sound' }))
+    expect(line).not.toHaveTextContent('Sound is on')
+    expect(line).toHaveTextContent('Sound stays off. The speaker in the round bar turns sound on whenever you like.')
+    // And back on: the line says so again, never that sound stays off.
+    fireEvent.click(screen.getByRole('switch', { name: 'Sound' }))
+    expect(line).toHaveTextContent(/^Sound is on\./)
+    window.localStorage.clear()
+  })
+
+  it('follows what is on now after No thanks too: sound switched on afterwards is not said to stay off', () => {
+    drivenObserver()
+    render(
+      <MotionProvider>
+        <SoundProvider owner={LEARNER} loadEngine={() => new Promise(() => undefined)}>
+          <SoundOffer event="answer:first" eligible />
+          <SoundToggle />
+        </SoundProvider>
+      </MotionProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'No thanks' }))
+    const line = screen.getByText(/^Sound stays off\./, { selector: 'p[tabindex]' })
+    fireEvent.click(screen.getByRole('switch', { name: 'Sound' }))
+    expect(line).toHaveTextContent(/^Sound is on\./)
+    window.localStorage.clear()
   })
 })

@@ -7,7 +7,6 @@ import { WaitlistPage } from '../features/waitlist/WaitlistPage.tsx'
 import { privacy, terms } from '../features/legal/content.ts'
 import { LegalPage } from '../features/legal/LegalPage.tsx'
 import { NotFoundPage } from '../features/notfound/NotFoundPage.tsx'
-import { AppLayout } from '../layout/AppLayout.tsx'
 import { SiteLayout } from '../layout/SiteLayout.tsx'
 import { PageLoading } from '../routing/PageLoading.tsx'
 import { ProtectedRoute } from '../routing/ProtectedRoute.tsx'
@@ -55,7 +54,8 @@ export const routes: RouteObject[] = [
     hydrateFallbackElement: <PageLoading label="Loading" />,
     children: [
       {
-        element: <AppLayout />,
+        // The signed in layout (its header, footer and the sound and vibration provider) loads with the signed in pages, never with the landing page's bundle.
+        lazy: async () => ({ Component: (await import('../layout/AppLayout.tsx')).AppLayout }),
         children: [
           {
             errorElement: <RouteError />,

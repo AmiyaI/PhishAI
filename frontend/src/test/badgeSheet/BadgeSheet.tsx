@@ -6,6 +6,7 @@ import type { BadgeProgress, BadgeState } from '../../progression/badges/state.t
 import { BADGE_GROUPS, BADGES, GROUP_COPY, TIER_NAMES, TIERS, tierLine } from '../../progression/badges/catalogue.ts'
 import { BADGE_SIZES } from '../../progression/badges/shapes.ts'
 import { achievements } from '../progression.ts'
+import { FishStudy } from './FishStudy.tsx'
 
 const NAMES = new Map<string, string>(achievements(['comeback']).map((entry) => [entry.id, entry.name]))
 const STATES: readonly { state: BadgeState; label: string; progress?: BadgeProgress }[] = [
@@ -45,6 +46,8 @@ export function BadgeSheet() {
         <h1 className="heading-5">Badge art</h1>
         <p className="body-6 text-ink-muted">Every achievement, in every state, at 24, 40, 64 and 128 px. Tiers: {TIERS.map((tier) => TIER_NAMES[tier]).join(', ')}.</p>
       </header>
+
+      <FishStudy />
 
       <section className="flex flex-col gap-4 rounded-3xl bg-surface p-6" aria-label="Every badge">
         <div className="grid items-end gap-x-4" style={GRID}>

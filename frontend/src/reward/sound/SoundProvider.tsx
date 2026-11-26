@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Step } from '../ladder.ts'
 import type { Engine } from './engine.ts'
-import { FeedbackContext, SETTING_UNSAVED, readOfferMade, readSetting, readStoredSetting, soundKeys, storeOfferMade, storeSetting, type Feedback } from './soundStore.ts'
+import { FeedbackContext, readOfferMade, readSetting, readStoredSetting, soundKeys, storeOfferMade, storeSetting, unsavedLine, type Feedback, type Unsaved } from './soundStore.ts'
 import { stopVibration, vibrate, vibrationSupported } from './vibration.ts'
 
 type EngineModule = typeof import('./engine.ts')
@@ -49,7 +49,7 @@ const importEngine = () => import('./engine.ts')
  *   too when it is shown again (pageshow, or back from hidden). It cannot fail open: output is
  *   allowed only when the stored setting can be read at that moment and says on. Storage that
  *   cannot be read, or an on that could not be saved, is off, shown off, with a plain line that
- *   the choice could not be saved (SETTING_UNSAVED); nothing in memory stands in for consent. An
+ *   the choice could not be saved (unsavedLine), for that setting alone; nothing in memory stands in for consent. An
  *   off this page could not save stays off here until the learner turns it on again. And
  *   turning a setting off, skipping a moment, moving to another page or leaving the app cancels
  *   anything still on its way (a confirmation waiting for the synthesiser or for the audio to
@@ -83,7 +83,18 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
   const vibrationOn = useRef(vibration)
   /** An off this page chose and could not save: it holds here, whatever storage says, until the learner turns the setting on again. Never an on. */
   const unsavedOff = useRef<Record<Kind, boolean>>({ sound: false, vibration: false })
-  const [unsaved, setUnsaved] = useState(false)
+  /**
+   * Why each setting is shown as not saved, if it is: its stored value could not be read when it
+   * was needed (cleared by the next read that succeeds), or an on could not be saved (cleared by
+   * the next save that succeeds, an off, or a read that finds it on after all). Each setting is
+   * said for itself (unsavedLine), and only while it is off (`unsaved`).
+   */
+  const [failures, setFailures] = useState<Record<Kind, 'read' | 'write' | null>>({ sound: null, vibration: null })
+  const fail = useCallback((kind: Kind, reason: 'read' | 'write' | null, only?: 'read' | 'write') => {
+    setFailures((current) => (current[kind] === reason || (only !== undefined && current[kind] !== only) ? current : { ...current, [kind]: reason }))
+  }, [])
+  // Said only of a setting that is off: the line says it stays off, so it can never stand beside a switch that is on.
+  const unsaved = useMemo<Unsaved>(() => ({ sound: failures.sound !== null && !sound, vibration: failures.vibration !== null && !vibration }), [failures, sound, vibration])
   /** Bumped by everything that cancels what is on its way: a setting turned off, a skip, a move, leaving. */
   const epoch = useRef(0)
   const context = useRef<AudioContext | null>(null)
@@ -113,7 +124,11 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
       const stored = readStoredSetting(keys[kind])
       const on = stored === true && !unsavedOff.current[kind]
       const held = kind === 'sound' ? soundOn : vibrationOn
-      if (stored === null && held.current) setUnsaved(true)
+      if (stored === null && held.current) fail(kind, 'read')
+      // Read and on: what the learner asked for is kept after all (saved here once storage came back, or in another tab), so nothing failed stands.
+      if (on) fail(kind, null)
+      // Read: storage works again, so a failed read no longer stands (a failed save of an on stays until that on is kept).
+      else if (stored !== null) fail(kind, null, 'read')
       if (held.current === on) return on
       held.current = on
       if (kind === 'sound') setSoundOn(on)
@@ -126,7 +141,7 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
       }
       return on
     },
-    [keys, quiet, cancel],
+    [keys, quiet, cancel, fail],
   )
 
   const say = useCallback((text: string) => {
@@ -279,10 +294,11 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
       held.current = now
       if (kind === 'sound') setSoundOn(now)
       else setVibrationOn(now)
-      setUnsaved(on && !saved)
+      // A save that worked clears what was said of this setting; an on that could not be kept says so; an off holds here regardless.
+      fail(kind, on && !saved ? 'write' : null)
       return !on || saved
     },
-    [keys],
+    [keys, fail],
   )
 
   const setSound = useCallback(
@@ -293,7 +309,7 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
       if (!taken) {
         quiet()
         // The words go where the learner chose (the offer's own line), or to the region.
-        if (said !== '') say(SETTING_UNSAVED)
+        if (said !== '') say(unsavedLine({ sound: true, vibration: false }) ?? '')
         return false
       }
       // An empty `said` leaves the words to the caller (the offer's own line says what changed).
@@ -321,7 +337,7 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
         cancel()
         stopVibration()
         // The words go where the learner chose (the offer's own line), or to the region.
-        if (said !== '') say(SETTING_UNSAVED)
+        if (said !== '') say(unsavedLine({ sound: false, vibration: true }) ?? '')
         return false
       }
       // An empty `said` leaves the words to the caller (the offer says both settings at once).

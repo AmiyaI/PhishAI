@@ -76,8 +76,17 @@ export function keepSoundSettingsOf(owner: string | null): void {
   }
 }
 
-/** Said beside the settings when a setting could not be kept on this device (storage blocked or full), or read back as it plays: it stays off. */
-export const SETTING_UNSAVED = 'This browser could not save the setting on this device, so sound and vibration stay off.'
+/** Which settings could not be kept on this device (storage blocked or full), or read back as they played: each stays off. */
+export type Unsaved = { readonly sound: boolean; readonly vibration: boolean }
+
+/** Said beside the settings (and where the learner chose) for the settings that could not be saved, naming only those; null when none. */
+export function unsavedLine(failed: Unsaved): string | null {
+  const names = (['sound', 'vibration'] as const).filter((name) => failed[name])
+  const [one] = names
+  if (one === undefined) return null
+  const both = names.length > 1
+  return `This browser could not save the ${names.join(' and ')} setting${both ? 's' : ''} on this device, so ${both ? 'both stay' : `${one} stays`} off.`
+}
 
 /** Said where sound is set when the synthesiser could not be downloaded (offline): nothing is lost, and it tries again. */
 export const SOUND_UNAVAILABLE = 'Sound could not load. It tries again with your next press.'
@@ -89,8 +98,12 @@ export type Feedback = {
   vibration: boolean
   /** This device can vibrate (vibration.ts): the setting is offered only then. */
   canVibrate: boolean
-  /** A setting could not be saved, or read back when it was needed: it is off, and the settings say why (SETTING_UNSAVED). */
-  unsaved: boolean
+  /**
+   * Each setting that could not be saved, or read back when it was needed: it is off, and the
+   * settings say why, for that setting alone (unsavedLine). Cleared once storage works for it
+   * again: a failed read by the next read that succeeds, a failed save by the next save that does.
+   */
+  unsaved: Unsaved
   /** The synthesiser could not be fetched (offline, a failed download). It is tried again on the next press or setting change; training is never held up. */
   unavailable: boolean
   /** Turns sound on or off. Call it from the press itself: turning it on starts the audio there, as browsers require. `said` replaces the confirmation's words; empty, it says nothing. False when turning it on could not be saved: it stays off. */

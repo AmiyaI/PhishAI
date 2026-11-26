@@ -1,7 +1,7 @@
 import { SpeakerHighIcon, SpeakerSlashIcon, VibrateIcon } from '@phosphor-icons/react'
 import { useId, type ReactNode } from 'react'
 import { MotionToggle } from '../../motion/MotionToggle.tsx'
-import { SETTING_UNSAVED, SOUND_UNAVAILABLE, useFeedback } from './soundStore.ts'
+import { SOUND_UNAVAILABLE, unsavedLine, useFeedback } from './soundStore.ts'
 
 /** Where vibration works, in the settings' words (caniuse, October 2026; vibration.ts). */
 export const VIBRATION_SUPPORT = 'Vibration works on Android phones, in Chrome, Edge and Samsung Internet. iPhones and Firefox do not support it.'
@@ -27,6 +27,8 @@ function Setting({ name, on, icon, onToggle, className }: { name: string; on: bo
 export function SoundAndMotion({ action }: { action: string }) {
   const feedback = useFeedback()
   const heading = useId()
+  // What could not be saved, naming only the settings that failed.
+  const unsaved = feedback ? unsavedLine(feedback.unsaved) : null
   return (
     <div role="group" aria-labelledby={heading} className="flex flex-col gap-1 sm:items-end">
       <p id={heading} className="caption-3 px-3 text-ink">
@@ -58,7 +60,7 @@ export function SoundAndMotion({ action }: { action: string }) {
         )}
       </div>
       {feedback && <p className="caption-5 max-w-xs px-3 text-ink-muted sm:text-end">{feedback.canVibrate ? 'Vibration follows your phone’s own settings.' : VIBRATION_SUPPORT}</p>}
-      {feedback?.unsaved && <p className="caption-5 max-w-xs px-3 text-ink-muted sm:text-end">{SETTING_UNSAVED}</p>}
+      {unsaved !== null && <p className="caption-5 max-w-xs px-3 text-ink-muted sm:text-end">{unsaved}</p>}
       {feedback?.unavailable && <p className="caption-5 max-w-xs px-3 text-ink-muted sm:text-end">{SOUND_UNAVAILABLE}</p>}
     </div>
   )
