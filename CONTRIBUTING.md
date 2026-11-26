@@ -87,9 +87,16 @@ steps 1 to 5.
   profile ships in two releases: this pull request is either the reading
   release (reads and handles it, writes none) or the writing release (after
   the reading one serves prod), and says which. A brand-new item type no
-  older release reads needs one. Before promotion the owner's
-  acknowledgement goes in `api/release-gates.json` (`docs/architecture.md`,
-  Stored records, Two-step changes).
+  older release reads needs one. A diff to
+  `api/compatibility/stored-items.json` is a change to what is written.
+  Before promotion the owner's acknowledgement goes in
+  `api/release-gates.json` (`docs/architecture.md`, Stored records,
+  Two-step changes).
+- **Release gate acknowledgements.** The gate ties an entry in
+  `api/release-gates.json` to one change and refuses placeholders, but it
+  cannot tell who wrote it: any change to that file is reviewed by the
+  owner, who confirms each `schemaChanges` entry and `metBy` is theirs and
+  true, before the pull request merges.
 - **Tests.** New tests fail without the change; no test, guard or gate was
   weakened; coverage holds.
 - **Product honesty.** Claims match what the code does; scenarios stay

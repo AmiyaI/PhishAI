@@ -119,8 +119,10 @@ gitleaks on every pull request and push (allowlist and reasons in
   does a change to stored data an older release would mishandle: the first
   release reads it, the next writes it. Any change to what can be stored
   shows in `api/compatibility/stored-schema.json`, and the release gate holds
-  it back from `main` until the owner acknowledges it
-  (`docs/architecture.md`, Stored records).
+  it back from `main` until the owner acknowledges it; the gate also has the
+  release before read and rewrite every raw item the change writes
+  (`api/compatibility/stored-items.json`; `docs/architecture.md`, Stored
+  records).
 - Write the failing test first. For a bug, reproduce it in a test that fails
   before the fix.
 - Fix the root cause in the shared layer, then look for the same bug in

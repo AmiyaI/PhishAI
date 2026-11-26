@@ -104,9 +104,16 @@ Put each test where its layer is tested. No test reaches AWS.
   fields; a rewrite of an item is an UpdateItem of this release's attributes,
   a Put only creates.
 - Any change to what a stored model accepts or writes changes the
-  stored-schema snapshot, `../api/compatibility/stored-schema.json`.
-  Regenerate it, and the records the release gate probes, with
-  `UPDATE_FIXTURES=1 uv run pytest tests/unit/test_stored_schema.py tests/unit/test_compatibility_probe.py --no-cov`.
+  stored-schema snapshot, `../api/compatibility/stored-schema.json`, and any
+  change to what the adapter writes changes the raw items,
+  `../api/compatibility/stored-items.json`. Regenerate them, and the records
+  the release gate probes, with
+  `UPDATE_FIXTURES=1 uv run pytest tests/unit/test_stored_schema.py tests/unit/test_compatibility_probe.py tests/adapters/test_stored_items.py --no-cov`.
+  A new adapter method that writes, persisted model or limit must join the
+  journey (`tests/stored_items_journey.py`); `tests/adapters/test_stored_items.py`
+  fails until it does. `tests/stored_items.py` is the reader the gate runs
+  from the release a rollback returns to: it imports only the runtime
+  dependencies and the `probe` group (moto), never pytest.
   The gate holds the difference back from `main` until the owner
   acknowledges it in `../api/release-gates.json`. A change an older release
   would mishandle (a new enum value or union alternative, a widened limit, a

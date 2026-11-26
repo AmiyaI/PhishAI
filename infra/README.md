@@ -1902,12 +1902,14 @@ held back.
 
 The one gate today holds `main`, from contract 1.7.0, to this: what the
 change can store is what the release a rollback returns to can read and write
-back (`docs/architecture.md`, Stored records). Two checks, each against that
+back (`docs/architecture.md`, Stored records). Three checks, each against that
 release:
 
 - **The stored schema.** `api/compatibility/stored-schema.json` (the gate's
-  `schema`) is the JSON Schema of every model the table stores, with each
-  model's configuration and a fingerprint of its custom validators, generated
+  `schema`) is the JSON Schema of every model the table stores, in validation
+  and serialization mode, with each model's configuration, each field's
+  exclusion rules and serialization alias, and a fingerprint of its custom
+  validators (what a `functools.partial` binds and a closure captures too), generated
   from the models (`backend/tests/stored_schema.py`; a backend test fails
   while it is stale). The gate compares the change's file with the one
   committed at the release a rollback returns to. Identical, it passes.
@@ -1917,9 +1919,12 @@ release:
   change's), `changed` (exactly the definitions the difference changes),
   `rollbackSafe` (the reviewed statement of why a rollback across it is
   safe) and `decidedBy` (who decided: the owner). The gate prints that entry
-  with the statement left to fill in. The machine detects every change to
-  what can be stored; whether a rollback across it is safe is the owner's
-  judgement, recorded there.
+  with the statement left to fill in, and refuses a placeholder (`TODO`,
+  `TBD`, `n/a`) or a statement shorter than 40 characters and 6 words. The
+  machine detects a change to what the models declare; whether a rollback
+  across it is safe is the owner's judgement, recorded there. The gate binds
+  the entry to that one change but cannot tell who wrote it: the owner's
+  review of `api/release-gates.json` in the pull request is the control.
 - **The round trip.** The probe (`.github/scripts/compat_probe.py`) extracts
   the release's own `backend/`, installs its locked runtime dependencies the
   way the Lambda package is built (exported from its own `uv.lock`, hash
@@ -1936,6 +1941,20 @@ release:
   fails when one is stale. A release that refuses a record, does not know a
   field of a known record, or reads one and drops or adds something, fails
   with the file, the record and the paths.
+- **The raw-items probe.** `api/compatibility/stored-items.json` (the gate's
+  `items`) is every DynamoDB item the change's deterministic journey stores,
+  attribute values exactly as stored, boundary records at every limit
+  included (`backend/tests/stored_items_journey.py`; a backend test fails
+  while it is stale). The release's environment above also holds its
+  `probe` dependency group (moto, from the same lockfile, hash checked), and
+  the probe runs that release's own reader (`backend/tests/stored_items.py`,
+  `read_back`): the items loaded into moto, every document read and written
+  back as stored, every item read through the release's adapter, the
+  journey's views computed through its services, and a read-modify-write of
+  each kind of document through its adapter leaving the raw items unchanged
+  but for what that write changes. A failure names the item and the
+  attribute. A release without the reader (or without the `probe` group)
+  fails closed.
 
 Which release is probed:
 
@@ -1945,7 +1964,7 @@ Which release is probed:
 - **Before any release of the backend is on `main`** (today: `main` still
   holds the earlier app, and prod serves none of this backend) there is
   nothing to roll back to: no schema to compare, and the change's own backend
-  must pass the round trip instead, so the first release to reach `main` is
+  must pass the round trip and read its own raw items instead, so the first release to reach `main` is
   one the next can roll back to. Since `dev` carries the tolerant readers,
   that first release does.
 - **`metBy`, when the owner records it.** The gate cannot see what prod
@@ -1972,17 +1991,17 @@ commit (above), and no later prod deploy failed or was rolled back. If it
 does not, record the release it does serve as `metBy` (above) before merging.
 After a rollback, remove `metBy` once prod again serves `main`'s commit.
 
-**What the gate guarantees:** one release back, every unknown field on the
-35 tolerant models is read and written back unchanged, and any other change
-to what a model document can hold is detected and blocked until
-acknowledged. **What it cannot see:** behaviour (which code writes a field
-or value, how an event computes it, so a reading and a writing release with
-the same schema look alike); the adapter's own item attributes outside model
-documents; which release is deployed and serving on every instance (GitHub's
-history is all it can see, so that is the owner's check above); and anything
-more than one release back. The backend's tests cover every write path of
-the adapter (`backend/tests/adapters/test_stored_round_trip.py`,
-`backend/tests/adapters/test_stored_journey.py`).
+**What the gate guarantees,** stated exactly in `docs/architecture.md`
+(Stored records, What the gate guarantees, exactly): the snapshot detects a
+change to what the models declare; the raw-items probe proves the release
+before reads and safely rewrites what the change's journey writes, limits
+included. **What it cannot see:** behaviour and meaning (a reading and a
+writing release can store the same bytes); write paths or values the
+journey does not produce (a new model, adapter write method or limit fails
+the backend's coverage tests until the journey covers it); which release is
+deployed and serving on every instance (GitHub's history is all it can see,
+so that is the owner's check above); and anything more than one release
+back.
 
 In the deploy workflow the gate is its own job (`Release gates`, which reads
 the repository only and holds no deploy role), and the job that selects the

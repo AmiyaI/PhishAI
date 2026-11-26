@@ -1162,9 +1162,13 @@ quality, also inside the learner's rounds and history). Each stored something
 the release before it did not know, and stored models forbade unknown fields,
 so a rollback would have made every learner or pool item written since
 unreadable. Tolerant readers keep the commonest change safe across a
-rollback; the release gate detects every other change to what can be stored
-and holds it back until the owner has judged it; and a change an older
-release would mishandle ships in two releases.
+rollback; the release gate's stored-schema snapshot records every change to
+what the models declare, held back until the owner has judged it, and its
+raw-items probe checks that the release before can read, and safely
+rewrite, what the change actually writes; and a change an older release
+would mishandle ships in two releases. The gate is a guard rail, not a
+proof: what it covers and what it does not is stated once, under "What the
+gate guarantees, exactly", below.
 
 **Tolerant readers.** Every model the table stores derives from one base,
 `StoredModel` (`backend/src/phishai/domain/stored.py`), and is registered in
@@ -1214,7 +1218,7 @@ release would mishandle ships in two releases.
   design (a new day's ledger and day marks, a released reservation, a parked
   listing removed on adoption).
 
-**Every other change is detected, and held for a decision.** Tolerance
+**Every other declared change is shown, and held for a decision.** Tolerance
 covers one kind of change: a new field on a tolerant model, which the older
 release keeps and ignores. Anything else an older release reads differently:
 a new enum value or union alternative (refused), a widened limit (a record
@@ -1226,17 +1230,23 @@ alternative, a limit one higher), so the gate does not try to prove a change
 safe. It detects it:
 
 - **The snapshot.** `api/compatibility/stored-schema.json` is pydantic's JSON
-  Schema, in validation mode, of every registered root, one definition per
-  model and enum: properties and what is required, types and nullability,
-  unions at every position (map values and list items too), enum and literal
-  values, defaults, numeric and length bounds, patterns and whether unknown
-  fields are allowed; with each model's configuration and a fingerprint of
+  Schema of every registered root, one definition per model and enum, in
+  validation mode (what a release reads) and in serialization mode (what it
+  writes: a serialization alias, an output shape that differs): properties
+  and what is required, types and nullability, unions at every position (map
+  values and list items too), enum and literal values, defaults, numeric and
+  length bounds, patterns and whether unknown fields are allowed; with each
+  model's configuration, each field's `exclude`, `exclude_if` (by its
+  function's fingerprint) and serialization alias, and a fingerprint of
   every custom validator and serializer on it (its source, the constants and
-  the functions of ours it names, followed to any depth). Fields never stored
-  and titles and descriptions are left out. `backend/tests/stored_schema.py`
-  generates it and `backend/tests/unit/test_stored_schema.py` fails while it
-  is stale, so any change to what the backend can read or write in a model
-  document changes this file, and shows in review.
+  the functions of ours it names, what a `functools.partial` binds and what a
+  closure captures, followed to any depth; never an object's identity, so
+  the file is the same in every process, which a test checks with two hash
+  seeds). Fields never stored and titles and descriptions are left out.
+  `backend/tests/stored_schema.py` generates it and
+  `backend/tests/unit/test_stored_schema.py` fails while it is stale. It is
+  the reviewable record of intent: a change to what a model declares shows in
+  its diff.
 - **The gate** (`api/release-gates.json`, `infra/README.md`, Release gates)
   compares the change's snapshot with the one committed at the release a
   rollback returns to (`main`'s commit before the change, and `metBy` when
@@ -1271,18 +1281,69 @@ safe. It detects it:
   declared fields' Python names, and realistic `revisit`, `structure` and
   `reviewed`; written back whole, nothing added). These hold one value per
   field: they are evidence of keeping, not of every shape a field accepts.
+- **The raw-items probe,** the behavioural backstop. A schema cannot show
+  what the candidate actually writes: an adapter that changes an attribute's
+  encoding (the pool index's `pending` from JSON text to a list), a
+  validator that accepts more than the release before. So the candidate
+  plays one deterministic journey on moto through the real app, services and
+  adapter (`backend/tests/stored_items_journey.py`: rounds with corrections,
+  completion, reviews wrong then right, a fix-it and its check, several
+  days, an expired round settled, an analysis, attempts and the profile, a
+  generated scenario, audio claims and a takeover, the pool seeded,
+  reserved, released, published, parked, adopted and backfilled, a waitlist
+  join, its repeat, a hidden-field join and the owner's purge), then a
+  boundary step: a stored record for every numeric and length limit in its
+  snapshot, written at its own bound, and for every field a custom validator
+  of ours checks, at the longest or largest value that validator accepts
+  (found by asking it), each through the adapter's own write path. Every raw
+  item it leaves, typed attribute values exactly as stored, is
+  `api/compatibility/stored-items.json` (`backend/tests/adapters/test_stored_items.py`
+  fails while it is stale, and asserts the coverage: every persisted model
+  appears, every public adapter method that writes ran, every limit is
+  written or in a reviewed list of two that no stored record can hold). The
+  gate loads it into moto and runs the release a rollback returns to's own
+  reader (`backend/tests/stored_items.py`, `read_back`, from that release's
+  tree, with its runtime dependencies and its `probe` group, moto): every
+  document read and written back as stored; every item read through that
+  release's adapter (the learner, served sets, logs, closed rounds,
+  attempts, the profile, scenarios, quota counters, the pool, the waitlist's
+  count and the owner script's export); the journey's views computed as the
+  API computes them (progression, practice, fix-its, reviews, every page of
+  the records export, the open round, the profile); and a read-modify-write
+  of each kind of document through its write path (the learner's state, the
+  profile, the pool index's reservations, a waitlist entry), after which the
+  raw table must equal what it was but for what that write changes. A
+  failure names the item and the attribute. A release with no such reader
+  fails closed.
+**What the gate guarantees, exactly.** One release back (the release a
+rollback returns to: `main`'s commit before the change, and `metBy`):
 
-**What this guarantees, exactly.** One release back (the release a rollback
-returns to, or `metBy`): unknown fields on the 35 tolerant models are read
-and written back unchanged; any other change to what a model document can
-hold is detected and blocked until acknowledged. **What it does not:**
-behaviour, which no snapshot shows: which code writes a field or value
-(step one and step two of a change can have the same schema), how an event
-computes what it stores, a validator's calls through objects or another
-module's attributes, and the adapter's own item attributes outside model
-documents (counters, claims, served sets, revision numbers). Nor more than
-one release back, nor which release prod serves (the owner confirms that,
-and records `metBy` when it is not `main`'s commit before the change).
+- **The snapshot detects** any change to what the persisted models declare:
+  their fields, types, unions, enum values, bounds, patterns, configuration,
+  serialization names and exclusions, and the code of their validators and
+  serializers with what that code names, binds or captures. Each difference
+  is held back until an acknowledgement for exactly that pair of
+  fingerprints. The gate binds an acknowledgement to one change and refuses
+  a placeholder or a statement too short to say why; it does not judge the
+  statement, nor authenticate who wrote it: the owner's review of
+  `api/release-gates.json` in the pull request is the control
+  (`CONTRIBUTING.md`).
+- **The raw-items probe proves** that the previous release reads every item
+  the candidate's journey writes, through its own adapter and services,
+  computes the journey's views from them, and rewrites each kind of
+  document without losing or altering anything it does not own, including
+  the values at every limit the candidate's snapshot states and the
+  extremes the candidate's own validators accept. Unknown fields on the 35
+  tolerant models are kept on every rewrite (the stored-journey tests).
+- **Neither covers** behaviour and meaning: whether the older release acts
+  correctly on what it reads (a reading and a writing release can store
+  the same bytes); write paths, values or states the journey does not
+  produce (mitigated by the coverage assertions: a new model, adapter write
+  method or limit fails the tests until the journey covers it; a new value
+  of an existing field that only some rare path writes is not); a limit
+  hidden in a model validator that spans fields; more than one release back;
+  and which release prod serves (the owner confirms that, and records
+  `metBy` when it is not `main`'s commit before the change).
 
 **Two-step changes.** A change to stored data whose meaning an older release
 would mishandle ships as a reading release, then a writing release (expand,
@@ -1329,9 +1390,12 @@ The three waiting changes, planned this way:
   withdraws an item by them when present; no generation writes them.
   Acknowledged as step one. Release two: generation writes them. Descriptor
   and round fields follow the same two steps.
-- **A new waitlist item type.** No older release reads it: one release, its
-  model a new registered root deriving from `StoredModel`, acknowledged as
-  a new item type that nothing older reads.
+- **The waitlist (merged, #25).** Its items (an entry per address, the count,
+  the discarded-join item) and its network quota counter are item
+  attributes written by UpdateItem, not model documents, so they join no
+  model registry and no snapshot; the raw-items probe covers them (the
+  function's count, the owner script's export and count, a repeat join
+  rewriting an entry). No older release reads them: one release.
 
 **Values in a stored document.** Documents hold JSON values only, which is
 all any release's storage dump writes: strings, booleans, null, lists, maps
@@ -1348,10 +1412,12 @@ dev table. A read keeps it as read, in the unknown field, so it never fails
 a read; a storage dump of a document holding one is refused
 (`UnsupportedStoredValueError`), loudly, never written back altered, and the
 request fails with the generic 500, which the API's 5xx alarm counts. A pool
-index page descriptor holding one is left out of what the pool serves, with
-an error log (`pool items unwritable`, the count only), because no learner's
-round could be written holding it: so one bad descriptor never fails every
-learner's round start. Attributes of an item outside its documents are never
+index page descriptor holding one stays in the pool as read but is held as
+unverified, never served (no learner's round could be written holding it),
+so one bad descriptor never fails every learner's round start, and its
+template stays claimed, so no fill pays for a replacement that the claim
+would refuse as a duplicate. Each pool read reports it once, an error log
+`pool items unwritable` carrying only the count (`pool_items_unwritable`). Attributes of an item outside its documents are never
 read into a model and survive this release's updates exactly, whatever their
 type.
 
@@ -1374,11 +1440,12 @@ type.
 
 **Rollback, from this release on.** Redeploy the release before by the
 runbook (`infra/README.md`) and roll forward when the cause is fixed. One
-release back, every record a tolerant model holds stays readable and whole,
-and every other difference between the two releases' stored schemas was
-acknowledged by the owner with the reason a rollback across it is safe.
-Whether the older release then acts correctly on what it reads is that
-judgement, and the reading release's own tests: the gate does not prove it.
+release back, within what the gate guarantees (above): the older release
+read and safely rewrote everything the newer one's journey wrote, and every
+difference between their declared schemas was acknowledged by the owner
+with the reason a rollback across it is safe. Whether the older release
+then acts correctly on what it reads is that judgement, and the reading
+release's own tests: the gate does not prove it.
 
 **Changing what is stored, from now on.**
 
@@ -1386,10 +1453,13 @@ judgement, and the reading release's own tests: the gate does not prove it.
    registered in `persisted.py`. Changes to an object an event read go
    through `stored.revised` or `model_copy`, never a new object built from
    the known fields.
-2. Regenerate the snapshot and the records (`UPDATE_FIXTURES=1 uv run pytest
-   tests/unit/test_stored_schema.py tests/unit/test_compatibility_probe.py
+2. Regenerate the snapshot, the records and the raw items
+   (`UPDATE_FIXTURES=1 uv run pytest tests/unit/test_stored_schema.py
+   tests/unit/test_compatibility_probe.py tests/adapters/test_stored_items.py
    --no-cov` from `backend/`). The snapshot's diff in the pull request is the
-   change to what can be stored.
+   change to what the models declare; the raw items' diff is the change to
+   what is written. A new adapter write method, persisted model or limit
+   fails `tests/adapters/test_stored_items.py` until the journey covers it.
 3. Decide with the owner whether it needs two releases (above). Before it is
    promoted, run the gate against `main`
    (`python3 .github/scripts/release_gates.py --branch main --base

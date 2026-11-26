@@ -398,3 +398,20 @@ def test_each_finding_names_the_item_and_attribute(reproduced: dict[str, list[st
     for line in _only(reproduced["partial limit"], "refused"):
         assert line.startswith("USER#boundary-")
         assert " ANSWERS#0 entries[0]: " in line
+
+
+def test_the_reader_needs_nothing_the_gate_does_not_install() -> None:
+    """The gate runs the reader with the release's runtime dependencies and its probe
+    group (moto) only: it must import without pytest or any other development tool."""
+    dev_only = ["pytest", "hypothesis", "jsonschema", "mypy", "referencing", "ruff"]
+    script = (
+        "import sys\n"
+        f"for name in {dev_only!r}:\n"
+        "    sys.modules[name] = None\n"
+        f"sys.path[:0] = [{str(BACKEND / 'src')!r}, {str(BACKEND)!r}]\n"
+        "import tests.stored_items\n"
+    )
+    ran = subprocess.run(  # noqa: S603 - our own interpreter and script
+        [sys.executable, "-I", "-c", script], capture_output=True, text=True, check=False
+    )
+    assert ran.returncode == 0, ran.stderr[-2000:]
