@@ -2,15 +2,28 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { Link, NavLink, useLocation } from 'react-router'
 import { useFocusTrap } from '../components/useFocusTrap.ts'
 import { ThemeToggle } from '../theme/theme.tsx'
+import { EnvironmentBadge } from './EnvironmentBadge.tsx'
 import { Logo } from './Logo.tsx'
 
 /** Where header actions render: small in the bar, full size in the mobile menu. */
 type ActionPlace = 'bar' | 'menu'
 
-/** `section` items jump to a part of a page, so they never show as the current page. */
-export type NavItem = { label: string; to: string; section?: boolean }
+/**
+ * `section` items jump to a part of a page, so they never show as the current page.
+ * `alsoCurrentOn` names the paths of pages that belong to the item without a nav entry
+ * of their own (a round belongs to Home), so the navigation still marks where you are.
+ */
+export type NavItem = { label: string; to: string; section?: boolean; alsoCurrentOn?: readonly string[] }
 
 function ItemLink({ item, className, onClick }: { item: NavItem; className: (state: { isActive: boolean }) => string; onClick?: () => void }) {
+  const { pathname } = useLocation()
+  if (item.alsoCurrentOn?.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {
+    return (
+      <Link to={item.to} aria-current="page" className={className({ isActive: true })} onClick={onClick}>
+        {item.label}
+      </Link>
+    )
+  }
   if (item.section) {
     return (
       <Link to={item.to} className={className({ isActive: false })} onClick={onClick}>
@@ -78,9 +91,10 @@ export function SiteHeader({ label, items, actions, onMenuChange }: Props) {
       <header className="fixed inset-x-0 top-4 z-40 flex justify-center px-4">
         <nav
           aria-label={label}
-          className="flex w-full items-center gap-2 rounded-full border border-line bg-canvas/70 p-2 ps-3 backdrop-blur-md md:w-auto"
+          className="flex w-full items-center gap-2 rounded-full border border-line bg-canvas/95 p-2 ps-3 backdrop-blur-md md:w-auto"
         >
           <Logo onNavigate={close} />
+          <EnvironmentBadge />
           <ul className="hidden items-center gap-1 md:flex">
             {items.map((item) => (
               <li key={item.to}>

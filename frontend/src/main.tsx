@@ -40,6 +40,7 @@ if (config) {
         <AppProviders
           apiUrl={config.apiUrl}
           siteUrl={config.siteUrl}
+          environment={config.environment}
           auth={auth}
           queryClient={createQueryClient()}
         >

@@ -550,12 +550,12 @@ export interface components {
              * @description True from a client that shows the correction phase: the round then cannot be completed until every item answered wrongly in it is answered right again (answerRoundItemCorrection) by a client that says it shows the phase (completeRound's `corrections`). Absent or false, the round has no correction phase, as before 1.7.0. A client that does not know the phase and resumes a round another device started with it can answer every item and complete it (completeRound without a body completes it as a round without the phase).
              * @default false
              */
-            corrections: boolean;
+            corrections?: boolean;
             /**
              * @description True opens a fix-it check instead of a round: the check of `fixItId`, or of the oldest open fix-it whose state is `ready` (getFixIts). 409 `conflict` when none can start.
              * @default false
              */
-            fixItCheck: boolean;
+            fixItCheck?: boolean;
             /** @description With `fixItCheck`, the fix-it to check (the id of the item it was opened for). */
             fixItId?: components["schemas"]["ScenarioId"];
             /** @description What the client believes is open (1.7.0): `none`, or the id of the round it believes is open. When that is not so (another device started or finished a round, or the round expired and was settled), nothing is changed and the answer is 409 `open_round_mismatch` with the round that is open in `openRound` (absent when none is), so the client can resume it instead of abandoning it. Checked in the start's own conditional write, so a round another device opens a moment earlier is never closed by this start. A start whose `roundId` was already used returns that round (200) whatever this says, so a retried start is never refused. Absent: no condition, the open round is closed as before 1.7.0. */
@@ -566,7 +566,7 @@ export interface components {
              * @description True from a client that shows the correction phase: completing a round with corrections left is then refused (409 `corrections_pending`). Absent or false, a round with corrections left is completed as a round without the phase.
              * @default false
              */
-            corrections: boolean;
+            corrections?: boolean;
         };
         /**
          * @description `practice`: an ordinary round of new items. `fix_it_check`: the two items of one fix-it's check (startRound with `fixItCheck`). Open (x-open-enum): treat an unknown kind as `practice`.

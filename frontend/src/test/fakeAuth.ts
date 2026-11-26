@@ -1,17 +1,17 @@
 import { vi } from 'vitest'
 import { AuthError } from '../auth/errors.ts'
 import type { AuthService, AuthUser, SignInResult, SignUpResult } from '../auth/service.ts'
-import { TEST_ACCESS_TOKEN } from './server.ts'
+import { TEST_ACCESS_TOKEN, TEST_USER_ID, testAccessToken } from './server.ts'
 
-export const TEST_USER: AuthUser = { userId: 'sub-test', email: 'dana@example.com' }
+export const TEST_USER: AuthUser = { userId: TEST_USER_ID, email: 'dana@example.com' }
 
 /**
- * The access token the fake hands out for a user. TEST_USER gets the token the
- * default API mocks accept; anyone else gets a token of their own, so a test
- * can tell two accounts apart by the Authorization header.
+ * The access token the fake hands out for a user, carrying the user in `sub` as Cognito's
+ * does. TEST_USER gets the token the default API mocks accept; anyone else gets a token of
+ * their own, so a test can tell two accounts apart by the Authorization header (callerOf).
  */
 export function accessTokenFor(user: AuthUser): string {
-  return user.userId === TEST_USER.userId ? TEST_ACCESS_TOKEN : `${TEST_ACCESS_TOKEN}.${user.userId}`
+  return user.userId === TEST_USER.userId ? TEST_ACCESS_TOKEN : testAccessToken(user.userId)
 }
 
 /** The account signing in with an email: TEST_USER for its own email, a distinct user otherwise. */

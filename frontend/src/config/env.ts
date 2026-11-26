@@ -4,6 +4,13 @@ export type AuthConfig = {
   region: string
 }
 
+export type EnvironmentConfig = {
+  /** The environment name Terraform gives the build (`dev`, `prod`). */
+  name: string
+  /** True only for `prod`. Every other environment is a preview that must say so. */
+  production: boolean
+}
+
 export type AppConfig = {
   apiUrl: string
   /** Public origin of the site, used for canonical and social sharing URLs. */
@@ -13,6 +20,7 @@ export type AppConfig = {
    * audio_media_origins). The build pins the page's media-src to exactly these.
    */
   audioMediaOrigins: string[]
+  environment: EnvironmentConfig
   /** Null when Cognito is not configured: the public demo works, sign in does not. */
   auth: AuthConfig | null
 }
@@ -21,6 +29,7 @@ export type RawEnv = {
   VITE_API_URL?: string | undefined
   VITE_SITE_URL?: string | undefined
   VITE_AUDIO_MEDIA_ORIGINS?: string | undefined
+  VITE_ENVIRONMENT?: string | undefined
   VITE_COGNITO_USER_POOL_ID?: string | undefined
   VITE_COGNITO_CLIENT_ID?: string | undefined
   VITE_AWS_REGION?: string | undefined
@@ -33,6 +42,8 @@ export class ConfigError extends Error {
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 const DNS_NAME = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/
 const USER_POOL_ID = /^([a-z]{2}(?:-[a-z]+)+-\d)_[A-Za-z0-9]+$/
+/** The infrastructure's environment name rule (infra/variables.tf). */
+const ENVIRONMENT_NAME = /^[a-z][a-z0-9-]{1,10}$/
 const COGNITO_KEYS = ['VITE_COGNITO_USER_POOL_ID', 'VITE_COGNITO_CLIENT_ID', 'VITE_AWS_REGION'] as const
 
 function clean(value: string | undefined): string | undefined {
@@ -93,6 +104,16 @@ function parseAudioMediaOrigins(raw: string | undefined): string[] {
   return [...new Set(origins)]
 }
 
+/** Which environment this build is: `prod` is the real site, anything else is marked as not real. */
+function parseEnvironment(raw: string | undefined): EnvironmentConfig {
+  const name = clean(raw)
+  if (!name) throw new ConfigError('VITE_ENVIRONMENT is required.')
+  if (!ENVIRONMENT_NAME.test(name)) {
+    throw new ConfigError('VITE_ENVIRONMENT must be an environment name: lower case letters, digits and hyphens, 2 to 11 characters, starting with a letter.')
+  }
+  return { name, production: name === 'prod' }
+}
+
 function parseAuth(env: RawEnv): AuthConfig | null {
   const values = COGNITO_KEYS.map((key) => clean(env[key]))
   if (values.every((value) => value === undefined)) return null
@@ -119,6 +140,7 @@ export function parseEnv(env: RawEnv): AppConfig {
     apiUrl: parseApiUrl(env.VITE_API_URL),
     siteUrl: parseSiteUrl(env.VITE_SITE_URL),
     audioMediaOrigins: parseAudioMediaOrigins(env.VITE_AUDIO_MEDIA_ORIGINS),
+    environment: parseEnvironment(env.VITE_ENVIRONMENT),
     auth: parseAuth(env),
   }
 }

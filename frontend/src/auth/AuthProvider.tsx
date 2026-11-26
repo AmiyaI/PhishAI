@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { queryKeys } from '../api/queryKeys.ts'
+import { keepRememberedRoundOf } from '../progression/lastRound.ts'
 import { AuthError } from './errors.ts'
 import type { AuthService } from './service.ts'
 import { AMPLIFY_STORAGE_PREFIX } from './storedSession.ts'
-import { AuthContext, type AuthState } from './useAuth.ts'
+import { AuthContext, type AuthState, type Session } from './useAuth.ts'
 
 /** Reads the session. Fails closed: if it cannot be read, the visitor is treated as signed out. */
 async function readSession(service: AuthService): Promise<AuthState> {
@@ -23,6 +24,17 @@ function userIdOf(state: AuthState): string | null {
   return state.status === 'signed-in' ? state.user.userId : null
 }
 
+/**
+ * What this tab remembers for a learner (lastRound.ts) belongs to the signed in account only:
+ * a signed in session keeps its own entry and drops every other, a signed out one drops all.
+ * Run on every applied session, the first read after a reload included, so entries left by an
+ * account that is no longer signed in never outlive it. While the session is still loading, or
+ * the sign in code failed to load (a reload reads the same session), nothing is decided.
+ */
+function retainLearnerStorage(state: AuthState) {
+  if (state.status === 'signed-in') keepRememberedRoundOf(state.user.userId)
+  else if (state.status === 'signed-out' || state.status === 'unavailable') keepRememberedRoundOf(null)
+}
 
 /**
  * Amplify writes a session as several keys, one after another, and other tabs
@@ -41,27 +53,42 @@ function isSessionStorageEvent(event: StorageEvent): boolean {
 export function AuthProvider({ service, children }: { service: AuthService | null; children: ReactNode }) {
   const queryClient = useQueryClient()
   const [state, setState] = useState<AuthState>(service ? { status: 'loading' } : { status: 'unavailable' })
-  const userId = useRef<string | null>(null)
+  /**
+   * The signed in session, a new object on every sign in, sign out and account switch: what a
+   * request or a callback captured when it started is compared with it by identity, so a late
+   * result from an earlier session (even of the same account) is dropped (useSessionGuard,
+   * client.ts). The ref is the truth at call time; `session` is the one renders see.
+   */
+  const sessionRef = useRef<Session | null>(null)
+  const [session, setSession] = useState<Session | null>(null)
   /** Bumped by every applied session, so a read that started earlier cannot overwrite a newer one. */
   const generation = useRef(0)
+
+  // Without Cognito nobody can be signed in: nothing a learner left in this tab stays.
+  useEffect(() => {
+    if (!service) retainLearnerStorage({ status: 'unavailable' })
+  }, [service])
 
   /**
    * Every session change goes through here. When the account changes (signed
    * out, expired, or another account signed in), whatever the previous one
    * left in the query and mutation caches is dropped before anything renders
    * with the new session, and its pending reads are cancelled. The signed in
-   * routes are keyed by the user id (ProtectedRoute), so page state goes too.
+   * routes are keyed by the user id (ProtectedRoute), so page state goes too. Every such
+   * change starts a new session object, so nothing begun under the old one can write into it.
    */
   const applySession = useCallback(
     (next: AuthState) => {
       generation.current += 1
       const nextUserId = userIdOf(next)
-      if (nextUserId !== userId.current) {
+      if (nextUserId !== (sessionRef.current?.userId ?? null)) {
+        sessionRef.current = nextUserId === null ? null : { userId: nextUserId }
         void queryClient.cancelQueries({ queryKey: queryKeys.allAccounts })
         queryClient.removeQueries({ queryKey: queryKeys.allAccounts })
         queryClient.getMutationCache().clear()
-        userId.current = nextUserId
+        setSession(sessionRef.current)
       }
+      retainLearnerStorage(next)
       // The same account read again changes nothing, so nothing re-renders.
       setState((previous) =>
         nextUserId !== null && userIdOf(previous) === nextUserId && previous.status === 'signed-in' && next.status === 'signed-in' && previous.user.email === next.user.email
@@ -79,16 +106,35 @@ export function AuthProvider({ service, children }: { service: AuthService | nul
       const started = generation.current
       const next = await readSession(service)
       if (generation.current !== started) return
-      if (onlyIfChanged && userIdOf(next) === userId.current) return
+      const signedInAs = sessionRef.current?.userId ?? null
+      if (onlyIfChanged && userIdOf(next) === signedInAs) return
       // Another tab ended the session (or this one's tokens are gone): the visitor chose that, so go home.
-      applySession(
-        next.status === 'signed-out' && userId.current !== null ? { status: 'signed-out', reason: 'signed-out' } : next,
-      )
+      applySession(next.status === 'signed-out' && signedInAs !== null ? { status: 'signed-out', reason: 'signed-out' } : next)
     },
     [service, applySession],
   )
 
   const refresh = useCallback(() => read(false), [read])
+
+  /**
+   * Reads the session once the shared storage has settled, unless nothing changed: what another
+   * tab's `storage` event does, and what the API client asks for when the shared token store
+   * holds another account's token than this page's session (client.ts), so the page takes up
+   * the account that is really signed in through the same path, never as an expiry.
+   */
+  const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const sessionMayHaveChanged = useCallback(() => {
+    clearTimeout(settle.current)
+    settle.current = setTimeout(() => {
+      void read(true)
+    }, STORAGE_SETTLE_MS)
+  }, [read])
+  useEffect(
+    () => () => {
+      clearTimeout(settle.current)
+    },
+    [],
+  )
 
   useEffect(() => {
     void read(false)
@@ -103,13 +149,8 @@ export function AuthProvider({ service, children }: { service: AuthService | nul
   // change of account this tab starts over.
   useEffect(() => {
     if (!service) return
-    let settle: ReturnType<typeof setTimeout> | undefined
     const onStorage = (event: StorageEvent) => {
-      if (!isSessionStorageEvent(event)) return
-      clearTimeout(settle)
-      settle = setTimeout(() => {
-        void read(true)
-      }, STORAGE_SETTLE_MS)
+      if (isSessionStorageEvent(event)) sessionMayHaveChanged()
     }
     const onVisibility = () => {
       if (document.visibilityState === 'visible') void read(true)
@@ -119,9 +160,8 @@ export function AuthProvider({ service, children }: { service: AuthService | nul
     return () => {
       window.removeEventListener('storage', onStorage)
       document.removeEventListener('visibilitychange', onVisibility)
-      clearTimeout(settle)
     }
-  }, [service, read])
+  }, [service, read, sessionMayHaveChanged])
 
   const signOut = useCallback(async () => {
     if (!service) return
@@ -143,11 +183,11 @@ export function AuthProvider({ service, children }: { service: AuthService | nul
     })
   }, [service, applySession])
 
-  const currentUserId = useCallback(() => userId.current, [])
+  const currentSession = useCallback(() => sessionRef.current, [])
 
   const value = useMemo(
-    () => ({ state, service, refresh, signOut, expireSession, currentUserId }),
-    [state, service, refresh, signOut, expireSession, currentUserId],
+    () => ({ state, session, service, refresh, signOut, expireSession, currentSession, sessionMayHaveChanged }),
+    [state, session, service, refresh, signOut, expireSession, currentSession, sessionMayHaveChanged],
   )
   return <AuthContext value={value}>{children}</AuthContext>
 }

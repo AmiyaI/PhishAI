@@ -19,8 +19,10 @@ next to the reason for it. They do no I/O and take the clock, the time zone
 and the random number generator as arguments, so the same inputs always give
 the same answer. The API serves rounds, the shared pool, progression,
 module scores, fix-its, reviews and the learner's records (the last
-sections); the site does not use them yet, and certificate assessments have
-no API yet.
+sections). The signed in site is built on rounds, progression and reviews
+(`frontend/README.md`, Practice is rounds on the progression API) and does
+not show modules, fix-its or records yet; certificate assessments have no
+API yet.
 
 ## Principles
 

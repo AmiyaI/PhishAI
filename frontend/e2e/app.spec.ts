@@ -1,130 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { callScenario, emptyProgress, scenarioAudio } from '../src/test/fixtures.ts'
-import {
-  expectAccessible,
-  expectNoHorizontalOverflow,
-  gatewayError,
-  generatedScenario,
-  json,
-  mockApi,
-  problem,
-  quotaExceeded,
-  serviceUnavailable,
-  signIn,
-} from './support.ts'
+import { expectAccessible, expectNoHorizontalOverflow, learner, mockApi, signIn } from './support.ts'
 
 test.beforeEach(async ({ page }) => {
   await signIn(page)
-})
-
-test.describe('train', () => {
-  test('generates a scenario, grades the answer and gives feedback', async ({ page }, testInfo) => {
-    let authHeader: string | null = null
-    await mockApi(page, {
-      generate: async (route) => {
-        authHeader = route.request().headers().authorization ?? null
-        await json(route, generatedScenario, 201)
-      },
-    })
-    await page.goto('/app/train')
-    await expect(page.getByRole('heading', { level: 1, name: 'Train' })).toBeVisible()
-    if (!testInfo.project.name.startsWith('phone')) {
-      await expect(page.getByRole('navigation', { name: 'App' }).getByRole('link', { name: 'Train' })).toHaveAttribute('aria-current', 'page')
-    }
-    await expectAccessible(page)
-
-    await page.getByRole('button', { name: 'Generate scenario' }).click()
-    await expect(page.getByRole('article', { name: /^Email:/ })).toBeVisible()
-    expect(authHeader).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/)
-
-    await page.getByRole('button', { name: 'Phishing' }).click()
-    await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
-    await expect(page.locator('article mark')).toHaveCount(2)
-    await expectAccessible(page)
-    await expectNoHorizontalOverflow(page)
-  })
-
-  test('shows the daily limit and when it resets on quota_exceeded', async ({ page }) => {
-    await mockApi(page, { generate: (route) => quotaExceeded(route) })
-    await page.goto('/app/train')
-    await page.getByRole('button', { name: 'Generate scenario' }).click()
-    const limit = page.getByRole('region', { name: 'You have reached today’s limit' })
-    await expect(limit).toBeVisible()
-    await expect(limit).toContainText(/It resets in 3 hours and 12 minutes, at \d{1,2}:\d{2}\s(?:AM|PM)/)
-    await expectAccessible(page)
-  })
-
-  test('says the limit everyone shares is reached when the global quota refuses', async ({ page }) => {
-    await mockApi(page, { generate: (route) => quotaExceeded(route, 'req-e2e', { kind: 'model', scope: 'global' }) })
-    await page.goto('/app/train')
-    await page.getByRole('button', { name: 'Generate scenario' }).click()
-    const limit = page.getByRole('region', { name: 'PhishAI has reached today’s limit' })
-    await expect(limit).toBeVisible()
-    await expect(limit).toContainText('All accounts share one daily allowance of AI requests')
-    await expectAccessible(page)
-    await expectNoHorizontalOverflow(page)
-  })
-
-  test('says the service is busy, and when to retry, on service_unavailable', async ({ page }) => {
-    let attempts = 0
-    await mockApi(page, {
-      generate: (route) => json(route, generatedScenario, 201),
-      attempt: async (route) => {
-        attempts += 1
-        await serviceUnavailable(route, 'req-busy')
-      },
-    })
-    await page.goto('/app/train')
-    await page.getByRole('button', { name: 'Generate scenario' }).click()
-    await page.getByRole('button', { name: 'Phishing' }).click()
-    const alert = page.getByRole('alert')
-    await expect(alert).toContainText('PhishAI is busy right now and nothing was saved. Try again in 2 seconds.')
-    await expect(alert).toContainText('req-busy')
-    expect(attempts).toBe(1)
-    await expectAccessible(page)
-  })
-
-  test('treats gateway throttling as retryable', async ({ page }) => {
-    await mockApi(page, { generate: (route) => gatewayError(route, 429, 'Too Many Requests') })
-    await page.goto('/app/train')
-    await page.getByRole('button', { name: 'Generate scenario' }).click()
-    await expect(page.getByRole('alert')).toContainText('Too many requests right now.')
-    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
-  })
-
-  test('creates call audio with POST and plays it', async ({ page }) => {
-    let method: string | null = null
-    await mockApi(page, {
-      generate: (route) => json(route, callScenario('gen-voice-77f2c1'), 201),
-      audio: async (route) => {
-        method = route.request().method()
-        await json(route, scenarioAudio)
-      },
-    })
-    await page.goto('/app/train')
-    await page.getByRole('radio', { name: 'Phone call' }).check()
-    await page.getByRole('button', { name: 'Generate scenario' }).click()
-    await page.getByRole('button', { name: 'Play the call' }).click()
-    await expect(page.locator('audio')).toHaveAttribute('src', scenarioAudio.url)
-    expect(method).toBe('POST')
-  })
-
-  test('explains a scenario the safety filter blocked', async ({ page }) => {
-    await mockApi(page, { generate: (route) => problem(route, 422, 'content_blocked', 'req-422') })
-    await page.goto('/app/train')
-    await page.getByRole('button', { name: 'Generate scenario' }).click()
-    await expect(page.getByRole('alert')).toContainText('The safety filter stopped this scenario.')
-    await expect(page.getByRole('alert')).toContainText('Reference req-422.')
-  })
-
-  test('explains a model error on 502', async ({ page }) => {
-    await mockApi(page, { generate: (route) => problem(route, 502, 'upstream_error', 'req-502') })
-    await page.goto('/app/train')
-    await page.getByRole('button', { name: 'Generate scenario' }).click()
-    await expect(page.getByRole('alert')).toContainText('The model could not write a scenario this time.')
-    await expect(page.getByRole('alert')).toContainText('Reference req-502.')
-    await expectAccessible(page)
-  })
 })
 
 test.describe('analyze', () => {
@@ -138,34 +16,45 @@ test.describe('analyze', () => {
     await expect(result).toBeVisible()
     await expect(result.getByRole('list', { name: 'Warning signs' }).getByRole('listitem')).toHaveCount(2)
     await expect(result.getByRole('list', { name: 'What to do' }).getByRole('listitem')).toHaveCount(2)
+    // What the check earned shows quietly beside the verdict.
+    await expect(page.getByText('for checking a message.')).toBeVisible()
     await expectAccessible(page)
     await expectNoHorizontalOverflow(page)
   })
 })
 
 test.describe('progress', () => {
-  test('shows totals, channels, weakest signs and recent attempts', async ({ page }) => {
+  test('shows the level, streak, accuracy, red flags, lean and achievements', async ({ page }) => {
     await mockApi(page)
     await page.goto('/app/progress')
-    await expect(page.getByRole('region', { name: 'Totals' })).toContainText('74%')
+    await expect(page.getByRole('heading', { level: 1, name: 'Progress' })).toBeVisible()
+    for (const name of ['Level', 'Daily streak', 'Accuracy by channel', 'Red flags', 'How your calls lean', 'Achievements']) {
+      await expect(page.getByRole('region', { name })).toBeVisible()
+    }
     await expect(page.getByRole('region', { name: 'Accuracy by channel' }).getByRole('listitem')).toHaveCount(3)
-    await expect(page.getByRole('table', { name: 'Recent attempts' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Start your first round' })).toHaveCount(0)
     await expectAccessible(page)
     await expectNoHorizontalOverflow(page)
   })
 
-  test('shows the empty state before any attempt', async ({ page }) => {
-    await mockApi(page, { progress: (route) => json(route, emptyProgress) })
+  test('invites a brand new learner to the first round', async ({ page }) => {
+    await mockApi(page, { learner: learner({ start: 'new' }) })
     await page.goto('/app/progress')
-    await expect(page.getByRole('heading', { name: 'No attempts yet' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Progress' })).toBeVisible()
+    await expect(page.getByText('Your numbers start with your first round.')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Start your first round' })).toHaveAttribute('href', '/app/round')
+    for (const name of ['Level', 'Daily streak', 'Accuracy by channel', 'Achievements']) {
+      await expect(page.getByRole('region', { name })).toBeVisible()
+    }
     await expectAccessible(page)
+    await expectNoHorizontalOverflow(page)
   })
 })
 
 test('signing out returns home and locks the app again', async ({ page }, testInfo) => {
   await mockApi(page)
-  await page.goto('/app/progress')
-  await expect(page.getByRole('heading', { level: 1, name: 'Progress' })).toBeVisible()
+  await page.goto('/app')
+  await expect(page.getByRole('heading', { level: 1, name: /^Level \d+ · / })).toBeVisible()
   if (testInfo.project.name.startsWith('phone')) {
     await page.getByRole('button', { name: 'Open menu' }).click()
     await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Sign out' }).click()
@@ -174,6 +63,8 @@ test('signing out returns home and locks the app again', async ({ page }, testIn
   }
   await expect(page).toHaveURL(/\/$/)
   expect(await page.evaluate(() => Object.keys(window.localStorage).filter((key) => key.endsWith('.accessToken')))).toEqual([])
-  await page.goto('/app/train')
-  await expect(page).toHaveURL(/\/sign-in$/)
+  for (const path of ['/app', '/app/round']) {
+    await page.goto(path)
+    await expect(page).toHaveURL(/\/sign-in$/)
+  }
 })

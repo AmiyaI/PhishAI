@@ -1,40 +1,28 @@
-import { CheckCircleIcon, ChartBarIcon, XCircleIcon } from '@phosphor-icons/react'
-import { useQuery } from '@tanstack/react-query'
+import { CheckCircleIcon, CircleIcon, MapPinIcon } from '@phosphor-icons/react'
 import { useId, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { queryKeys } from '../../api/queryKeys.ts'
-import { useApi } from '../../api/useApi.ts'
-import { useSignedInUser } from '../../auth/useAuth.ts'
 import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
-import { SCENARIO_TYPES, type Progress } from '../../api/types.ts'
+import type { Progression, ScenarioType } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
-import { CHANNEL_LABELS, indicatorRows } from '../../scenario/labels.ts'
+import { shownAchievements } from '../../progression/achievements.ts'
+import { AchievementMark } from '../../progression/AchievementMark.tsx'
+import { BIAS_LABELS, calibrationLine, calibrationSample, freezeLine, percent, streakStatusLine } from '../../progression/copy.ts'
+import { LevelBar } from '../../progression/LevelMeter.tsx'
+import { MAX_LEVEL, TITLE_BANDS, formatXp, levelName, type TitleBand } from '../../progression/levels.ts'
+import { roundAvailability, type RoundAvailability } from '../../progression/practice.ts'
+import { useProgression } from '../../progression/queries.ts'
+import { ROUND_ITEMS } from '../../progression/rules.ts'
+import { CHANNEL_LABELS, indicatorRows, otherInPlace } from '../../scenario/labels.ts'
 
 const ERRORS: ErrorCopy = { fallback: 'Your progress did not load. Try again in a moment.' }
-const DATE = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' })
+const CHANNELS: readonly ScenarioType[] = ['email', 'voice', 'web']
 
-function percent(part: number, whole: number): number {
-  return whole === 0 ? 0 : Math.round((part / whole) * 100)
-}
-
-/** A plain CSS bar. The numbers beside it carry the meaning, so the bar itself is hidden from assistive tech. */
-function Bar({ value, tone }: { value: number; tone: 'accent' | 'danger' }) {
+function Section({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
+  const headingId = useId()
   return (
-    <div aria-hidden className="h-2 w-full overflow-hidden rounded-full bg-surface-3">
-      <div
-        className={`bar-fill h-full w-full origin-left rounded-full ${tone === 'accent' ? 'bg-accent' : 'bg-danger'}`}
-        style={{ transform: `scaleX(${value / 100})` }}
-      />
-    </div>
-  )
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId()
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-4 rounded-2xl bg-surface p-4 sm:p-6">
-      <h2 id={id} className="heading-6">
+    <section id={id} aria-labelledby={headingId} className="flex scroll-mt-6 flex-col gap-4 rounded-2xl bg-surface p-4 sm:p-6">
+      <h2 id={headingId} className="title-2">
         {title}
       </h2>
       {children}
@@ -42,43 +30,98 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Totals({ progress }: { progress: Progress }) {
-  const stats = [
-    { label: 'Scenarios answered', value: String(progress.totalAttempts) },
-    { label: 'Accuracy', value: `${percent(progress.correctAttempts, progress.totalAttempts)}%` },
-    { label: 'Current streak', value: String(progress.currentStreak) },
-  ]
+function Bar({ fraction }: { fraction: number }) {
   return (
-    <Section title="Totals">
-      <dl className="grid gap-3 sm:grid-cols-3">
-        {stats.map((stat) => (
-          <div key={stat.label} className="flex flex-col-reverse gap-1 rounded-xl bg-surface-2 p-4">
-            <dt className="caption-1 text-ink-muted">{stat.label}</dt>
-            <dd className="heading-4 tabular-nums">{stat.value}</dd>
-          </div>
-        ))}
-      </dl>
+    <div aria-hidden className="h-2 w-full overflow-hidden rounded-full bg-surface-3">
+      <div className="bar-fill h-full w-full origin-left rounded-full bg-accent" style={{ transform: `scaleX(${String(fraction)})` }} />
+    </div>
+  )
+}
+
+function days(count: number): string {
+  return count === 1 ? '1 day' : `${String(count)} days`
+}
+
+function bandLevels(band: TitleBand): string {
+  return band.from === band.to ? `level ${String(band.from)}` : `levels ${String(band.from)} to ${String(band.to)}`
+}
+
+function LevelSection({ progression }: { progression: Progression }) {
+  const { level } = progression
+  return (
+    <Section title="Level">
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <p className="heading-6">{levelName(level)}</p>
+          <p className="body-6 text-ink-muted tabular-nums">{formatXp(progression.totalXp)} in total</p>
+        </div>
+        <LevelBar level={level} label="Level progress" />
+      </div>
+      <div className="flex flex-col gap-2">
+        <h3 className="title-3">Level ladder</h3>
+        <p className="body-6 text-ink-muted">Each title covers a few levels. Level {MAX_LEVEL} is the top.</p>
+        <ol className="flex flex-col gap-2">
+          {TITLE_BANDS.map((band) => {
+            const state = level.level > band.to ? 'reached' : level.level >= band.from ? 'current' : 'ahead'
+            const Mark = state === 'reached' ? CheckCircleIcon : state === 'current' ? MapPinIcon : CircleIcon
+            return (
+              <li
+                key={band.title}
+                aria-current={state === 'current' ? 'step' : undefined}
+                className={`flex items-center gap-3 rounded-xl p-3 ${state === 'current' ? 'bg-surface-3' : ''}`}
+              >
+                <Mark aria-hidden size={24} weight={state === 'ahead' ? 'regular' : 'fill'} className={state === 'ahead' ? 'shrink-0 text-ink-muted' : 'shrink-0 text-accent-ink'} />
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <p className={state === 'ahead' ? 'body-4 text-ink-muted' : 'body-4'}>{band.title}</p>
+                  <p className="caption-2 text-ink-muted tabular-nums">
+                    {bandLevels(band)} · from {formatXp(band.startsAt)}
+                  </p>
+                </div>
+                <p className="caption-2 shrink-0 text-ink-muted">{state === 'reached' ? 'Reached' : state === 'current' ? 'You are here' : 'Ahead'}</p>
+              </li>
+            )
+          })}
+        </ol>
+      </div>
     </Section>
   )
 }
 
-function ByChannel({ progress }: { progress: Progress }) {
+function StreakSection({ streak, availability }: { streak: Progression['streak']; availability: RoundAvailability }) {
+  return (
+    <Section title="Daily streak">
+      <dl className="grid grid-cols-2 gap-4">
+        <div className="flex flex-col gap-1">
+          <dt className="caption-2 text-ink-muted">Current</dt>
+          <dd className="heading-6 tabular-nums">{days(streak.days)}</dd>
+        </div>
+        <div className="flex flex-col gap-1">
+          <dt className="caption-2 text-ink-muted">Longest</dt>
+          <dd className="heading-6 tabular-nums">{days(streak.longest)}</dd>
+        </div>
+      </dl>
+      <p className="body-6">{streakStatusLine(streak, availability)}</p>
+      {streak.days > 0 && <p className="body-6 text-ink-muted">{freezeLine(streak)}</p>}
+    </Section>
+  )
+}
+
+function ChannelSection({ byChannel }: { byChannel: Progression['byChannel'] }) {
   return (
     <Section title="Accuracy by channel">
       <ul className="flex flex-col gap-4">
-        {SCENARIO_TYPES.map((type) => {
-          const stats = progress.byType[type]
-          const accuracy = percent(stats.correct, stats.attempts)
+        {CHANNELS.map((channel) => {
+          const { answered, correct } = byChannel[channel]
+          const share = percent(correct, answered)
           return (
-            <li key={type} className="flex flex-col gap-2">
+            <li key={channel} className="flex flex-col gap-2">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <span className="title-3">{CHANNEL_LABELS[type]}</span>
-                <span className="caption-2 text-ink-muted tabular-nums">
-                  {stats.attempts === 0 ? 'Not started' : `${stats.correct} of ${stats.attempts} correct, ${accuracy}%`}
-                  {' · '}Level {stats.difficulty} of 5
-                </span>
+                <p className="body-4">{CHANNEL_LABELS[channel]}</p>
+                <p className="body-6 text-ink-muted tabular-nums">
+                  {share === null ? 'Not practised yet' : `${String(correct)} of ${String(answered)} right (${String(share)}%)`}
+                </p>
               </div>
-              <Bar value={accuracy} tone="accent" />
+              {share !== null && <Bar fraction={correct / answered} />}
             </li>
           )
         })}
@@ -87,153 +130,155 @@ function ByChannel({ progress }: { progress: Progress }) {
   )
 }
 
-function Weakest({ progress }: { progress: Progress }) {
+function RedFlagSection({ byCategory }: { byCategory: Progression['byCategory'] }) {
+  const rows = otherInPlace(indicatorRows(byCategory.map(({ category, seen, caught }) => ({ category, seen, missed: seen - caught }))))
   return (
-    <Section title="Weakest warning signs">
-      {progress.weakestIndicators.length === 0 ? (
-        <p className="body-6 text-ink-muted">You have not missed a warning sign yet. New scenarios will keep testing you.</p>
+    <Section title="Red flags">
+      {rows.length === 0 ? (
+        <p className="body-6 text-ink-muted">Red flags show up here after your first round. The ones you miss most come first.</p>
       ) : (
-        <ul className="flex flex-col gap-4">
-          {indicatorRows(progress.weakestIndicators).map((row) => (
-            <li key={row.key} className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <span className="title-4">{row.label}</span>
-                <span className="caption-2 text-ink-muted tabular-nums">
-                  Missed {row.missed} of {row.seen}
-                </span>
-              </div>
-              <Bar value={percent(row.missed, row.seen)} tone="danger" />
-            </li>
-          ))}
-        </ul>
+        <>
+          <p className="body-6 text-ink-muted">The ones you miss most come first.</p>
+          <ul className="flex flex-col gap-4">
+            {rows.map((row) => {
+              const caught = row.seen - row.missed
+              return (
+                <li key={row.key} className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                    <p className="body-4">{row.label}</p>
+                    <p className="body-6 text-ink-muted tabular-nums">
+                      Caught {caught} of {row.seen}
+                    </p>
+                  </div>
+                  <Bar fraction={row.seen === 0 ? 0 : caught / row.seen} />
+                </li>
+              )
+            })}
+          </ul>
+        </>
       )}
     </Section>
   )
 }
 
-function Recent({ progress }: { progress: Progress }) {
-  const captionId = useId()
+function rate(value: number | undefined): string | null {
+  return value === undefined ? null : `${String(Math.round(value * 100))}%`
+}
+
+function LeanSection({ calibration }: { calibration: Progression['calibration'] }) {
+  const hit = rate(calibration.hitRate)
+  const alarm = rate(calibration.falseAlarmRate)
+  const sample = calibrationSample(calibration)
   return (
-    <Section title="Recent attempts">
-      <div className="overflow-x-auto">
-        <table aria-labelledby={captionId} className="w-full min-w-80 border-collapse text-start">
-          <caption id={captionId} className="sr-only">
-            Recent attempts
-          </caption>
-          <thead>
-            <tr className="caption-1 text-ink-muted">
-              <th scope="col" className="py-2 pe-4 text-start">
-                Channel
-              </th>
-              <th scope="col" className="py-2 pe-4 text-start">
-                Result
-              </th>
-              <th scope="col" className="py-2 text-end">
-                When
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {progress.recent.map((attempt) => (
-              <tr key={attempt.scenarioId} className="body-6 odd:bg-surface-2">
-                <td className="rounded-s-lg px-2 py-3">{CHANNEL_LABELS[attempt.type]}</td>
-                <td className="px-2 py-3">
-                  <span className="inline-flex items-center gap-2">
-                    {attempt.correct ? (
-                      <CheckCircleIcon aria-hidden size={16} weight="fill" className="text-success" />
-                    ) : (
-                      <XCircleIcon aria-hidden size={16} weight="fill" className="text-danger" />
-                    )}
-                    {attempt.correct ? 'Correct' : 'Missed'}
-                  </span>
-                </td>
-                <td className="rounded-e-lg px-2 py-3 text-end text-ink-muted tabular-nums">
-                  <time dateTime={attempt.attemptedAt}>{DATE.format(new Date(attempt.attemptedAt))}</time>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+    <Section title="How your calls lean">
+      {sample > 0 && <p className="caption-2 text-ink-muted tabular-nums">Based on your last {sample === 1 ? 'answer' : `${String(sample)} answers`}.</p>}
+      {(hit !== null || alarm !== null) && (
+        <dl className="grid grid-cols-2 gap-4">
+          {hit !== null && (
+            <div className="flex flex-col gap-1">
+              <dt className="caption-2 text-ink-muted">Phishing caught</dt>
+              <dd className="heading-6 tabular-nums">{hit}</dd>
+            </div>
+          )}
+          {alarm !== null && (
+            <div className="flex flex-col gap-1">
+              <dt className="caption-2 text-ink-muted">Real messages flagged</dt>
+              <dd className="heading-6 tabular-nums">{alarm}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+      {calibration.bias && <p className="body-4">{BIAS_LABELS[calibration.bias]}</p>}
+      <p className="body-6 text-ink-muted">{calibrationLine(calibration)}</p>
     </Section>
   )
 }
 
-function Empty() {
+/** In the catalog's order, so a place stays put and the list never reshuffles as things are earned. */
+function AchievementSection({ achievements }: { achievements: Progression['achievements'] }) {
+  const shown = shownAchievements(achievements)
+  const earned = shown.filter((achievement) => achievement.earned).length
   return (
-    <section aria-labelledby="empty-heading" className="flex flex-col items-start gap-4 rounded-2xl border border-line p-6 sm:p-8">
-      <ChartBarIcon aria-hidden size={32} weight="duotone" className="text-accent-ink" />
-      <h2 id="empty-heading" className="heading-5">
-        No attempts yet
-      </h2>
-      <p className="body-3 text-ink-muted">
-        Answer a few training scenarios and this page shows your accuracy for each channel and the warning signs you miss
-        most.
+    <Section id="achievements" title="Achievements">
+      <p className="body-6 text-ink-muted tabular-nums">
+        {`${String(earned)} of ${String(shown.length)} earned`}
       </p>
-      <Link to="/app/train" className="btn btn-primary">
-        Start training
-      </Link>
-    </section>
+      <ul className="grid gap-4 sm:grid-cols-2">
+        {shown.map((achievement) => (
+          <li key={achievement.id} className="flex items-start gap-3">
+            <AchievementMark achievement={achievement} />
+            <div className="flex min-w-0 flex-col gap-1">
+              <p className={achievement.earned ? 'body-4' : 'body-4 text-ink-muted'}>
+                {achievement.name}
+                {!achievement.earned && <span className="sr-only"> (not earned yet)</span>}
+              </p>
+              <p className="caption-2 text-ink-muted">{achievement.criterion}</p>
+              {achievement.earned && <p className="caption-2 text-accent-ink">Earned</p>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Section>
   )
 }
 
 function Loading() {
   return (
-    <div role="status" aria-label="Loading your progress" className="flex flex-col gap-4">
-      <div aria-hidden className="grid gap-3 rounded-2xl bg-surface p-4 sm:grid-cols-3 sm:p-6">
-        {[0, 1, 2].map((key) => (
-          <div key={key} className="skeleton h-20 rounded-xl" />
-        ))}
-      </div>
-      <div aria-hidden className="flex flex-col gap-4 rounded-2xl bg-surface p-4 sm:p-6">
-        <div className="skeleton h-6 w-48" />
-        {[0, 1, 2].map((key) => (
-          <div key={key} className="flex flex-col gap-2">
-            <div className="skeleton h-4 w-full" />
-            <div className="skeleton h-2 w-full rounded-full" />
-          </div>
-        ))}
-      </div>
+    <div role="status" aria-label="Loading your progress" className="flex flex-col gap-6">
+      {['h-24', 'h-16', 'h-24', 'h-24', 'h-16', 'h-24'].map((height, index) => (
+        <div key={index} aria-hidden className="flex flex-col gap-4 rounded-2xl bg-surface p-4 sm:p-6">
+          <div className="skeleton h-5 w-32" />
+          <div className="skeleton h-4 w-full max-w-[420px]" />
+          <div className={`skeleton w-full ${height}`} />
+        </div>
+      ))}
     </div>
   )
 }
 
 export function ProgressPage() {
-  const api = useApi()
-  const { userId } = useSignedInUser()
-  const progress = useQuery({ queryKey: queryKeys.progress(userId), queryFn: () => api.getProgress() })
-
+  const progression = useProgression()
+  const data = progression.data
+  const fresh = data?.totalXp === 0 && data.achievements.every((achievement) => !achievement.earned)
   return (
-    <div className="flex flex-col gap-8">
-      <PageHeader title="Progress" description="How you are doing, worked out from every scenario you have answered." />
-      {progress.isPending ? (
-        <Loading />
-      ) : progress.isError ? (
+    <div className="flex flex-col gap-6">
+      <PageHeader title="Progress" description="Your level, streak, accuracy and achievements." />
+      {data ? (
+        <>
+          {fresh && (
+            <div className="flex flex-col items-start gap-3 rounded-2xl bg-surface p-4 sm:p-6">
+              <p className="body-4">Your numbers start with your first round. {ROUND_ITEMS} messages, a few minutes.</p>
+              <Link to="/app/round" state={{ start: true }} className="btn btn-primary">
+                Start your first round
+              </Link>
+            </div>
+          )}
+          <LevelSection progression={data} />
+          <div className="grid gap-6 lg:grid-cols-2">
+            <StreakSection streak={data.streak} availability={roundAvailability(data)} />
+            <ChannelSection byChannel={data.byChannel} />
+            <RedFlagSection byCategory={data.byCategory} />
+            <LeanSection calibration={data.calibration} />
+          </div>
+          <AchievementSection achievements={data.achievements} />
+        </>
+      ) : progression.isError ? (
         <ErrorMessage
-          error={describeError(progress.error, ERRORS)}
+          error={describeError(progression.error, ERRORS)}
           action={
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              disabled={progress.isFetching}
-              aria-busy={progress.isFetching}
-              onClick={() => void progress.refetch()}
+              onClick={() => {
+                void progression.refetch()
+              }}
             >
               Try again
             </button>
           }
         />
-      ) : progress.data.totalAttempts === 0 ? (
-        <Empty />
       ) : (
-        <div className="flex flex-col gap-4">
-          <Totals progress={progress.data} />
-          <div className="grid gap-4 lg:grid-cols-2">
-            <ByChannel progress={progress.data} />
-            <Weakest progress={progress.data} />
-          </div>
-          {progress.data.recent.length > 0 && <Recent progress={progress.data} />}
-        </div>
+        <Loading />
       )}
     </div>
   )
