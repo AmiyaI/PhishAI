@@ -198,19 +198,23 @@ it; the Terraform tests check the stack against the same file.
   `sourceIp`, an IPv6 address by its /48) and everyone (429 with
   `Retry-After`; at the global limit it logs `waitlist daily limit reached`).
   Then one transaction adds one to `WAITLIST` / `COUNT` (and its `version`)
-  while it is below `WAITLIST_MAX_ENTRIES` and writes the entry
-  (`WAITLIST` / `ENTRY#<email>`: `joinedAt`, `consentVersion`, optional
-  `source`, `expiresAt` 365 days on), rewriting a listed address's entry; a
-  filled hidden field adds one to `WAITLIST` / `DISCARDED` instead and stores
-  no address. The cap counts admitted joins, repeats included, so a listed
-  address moves it like a new one; a full list is 409 `waitlist_full` for
-  every request. From 90 percent of the cap every join logs `waitlist near
-  capacity` with counts, which the stack alarms on. Logs never carry the
-  address or the network. `scripts/waitlist.py` is the owner's export (cells
-  a spreadsheet would run are neutralised), count, delete, recount and purge
-  of one export, with the owner's own credentials (it queries; the function
-  cannot); every change it makes to the count is transactional or
-  conditioned on the count's version, so it runs safely beside live joins.
+  while it is below `WAITLIST_MAX_ENTRIES` and the list is not `closed`, and
+  updates the entry (`WAITLIST` / `ENTRY#<email>`) with one expression
+  whatever is listed: `joinedOn` (the UTC day), `consentVersion`, `source`
+  (empty when none) and `expiresAt` (365 days after the start of that day)
+  only if absent, so a repeat keeps the first join's, and a new random
+  `revision` always; a filled hidden field makes the same update on
+  `WAITLIST` / `DISCARDED` instead and stores no address. The cap counts
+  admitted joins, repeats included, so a listed address moves it like a new
+  one; a full or closed list is 409 `waitlist_full` for every request. From
+  90 percent of the cap every join logs `waitlist near capacity` with counts,
+  which the stack alarms on. Logs never carry the address or the network.
+  `scripts/waitlist.py` is the owner's count (read only), export (cells a
+  spreadsheet would run are neutralised), delete, purge of one export (only
+  at each exported revision), close, reopen and reset (of a closed list
+  only), with the owner's own credentials (it queries; the function cannot).
+  Nothing in it lowers the count except a reset of a closed list, so no
+  maintenance makes a later answer depend on which addresses were listed.
 - **Request bodies** are bounded before they are parsed, on every route, by
   the largest body their model accepts (`RequestBody.max_body_bytes` in
   `api/requests.py`); a larger one is 400 `validation_error`.

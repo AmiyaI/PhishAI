@@ -76,13 +76,15 @@ class WaitlistStore(Protocol):
         self, entry: WaitlistEntry, max_entries: int, *, store: bool
     ) -> WaitlistAdmission:
         """Count one join against max_entries and, when it is admitted and `store` is set,
-        write the entry (a listed address's entry is rewritten), both or neither.
+        write the entry, both or neither. A listed address's entry keeps its first join
+        (day, consent version, source, expiry) and gets a new revision.
 
         The cap counts admitted joins, not addresses: a new address, a listed one and a
         join that stores nothing (`store` False, the hidden field) each add one while the
-        count is below max_entries, and the count never depends on what is listed, so
-        neither does any answer (docs/architecture.md, Waitlist). Every call makes the
-        same storage calls whatever is listed and whatever `store` says. Persistent
+        count is below max_entries and the owner has not closed the list, and the count
+        never depends on what is listed, so neither does any answer (docs/architecture.md,
+        Waitlist). Every call makes the same storage operations, with the same expressions,
+        whatever is listed and whatever `store` says. Persistent
         contention raises ServiceBusyError; any other storage error raises."""
         ...
 

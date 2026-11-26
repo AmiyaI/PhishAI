@@ -2,9 +2,9 @@
 
 While an environment's sign up mode is `waitlist`, account sign up is closed at the user
 pool and visitors can leave an address instead (docs/architecture.md, Waitlist). An entry
-keeps the minimum: the address, when it was last written, the consent text version the
-visitor agreed to and an optional coarse source. Pure: no AWS SDK, no clock, no secrets of
-its own (the network key is passed in).
+keeps the minimum: the address, the UTC day of its first admitted join, the consent text
+version agreed to then and the coarse source it came with (none if it named none). Pure:
+no AWS SDK, no clock, no secrets of its own (the network key is passed in).
 """
 
 import hashlib
@@ -13,7 +13,7 @@ import ipaddress
 import math
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from enum import StrEnum
 
 
@@ -49,11 +49,14 @@ MIN_EMAIL_CHARS = 3
 MAX_LOCAL_PART_CHARS = 64
 MAX_HONEYPOT_CHARS = 200
 
-# An entry expires this long after it was last written: nothing reads it after that (the
-# owner's export skips it), and DynamoDB TTL deletes it some time later, usually within a
-# few days. Joining again rewrites the entry, so the period starts again. The site states
-# it word for word (backend/tests/fixtures/waitlist_retention.json). The owner may delete
-# sooner (infra/README.md, Waitlist).
+# An entry expires this long after the start of the UTC day of its address's first
+# admitted join: nothing reads it after that (the owner's export skips it), and DynamoDB
+# TTL deletes it some time later, usually within a few days. Joining again never moves it
+# (domain rule, docs/architecture.md, Waitlist): a repeat cannot keep someone else's
+# address for longer. Only the day is stored, not the time, so an entry cannot be matched
+# to the second of one request in the API's access log. The site states the period word
+# for word (backend/tests/fixtures/waitlist_retention.json). The owner may delete sooner
+# (infra/README.md, Waitlist).
 RETENTION = timedelta(days=365)
 
 # The share of the maximum size at which every join logs "waitlist near capacity", the
@@ -148,7 +151,7 @@ def near_capacity(count: int, max_entries: int) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class WaitlistEntry:
-    """One address on the list: everything that is stored about it."""
+    """One join of an address: what its entry keeps when it is the address's first."""
 
     email: str  # normalised (normalise_email)
     joined_at: datetime
@@ -160,16 +163,24 @@ class WaitlistEntry:
             raise ValueError("a waitlist entry needs a timezone aware time")
 
     @property
+    def joined_on(self) -> str:
+        """The UTC day of the join (YYYY-MM-DD): all of the time an entry keeps."""
+        return self.joined_at.astimezone(UTC).date().isoformat()
+
+    @property
     def expires_at(self) -> int:
-        """Epoch seconds at which DynamoDB TTL may delete the entry."""
-        return int((self.joined_at + RETENTION).timestamp())
+        """Epoch seconds at which the entry stops being used and DynamoDB TTL may delete
+        it: RETENTION after the start of the join's UTC day."""
+        day = datetime.combine(self.joined_at.astimezone(UTC).date(), time(0), tzinfo=UTC)
+        return int((day + RETENTION).timestamp())
 
 
 class JoinOutcome(StrEnum):
     """What a join did. Only logs and tests see it: the answer depends only on whether the
     join was admitted, never on whether the address was listed or the hidden field filled."""
 
-    ADMITTED = "admitted"  # counted against the cap and written (new or listed alike)
+    ADMITTED = "admitted"  # counted against the cap and written (new or listed alike; a
+    # listed address's entry keeps its first join and gets a new revision)
     DISCARDED = "discarded"  # counted against the cap like any join; the hidden field was
     # filled, so nothing was stored
     FULL = "full"  # the cap was reached: nothing counted or stored

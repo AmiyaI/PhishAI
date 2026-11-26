@@ -71,7 +71,15 @@ def test_joining_is_accepted_and_stored_normalised(api: Api) -> None:
     assert _entries(api) == [ADDRESS]
     stored = _item(api, WAITLIST_PK, waitlist_entry_sort_key(ADDRESS))
     assert stored is not None
-    assert set(stored) == {"pk", "sk", "joinedAt", "consentVersion", "source", "expiresAt"}
+    assert set(stored) == {
+        "pk",
+        "sk",
+        "joinedOn",
+        "consentVersion",
+        "source",
+        "expiresAt",
+        "revision",
+    }
 
 
 def test_a_listed_address_gets_exactly_the_same_answer(api: Api) -> None:

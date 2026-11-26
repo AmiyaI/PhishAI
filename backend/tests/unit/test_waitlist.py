@@ -203,7 +203,8 @@ def test_an_entry_is_kept_for_the_retention_period_only() -> None:
     joined = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
     entry = WaitlistEntry(email="ada@example.com", joined_at=joined, consent_version="2026-11-25")
     assert timedelta(days=365) == RETENTION
-    assert entry.expires_at == int((joined + RETENTION).timestamp())
+    start_of_day = datetime(2026, 11, 25, tzinfo=UTC)
+    assert entry.expires_at == int((start_of_day + RETENTION).timestamp())
 
 
 def test_an_entry_needs_an_aware_time() -> None:

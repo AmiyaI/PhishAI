@@ -137,28 +137,37 @@ def pool_template_sort_key(template_id: str, generation: int = 0) -> str:
 
 # The waitlist (docs/architecture.md, Data model): one item per address, keyed by the
 # normalised address, and one count of the joins admitted, which caps the list: every
-# entry was written by an admitted join, so the entries stored never outnumber it. The
-# count item also holds a version that every change to the count increments, so the
-# owner's maintenance (scripts/waitlist.py) can change it only if no join or delete came
-# in between. That script queries this partition with the owner's own credentials; the
-# function never queries.
+# entry was written by an admitted join, so the entries stored never outnumber it. Only
+# joins raise the count and nothing lowers it except the owner's full reset of a closed
+# list (scripts/waitlist.py), because a count lowered by deleting entries would depend on
+# which addresses were listed, and every later answer with it. The count item also holds a
+# version that every change to it increments, and `closed` while the owner has closed the
+# list for that reset: then no join is admitted. The script queries this partition with
+# the owner's own credentials; the function never queries.
 WAITLIST_PK = "WAITLIST"
 WAITLIST_COUNT_SK = "COUNT"
 WAITLIST_COUNT_ATTRIBUTE = "count"
 WAITLIST_VERSION_ATTRIBUTE = "version"
-# A join that stores nothing (the hidden field filled) adds one to this count instead of
-# writing an entry, so its transaction has the same shape and cost as one that writes (two
-# items, one write each) with the actions the function already has. It holds a number
-# only, never an address.
+WAITLIST_CLOSED_ATTRIBUTE = "closed"
+# What an entry keeps of its address's first admitted join (a repeat never changes them,
+# so it can neither extend the entry's retention nor replace its record of consent), and
+# a revision every admitted join replaces with a new random value, so the owner's purge
+# deletes an entry only as it was exported, however soon a repeat followed.
+WAITLIST_JOINED_ATTRIBUTE = "joinedOn"
+WAITLIST_CONSENT_ATTRIBUTE = "consentVersion"
+WAITLIST_SOURCE_ATTRIBUTE = "source"  # "" when the first join named no source
+WAITLIST_REVISION_ATTRIBUTE = "revision"
+_REVISION_BYTES = 16
+# A join that stores nothing (the hidden field filled) makes the very same update on this
+# item instead of an entry, so its transaction has the same operations, expressions and
+# cost as one that stores (two Updates, one write each) with the actions the function
+# already has. It holds what the first such join named (a day, a consent version, a
+# source) and a revision, never an address, and expires like an entry.
 WAITLIST_DISCARDED_SK = "DISCARDED"
 
 
 def waitlist_entry_sort_key(email: str) -> str:
     return f"ENTRY#{email}"
-
-
-def _utc_text(moment: datetime) -> str:
-    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 POOL_PARKED_SK = "PARKED"
@@ -470,56 +479,70 @@ class DynamoRepository:
     def admit_waitlist_join(
         self, entry: WaitlistEntry, max_entries: int, *, store: bool
     ) -> WaitlistAdmission:
-        """Add one to the count of admitted joins while it is below max_entries and, in the
-        same transaction, write the entry (store) or add one to the discarded count (not
-        store): both or neither. The entry is written whatever is listed, so a listed address is
-        rewritten (when it last joined, its consent and source, and its expiry) and the
-        count moves exactly as for a new one. Which address is listed therefore changes
-        neither the outcome nor the count nor the calls made: one transaction, then one
-        read of the count. Contention is retried as for the quota counters."""
-        key = _key(WAITLIST_PK, waitlist_entry_sort_key(entry.email))
-        values: dict[str, Any] = {
-            "joinedAt": _utc_text(entry.joined_at),
-            "consentVersion": entry.consent_version,
-            TTL_ATTRIBUTE: entry.expires_at,
+        """Add one to the count of admitted joins while it is below max_entries and the
+        list is not closed and, in the same transaction, update the entry (store) or the
+        discarded item (not store): both or neither. The update is the same whatever is
+        listed: the first join's day, consent version, source and expiry are set only if
+        absent, so a repeat keeps them, and the revision is always replaced. Which address
+        is listed therefore changes neither the outcome nor the count nor the operations
+        made: one transaction of two Updates with the same expressions, then one read of
+        the count. Contention is retried as for the quota counters."""
+        sort_key = waitlist_entry_sort_key(entry.email) if store else WAITLIST_DISCARDED_SK
+        names = {
+            "#joined": WAITLIST_JOINED_ATTRIBUTE,
+            "#consent": WAITLIST_CONSENT_ATTRIBUTE,
+            "#source": WAITLIST_SOURCE_ATTRIBUTE,
+            "#expires": TTL_ATTRIBUTE,
+            "#revision": WAITLIST_REVISION_ATTRIBUTE,
         }
-        if entry.source is not None:
-            values["source"] = entry.source
-        target: TransactWriteItemTypeDef = (
-            {"Put": {"TableName": self._table, "Item": {**key, **_serialize(values)}}}
-            if store
-            else {
-                "Update": {
-                    "TableName": self._table,
-                    "Key": _key(WAITLIST_PK, WAITLIST_DISCARDED_SK),
-                    "UpdateExpression": "ADD #count :one",
-                    "ExpressionAttributeNames": {"#count": WAITLIST_COUNT_ATTRIBUTE},
-                    "ExpressionAttributeValues": {":one": {"N": "1"}},
-                }
-            }
+        first_join = {
+            ":joined": entry.joined_on,
+            ":consent": entry.consent_version,
+            ":source": entry.source or "",
+            ":expires": entry.expires_at,
+        }
+        expression = (
+            "SET #joined = if_not_exists(#joined, :joined),"
+            " #consent = if_not_exists(#consent, :consent),"
+            " #source = if_not_exists(#source, :source),"
+            " #expires = if_not_exists(#expires, :expires),"
+            " #revision = :revision"
         )
-        items: list[TransactWriteItemTypeDef] = [
-            {
-                "Update": {
-                    "TableName": self._table,
-                    "Key": _key(WAITLIST_PK, WAITLIST_COUNT_SK),
-                    "UpdateExpression": "ADD #count :one, #version :one",
-                    "ConditionExpression": "attribute_not_exists(#count) OR #count < :cap",
-                    "ExpressionAttributeNames": {
-                        "#count": WAITLIST_COUNT_ATTRIBUTE,
-                        "#version": WAITLIST_VERSION_ATTRIBUTE,
-                    },
-                    "ExpressionAttributeValues": {
-                        ":one": {"N": "1"},
-                        ":cap": {"N": str(max_entries)},
-                    },
-                }
-            },
-            target,
-        ]
+        count: TransactWriteItemTypeDef = {
+            "Update": {
+                "TableName": self._table,
+                "Key": _key(WAITLIST_PK, WAITLIST_COUNT_SK),
+                "UpdateExpression": "ADD #count :one, #version :one",
+                "ConditionExpression": (
+                    "(attribute_not_exists(#count) OR #count < :cap)"
+                    " AND attribute_not_exists(#closed)"
+                ),
+                "ExpressionAttributeNames": {
+                    "#count": WAITLIST_COUNT_ATTRIBUTE,
+                    "#version": WAITLIST_VERSION_ATTRIBUTE,
+                    "#closed": WAITLIST_CLOSED_ATTRIBUTE,
+                },
+                "ExpressionAttributeValues": {
+                    ":one": {"N": "1"},
+                    ":cap": {"N": str(max_entries)},
+                },
+            }
+        }
         for attempt in range(QUOTA_CONFLICT_RETRIES):
             if attempt:
                 self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
+            # A new revision on every attempt and every join, even within one second.
+            revision = {":revision": secrets.token_hex(_REVISION_BYTES)}
+            target: TransactWriteItemTypeDef = {
+                "Update": {
+                    "TableName": self._table,
+                    "Key": _key(WAITLIST_PK, sort_key),
+                    "UpdateExpression": expression,
+                    "ExpressionAttributeNames": names,
+                    "ExpressionAttributeValues": _serialize(first_join | revision),
+                }
+            }
+            items = [count, target]
             try:
                 self._client.transact_write_items(TransactItems=items)
             except ClientError as error:
