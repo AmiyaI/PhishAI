@@ -18,7 +18,14 @@ phishai.domain.persisted (read_json, storage_json) when it has one; a release fr
 it with pydantic directly, writing in the storage context (STORAGE_CONTEXT below, the one
 dump that carries unknown fields: phishai.domain.stored).
 
-Usage: python -I compat_probe.py [--src DIR]... RECORDS.json [RECORDS.json]...
+With `--items FILE` (api/compatibility/stored-items.json: every raw DynamoDB item a
+release's journey stored), it also runs the release's own raw-items reader,
+`tests.stored_items.read_back` from the release's backend tree (put on the path with
+`--src`), which loads the items into moto and reads, views and rewrites them through that
+release's adapter and services (backend/tests/stored_items.py). A release without that
+reader cannot be shown to read what the change stores, and fails.
+
+Usage: python -I compat_probe.py [--src DIR]... [--items FILE] RECORDS.json [RECORDS.json]...
 
 Prints one line per failing record and exits 1 when any fails. Standard library only (the
 models come from the release under test). This is the gate's second check: what the
@@ -182,9 +189,32 @@ def probe(records: dict[str, object], source: str = "") -> list[str]:
     return found
 
 
+# The raw-items reader's module and entry point in a release's backend tree, a stable name.
+ITEMS_READER = "tests.stored_items"
+
+
+def items_probe(path: Path) -> list[str]:
+    """What the release's own raw-items reader found in the stored items (empty: it reads,
+    views and safely rewrites every one)."""
+    fixture = json.loads(path.read_text())
+    try:
+        reader = importlib.import_module(ITEMS_READER)
+    except ImportError as error:
+        return [f"{path.name}: the release has no raw-items reader ({ITEMS_READER}: {_first_line(error)}), so it cannot be shown to read what the change stores"]
+    read_back = getattr(reader, "read_back", None)
+    if not callable(read_back):
+        return [f"{path.name}: the release's {ITEMS_READER} has no read_back, so it cannot be shown to read what the change stores"]
+    try:
+        found = read_back(fixture)
+    except Exception as error:  # the reader itself failing is the finding
+        return [f"{path.name}: the release's raw-items reader failed: {_first_line(error)}"]
+    return [f"{path.name}: {line}" for line in found]
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0] if __doc__ else None)
     parser.add_argument("--src", action="append", default=[], type=Path, help="put first on the import path")
+    parser.add_argument("--items", type=Path, help="raw DynamoDB items for the release's raw-items reader")
     parser.add_argument("records", type=Path, nargs="+")
     args = parser.parse_args(argv)
     for src in reversed(args.src):
@@ -197,6 +227,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         problems = probe(records, path.name if named else "")
         found += problems
         knew = knew and not (problems and records.get("expect") == "known")
+    if args.items is not None:
+        problems = items_probe(args.items)
+        found += problems
+        knew = knew and not problems
     for problem in found:
         sys.stdout.write(f"{problem}\n")
     if not knew:

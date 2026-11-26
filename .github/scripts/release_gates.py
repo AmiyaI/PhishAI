@@ -13,22 +13,31 @@ is checked against the release a rollback returns to: the branch's commit before
 change (`--base` for a pull request; its first parent when `--base` is the change itself,
 as in the deploy run), and also `metBy` when the owner records one (the release prod
 serves, when that is not the branch's previous commit: after a rollback, or a deploy that
-did not finish). Two checks, each against each of those releases:
+did not finish). Three checks, each against each of those releases:
 
 - The stored schema (`schema`, api/compatibility/stored-schema.json, generated from the
   models by backend/tests/stored_schema.py). The change's snapshot is compared with that
   release's, as committed there. Identical, it passes. Different, it fails, with the
   difference shown model by model, unless the gate's `schemaChanges` holds an entry for
   exactly that pair of fingerprints, naming exactly the definitions that changed, with
-  the reviewed statement of why a rollback across it is safe and who decided. The machine
-  detects every change to what can be stored; whether a rollback across one is safe is a
-  judgement about meaning, the owner's.
+  the reviewed statement of why a rollback across it is safe and who decided. The
+  snapshot is the reviewable record of intent: it detects a change to what the models
+  declare (docs/architecture.md, Stored records, What the gate guarantees); whether a
+  rollback across one is safe is a judgement about meaning, the owner's.
 - The round trip (.github/scripts/compat_probe.py): that release's own backend, with its
   locked dependencies, reads every records file of the change and writes each record back
   whole. The dependencies are installed as the Lambda package's are
   (backend/scripts/build_lambda.sh): exported from the release's own uv.lock, hash
-  checked, binary wheels only, into a fresh environment; the release's own source is put
-  on the path, never built.
+  checked, binary wheels only, into a fresh environment, with the release's `probe`
+  dependency group (moto) beside them; the release's own source is put on the path,
+  never built.
+- The raw-items probe (`items`, api/compatibility/stored-items.json: every DynamoDB item
+  the change's journey stores, as stored): that release's own raw-items reader
+  (backend/tests/stored_items.py, from its tree) loads them into moto, reads every item
+  through its adapter and services, computes the journey's views and rewrites each kind
+  of document, which must leave the items unchanged but for what each rewrite changes.
+  The behavioural backstop: it catches what the change writes that the release cannot
+  read, whatever the schema shows.
 
 When no release of the backend has reached the branch yet there is nothing to roll back
 to: there is no schema to compare, and the change's own backend must pass the round trip,
@@ -85,6 +94,7 @@ class Gate:
     probe: Path | None = None  # stored records (a file, or a directory of them) kept whole
     schema: Path | None = None  # the stored-schema snapshot, compared with the release's
     schema_changes: tuple[dict[str, Any], ...] = ()  # the acknowledged differences
+    items: Path | None = None  # raw stored items, for the release's raw-items reader
 
 
 def parse_version(text: str) -> Version:
@@ -112,17 +122,19 @@ def load_gates(text: str) -> list[Gate]:
             probe=Path(g["probe"]) if "probe" in g else None,
             schema=Path(g["schema"]) if "schema" in g else None,
             schema_changes=tuple(g.get("schemaChanges", ())),
+            items=Path(g["items"]) if "items" in g else None,
         )
         for g in json.loads(text)["gates"]
     ]
 
 
-def records_files(repo: Path, probe: Path, schema: Path | None = None) -> list[Path]:
+def records_files(repo: Path, probe: Path, schema: Path | None = None, items: Path | None = None) -> list[Path]:
     """The records files a probe names: the file, or every JSON file in the directory but
-    the stored-schema snapshot."""
+    the stored-schema snapshot and the stored items."""
     path = repo / probe
     found = sorted(path.glob("*.json")) if path.is_dir() else [path]
-    return [f for f in found if schema is None or f.resolve() != (repo / schema).resolve()]
+    other = {(repo / p).resolve() for p in (schema, items) if p is not None}
+    return [f for f in found if f.resolve() not in other]
 
 
 # The stored schema
@@ -144,7 +156,7 @@ _SHOWN_CHARS = 160  # of a value in a difference
 
 def fingerprint(snapshot: Snapshot) -> str:
     """The fingerprint of a snapshot: everything in it but its description."""
-    body = {"roots": snapshot.get("roots", {}), "definitions": snapshot.get("definitions", {})}
+    body = {k: v for k, v in snapshot.items() if k != "description"}
     text = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
@@ -187,19 +199,39 @@ def schema_differences(old: Snapshot, new: Snapshot) -> dict[str, list[str]]:
     found: dict[str, list[str]] = {}
     if lines := list(_changes(old.get("roots", {}), new.get("roots", {}))):
         found["roots"] = lines
-    before, after = old.get("definitions", {}), new.get("definitions", {})
-    for name in sorted(before.keys() | after.keys()):
-        if name not in after:
-            found[name] = ["removed"]
-        elif name not in before:
-            found[name] = [f"added: {_shown(after[name])}"]
-        elif lines := list(_changes(before[name], after[name])):
-            found[name] = lines
+    # Validation-mode definitions by name; any other section (serialization) by
+    # "section:name".
+    sections = sorted((old.keys() | new.keys()) - {"description", "roots"})
+    for section in sections:
+        before, after = old.get(section, {}), new.get(section, {})
+        prefix = "" if section == "definitions" else f"{section}:"
+        for name in sorted(before.keys() | after.keys()):
+            if name not in after:
+                found[prefix + name] = ["removed"]
+            elif name not in before:
+                found[prefix + name] = [f"added: {_shown(after[name])}"]
+            elif lines := list(_changes(before[name], after[name])):
+                found[prefix + name] = lines
     return found
 
 
-def _placeholder(value: object) -> bool:
+# Words that stand for a statement not yet written. The gate binds an acknowledgement to
+# one change; it cannot judge the statement or authenticate who wrote it: the owner's review
+# of api/release-gates.json in the pull request is the control (CONTRIBUTING.md).
+_PLACEHOLDERS = frozenset({"todo", "tbd", "tba", "fixme", "xxx", "n/a", "na", "none", "null", "pending", "unknown", "-", "?", "..."})
+_STATEMENT_CHARS = 40  # the shortest rollbackSafe statement that can say why
+_STATEMENT_WORDS = 6
+
+
+def _missing(value: object) -> bool:
     return not isinstance(value, str) or not value.strip() or value.strip().startswith("<")
+
+
+def _placeholder(value: str) -> bool:
+    """A statement that is, or starts with, a placeholder word (TODO, TBD, n/a, ...)."""
+    words = value.strip().lower().split()
+    first = words[0].strip(".,:;!()[]") if words else ""
+    return first in _PLACEHOLDERS or value.strip().lower().strip(".,:;!") in _PLACEHOLDERS
 
 
 def acknowledgement_problems(entry: Mapping[str, Any], changed: Sequence[str]) -> list[str]:
@@ -211,9 +243,18 @@ def acknowledgement_problems(entry: Mapping[str, Any], changed: Sequence[str]) -
             f"it names {', '.join(sorted(entry.get('changed', []))) or 'nothing'} as changed,"
             f" and the difference changes {', '.join(sorted(changed))}"
         )
-    if _placeholder(entry.get("rollbackSafe")):
+    statement = entry.get("rollbackSafe")
+    if _missing(statement):
         found.append("its rollbackSafe statement is missing")
-    if _placeholder(entry.get("decidedBy")):
+    elif _placeholder(str(statement)):
+        found.append("its rollbackSafe statement is a placeholder")
+    elif len(str(statement).strip()) < _STATEMENT_CHARS or len(str(statement).split()) < _STATEMENT_WORDS:
+        found.append(
+            f"its rollbackSafe statement is shorter than {_STATEMENT_CHARS} characters and"
+            f" {_STATEMENT_WORDS} words: say why a rollback across the change is safe"
+        )
+    decided = entry.get("decidedBy")
+    if _missing(decided) or _placeholder(str(decided)):
         found.append("it does not say who decided (decidedBy: the owner)")
     return found
 
@@ -286,8 +327,9 @@ def _setup(command: list[str], cwd: Path) -> None:
 
 
 def release_python(backend: Path) -> list[str]:
-    """A fresh environment holding the release's locked runtime dependencies (no dev group,
-    not the project itself: the probe imports it from source), installed as the Lambda
+    """A fresh environment holding the release's locked runtime dependencies and its
+    `probe` group (moto, for the raw-items reader; no dev group, not the project itself:
+    the probe imports it from source), installed as the Lambda
     package's are: exported from its uv.lock, hash checked, binary wheels only, no
     dependency resolution. The Python is the one its pyproject.toml requires."""
     work = backend.parent
@@ -296,7 +338,7 @@ def release_python(backend: Path) -> list[str]:
     requires = tomllib.loads((backend / "pyproject.toml").read_text())["project"]["requires-python"]
     _setup(
         [
-            "uv", "export", "--frozen", "--no-dev", "--no-emit-project", "--format", "requirements.txt",
+            "uv", "export", "--frozen", "--no-dev", "--group", "probe", "--no-emit-project", "--format", "requirements.txt",
             "--project", str(backend), "--output-file", str(requirements), "--quiet",
         ],
         work,
@@ -313,9 +355,12 @@ def release_python(backend: Path) -> list[str]:
     return [str(python), "-I"]
 
 
-def run_probe(repo: Path, commit: str, records: Sequence[Path], python_in: PythonIn = release_python) -> list[str]:
+def run_probe(
+    repo: Path, commit: str, records: Sequence[Path], python_in: PythonIn = release_python, items: Path | None = None
+) -> list[str]:
     """What the compatibility probe found running the commit's own backend against the
-    records files (empty when every record is read and written back whole)."""
+    records files (empty when every record is read and written back whole) and, with
+    `items`, the commit's own raw-items reader against the change's stored items."""
     archive = _git_bytes(repo, "archive", "--format=tar", commit, "backend")
     if archive is None:
         return [f"{commit} has no backend/ to probe."]
@@ -327,7 +372,10 @@ def run_probe(repo: Path, commit: str, records: Sequence[Path], python_in: Pytho
         backend = Path(tmp) / "backend"
         files = [str((repo / r).resolve()) for r in records]
         try:
-            command = [*python_in(backend), str((repo / PROBE).resolve()), "--src", str(backend / "src"), *files]
+            command = [*python_in(backend), str((repo / PROBE).resolve()), "--src", str(backend / "src"), "--src", str(backend)]
+            if items is not None:
+                command += ["--items", str((repo / items).resolve())]
+            command += files
             ran = subprocess.run(command, capture_output=True, text=True, check=False, cwd=tmp, timeout=PROBE_SECONDS)
         except FileNotFoundError as error:
             return [f"the compatibility probe needs {error.filename or 'uv'}, which is not installed."]
@@ -412,7 +460,12 @@ def _recorded(repo: Path, gate: Gate, base: str, held: str) -> tuple[str | None,
 def _probe_gate(repo: Path, gate: Gate, base: str, held: str, python_in: PythonIn) -> list[str]:
     """A probe gate: the releases a rollback can return to keep every record whole."""
     assert gate.probe is not None
-    files = records_files(repo, gate.probe, gate.schema)
+    files = records_files(repo, gate.probe, gate.schema, gate.items)
+    if gate.items is not None and not (repo / gate.items).is_file():
+        return [
+            f"release gate {gate.id}: {held} The change has no {gate.items}: generate it"
+            " (backend/tests/stored_items_journey.py)."
+        ]
     previous = previous_release(repo, base)
     targets: list[str] = []
     found: list[str] = []
@@ -427,12 +480,12 @@ def _probe_gate(repo: Path, gate: Gate, base: str, held: str, python_in: PythonI
     elif not targets:
         # No release of the backend is on the branch: there is nothing to roll back to, and
         # this change is what the next one rolls back to, so it must keep the records itself.
-        found += [f"release gate {gate.id}: {held} {p}" for p in run_probe(repo, "HEAD", files, python_in)]
+        found += [f"release gate {gate.id}: {held} {p}" for p in run_probe(repo, "HEAD", files, python_in, items=gate.items)]
         return found
     for commit in dict.fromkeys(targets):
         if gate.schema is not None:
             found += [f"release gate {gate.id}: {held} {p}" for p in schema_problems(repo, gate, commit)]
-        found += [f"release gate {gate.id}: {held} {p}" for p in run_probe(repo, commit, files, python_in)]
+        found += [f"release gate {gate.id}: {held} {p}" for p in run_probe(repo, commit, files, python_in, items=gate.items)]
     return found
 
 
@@ -464,7 +517,7 @@ def problems(repo: Path, branch: str, base: str, python_in: PythonIn = release_p
         if commit is not None and gate.probe is not None:
             found += [
                 f"release gate {gate.id}: {p}"
-                for p in run_probe(repo, commit, records_files(repo, gate.probe, gate.schema), python_in)
+                for p in run_probe(repo, commit, records_files(repo, gate.probe, gate.schema, gate.items), python_in)
             ]
     return found
 

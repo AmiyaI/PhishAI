@@ -313,8 +313,18 @@ def test_an_acknowledged_difference_passes_and_only_that_one(repo: Path) -> None
         ({"rollbackSafe": "<why a rollback ...>"}, "its rollbackSafe statement is missing"),
         ({"rollbackSafe": "  "}, "its rollbackSafe statement is missing"),
         ({"decidedBy": None}, "it does not say who decided"),
+        ({"rollbackSafe": "TODO"}, "its rollbackSafe statement is a placeholder"),
+        ({"rollbackSafe": "tbd."}, "its rollbackSafe statement is a placeholder"),
+        ({"rollbackSafe": "N/A"}, "its rollbackSafe statement is a placeholder"),
+        ({"rollbackSafe": "TODO: say why a rollback across this change is safe later"}, "its rollbackSafe statement is a placeholder"),
+        ({"rollbackSafe": "safe, reviewed"}, "its rollbackSafe statement is shorter than"),
+        ({"decidedBy": "TODO"}, "it does not say who decided"),
+        ({"decidedBy": "n/a"}, "it does not say who decided"),
     ],
-    ids=["other definitions", "the placeholder", "blank", "nobody decided"],
+    ids=[
+        "other definitions", "the placeholder", "blank", "nobody decided", "TODO", "TBD", "n/a",
+        "a TODO with words", "too short", "decided by TODO", "decided by n/a",
+    ],
 )
 def test_an_incomplete_acknowledgement_is_not_one(repo: Path, more: dict[str, object], finding: str) -> None:
     gates = _gates()
@@ -366,6 +376,80 @@ def test_the_snapshot_is_not_a_records_file(repo: Path) -> None:
     assert {f.name for f in files} == {"records.json", "zz-more.json"}
 
 
+# The raw-items probe: the release's own reader (backend/tests/stored_items.py) over the
+# change's raw items. A stand-in reader here: it refuses an item holding "unreadable".
+_READER = """def read_back(fixture):
+    return [f"{i['pk']['S']} {i['sk']['S']} state: refused" for i in fixture["items"] if "unreadable" in str(i)]
+"""
+
+
+def _items_gate(repo: Path, version: str, *, reader: bool = True, unreadable: bool = False, items: bool = True) -> str:
+    """A probe gate with raw items, and a backend with (or without) its raw-items reader."""
+    _commit(repo, version, probe_gate=True)
+    gate = json.loads((repo / "api" / "release-gates.json").read_text())
+    gate["gates"][0]["items"] = "api/compatibility/stored-items.json"
+    (repo / "api" / "release-gates.json").write_text(json.dumps(gate))
+    path = repo / "api" / "compatibility" / "stored-items.json"
+    value = "unreadable" if unreadable else "fine"
+    if items:
+        path.write_text(json.dumps({"expect": "readable", "now": "2026-11-26T00:00:00+00:00", "items": [{"pk": {"S": "USER#u"}, "sk": {"S": "PROGRESSION"}, "state": {"S": value}}]}))
+    else:
+        path.unlink(missing_ok=True)
+    tests = repo / "backend" / "tests"
+    if reader:
+        tests.mkdir(parents=True, exist_ok=True)
+        (tests / "__init__.py").write_text("")
+        (tests / "stored_items.py").write_text(_READER)
+    elif tests.exists():
+        subprocess.run([*GIT, "-C", str(repo), "rm", "-rq", "backend/tests"], check=True)
+    subprocess.run([*GIT, "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run([*GIT, "-C", str(repo), "commit", "-q", "--allow-empty", "-m", f"{version} items"], check=True)
+    return subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def test_the_stored_items_are_not_a_records_file(repo: Path) -> None:
+    gates = _gates()
+    _items_gate(repo, "1.7.0")
+    files = gates.records_files(repo, Path("api/compatibility"), None, Path("api/compatibility/stored-items.json"))
+    assert {f.name for f in files} == {"records.json", "zz-more.json"}
+
+
+def test_the_release_before_reads_the_changes_raw_items_with_its_own_reader(repo: Path) -> None:
+    gates = _gates()
+    base = _items_gate(repo, "1.7.0")
+    _items_gate(repo, "1.8.0")
+    assert gates.problems(repo, "main", base, _local_python) == []
+    _items_gate(repo, "1.8.0", unreadable=True)
+    found = "\n".join(gates.problems(repo, "main", base, _local_python))
+    assert f"the compatibility probe failed against {base}: stored-items.json: USER#u PROGRESSION state: refused" in found
+    assert "ships in two releases" in found
+
+
+def test_a_release_without_a_raw_items_reader_fails_closed(repo: Path) -> None:
+    gates = _gates()
+    base = _items_gate(repo, "1.7.0", reader=False)
+    _items_gate(repo, "1.8.0")
+    found = "\n".join(gates.problems(repo, "main", base, _local_python))
+    assert "the release has no raw-items reader" in found
+
+
+def test_a_change_without_its_raw_items_fails_closed(repo: Path) -> None:
+    gates = _gates()
+    base = _items_gate(repo, "1.7.0")
+    _items_gate(repo, "1.8.0", items=False)
+    (found,) = gates.problems(repo, "main", base, _local_python)
+    assert "The change has no api/compatibility/stored-items.json" in found
+
+
+def test_the_first_release_reads_its_own_raw_items(repo: Path) -> None:
+    gates = _gates()
+    _commit(repo, "1.6.0", models=None)
+    base = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    _items_gate(repo, "1.7.0", unreadable=True)
+    found = "\n".join(gates.problems(repo, "main", base, _local_python))
+    assert "the compatibility probe failed against HEAD: stored-items.json" in found
+
+
 def test_the_probe_environment_is_installed_as_the_lambda_package_is(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -386,6 +470,7 @@ def test_the_probe_environment_is_installed_as_the_lambda_package_is(
     export, venv, install = ran
     assert export[:2] == ["uv", "export"]
     assert {"--frozen", "--no-dev", "--no-emit-project"} <= set(export)
+    assert export[export.index("--group") + 1] == "probe"  # moto, for the raw-items reader
     assert venv[:2] == ["uv", "venv"] and ">=3.14,<3.15" in venv
     assert install[:3] == ["uv", "pip", "install"]
     assert {"--require-hashes", "--no-deps"} <= set(install)
@@ -543,7 +628,10 @@ def test_this_repository_holds_main_to_the_probe_of_every_records_file(monkeypat
     for entry in gate.schema_changes:  # each acknowledgement is complete
         assert gates._FINGERPRINT.match(entry["from"]) and gates._FINGERPRINT.match(entry["to"])
         assert entry["changed"] and not gates.acknowledgement_problems(entry, entry["changed"])
-    files = gates.records_files(REPO_ROOT, gate.probe, gate.schema)
+    assert gate.items == Path("api/compatibility/stored-items.json")
+    items = json.loads((REPO_ROOT / gate.items).read_text())
+    assert items["expect"] == "readable" and items["items"] and items["viewers"]
+    files = gates.records_files(REPO_ROOT, gate.probe, gate.schema, gate.items)
     assert {f.name for f in files} == {"progression-1.7.0.json", "future-records.json"}
     expect = {f.name: json.loads(f.read_text())["expect"] for f in files}
     assert expect == {"progression-1.7.0.json": "known", "future-records.json": "kept"}
@@ -551,7 +639,12 @@ def test_this_repository_holds_main_to_the_probe_of_every_records_file(monkeypat
     assert {r["model"].rpartition(":")[2] for r in future["records"]} >= {"LearnerState", "ClosedRecord", "PoolItem"}
     assert gates.problems(REPO_ROOT, "dev", "HEAD") == []
     probed: list[tuple[str, list[Path]]] = []
-    monkeypatch.setattr(gates, "run_probe", lambda _repo, commit, records, _python: probed.append((commit, list(records))) or ["lost"])
+    def fake_probe(_repo: Path, commit: str, records: list[Path], _python: object, items: Path | None = None) -> list[str]:
+        assert items == gate.items
+        probed.append((commit, list(records)))
+        return ["lost"]
+
+    monkeypatch.setattr(gates, "run_probe", fake_probe)
     monkeypatch.setattr(gates, "schema_problems", lambda *_args: [])
     assert gates.problems(REPO_ROOT, "main", "HEAD")
     ((commit, records),) = probed

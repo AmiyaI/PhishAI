@@ -129,8 +129,43 @@ RECORDS = "phishai/domain/progression/records.py"
 ITEMS = "phishai/domain/progression/items.py"
 MODELS = "phishai/domain/models.py"
 
-# Each: the file, the text it holds, what it becomes, and a definition the change must show.
-CHANGES: dict[str, tuple[str, str, str, str]] = {
+_CAP = (
+    "\n\ndef _cap(value: str, maximum: int) -> str:\n"
+    "    if len(value) > maximum:\n"
+    '        raise ValueError("too long")\n'
+    "    return value\n\n\n"
+    "def _cap_at(maximum: int) -> Callable[[str], str]:\n"
+    "    def check(value: str) -> str:\n"
+    "        return _cap(value, maximum)\n\n"
+    "    return check\n"
+)
+
+
+def _capped(expression: str) -> list[tuple[str, str, str]]:
+    """AnswerEntry.item_id under a validator whose limit is bound by `expression`."""
+    return [
+        (
+            RECORDS,
+            "from enum import StrEnum\n",
+            "from collections.abc import Callable\nfrom enum import StrEnum\n"
+            "from functools import partial\n",
+        ),
+        (RECORDS, "from pydantic import Field\n", "from pydantic import AfterValidator, Field\n"),
+        (RECORDS, "\n\nclass AnswerPhase", _CAP + "\n\nclass AnswerPhase"),
+        (
+            RECORDS,
+            "class AnswerEntry(StoredModel):\n    round_id: Text | None = None\n"
+            "    item_id: Text\n",
+            "class AnswerEntry(StoredModel):\n    round_id: Text | None = None\n"
+            f"    item_id: Annotated[Text, AfterValidator({expression})]\n",
+        ),
+    ]
+
+
+# Each: the file, the text it holds, what it becomes, and a definition the change must show
+# (several edits: a list of (file, text, replacement), and the definition).
+type Edit = tuple[str, str, str]
+CHANGES: dict[str, tuple[str, str, str, str] | tuple[list[Edit], str]] = {
     # Codex, verification 1: a union alternative inside a map's values.
     "union in a map value": (
         LEARNER,
@@ -187,6 +222,40 @@ CHANGES: dict[str, tuple[str, str, str, str]] = {
         "    def _consistent(self) -> Self:\n        return self\n",
         "Round",
     ),
+    # Codex, round three, 1: a serialization alias changes the name written.
+    "serialization alias": (
+        [
+            (RECORDS, "from pydantic import Field\n", "from pydantic import AliasChoices, Field\n"),
+            (
+                RECORDS,
+                "    item_id: Text\n    template_id: Text\n    module: ScenarioType\n",
+                '    item_id: Text = Field(\n        serialization_alias="itemKey",'
+                ' validation_alias=AliasChoices("itemKey", "itemId")\n    )\n'
+                "    template_id: Text\n    module: ScenarioType\n",
+            ),
+        ],
+        "serialization:AnswerEntry",
+    ),
+    # Codex, round three, 1: a conditional exclusion leaves a field out of what is written.
+    "exclude_if": (
+        [
+            (
+                RECORDS,
+                "    counted: bool  # entered its module's record\n    attempt:",
+                '    counted: bool = Field(exclude_if=lambda v: v == "future-item")\n    attempt:',
+            )
+        ],
+        "AnswerEntry",
+    ),
+    # Codex, round three, 2: a validator's limit bound by functools.partial, 30 to 31.
+    "partial limit": (_capped("partial(_cap, maximum=31)"), "AnswerEntry"),
+    # Codex, round three, 2: the same limit captured by a closure, 30 to 31.
+    "closure limit": (_capped("_cap_at(31)"), "AnswerEntry"),
+}
+# The release a change is compared with, when it is not this one: Codex's limits at 30.
+BASES: dict[str, list[Edit]] = {
+    "partial limit": _capped("partial(_cap, maximum=30)"),
+    "closure limit": _capped("_cap_at(30)"),
 }
 NO_OP = (
     LEARNER,
@@ -196,14 +265,30 @@ NO_OP = (
 )
 
 
-def _snapshot_of(copy: Path, path: str, old: str, new: str) -> dict[str, Any]:
-    """The snapshot of a copy of this release's source with one change applied. The
-    compiled modules are copied too, so only the changed one is compiled again."""
+def _edits(name: str) -> list[Edit]:
+    change = CHANGES[name]
+    if isinstance(change[0], list):
+        return change[0]
+    path, old, new, _ = change
+    return [(path, old, new)]
+
+
+def _definition(name: str) -> str:
+    definition = CHANGES[name][-1]
+    assert isinstance(definition, str)
+    return definition
+
+
+def _snapshot_of(copy: Path, edits: list[Edit], seed: str = "0") -> dict[str, Any]:
+    """The snapshot of a copy of this release's source with the edits applied, in a fresh
+    process with the given hash seed. The compiled modules are copied too, so only the
+    changed ones are compiled again."""
     shutil.copytree(BACKEND / "src", copy)
-    target = copy / path
-    text = target.read_text()
-    assert text.count(old) >= 1, f"{path} no longer holds {old!r}: update the reproduction"
-    target.write_text(text.replace(old, new, 1))
+    for path, old, new in edits:
+        target = copy / path
+        text = target.read_text()
+        assert text.count(old) >= 1, f"{path} no longer holds {old!r}: update the reproduction"
+        target.write_text(text.replace(old, new, 1))
     script = copy.parent / f"{copy.name}.py"
     script.write_text(_SNAPSHOT)
     ran = subprocess.run(  # noqa: S603 - our own interpreter and script
@@ -211,6 +296,7 @@ def _snapshot_of(copy: Path, path: str, old: str, new: str) -> dict[str, Any]:
         capture_output=True,
         text=True,
         check=False,
+        env={**os.environ, "PYTHONHASHSEED": seed},
     )
     assert ran.returncode == 0, ran.stderr
     loaded: dict[str, Any] = json.loads(ran.stdout)
@@ -222,13 +308,15 @@ def changed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict[str, Any
     """The snapshot of each change, and of the change that stores nothing new (None),
     generated side by side."""
     root = tmp_path_factory.mktemp("sources")
-    every: dict[str | None, tuple[str, str, str]] = {
-        name: (path, old, new) for name, (path, old, new, _) in CHANGES.items()
-    } | {None: NO_OP}
+    every: dict[str | None, list[Edit]] = (
+        {name: _edits(name) for name in CHANGES}
+        | {f"base:{name}": edits for name, edits in BASES.items()}
+        | {None: [NO_OP]}
+    )
     with ThreadPoolExecutor(max_workers=len(every)) as pool:
         futures = {
-            name: pool.submit(_snapshot_of, root / f"src{n}", *change)
-            for n, (name, change) in enumerate(every.items())
+            name: pool.submit(_snapshot_of, root / f"src{n}", edits)
+            for n, (name, edits) in enumerate(every.items())
         }
         return {str(name): future.result() for name, future in futures.items()}
 
@@ -238,8 +326,8 @@ def test_the_gate_holds_back_every_change_to_what_can_be_stored_until_it_is_ackn
     changed: dict[str, dict[str, Any]], change: str
 ) -> None:
     gates = _gates()
-    definition = CHANGES[change][3]
-    previous = snapshot()
+    definition = _definition(change)
+    previous = changed.get(f"base:{change}") or snapshot()
     candidate = changed[change]
     differences = gates.schema_differences(previous, candidate)
     assert definition in differences, differences
@@ -267,3 +355,38 @@ def test_a_change_that_stores_nothing_new_passes(changed: dict[str, dict[str, An
     candidate = changed["None"]
     assert gates.compare_schemas(snapshot(), candidate, [], "the release before") == []
     assert gates.fingerprint(candidate) == gates.fingerprint(snapshot())
+
+
+# The computed-field fingerprint (Codex, round three): its decorator's info holds the
+# property object, whose repr names its address, so the snapshot differed between
+# processes. It must be the same in every process, whatever the hash seed.
+COMPUTED = (
+    LEARNER,
+    "class OpenRound(StoredModel):\n",
+    "class OpenRound(StoredModel):\n"
+    "    @computed_field  # type: ignore[prop-decorator]\n"
+    "    @property\n"
+    "    def answered(self) -> int:\n"
+    "        return len(self.answers)\n\n",
+)
+
+
+def test_the_snapshot_is_the_same_in_every_process(tmp_path: Path) -> None:
+    text = (BACKEND / "src" / LEARNER).read_text()
+    assert "from pydantic import " in text
+    imports = (LEARNER, "from pydantic import ", "from pydantic import computed_field, ")
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        plain = [
+            pool.submit(_snapshot_of, tmp_path / f"p{n}", [], seed)
+            for n, seed in enumerate(("1", "2"))
+        ]
+        computed = [
+            pool.submit(_snapshot_of, tmp_path / f"c{n}", [imports, COMPUTED], seed)
+            for n, seed in enumerate(("3", "4"))
+        ]
+        first, second = (f.result() for f in plain)
+        third, fourth = (f.result() for f in computed)
+    assert first == second == snapshot()
+    assert third == fourth
+    assert "computed_fields.answered" in third["definitions"]["OpenRound"]["x-code"]
+    assert third != first  # and the computed field is a change

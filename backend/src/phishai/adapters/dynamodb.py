@@ -208,9 +208,10 @@ def waitlist_entry_sort_key(email: str) -> str:
 
 
 POOL_PARKED_SK = "PARKED"
-# Logged (with the count only) on a pool read that leaves out descriptors holding a value no
-# stored document holds (phishai.domain.persisted): no learner's round could be written
-# holding one (docs/architecture.md, Stored records).
+# Logged once per pool read, with the count only (pool_items_unwritable), when descriptors
+# hold a value no stored document holds (phishai.domain.persisted): no learner's round
+# could be written holding one, so they are held unverified, never served, their templates
+# still claimed (docs/architecture.md, Stored records).
 POOL_ITEMS_UNWRITABLE = "pool items unwritable"
 # Namespace of the idempotency tokens of parking transactions (any fixed UUID).
 _PARK_TOKENS = UUID("4f1d1c52-6b1e-4f7a-9a52-0c9e8d6a1b37")
@@ -838,16 +839,22 @@ class DynamoRepository:
         for page in range(-(-index.count // POOL_PAGE)):
             values = self._get(pool_pk(use), pool_page_sort_key(page)) or {}
             for document in values.get("items", []):
-                # A descriptor holding a value no stored document holds (a set a newer
-                # release put in a field this one does not know): no learner's round could
-                # be written holding it, so it is left out of what is served, rather than
-                # failing the pool read, or the write of every learner it is served to.
-                if json_only(document):
-                    items.append(read_document(PoolItem, document))
-                else:
+                item = read_document(PoolItem, document)
+                if not json_only(document):
+                    # A descriptor holding a value no stored document holds (a set a newer
+                    # release put in a field this one does not know): no learner's round
+                    # could be written holding it, so it is never served. It stays in the
+                    # pool as read, held as unverified (standing.ItemState.UNVERIFIED: never
+                    # served, never replaced), so its template stays claimed and no fill
+                    # pays for a replacement the claim then refuses as a duplicate (Codex,
+                    # round three). Read only: nothing writes this copy back.
+                    item = item.model_copy(update={"checked": None})
                     unwritable += 1
+                items.append(item)
         if unwritable:
-            logger.error(POOL_ITEMS_UNWRITABLE, extra={"use": use.value, "count": unwritable})
+            logger.error(
+                POOL_ITEMS_UNWRITABLE, extra={"use": use.value, "pool_items_unwritable": unwritable}
+            )
         # Read after the index: an item adopted in between is in the pages or still listed
         # here, and a reservation planned from this read fails on the revision it moved.
         indexed = {i.id for i in items}

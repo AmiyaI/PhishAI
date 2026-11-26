@@ -240,11 +240,31 @@ def _probe(records: Path, *src: Path) -> subprocess.CompletedProcess[str]:
 def test_this_release_passes_its_own_probe() -> None:
     """Every records file the gate probes, as the gate runs it on the release a rollback
     returns to: so this release, once on main, is one a later release can roll back to."""
-    files = sorted(f for f in _probe_dir().glob("*.json") if f.name != "stored-schema.json")
+    apart = {"stored-schema.json", "stored-items.json"}  # the snapshot, the raw items
+    files = sorted(f for f in _probe_dir().glob("*.json") if f.name not in apart)
     assert {f.name for f in files} == {"progression-1.7.0.json", "future-records.json"}
     for records in files:
         ran = _probe(records, SRC)
         assert (ran.returncode, ran.stdout) == (0, ""), records.name
+    # And the raw items, through this release's own raw-items reader (tests/stored_items.py).
+    items = ["--items", str(_probe_dir() / "stored-items.json")]
+    ran = subprocess.run(  # noqa: S603 - our own interpreter and script
+        [
+            sys.executable,
+            "-I",
+            str(PROBE),
+            "--src",
+            str(SRC),
+            "--src",
+            str(SRC.parent),
+            *items,
+            str(files[0]),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (ran.returncode, ran.stdout) == (0, ""), ran.stderr[-2000:]
 
 
 def _write(tmp_path: Path, records: list[dict[str, Any]], expect: str) -> Path:

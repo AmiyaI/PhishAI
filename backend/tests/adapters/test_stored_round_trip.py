@@ -45,11 +45,18 @@ from phishai.domain.persisted import (
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
-from phishai.domain.progression.pool import Reservation, pool_item
+from phishai.domain.progression.pool import (
+    Reservation,
+    claim_generation,
+    pool_item,
+    unavailable_templates,
+)
 from phishai.domain.progression.records import AnswerEntry, ModuleEvent
+from phishai.domain.progression.standing import ItemState, item_state
 from phishai.domain.stored import UnsupportedStoredValueError, unknown_fields
 from phishai.ports import LearnerWrite
 from tests.conftest import TABLE
+from tests.pool_templates import demo_template
 from tests.stored_records import sample_records, with_unknown_fields
 
 USER = "8d1f6a2e-0000-4000-8000-000000000001"
@@ -261,9 +268,11 @@ def test_a_value_no_release_writes_in_a_document_never_fails_a_pool_read(
     """Codex, verification: a string set in one shared pool page descriptor made every
     learner's round start fail with a 500. Documents hold JSON values only, which is all
     any release's storage dump writes in one, so such a value comes only from a release
-    that broke that rule, or a hand edit. Now the pool read leaves that descriptor out of
-    what is served (no learner's round could be written holding it) and logs the count;
-    the item's own record still reads, keeping the value as read; nothing is rewritten."""
+    that broke that rule, or a hand edit. Now the pool read holds that descriptor back
+    from what is served (no learner's round could be written holding it: it reads as
+    unverified, test_a_descriptor_held_back_still_claims_its_template) and logs the
+    count; the item's own record still reads, keeping the value as read; nothing is
+    rewritten."""
     items = [_future_item(random.Random(SEED), n)[0] for n in range(3)]
     for n, item in enumerate(items):
         repo.add_pool_item(PRACTICE, SCENARIOS[n], item)
@@ -282,8 +291,10 @@ def test_a_value_no_release_writes_in_a_document_never_fails_a_pool_read(
         )
     before = _scan_all(dynamodb)
     with caplog.at_level("ERROR"):
-        served = repo.get_pool(PRACTICE).items
-    assert [i.id for i in served] == [i.id for i in items[1:]]
+        read = repo.get_pool(PRACTICE).items
+    assert [i.id for i in read] == [i.id for i in items]
+    assert read[0].checked is None  # held: never served
+    assert [i.checked for i in read[1:]] == [i.checked for i in items[1:]]
     assert POOL_ITEMS_UNWRITABLE in caplog.text
     entry = repo.get_pool_entry(PRACTICE, items[0].id)
     assert entry is not None
@@ -291,6 +302,36 @@ def test_a_value_no_release_writes_in_a_document_never_fails_a_pool_read(
     with pytest.raises(UnsupportedStoredValueError):
         storage_document(entry.item)
     assert _scan_all(dynamodb) == before
+
+
+def test_a_descriptor_held_back_still_claims_its_template(
+    repo: DynamoRepository, dynamodb: DynamoDBClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Codex, round three: leaving such a descriptor out of the pool as read also hid its
+    template's claim from refill planning, so the template looked free, a replacement was
+    charged and generated, and its publication was refused as a duplicate, on every fill.
+    Held back as unverified, it is never served but still claims its template, at the
+    generation it holds, and each pool read reports it once, with the count."""
+    scenario = SCENARIOS[0]
+    template = demo_template(scenario)
+    repo.add_pool_item(PRACTICE, scenario, pool_item(scenario, template, PRACTICE))
+    assert item_state(repo.get_pool(PRACTICE).items[0]) is ItemState.LIVE
+    dynamodb.update_item(
+        TableName=TABLE,
+        Key=_key(pool_pk(PRACTICE), pool_page_sort_key(0)),
+        UpdateExpression="SET #items[0].#newer = :v",
+        ExpressionAttributeNames={"#items": "items", "#newer": "newer"},
+        ExpressionAttributeValues={":v": {"SS": ["a", "b"]}},
+    )
+    with caplog.at_level("ERROR"):
+        snapshot = repo.get_pool(PRACTICE)
+    (held,) = snapshot.items
+    assert snapshot.count == 1
+    assert item_state(held) is ItemState.UNVERIFIED  # never served, never replaced
+    assert template in unavailable_templates(snapshot.items, ())
+    assert claim_generation(snapshot.items, template) == 1
+    (record,) = [r for r in caplog.records if r.getMessage() == POOL_ITEMS_UNWRITABLE]
+    assert record.__dict__["pool_items_unwritable"] == 1
 
 
 def _scan_all(dynamodb: DynamoDBClient) -> list[dict[str, Any]]:
