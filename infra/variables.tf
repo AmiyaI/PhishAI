@@ -80,7 +80,7 @@ variable "lambda_zip_path" {
 variable "lambda_reserved_concurrency" {
   description = "Reserved concurrent executions for the API function, shared by every route. Must exceed twice global_daily_quota plus global_daily_audio_quota plus global_daily_pool_quota: paid calls are the slow ones (up to the 29 second timeout), the global quotas (model, audio and pool, all slow paid calls) cap how many can start in a UTC day, and calls started just before midnight overlap the next day's, so at most twice the global quotas run at once and they can never hold every slot and throttle the demo and the other routes. Reserving costs nothing; the account must keep 100 unreserved. Cost is bounded by the quotas, request rate by the route throttles."
   type        = number
-  default     = 100
+  default     = 110
 
   validation {
     condition     = floor(var.lambda_reserved_concurrency) == var.lambda_reserved_concurrency && var.lambda_reserved_concurrency > 2 * (var.global_daily_quota + var.global_daily_audio_quota + var.global_daily_pool_quota)
@@ -199,20 +199,20 @@ variable "global_daily_audio_quota" {
 }
 
 variable "user_daily_pool_quota" {
-  description = "Practice pool items one learner may cause to be generated per UTC day (pool kind quota). At least 6, the items a round needs to start (3 of each class), so one learner can always reach a first round in a day."
+  description = "Practice pool items one learner may cause to be generated per UTC day (pool kind quota). At least 12, the items an empty pool needs before a first round (6 places, each in a cell holding one item of each kind, docs/progression.md, Rounds), so one learner can always reach a first round in a day."
   type        = number
-  default     = 6
+  default     = 12
 
   validation {
-    condition     = var.user_daily_pool_quota >= 6 && floor(var.user_daily_pool_quota) == var.user_daily_pool_quota
-    error_message = "user_daily_pool_quota must be a whole number of at least 6 (the items a round needs to start)."
+    condition     = var.user_daily_pool_quota >= 12 && floor(var.user_daily_pool_quota) == var.user_daily_pool_quota
+    error_message = "user_daily_pool_quota must be a whole number of at least 12 (the items an empty pool needs before a first round)."
   }
 }
 
 variable "global_daily_pool_quota" {
   description = "Paid calls for the shared practice pool per UTC day, across all learners and the scheduled filler: the ceiling on its Bedrock and Polly spend. Must hold pool_filler_daily_quota plus user_daily_pool_quota, so the filler can never take the room a learner's fills need."
   type        = number
-  default     = 12
+  default     = 18
 
   validation {
     condition     = floor(var.global_daily_pool_quota) == var.global_daily_pool_quota && var.global_daily_pool_quota >= var.user_daily_pool_quota

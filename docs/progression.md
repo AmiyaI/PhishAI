@@ -108,35 +108,110 @@ zone).
 
 ## Rounds (`rounds.py`)
 
-**Composition** (`compose_round`).
+**Nothing seen before answering tells the answer.** The invariant: for any
+learner history and pool state, an adversary who knows the serving rules,
+the learner's whole history and everything the round shows before an
+answer (each item's channel, difficulty and so the site's Hard tag, its
+company, its place, how many items the round holds, and the grades of the
+items already answered in it), but not the item text, cannot predict an
+item's verdict better than one half. Exactly, for everything the composer
+chooses by (the channel and tier, the size, the order, the grades); within
+the library's own bound for what generation binds to an item (its company
+and its exact difficulty within the tier: below). Three reviewed leaks
+broke it before this change, and each is a test that failed on the
+rules before (`test_composition_leaks.py` at the domain,
+`test_composition_leaks_service.py` through the service,
+`test_simulate_module_reach.py` in simulated play):
 
-- 8 items. The number of legitimate items is drawn from 3 to 5: half on
-  average, never a fixed split a learner could count on.
-- Only practice items the learner has never been served, by scenario or by
-  template, and at most one item of a template. The class counts come first,
-  from the templates each class has (a template with items in both classes
-  serves one of them, never both), and a template's item is picked only
-  while filling a class, so adding an item to the pool never shrinks a round
-  (property tested).
-- The split is drawn before the pool is looked at, so it never depends on
-  what the pool holds.
-- About half of each class (rounded up) carries the learner's weakest red
-  flag categories, taken in turn from the weakest. For legitimate items the
-  categories are the warning signs they resemble without being one.
-- Items are at the tier the skill estimate prefers for their channel
-  (`skill.preferred_tiers`), or the nearest the pool has; a weak category slot
-  takes the nearest item with that category, which can be a tier away.
-- The composer chooses only from the items new to the learner
-  (`standing.new_to_learner`, read with the items held for fix-it checks
-  counted as seen: Fix-its below), so a round never serves a held item, a
-  withdrawn or unverified one, or an alias of an entry the learner met. It
-  takes them as a type only that function returns, so the type checker
-  proves every caller read them through it.
-- A short pool gives a smaller plan, never a crash, and reports each class
-  that fell short. A plan with fewer than 3 items of a class makes a round
-  that does not count, so the caller should generate items instead of
-  serving it.
-- Deterministic: the same pool order, inputs and seed give the same plan.
+| Leak (reviewed) | Before | Now |
+|---|---|---|
+| Channel: readiness and composition balanced verdicts overall, so a learner who had met every genuine email got only phishing emails (PR #31, finding 4) | 175 of 175 emails phishing | a channel holding one kind for the learner gets no place; every served cell is half phishing within 4 SD |
+| Difficulty: each kind's items were chosen by tier separately (PR #30) | "Hard means phishing" right on 800 of 800 | a place's tier is chosen before its kind; the Hard tag is right half the time |
+| The bounded split: every round held 3 to 5 genuine items, so the grades so far predicted the rest | the best blind play right 139 / 240 = 57.9 percent, exactly; 57.8 percent simulated | each place's kind is its own coin: exactly one half for any strategy |
+
+**Composition** (`compose_round`):
+
+- 8 items. Each item's kind is a coin of its own, drawn after its channel
+  and tier, so half are genuine on average and no split can be counted on.
+
+In this order:
+
+1. **The places.** A round has 8 places, or fewer when the learner's new
+   items offer fewer, and none below 6 (a round that counts needs 6 new
+   items), so the caller generates items instead (below). How many a pool
+   offers is `standing.Supply.capacity`.
+2. **Each place's cell**, its channel and tier (what the composer chooses an
+   item by that the learner sees). A place's kind is drawn only after, so a
+   cell must be able to fill it either way: a cell holding m places needs at
+   least m new items of each kind (`Supply.both`, the smaller count). A cell
+   holding one kind for the learner gets no place, however many items it
+   has. The cells at the tier the skill estimate prefers for their channel
+   come first (`skill.preferred_tiers`), then the nearest; among equally
+   near cells, each place goes to one in proportion to the places it can
+   still take. So difficulty adapts per learner and per channel, and the
+   tier never depends on the kind.
+3. **Each place's kind**: one bit of a single draw uniform over the 256 kind
+   vectors (`kinds_drawn`), taken after the cells and independent of them
+   and of every other place. The number of genuine items is binomial: half
+   on average, 0 or 8 in 1 round of 128. No bound a learner could count on,
+   so no grade says anything about the next item.
+4. **Each place's item**: a new item of its cell and kind, at most one of a
+   template. About half the places of each kind (rounded up) take an item
+   carrying the learner's weakest red flag categories, in turn from the
+   weakest, when the cell has one (genuine items carry none). The company is
+   never looked at.
+5. The items are shuffled.
+
+Only practice items the learner has never been served, by scenario or by
+template, are used (`standing.new_to_learner`, read with the items held for
+fix-it checks counted as seen: Fix-its below), so a round never serves a
+held item, a withdrawn or unverified one, or an alias of an entry the
+learner met; the composer takes them as a type only that function returns,
+so the type checker proves every caller read them through it. A template
+counts once, by its smallest id (`standing.one_per_template`; the pool holds
+one servable item of a template, so this decides nothing in practice).
+Adding an item to the pool never shrinks a round (property tested). The same
+pool, inputs and seed give the same plan.
+
+The exact proofs (`test_composition_leaks.py`): over random pool states,
+one-sided cells included, every one of the 256 kind vectors gives the same
+size and the same cell at every place and can be filled; the draw maps one
+uniform value to the places one bit each; the best adaptive blind play is
+enumerated exactly (139 / 240 under the old split, 1/2 now, and still above
+1/2 for a wider bounded split of 1 to 7, which is why no bound is kept).
+
+**What the composer does not choose, and what it is worth.** The company and
+the exact difficulty within a tier (1 or 2, 4 or 5) are bound to an item when
+it is generated, by draws alike for both kinds of a channel and tier
+(`generation.make_plan`, under the content rules' fingerprint); the composer
+never looks at them. So they tell the answer only as far as the library's
+entries admit companies differently by kind. Measured (the simulation's
+`--audit`, 300 honest learners at 90 percent, every item served): guessing
+from the company with the library's company frequencies per kind, channel
+and tier (learned from 12 other pools) is right 56.5 percent of the time,
+as before this change (56.4). The library is the place to close it (Known
+limits). A learner who knows their own remaining items by cell, company and
+kind could do far better (90.5), but that knowledge is an answer key, which
+a second account in the shared pool already gives (every item's answer);
+the shared pool accepts that (`docs/architecture.md`, Generated scenarios
+has the content-level bounds of the story, the link and the company).
+
+The ids of served items are random (uuid4) and say nothing. `practice`
+(below) holds counts only, a function of what the learner has met and the
+pool holds, never of the kinds a round will draw.
+
+**What the coins change elsewhere.** A round's kinds are coins, so whether it
+counts never asks how many of each it held (below). A round summary names a
+lean only on at least 3 answers of each kind (`ROUND_BIAS_MIN_PER_KIND`: one
+slip on a round's only genuine item is not a lean); recent answers
+(`getProgression`) keep naming one from an answer of each. No overreach needs
+3 genuine items, which not every round has. Clean round needs 8 right of 8:
+a blind learner earns it 1 time in 256 whatever they do, as every item is a
+coin. XP expectations are unchanged (they are linear in the kinds: XP,
+below). The 8 + 8 module record and the history bar read answers per kind,
+so the mix of a round does not matter to them, and fix-it checks, held pairs
+and their scoring are unchanged except that a check's two items share a cell
+when they can (Fix-its).
 
 **Playing.** A `Round` is the declared list of served items, each marked
 fresh or not, with the time it opened and its expiry (30 elapsed minutes
@@ -149,9 +224,9 @@ rest needs a **real round**:
 
 | A closed round | When | Earns beyond its answers |
 |---|---|---|
-| `counts` (a real round) | every item answered before it expired, and its fresh items alone hold at least 3 of each class | the round bonuses, a streak day, the round achievements |
-| `too_few_fresh` | finished, but fewer than 3 fresh items of a class | nothing (replaying items already seen is not showing up for a round) |
-| `too_small` | fewer than 3 items of a class | nothing |
+| `counts` (a real round) | every item answered before it expired, and at least 6 of its items fresh, whatever their kinds | the round bonuses, a streak day, the round achievements |
+| `too_few_fresh` | finished, but fewer than 6 fresh items | nothing (replaying items already seen is not showing up for a round) |
+| `too_small` | fewer than 6 items (a fix-it check has 2) | nothing |
 | `abandoned` | not every item answered before it expired (a round with nothing answered is the extreme case), or closed by a new round | nothing; its unanswered fresh items count as misses for the skill estimate and achievements |
 
 **Round summary** (`rounds.calibration`, over a round's answers or any
@@ -159,8 +234,9 @@ recent answers the caller chooses): hits, misses, false alarms, correct
 rejections, the hit rate and the false alarm rate, and a plain lean:
 `cautious` when the false alarm rate exceeds the miss rate by more than a
 third, `trusting` the other way, otherwise `balanced` (one slip among 3 items
-of a class is not a habit; two among 4 or 5 are). No lean until both classes
-were answered.
+of a class is not a habit; two among 4 or 5 are). A round's summary names no
+lean until it holds 3 answers of each class; the recent answers on the
+progress page, none until both classes were answered.
 
 ## XP (`xp.py`)
 
@@ -182,7 +258,7 @@ from becoming the quickest way to level up.
 
 **What a round earns** (informational, pinned by exact enumeration through
 `answer_xp` and `round_bonus` in `test_xp.py`): a first round of the day of 8
-fresh tier 1 items, with 3, 4 or 5 legitimate ones as the composer draws them.
+fresh tier 1 items, each item's kind a coin as the composer draws it.
 A later round the same day earns 10 less.
 
 | Play | Expected XP |
@@ -196,8 +272,9 @@ A later round the same day earns 10 less.
 | Always phishing | 60 |
 | Always legitimate | 60 |
 
-That is 80 p + 20 for a learner right with chance p. Always one verdict
-earns half the item XP and the two bonuses, and its round summary shows it
+That is 80 p + 20 for a learner right with chance p, whatever the mix of
+kinds (the XP is linear in it, so only the average, half, matters). Always
+one verdict earns half the item XP and the two bonuses, and its round summary shows it
 flagged every genuine message (or missed every phish); that is acceptable,
 and it never passes a certificate. A learner who improves moves up to tiers
 2 and 3 and earns 15 or 20 a right answer.
@@ -324,7 +401,7 @@ earns nothing.
 | Week | Keep a 7 day streak | |
 | Month | Keep a 30 day streak | |
 | Level head | 5 hard (tier 3) legitimate items in a row correct; other items neither count nor break the run | |
-| No overreach | A round with at least 3 legitimate items (every round that counts has them), no false alarm, and more than half the phishing caught | |
+| No overreach | A round with at least 3 legitimate items (a round's kinds are coins, so not every round has them), no false alarm, and more than half the phishing caught | |
 | Triple channel | 5 correct calls in each of email, voice and web | |
 | Domain eye | Mastery of lookalike domains | |
 | Cool under pressure | Mastery of urgency or threats | |
@@ -522,7 +599,14 @@ kind. Every pair is drawn from the items the learner may be served as new
 alias of an entry they met; The shared pool, below), so a fix-it whose own
 item was later withdrawn still has a fair way to be cleared, and never points
 at an item that cannot be served. Among the most similar, the nearest to the
-preferred tier, then by id.
+preferred tier, then by id. The contrast stands in the similar item's cell
+(its channel and tier) whenever one can, before the family: the learner
+knows the similar one's kind, so two items a Hard tag told apart would tell
+which is which. In simulated play (300 learners, 90 percent right) the two
+still differ in tier in 20 percent of checks (no contrast left in the
+similar item's cell), against about two in three without this rule; the
+company of the two can differ too (Rounds: what the composer does not
+choose).
 
 The fix-its list shows the item with its answer and red flags (it was
 graded, or closed unanswered and can never be answered for credit) and a
@@ -901,6 +985,13 @@ days early). Revocation is stored with the certificate, not computed.
   name, under a second device's start between its read and its write.
 - Items: every path that picks an item for a learner reads it through
   `standing.new_to_learner` (the composer and the holds take only its type).
+- Composition: for every pool state, the size of a round and the cell of
+  each of its places are the same whatever kinds its coins draw, and every
+  draw can be filled; each kind is one bit of a uniform draw; the best blind
+  play within a round is right exactly half the time; readiness,
+  `itemsNeeded`, `practice_left` and fill admission read the one supply
+  (`standing.Supply`), so a learner told ready gets a round and one told out
+  of practice could not be helped by any fill.
 
 ## Differences from the first draft of the design
 
@@ -914,9 +1005,10 @@ feedback) and the XP research proposal differ from what is built here:
   with the Phishing Defender certificate. The title is now Guardian; the
   certificate names are as approved.
 - **Legitimate share**: the draft asked for 30 to 40 percent legitimate items.
-  Rounds draw 3 to 5 of 8 (37.5 to 62.5 percent, half on average), because a
-  fixed or mostly phishing mix lets "phishing" to everything look accurate
-  and lets a learner count the split to work out the last answers.
+  Each item is legitimate with a chance of one half, a coin of its own,
+  because a fixed or mostly phishing mix lets "phishing" to everything look
+  accurate, and any bound on the split (the first build drew 3 to 5 of 8)
+  lets a learner count the grades to work out the last answers.
 - **No +5 XP for naming the red flag**: the research proposal paid 5 for
   identifying the red flags. Rounds ask only for a verdict, so there is
   nothing to grade yet; it can come back as its own rule with a step that
@@ -978,6 +1070,15 @@ What the approved proposal has that this release does not build, and why:
 - **Learners who exhaust the library below 80** stay there (Known limits,
   above, has the figures). Spaced revisits, counted as fresh evidence, are
   the planned way out.
+- **Difficulty shown only after an answer.** Rounds would then need to keep
+  only the channel independent of the kind, which halves the templates a
+  learner never meets (Known limits). The contract shows a scenario's
+  difficulty before an answer, so it takes two releases: the site stops
+  reading it before an answer (the Hard tag moves to the result, "Hard one.
+  You caught it."), then the API stops sending it. An owner decision.
+- **Company weights alike for both kinds** of a channel and tier, so the
+  company tells nothing (Known limits, The company); a library and planner
+  change under the content rules' fingerprint.
 - **XP changes, focus rounds, the proving zone and refresh cycles** (the next
   release). Mastered does not expire until refresh cycles land; learners who
   reach 80 or 100 before milestone XP exists are not paid it later ("no
@@ -1047,13 +1148,17 @@ item.
   becomes an alias of the entry it repeats. A renamed entry would be a new
   template that learners who met it could be served again.
 - **What that means for one learner.** A learner meets each template at most
-  once in rounds that count, so the legitimate class (112) is the limit: at
-  most 29 full rounds of 8 (232 items), 25 to 29 with the drawn 3 to 5
-  splits (27.5 on average and 200 to 232 items over 200 simulated learners
-  on a full pool), after which starting answers `out_of_practice` until
-  entries are added. This is the price of never serving a story whose answer
-  the learner already knows; a wider identity (entry and company) would allow
-  hundreds of rounds by repeating stories.
+  once in rounds that count, and a round places items only in cells (a
+  channel at a tier) that still hold both kinds for them. So the scarcer
+  kind of each cell is the limit, and when a round's coins use up a cell's
+  scarcer kind the rest of that cell is never served: about 20 rounds at one
+  a day (median, 90 percent right), with 37 of the 235 templates never met
+  when the learner stops (12 under the rules before, which served whatever
+  was left), after which starting answers `out_of_practice` until entries
+  are added. This is the price of never serving a story whose answer the
+  learner already knows and never letting anything shown tell an answer; a
+  wider identity (entry and company) would allow hundreds of rounds by
+  repeating stories.
 - **Legitimate items carry no categories.** The library says what makes a
   genuine message genuine, not which warning signs it resembles; inventing
   categories would make the weak category focus and per category accuracy
@@ -1087,31 +1192,43 @@ item.
   kind of story and whether there is a link guess the answer 58 to 67
   percent of the time, within the bound on generation plans (75;
   `test_pool.py`).
-- **Can start.** A start whose plan has at least 3 items of each class is
-  served (fewer than 8 counts too). `pool.items_needed` counts the new items
+- **One rule for what a round can be made of** (`standing.Supply`, read by
+  the composer, readiness, `itemsNeeded`, fill admission and the filler's
+  choice). Per cell, the learner's new templates of each kind (`have`), and
+  what fills could add (`could`: fills in progress in their cell, and every
+  catalog template nobody generated and the learner has not met, in any tier
+  its entry reaches). A cell offers as many places as the smaller of its two
+  kinds; a round of n places needs n such places. How many fills a round
+  still needs is an exact min-cost flow over those units (a phishing and a
+  genuine unit pair when they can share a cell; a published item costs
+  nothing, a fill one): a learner is never told ready when no round can be
+  composed, nor out of practice while a fill would help.
+- **Can start.** A start is served when the learner's new items offer 6
+  places (8 when they offer 8). `pool.items_needed` counts the fewest fills
   missing before that is true, and is what `pool_exhausted` and a fill's
-  response report (`itemsNeeded`, 0 means start now), never per class.
+  response report (`itemsNeeded`, 0 means start now), never per kind. An
+  empty pool needs 12 (6 places, one item of each kind behind each), so a
+  learner's daily `pool` allowance is at least 12 (`settings.py`, below).
 - **Ready at the learner's level.** The pool holds a full round for a learner
-  when each class has at least 5 fresh templates (the largest share of a class
-  a round can draw) at the tier the skill estimate prefers in each item's
-  channel, so every 3 to 5 split is served in full and difficulty keeps
+  when it offers 8 places at the tier the skill estimate prefers in each
+  channel, so every draw of kinds is served in full and difficulty keeps
   adapting as the learner improves: a learner the estimate puts at tier 3 is
   not "ready" on a pool of tier 1 items.
-- **Out of new practice.** When, for a class, the learner's fresh templates
-  plus every template that could still be generated (catalog minus pool minus
-  what the learner has met) are fewer than 3, no round that counts can be
-  made for them until entries are added to the library. Starting a round then
-  answers `out_of_practice`, its own 409 code, which the screens show as a
-  state of its own, not an error.
+- **Out of new practice.** When no fills could give 6 places (the learner's
+  new items and every template that could still be generated, paired within
+  cells), no round that counts can be made for them until entries are added
+  to the library. Starting a round then answers `out_of_practice`, its own
+  409 code, which the screens show as a state of its own, not an error.
 - **What the screens read** (`getProgression`'s `practice`, also the
   `practice` member of the `pool_exhausted` and `out_of_practice` problems).
   `status` is `ready` (a start serves a round now), `preparing`
   (`itemsNeeded` more items first; `fillsAvailable` is what the learner's and
   the global `pool` counters still allow today, read now) or
-  `out_of_practice`. `freshRoundsLeft` is an upper bound on the rounds of new
-  templates left for the learner: per class the templates they have not met
-  (in the pool or still to generate), each round needing 8 with at least 3 of
-  each class. Counts only, never per class. `openRound` (id, open or expired,
+  `out_of_practice`. `freshRoundsLeft` estimates the rounds of new templates
+  left for the learner: the new items in cells that hold both kinds, and two
+  for each pair fills could still add, over 8 (28 for a new learner on the
+  library today); usually a few fewer, since a round's coins can use up a
+  cell's scarcer kind first. Counts only, never per kind. `openRound` (id, open or expired,
   items and answers so far) saves the dashboard a request.
 - **Target and seed.** The pool's target is the catalog: every template
   published once (items are never used up, since each learner meets a
@@ -1124,10 +1241,12 @@ item.
   owner enables it per environment after the seed). Each run first indexes
   any parked item (below), then makes at most one paid call: the clip of a
   pooled voice item that has none, else one item for a template the pool does
-  not hold yet, in a cell holding fewest items, so entries added to the
-  library are picked up; with neither it pays nothing. It counts against the
+  not hold yet, in a cell whose other kind holds the most more items than it
+  does (a round serves a cell only while it holds both kinds), then one
+  holding fewest, so entries added to the library are picked up; with
+  neither it pays nothing. It counts against the
   `pool` quota under its own principal and daily cap (`POOL_FILLER_DAILY_QUOTA`,
-  6 in prod, 0 while the filler is off), within the global `pool` limit (12),
+  6 in prod, 0 while the filler is off), within the global `pool` limit (18),
   never the analyzer's `model` quota. The cap plus one learner's limit fits
   the global limit, so the filler never starves a learner's fill.
 - **Fill on demand** (`addPracticePoolItem`, `pool.fill_target`). A fallback
@@ -1135,14 +1254,13 @@ item.
   against the `pool` quota (per learner and global), refused before counting
   when the pool is ready for the learner (`conflict`), when they are out of
   new practice (`out_of_practice`), or while another request is generating
-  what they need (503 with Retry-After). What to generate is decided in code:
-  a class short of starting first, then a class short of ready; of its
-  channels, one whose cell at the learner's tier still has a template nobody
-  generated and the learner has not met (falling back across channels before
-  refusing, and, for a class short of starting, which any tier helps, to the
-  nearest tier with one left), the one with the fewest fresh templates at the
-  learner's tier; for phishing, the learner's weakest categories the channel
-  can teach as the plan's targets. The plan is made by the generator's own
+  what they need (503 with Retry-After). What to generate is decided in code,
+  by the supply: first the fill that most reduces the fills a start needs,
+  then one toward a full round at the learner's tier; of fills equally good,
+  one that gives a cell holding one kind its other kind first (it makes a
+  place at once), then the learner's own tier, then the nearest; for
+  phishing, the learner's weakest categories the channel can teach as the
+  plan's targets. The plan is made by the generator's own
   `make_plan`, restricted to the cell's templates still available: the
   company is drawn with `organization_weights` among those whose window holds
   one of them, and the family and the entry with the library's weights
@@ -1197,12 +1315,34 @@ item.
 
 ### Known limits today
 
-- **Fresh rounds per learner.** A template is served to a learner once, ever.
-  With the current library (235 templates: 123 phishing, 112 genuine) that is
-  at most 29 full rounds, and 25 to 29 with the drawn 3 to 5 splits, after
-  which the learner is `out_of_practice` until entries are added.
-  `freshRoundsLeft` shows the bound as it shrinks; withdrawn items (below)
-  are not in it, their replacements are.
+- **Fresh rounds per learner.** A template is served to a learner once, ever,
+  and only while its cell holds both kinds for them. With the current
+  library (235 templates: 123 phishing, 112 genuine) that is about 20 rounds
+  at one a day, after which the learner is `out_of_practice` until entries
+  are added. `freshRoundsLeft` shows the estimate as it shrinks; withdrawn
+  items (below) are not in it, their replacements are.
+- **Templates a learner never meets.** When a cell's scarcer kind runs out
+  for a learner, the rest of the cell is never served to them: on average 37
+  templates when a learner stops (90 percent right, one round a day; 12
+  under the rules before). Where they sit (per learner): phishing 23
+  (voice tier 3 alone 5.9, web tier 3 3.9, email tier 3 2.9) and genuine 14,
+  spread over the cells. Two parts: the library's surplus of phishing (123
+  against 112, most of it in tier 3 calls, sign-in pages and emails, where
+  8 phishing calls reach no other tier), and the coins, which empty one kind
+  of a cell before the other (in a cell of n of each, about the square root
+  of n is left). What shrinks it: genuine entries where phishing is in
+  surplus (tier 3 calls first, then tier 3 sign-in pages and emails: about
+  11 to even the kinds), and more entries overall (the coins' share shrinks
+  as cells grow). Items of one template at several tiers would let a cell
+  borrow from another, which needs the pool to hold more than one item of a
+  template (the spaced-revisit variants of PR #30).
+- **The company.** What the composer does not choose (Rounds) tells the
+  answer as far as the library admits companies differently by kind: 56.5
+  percent right from the company alone with the library's frequencies (59.7
+  over whole pools, phone calls 66: three companies appear in phone calls of
+  one kind only). Closing it is the library's and the planner's job
+  (company weights alike for both kinds of a channel and tier), under the
+  content rules' fingerprint, so not in this change.
 - **Withdrawn pool items.** The library can stop standing behind an item it
   once published: its entry was retired (its premise was found wrong or no
   company was confirmed to do it), made an alias of another entry, no longer
@@ -1278,37 +1418,86 @@ item.
   `out_of_practice` too.
 - **Reaching 100 in a module.** `backend/scripts/simulate_module_reach.py`
   (free and local) plays simulated learners through the real rules (rounds
-  that never serve held items, fix-it checks whose answers count for the
-  fix-it only, settlement) on a pool of every template of today's library
-  (235: Email 51 phishing / 49 genuine, Phone calls 35 / 30, Sign-in pages
-  37 / 33). Each learner day starts with a check for every ready fix-it,
-  then plays rounds, until no round can be made and no fix-it can ever be
-  checked. Each first answer is right with a fixed chance; 300 learners
-  each, seed 1. Five ways to play: one round a day, every explanation seen at
-  once and every correction made; every round on day 1; one round a day with
-  1 in 20 left halfway; one round a day with no explanation seen until no
-  round can be made (late); and one round a day with none ever seen (a client
-  before 1.7.0, which cannot start a check). Share reaching 80 / 100 in each
-  module, all three and any; checks cleared; learners left with a fix-it
-  that can never be cleared:
+  composed cell before kind, never serving held items, fix-it checks whose
+  answers count for the fix-it only, settlement) on a pool built the way the
+  seed and the filler build it (`pool.stock_target`, then `plan_fill`, the
+  real planner, so each item's company and tier is one its entry admits:
+  235 templates, Email 51 phishing / 49 genuine, Phone calls 35 / 30,
+  Sign-in pages 37 / 33). Each learner day starts with a check for every
+  ready fix-it, then plays rounds, until no round can be made and no fix-it
+  can ever be checked. Learners are paired: whether a first answer to an
+  item is right is drawn once per learner and item, so "before" and "after"
+  rows are the same learners answering the same items the same way until
+  their rounds part. 300 learners each, seed 1, three pools. Five ways to
+  play: one round a day, every explanation seen at once and every correction
+  made; every round on day 1; one round a day with 1 in 20 left halfway; one
+  round a day with no explanation seen until no round can be made (late);
+  and one round a day with none ever seen (a client before 1.7.0, which
+  cannot start a check). Share reaching 80 / 100 in each module, all three
+  and any; checks cleared; templates never met when the learner stopped:
 
-  | Play | Right | Email | Phone calls | Sign-in pages | All 80 | All 100 | Any 100 | Checks cleared | Fix-it left |
+  | Play | Right | Email | Phone calls | Sign-in pages | All 80 | All 100 | Any 100 | Checks cleared | Never met |
   |---|---|---|---|---|---|---|---|---|---|
-  | one round a day | 85 percent | 87 / 30% | 66 / 24% | 70 / 28% | 39% | 2% | 61% | 73% | 88% |
-  | one round a day | 90 percent | 98 / 74% | 91 / 51% | 94 / 56% | 84% | 22% | 96% | 81% | 68% |
-  | one round a day | 95 percent | 100 / 93% | 99 / 88% | 100 / 87% | 99% | 71% | 100% | 91% | 39% |
-  | all rounds on day 1 | 85 percent | 87 / 1% | 70 / 4% | 74 / 3% | 42% | 0% | 8% | 72% | 100% |
-  | all rounds on day 1 | 90 percent | 99 / 13% | 93 / 19% | 93 / 14% | 85% | 0% | 40% | 81% | 99% |
-  | all rounds on day 1 | 95 percent | 100 / 42% | 100 / 57% | 100 / 51% | 100% | 13% | 90% | 90% | 71% |
-  | a day, 1 in 20 left halfway | 85 percent | 77 / 25% | 59 / 19% | 61 / 21% | 30% | 1% | 53% | 73% | 88% |
-  | a day, 1 in 20 left halfway | 90 percent | 94 / 60% | 81 / 46% | 85 / 43% | 66% | 13% | 87% | 82% | 68% |
-  | a day, 1 in 20 left halfway | 95 percent | 99 / 92% | 96 / 80% | 97 / 78% | 93% | 58% | 100% | 90% | 50% |
-  | a day, "see why" late | 85 percent | 88 / 2% | 73 / 4% | 70 / 3% | 44% | 0% | 9% | 73% | 100% |
-  | a day, "see why" late | 90 percent | 99 / 10% | 93 / 18% | 92 / 15% | 86% | 0% | 37% | 81% | 98% |
-  | a day, "see why" late | 95 percent | 100 / 46% | 100 / 52% | 99 / 51% | 99% | 10% | 88% | 90% | 71% |
-  | a day, "see why" never | 85 percent | 85 / 1% | 73 / 1% | 71 / 0% | 46% | 0% | 2% | none | 100% |
-  | a day, "see why" never | 90 percent | 98 / 5% | 93 / 10% | 94 / 5% | 85% | 0% | 19% | none | 100% |
-  | a day, "see why" never | 95 percent | 100 / 24% | 100 / 39% | 100 / 26% | 99% | 2% | 66% | none | 100% |
+  | one round a day | 85 percent | 82 / 34% | 59 / 20% | 61 / 23% | 31% | 2% | 58% | 72% | 32 |
+  | one round a day | 90 percent | 97 / 67% | 80 / 40% | 88 / 49% | 67% | 11% | 92% | 81% | 37 |
+  | one round a day | 95 percent | 100 / 94% | 98 / 79% | 99 / 85% | 97% | 64% | 100% | 90% | 41 |
+  | all rounds on day 1 | 85 percent | 84 / 5% | 60 / 5% | 69 / 4% | 32% | 0% | 13% | 72% | 26 |
+  | all rounds on day 1 | 90 percent | 99 / 21% | 84 / 19% | 90 / 16% | 74% | 1% | 46% | 81% | 34 |
+  | all rounds on day 1 | 95 percent | 100 / 53% | 96 / 50% | 99 / 54% | 95% | 12% | 92% | 90% | 40 |
+  | a day, 1 in 20 left halfway | 85 percent | 73 / 27% | 46 / 14% | 55 / 16% | 20% | 1% | 45% | 72% | 31 |
+  | a day, 1 in 20 left halfway | 90 percent | 95 / 55% | 73 / 31% | 81 / 42% | 58% | 7% | 83% | 81% | 35 |
+  | a day, 1 in 20 left halfway | 95 percent | 100 / 86% | 92 / 64% | 96 / 74% | 88% | 40% | 98% | 90% | 39 |
+  | a day, "see why" late | 85 percent | 84 / 4% | 58 / 6% | 68 / 5% | 30% | 0% | 14% | 72% | 26 |
+  | a day, "see why" late | 90 percent | 98 / 20% | 86 / 18% | 89 / 18% | 75% | 1% | 46% | 81% | 33 |
+  | a day, "see why" late | 95 percent | 100 / 51% | 98 / 54% | 98 / 54% | 96% | 14% | 92% | 90% | 40 |
+  | a day, "see why" never | 85 percent | 84 / 0% | 58 / 2% | 68 / 1% | 30% | 0% | 3% | none | 82 |
+  | a day, "see why" never | 90 percent | 98 / 4% | 86 / 6% | 89 / 4% | 75% | 0% | 13% | none | 71 |
+  | a day, "see why" never | 95 percent | 100 / 22% | 98 / 24% | 98 / 22% | 96% | 1% | 55% | none | 59 |
+
+  **Before and after this rule** (`--rules both`, one round a day; "before"
+  replays the composer it replaced, `compose_by_class` in the script, served
+  whenever a round held 3 of each class; the fix-it pairs are today's in
+  both). All three at 80 / all three at 100 / any 100 / stuck below 80 in
+  some module / templates never met:
+
+  | Learner | Before | After | Difficulty shown only after an answer (a what-if) |
+  |---|---|---|---|
+  | honest, 85 percent | 36 / 1 / 62 / 64% / 12 | 31 / 2 / 58 / 69% / 32 | 35 / 2 / 56 / 65% / 25 |
+  | honest, 90 percent | 84 / 22 / 93 / 16% / 12 | 67 / 11 / 92 / 33% / 37 | 78 / 15 / 91 / 22% / 26 |
+  | honest, 95 percent | 99 / 77 / 100 / 1% / 13 | 97 / 64 / 100 / 3% / 41 | 98 / 69 / 100 / 2% / 30 |
+  | strongest blind guesser | 0 / 0 / 0, any 80 0.3%; right on 57.8% of round items | 0 / 0 / 0, any 80 0.3%; right on 50.7% | |
+
+  The pool above is built in the filler's order of this change (a cell's
+  scarcer kind first). On a pool seeded in the order dev's was (each kind's
+  cells filled fewest first), at 90 percent right: before 80 / 19 / 95 /
+  20% / 12, after 71 / 14 / 89 / 29% / 37. The order changes which tier each
+  template lands at, not how many a learner meets.
+
+  The strongest blind guesser never reads an item: in a round it answers the
+  kind most likely given the grades shown so far (exact, under each rule's
+  split), and in a check a coin and then the opposite of the first item's
+  grade, so it clears half its checks. Before, the bounded split made it
+  right on 57.8 percent of round items (the exact figure for full rounds,
+  139 / 240, is 57.9); now 50.7, a coin. It reaches 80 in some module 0.3
+  percent of the time under both, and never 100.
+
+  The cost to honest learners is the templates a learner never meets: a
+  cell's surplus kind once its scarcer kind is used up (Known limits,
+  Templates a learner never meets). It costs most at 90 percent right (all
+  three at 80 from 84 to 67 percent, all three at 100 from 22 to 11) and
+  little at 85 or 95. Most of it is the coins, not the tiers: with difficulty
+  shown only after an answer, a place's cell could be its channel alone and
+  the cost halves (78 / 15 at 90 percent, 26 never met), but the contract
+  shows a scenario's difficulty before an answer, and no minor version can
+  take a field away (`AGENTS.md`), so that is a two-release change for the
+  owner to weigh (Left for later). Smaller rounds at the end (a round of 3
+  served when 6 cannot be) would add 5 points to all three at 80 at 90
+  percent and was not taken: such rounds would not count, and a real round
+  stays 6 items or more.
+
+  Measured with the simulation of that release (the pool's tier drawn
+  uniformly among its entry's, every company the first one admitted, answers
+  drawn in play order), for the record:
 
   What moved it in the second review round (all three at 80 / all three at
   100 / any 100, before then after):
@@ -1341,9 +1530,10 @@ item.
   are needed to push it out, and none are left), and for 11 to 52 percent of
   them a fix-it is open too, its pair used by a failed check with no other
   left. A learner who runs out of library below 80 stays there: at 85
-  percent right, one round a day, 13 percent of learners never reach 80 in
-  Email, 34 percent in Phone calls and 30 percent in Sign-in pages (at 90
-  percent: 2, 9 and 6). Spaced revisits counted as fresh evidence are the
+  percent right, one round a day, 18 percent of learners never reach 80 in
+  Email, 41 percent in Phone calls and 39 percent in Sign-in pages (at 90
+  percent: 3, 20 and 12; under the composer before this rule, 15, 36 and 32,
+  and 2, 8 and 7). Spaced revisits counted as fresh evidence are the
   planned way out (Left for later). A learner who plays everything in one
   sitting has nothing left on later days to push late mistakes out or to
   replace a failed check's pair, so 100 there needs very few mistakes:

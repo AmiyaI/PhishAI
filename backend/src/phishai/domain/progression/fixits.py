@@ -75,7 +75,7 @@ from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, 
 from phishai.domain.pretext_model import ASK_CATEGORY, Ask, Family
 from phishai.domain.progression.days import DayMark, Instant, mark_day, utc
 from phishai.domain.progression.items import Count, PoolItem
-from phishai.domain.progression.standing import NewItems, library_entry
+from phishai.domain.progression.standing import Cell, NewItems, cell_of, library_entry
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,6 +253,14 @@ def contrast_rank(fix_it: FixIt, item: PoolItem) -> int | None:
     return SAME_MODULE
 
 
+def _contrast_in_cell(fix_it: FixIt, cell: Cell, item: PoolItem) -> int | None:
+    """contrast_rank, every item in `cell` first (ranks of the other cells come after)."""
+    rank = contrast_rank(fix_it, item)
+    if rank is None:
+        return None
+    return rank if cell_of(item) == cell else rank + SAME_MODULE + 1
+
+
 @dataclass(frozen=True, slots=True)
 class CheckPair:
     """The two new items a fix-it check serves: one similar to the mistake, one of the
@@ -296,8 +304,14 @@ def holds(
         similar = _nearest(candidates, partial(similarity, fix_it), tiers, taken)
         if similar is None:
             continue
+        # The contrast stands in the similar item's cell when one can (channel and tier:
+        # what the learner sees before answering, the Hard tag included), so nothing shown
+        # tells the two apart: the learner knows the similar one's kind, the fix-it's.
         contrast = _nearest(
-            candidates, partial(contrast_rank, fix_it), tiers, taken | {similar.template_id}
+            candidates,
+            partial(_contrast_in_cell, fix_it, cell_of(similar)),
+            tiers,
+            taken | {similar.template_id},
         )
         if contrast is None:
             continue

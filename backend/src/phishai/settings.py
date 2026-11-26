@@ -56,9 +56,10 @@ class Settings(BaseModel):
     @model_validator(mode="after")
     def _pool_room(self) -> Self:
         """One learner can always fill what a first round needs in one day (an item of
-        each class for every slot a start needs), and the filler can never use that room:
-        its cap plus a learner's limit fits in the global limit."""
-        start = 2 * DEFAULT_ROUND_RULES.min_per_class
+        each kind behind every place of the smallest round that counts, so its cells can
+        serve whatever kinds its coins draw: RoundRules.first_round_items), and the filler
+        can never use that room: its cap plus a learner's limit fits in the global limit."""
+        start = DEFAULT_ROUND_RULES.first_round_items
         if self.user_daily_pool_quota < start:
             raise ValueError(f"USER_DAILY_POOL_QUOTA must be at least {start}")
         if self.pool_filler_daily_quota + self.user_daily_pool_quota > self.global_daily_pool_quota:

@@ -10,15 +10,19 @@ new_to_learner is the one rule for what a learner may be served as new, and ever
 picks an item for a learner reads it: rounds (phishai.domain.progression.rounds), the items
 held for fix-it checks and their similar and contrast items
 (phishai.domain.progression.fixits), readiness and fills (phishai.domain.progression.pool)
-and practice status (phishai.progression_service). It lives below those modules so each
-of them can import it.
+and practice status (phishai.progression_service). Supply is the one rule for what a round
+can be made of from them (cells that hold both kinds), read by the composer, readiness,
+itemsNeeded, fill admission and the filler's choice alike. Both live below those modules
+so each of them can import them.
 """
 
+from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cache
 from types import MappingProxyType
-from typing import NewType
+from typing import NamedTuple, NewType
 
 from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.generation import GenerationRejectedError, check_stored_scenario, plannable
@@ -226,3 +230,217 @@ def new_to_learner(
             and not withdrawn(i)
         )
     )
+
+
+# What a learner sees of an item before answering, and which cells can supply both kinds
+
+
+class Cell(NamedTuple):
+    """What the composer chooses an item by that a learner sees before answering: its
+    channel and its difficulty tier (the site's Hard tag is tier 3). A round chooses every
+    place's cell first and only then, by a fair coin of its own, the place's kind, so a
+    cell, and anything that follows from the cells (a round's size, its channel mix, its
+    order), says nothing about any item's answer (docs/progression.md, Rounds: nothing
+    seen before answering tells the answer)."""
+
+    channel: ScenarioType
+    tier: int
+
+
+def cell_of(item: PoolItem) -> Cell:
+    return Cell(item.channel, item.tier)
+
+
+class Potential(NamedTuple):
+    """An item that could still join a learner's new items: a fill in progress (its one
+    tier) or a template still to be generated (every tier its entry reaches)."""
+
+    verdict: Verdict
+    channel: ScenarioType
+    tiers: frozenset[int]
+
+
+def one_per_template(items: Collection[PoolItem]) -> NewItems:
+    """One item of each template (and of each id), the smallest id: a round serves at most
+    one item of a template, so a template counts once, in one cell, for every reader of
+    the supply (composition, readiness, fills)."""
+    chosen: dict[str, PoolItem] = {}
+    for item in sorted({i.id: i for i in items}.values(), key=lambda i: i.id):
+        chosen.setdefault(item.template_id, item)
+    return NewItems(tuple(sorted(chosen.values(), key=lambda i: i.id)))
+
+
+_UNBOUNDED = 1 << 30
+
+
+@dataclass(frozen=True, slots=True)
+class Supply:
+    """A learner's new items by cell and kind (`have`, one per template), and what could
+    still be added (`could`). The one rule for whether a round can be made, read by the
+    composer (phishai.domain.progression.rounds), readiness, itemsNeeded, fill admission
+    and the filler's choice (phishai.domain.progression.pool).
+
+    A round's places get their cells before their kinds, so a place must be fillable
+    whatever its coin draws: a cell holding m places needs at least m items of each kind
+    (m phishing draws need m phishing items, m genuine draws m genuine ones). So a cell
+    offers both(cell), the smaller of its two counts, and a round of up to `capacity`
+    places, the sum over cells, can be made. A cell holding one kind offers nothing,
+    whatever it holds."""
+
+    have: Mapping[tuple[Cell, Verdict], int]
+    could: Mapping[Potential, int] = field(default_factory=dict)
+
+    def both(self, cell: Cell) -> int:
+        return min(self.have.get((cell, v), 0) for v in Verdict)
+
+    @property
+    def cells(self) -> frozenset[Cell]:
+        return frozenset(cell for cell, verdict in self.have if self.have[cell, verdict])
+
+    @property
+    def capacity(self) -> int:
+        return sum(self.both(cell) for cell in self.cells)
+
+    def one_sided(self) -> dict[Cell, Verdict]:
+        """The cells holding one kind only, with the kind each lacks."""
+        return {
+            cell: next(v for v in Verdict if not self.have.get((cell, v)))
+            for cell in self.cells
+            if not self.both(cell)
+        }
+
+    def in_two_sided_cells(self) -> int:
+        """The items of the cells that hold both kinds."""
+        return sum(
+            self.have.get((cell, v), 0) for cell in self.cells if self.both(cell) for v in Verdict
+        )
+
+    def fitting(self, verdict: Verdict, cell: Cell) -> list[Potential]:
+        """The potentials of `could` that can stand in `cell` as `verdict`, in a fixed
+        order."""
+        return sorted(
+            (
+                p
+                for p, n in self.could.items()
+                if n and p.verdict is verdict and p.channel is cell.channel and cell.tier in p.tiers
+            ),
+            key=lambda p: (len(p.tiers), sorted(p.tiers)),
+        )
+
+    def adding(self, verdict: Verdict, cell: Cell, taken: Potential) -> Supply:
+        """The supply once `taken`, one of `could`, is written as `verdict` in `cell`."""
+        if taken not in self.fitting(verdict, cell):
+            raise ValueError("the potential cannot stand in that cell")
+        have = dict(self.have)
+        have[cell, verdict] = have.get((cell, verdict), 0) + 1
+        could = dict(self.could)
+        could[taken] -= 1
+        return Supply(have=have, could=could)
+
+    def additions(self, places: int, within: Collection[Cell] | None = None) -> int | None:
+        """The fewest items from `could` that would let a round of `places` places be made
+        in the cells `within` (every cell when None); 0 when one can be made now, None
+        when even every item of `could` would not do. Exact: a min-cost flow of pairs (a
+        phishing and a genuine unit standing in a common cell; an item `have` holds costs
+        nothing, an item of `could` one)."""
+        pairs, cost = _pair_flow(self, within, places)
+        return cost if pairs >= places else None
+
+    def reach(self, within: Collection[Cell] | None = None) -> int:
+        """The largest capacity `have` and all of `could` together can give."""
+        return _pair_flow(self, within, _UNBOUNDED)[0]
+
+
+def supply_of(items: Collection[PoolItem], could: Mapping[Potential, int] | None = None) -> Supply:
+    """The supply of these new items (one per template) and of what could be added."""
+    counts = Counter((cell_of(i), i.answer) for i in one_per_template(items))
+    return Supply(have=dict(counts), could=dict(could or {}))
+
+
+class _Group(NamedTuple):
+    """Interchangeable units of one kind: the items of a cell, or potentials alike."""
+
+    channel: ScenarioType
+    tiers: frozenset[int]
+    units: int
+    cost: int
+
+
+def _groups(supply: Supply, allowed: frozenset[Cell] | None) -> dict[Verdict, list[_Group]]:
+    groups: dict[Verdict, list[_Group]] = {v: [] for v in Verdict}
+    for (cell, verdict), n in supply.have.items():
+        if n and (allowed is None or cell in allowed):
+            groups[verdict].append(_Group(cell.channel, frozenset({cell.tier}), n, 0))
+    for p, n in supply.could.items():
+        tiers = frozenset(t for t in p.tiers if allowed is None or Cell(p.channel, t) in allowed)
+        if n and tiers:
+            groups[p.verdict].append(_Group(p.channel, tiers, n, 1))
+    return groups
+
+
+# A residual network: per node, its edges as [to, capacity, cost, index of the reverse edge].
+_Graph = list[list[list[int]]]
+_SOURCE, _SINK = 0, 1
+
+
+def _network(supply: Supply, within: Collection[Cell] | None) -> _Graph:
+    """Source to each phishing group, each genuine group to the sink (capacity: the
+    group's units), and a phishing group to a genuine group when they can share a cell
+    (cost: the potentials a pair of them uses)."""
+    groups = _groups(supply, None if within is None else frozenset(within))
+    left, right = groups[Verdict.PHISHING], groups[Verdict.LEGITIMATE]
+    graph: _Graph = [[] for _ in range(2 + len(left) + len(right))]
+
+    def edge(a: int, b: int, cap: int, cost: int) -> None:
+        graph[a].append([b, cap, cost, len(graph[b])])
+        graph[b].append([a, 0, -cost, len(graph[a]) - 1])
+
+    for i, g in enumerate(left):
+        edge(_SOURCE, 2 + i, g.units, 0)
+    for j, g in enumerate(right):
+        edge(2 + len(left) + j, _SINK, g.units, 0)
+    for i, p in enumerate(left):
+        for j, q in enumerate(right):
+            if p.channel is q.channel and p.tiers & q.tiers:
+                edge(2 + i, 2 + len(left) + j, _UNBOUNDED, p.cost + q.cost)
+    return graph
+
+
+def _cheapest_path(graph: _Graph) -> tuple[int, list[tuple[int, int]]] | None:
+    """The cheapest source-to-sink path with room left, as (cost, its edges), by
+    Bellman-Ford (residual costs can be negative); None when there is none."""
+    dist = [_UNBOUNDED] * len(graph)
+    back: list[tuple[int, int] | None] = [None] * len(graph)
+    dist[_SOURCE] = 0
+    for _ in range(len(graph)):
+        changed = False
+        for a, edges in enumerate(graph):
+            for k, (b, cap, c, _) in enumerate(edges):
+                if dist[a] < _UNBOUNDED and cap > 0 and dist[a] + c < dist[b]:
+                    dist[b], back[b], changed = dist[a] + c, (a, k), True
+        if not changed:
+            break
+    if dist[_SINK] == _UNBOUNDED:
+        return None
+    path, node = [], _SINK
+    while (step := back[node]) is not None:
+        path.append(step)
+        node = step[0]
+    return dist[_SINK], path
+
+
+def _pair_flow(supply: Supply, within: Collection[Cell] | None, limit: int) -> tuple[int, int]:
+    """(pairs, cost): the most pairs up to `limit`, at the least cost, by successive
+    shortest paths on a network of groups (a few dozen nodes, so a read stays cheap)."""
+    graph = _network(supply, within)
+    pairs = cost = 0
+    while pairs < limit and (found := _cheapest_path(graph)) is not None:
+        price, path = found
+        push = min(limit - pairs, *(graph[a][k][1] for a, k in path))
+        for a, k in path:
+            graph[a][k][1] -= push
+            b, _, _, reverse = graph[a][k]
+            graph[b][reverse][1] += push
+        pairs += push
+        cost += push * price
+    return pairs, cost

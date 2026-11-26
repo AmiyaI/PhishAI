@@ -72,8 +72,8 @@ def test_an_alias_met_stands_for_its_entry_and_an_alias_is_never_new() -> None:
 def test_a_round_composed_from_what_is_new_never_serves_the_rest() -> None:
     rng = Random(7)
     for seed in range(40):
-        live = [_live(f"p{n}", PHISHING, n) for n in range(8)]
-        live += [_live(f"l{n}", LEGITIMATE, n) for n in range(8)]
+        live = [_live(f"p{n}", PHISHING, n) for n in range(10)]
+        live += [_live(f"l{n}", LEGITIMATE, n) for n in range(10)]
         withdrawn = [
             i.model_copy(update={"id": f"w-{i.id}", "rejected": "x"}) for i in rng.sample(live, 3)
         ]

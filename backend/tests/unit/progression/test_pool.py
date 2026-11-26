@@ -1,7 +1,7 @@
 """The shared pool: descriptors of generated scenarios and what a fill generates."""
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -50,7 +50,7 @@ from phishai.domain.progression.pool import (
 from phishai.domain.progression.pool import (
     TIERS as POOL_TIERS,
 )
-from phishai.domain.progression.rounds import compose_round
+from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, compose_round
 from phishai.domain.progression.seeded import SEEDED_PREMISES, UNKNOWN_PREMISE
 from phishai.domain.progression.standing import (
     ItemState,
@@ -148,24 +148,27 @@ def test_pool_item_takes_tier_and_red_flag_categories_from_the_scenario() -> Non
 
 
 def test_items_needed_counts_what_a_round_needs_to_start() -> None:
-    """3 fresh templates per class let a round start; itemsNeeded counts toward that, so
-    a client knows when to start."""
-    assert items_needed([], set(), set()) == 6
-    assert items_needed(_pool(3, 3), set(), set()) == 0
-    assert items_needed(_pool(9, 1), set(), set()) == 2
+    """A round starts with 6 places, each in a cell holding an item of each kind; itemsNeeded
+    counts the fewest fills toward that, so a client knows when to start. A cell holding
+    one kind offers nothing until its other kind arrives, and then each arrival is a place."""
+    assert items_needed([], set(), set()) == 12
+    assert items_needed(_pool(6, 6), set(), set()) == 0
+    assert items_needed(_pool(9, 1), set(), set()) == 5  # five more genuine emails
+    assert items_needed(_pool(20, 0), set(), set()) == 6
     # Seen items and templates, assessment items and repeats of a template do not help.
     pool = [
-        *_pool(3, 3),
+        *_pool(6, 6),
         item("p0b", answer=PHISHING, template=library_templates(PHISHING, EMAIL)[0]),
         item("a1", answer=PHISHING, use=ItemUse.ASSESSMENT),
     ]
+    # Five of each kind left: five places, and a sixth needs one of each.
     assert items_needed(pool, {"p1"}, {library_templates(LEGITIMATE, EMAIL)[0]}) == 2
 
 
-def test_a_ready_pool_serves_every_split_in_full() -> None:
-    """Once the fill is refused as sufficient, the composer serves 8 items whatever split
-    it draws."""
-    pool = _pool(5, 5)
+def test_a_ready_pool_serves_every_draw_in_full() -> None:
+    """Once the fill is refused as sufficient, the composer serves 8 items whatever kinds
+    its places draw."""
+    pool = _pool(8, 8)
     with pytest.raises(PoolAlreadySufficientError):
         fill_target(pool, seen_ids=set(), seen_templates=set(), tiers=TIERS, rng=Random(1))
     for seed in range(40):
@@ -173,19 +176,21 @@ def test_a_ready_pool_serves_every_split_in_full() -> None:
             new_to_learner(pool, (), ()), weak_categories=(), tiers=TIERS, rng=Random(seed)
         )
         assert len(plan.items) == 8
-        assert not plan.shortfalls
 
 
-def test_fill_target_serves_a_class_short_of_starting_before_one_short_of_full() -> None:
-    # Phishing is 1 short of starting; legitimate can start but is short of a full share.
-    pool = _pool(2, 4, channel=EMAIL)
+def test_fill_target_gives_a_cell_its_scarcer_kind_first() -> None:
+    """Two phishing and four genuine emails offer two places: a phishing email at the
+    learner's tier makes a third at once, so it comes first, for every draw. A cell of one
+    kind (six phishing emails) gets its other kind."""
     for seed in range(20):
         target = fill_target(
-            pool, seen_ids=set(), seen_templates=set(), tiers=TIERS, rng=Random(seed)
+            _pool(2, 4), seen_ids=set(), seen_templates=set(), tiers=TIERS, rng=Random(seed)
         )
-        assert target.verdict is PHISHING
-        # Of its channels, one holding fewest fresh templates at the learner's tier.
-        assert target.channel is not EMAIL
+        assert (target.verdict, target.channel, target.tier) == (PHISHING, EMAIL, 1)
+        one_sided = fill_target(
+            _pool(6, 0), seen_ids=set(), seen_templates=set(), tiers=TIERS, rng=Random(seed)
+        )
+        assert (one_sided.verdict, one_sided.channel, one_sided.tier) == (LEGITIMATE, EMAIL, 1)
 
 
 def _catalog_items(verdict: Verdict, channel: ScenarioType, prefix: str) -> list[PoolItem]:
@@ -197,10 +202,10 @@ def _catalog_items(verdict: Verdict, channel: ScenarioType, prefix: str) -> list
 
 def test_a_channel_used_up_never_blocks_the_others() -> None:
     """The reviewed repro: every legitimate web template is in the pool and the learner has
-    met them all, one fresh legitimate email and voice item remain, phishing is plentiful.
-    Every fill picks a channel that can still be generated, at any tier while the class is
-    short of starting, and nothing is refused until every legitimate email and voice
-    template is used: then, and only then, the learner is out of practice."""
+    met them all, one fresh legitimate email and voice item remain, phishing emails are
+    plentiful. No fill asks for a genuine sign-in page (none can be written), fills go on
+    while a round can still be made, and only once every legitimate email and voice template
+    is used is the learner out of practice."""
     web = _catalog_items(LEGITIMATE, ScenarioType.WEB, "lw")
     pool = [
         *web,
@@ -218,12 +223,13 @@ def test_a_channel_used_up_never_blocks_the_others() -> None:
     seen_ids = {i.id for i in web}
     seen_templates = {i.template_id for i in web}
     rng = Random(5)
-    # The two fresh items hold their templates, so the fills write every other one.
-    left = sum(len(template_catalog(LEGITIMATE, c)) for c in (EMAIL, ScenarioType.VOICE)) - 2
-    for step in range(left):
-        target = fill_target(
-            pool, seen_ids=seen_ids, seen_templates=seen_templates, tiers=TIERS, rng=rng
-        )
+    for step in range(1000):
+        try:
+            target = fill_target(
+                pool, seen_ids=seen_ids, seen_templates=seen_templates, tiers=TIERS, rng=rng
+            )
+        except OutOfPracticeError:
+            break
         assert target.channel is not ScenarioType.WEB or target.verdict is PHISHING
         plan = plan_fill(
             target,
@@ -238,26 +244,69 @@ def test_a_channel_used_up_never_blocks_the_others() -> None:
                 f"n{step}",
                 answer=target.verdict,
                 channel=target.channel,
+                tier=target.tier,
                 template=plan_template(plan),
             )
         )
         seen_ids.add(f"n{step}")  # the learner keeps playing what is filled
         seen_templates.add(plan_template(plan))
-    with pytest.raises(OutOfPracticeError):
-        fill_target(pool, seen_ids=seen_ids, seen_templates=seen_templates, tiers=TIERS, rng=rng)
+    else:
+        raise AssertionError("never out of practice")
+    # Out of practice only once what is left (the fresh items in their tier, the templates
+    # left in any tier their entry reaches) could not give six places, each a phishing and
+    # a genuine unit of a channel that can share a tier: counted here by plain matching.
+    fresh = {i.template_id: i.tier for i in new_to_learner(pool, seen_ids, seen_templates)}
+
+    def units(verdict: Verdict, channel: ScenarioType) -> list[frozenset[int]]:
+        return [
+            frozenset({fresh[t]})
+            if t in fresh
+            else frozenset(x for x in POOL_TIERS if t in cell_templates(verdict, channel, x))
+            for t in template_catalog(verdict, channel)
+            if t in fresh or (t not in seen_templates and t not in {i.template_id for i in pool})
+        ]
+
+    assert _matching(units, ScenarioType) < DEFAULT_ROUND_RULES.min_size
+
+
+def _matching(
+    units: Callable[[Verdict, ScenarioType], list[frozenset[int]]],
+    channels: type[ScenarioType],
+) -> int:
+    """The most phishing-genuine pairs whose tiers meet, per channel, by augmenting paths."""
+    total = 0
+    for channel in channels:
+        total += _pairs(units(PHISHING, channel), units(LEGITIMATE, channel))
+    return total
+
+
+def _pairs(left: list[frozenset[int]], right: list[frozenset[int]]) -> int:
+    """Maximum matching of left to right units whose tier sets meet."""
+    partner: dict[int, int] = {}
+
+    def augment(i: int, tried: set[int]) -> bool:
+        for j, tiers in enumerate(right):
+            if j in tried or not left[i] & tiers:
+                continue
+            tried.add(j)
+            if j not in partner or augment(partner[j], tried):
+                partner[j] = i
+                return True
+        return False
+
+    return sum(augment(i, set()) for i in range(len(left)))
 
 
 def test_out_of_practice_is_its_own_state() -> None:
     """A learner who has met every legitimate template that exists cannot get a round that
-    counts, and no fill can change that."""
+    counts, and no fill can change that; with six left, fills can pair them."""
     seen = {t for channel in ScenarioType for t in template_catalog(LEGITIMATE, channel)}
     pool = _pool(9, 0)
     assert not practice_left(pool, (), set(), seen)
     with pytest.raises(OutOfPracticeError):
         fill_target(pool, seen_ids=set(), seen_templates=seen, tiers=TIERS, rng=Random(1))
-    assert practice_left(pool, (), set(), seen - {next(iter(seen))}) is False  # 1 left of 3
-    left = set(list(seen)[:3])
-    assert practice_left(pool, (), set(), seen - left)
+    assert practice_left(pool, (), set(), seen - set(sorted(seen)[:5])) is False  # 5 of 6
+    assert practice_left(pool, (), set(), seen - set(sorted(seen)[:6]))
 
 
 def test_plan_fill_picks_from_what_is_left_and_never_gives_up_early() -> None:
@@ -291,7 +340,7 @@ def test_difficulty_keeps_adapting_to_the_learners_tier() -> None:
     """A pool full of tier 1 items is not enough for a learner the estimate puts at tier
     3: the fill targets their tier, and once the pool holds their tier it is refused."""
     advanced = dict.fromkeys(ScenarioType, 3)
-    easy = _pool(5, 5)
+    easy = _pool(8, 8)
     target = fill_target(easy, seen_ids=set(), seen_templates=set(), tiers=advanced, rng=Random(2))
     assert target.tier == 3
     hard = [i.model_copy(update={"tier": 3}) for i in easy]
@@ -314,19 +363,20 @@ def _reserved(verdict: Verdict, template: str, *, tier: int = 1) -> Reservation:
 
 
 def test_fills_in_progress_count_so_a_stampede_does_not_overfill() -> None:
-    pool = _pool(5, 4)
+    pool = _pool(8, 7)
     one = [_reserved(LEGITIMATE, "t-pending")]
     # The one item missing is being generated: a second fill waits instead of paying.
     with pytest.raises(FillInProgressError):
         fill_target(
             pool, reserved=one, seen_ids=set(), seen_templates=set(), tiers=TIERS, rng=Random(1)
         )
-    # Short of starting, and the reservation does not cover it all: fill the rest.
+    # Short of starting, and the reservation does not cover it all: fill the rest, the
+    # kind that pairs with what is there and on its way.
     short = _pool(1, 1)
     target = fill_target(
         short, reserved=one, seen_ids=set(), seen_templates=set(), tiers=TIERS, rng=Random(1)
     )
-    assert target.verdict is PHISHING
+    assert (target.verdict, target.channel, target.tier) == (PHISHING, EMAIL, 1)
     # A reserved template is unavailable to every other plan.
     assert "t-pending" in unavailable_templates(pool, one)
 
@@ -495,59 +545,29 @@ def test_every_template_of_a_cell_is_found_when_it_is_the_last_one_left(
 
 
 def test_a_class_short_of_starting_falls_back_to_the_nearest_tier_left() -> None:
-    """When the learner's tier has nothing left in any channel, a class that cannot start
-    a round is filled at the nearest tier that has; a class that can start is not, since
-    only the learner's own tier would make it ready."""
+    """A learner the estimate puts at tier 3, with five phishing emails and one genuine
+    email at tier 1 and nothing at tier 3: a genuine email at tier 1 makes a place at once,
+    so it comes before anything at their own tier (which needs two fills for a place)."""
     advanced = dict.fromkeys(ScenarioType, 3)
-    used = [
-        item(f"u{n}", answer=LEGITIMATE, channel=c, tier=3, template=t)
-        for c in ScenarioType
-        for n, t in enumerate(cell_templates(LEGITIMATE, c, 3))
-    ]
-    seen_ids = {i.id for i in used}
-    seen = {i.template_id for i in used}
-    # One fresh legitimate item, so practice is left however few legitimate templates lie
-    # outside tier 3's cells (the library decides how many), and the class is still short.
-    pool = [*used, *_pool(5, 1)]
-    spare = iter(library_templates(PHISHING, EMAIL)[5:])  # _pool(5, 1) holds the first five
-    for tier in POOL_TIERS:
-        pool += [
-            item(f"p3-{tier}-{n}", answer=PHISHING, tier=3, template=next(spare)) for n in range(5)
-        ]
-    target = fill_target(
-        pool, seen_ids=seen_ids, seen_templates=seen, tiers=advanced, rng=Random(1)
-    )
-    # Windows overlap, so a tier 3 template can also be in tier 2's cell: the nearest tier
-    # with a legitimate template left is the expected one.
-    nearest = next(
-        t for t in (2, 1) if any(cell_templates(LEGITIMATE, c, t) - seen for c in ScenarioType)
-    )
-    assert (target.verdict, target.tier) == (LEGITIMATE, nearest)
-    assert cell_templates(LEGITIMATE, target.channel, nearest) - seen
+    pool = _pool(5, 1)
+    for seed in range(10):
+        target = fill_target(
+            pool, seen_ids=set(), seen_templates=set(), tiers=advanced, rng=Random(seed)
+        )
+        assert (target.verdict, target.channel, target.tier) == (LEGITIMATE, EMAIL, 1)
     plan = plan_fill(
         target,
         weak_categories=(),
         unavailable=unavailable_templates(pool, ()),
-        seen_templates=seen,
+        seen_templates=set(),
         rng=Random(1),
         today=None,
     )
-    assert tier_for_difficulty(plan.difficulty) == nearest
-    # Three fresh legitimate items let a round start; tier 3 is used up, so nothing else
-    # a fill could write would make the pool ready for this learner.
-    held = {i.template_id for i in pool} | seen
-    fresh = [
-        (c, t) for c in ScenarioType for t in library_templates(LEGITIMATE, c) if t not in held
-    ][:3]
-    ready = [
-        *pool,
-        *(
-            item(f"l2-{n}", answer=LEGITIMATE, channel=c, tier=nearest, template=t)
-            for n, (c, t) in enumerate(fresh)
-        ),
-    ]
-    with pytest.raises(PoolAlreadySufficientError):
-        fill_target(ready, seen_ids=seen_ids, seen_templates=seen, tiers=advanced, rng=Random(1))
+    assert tier_for_difficulty(plan.difficulty) == 1
+    # Once a round can start (six places at tier 1), fills aim at the learner's tier.
+    ready = _pool(6, 6)
+    target = fill_target(ready, seen_ids=set(), seen_templates=set(), tiers=advanced, rng=Random(1))
+    assert target.tier == 3
 
 
 def test_a_fill_aims_at_weak_categories_through_the_librarys_own_weighting() -> None:
@@ -579,21 +599,34 @@ def test_a_fill_aims_at_weak_categories_through_the_librarys_own_weighting() -> 
 def test_the_filler_never_opens_a_cell_with_nothing_left_in_it() -> None:
     """Every template tier 1 of legitimate voice can write is published (at tier 3), while
     the channel still has templates only higher tiers reach: that cell stays closed though
-    it holds no item, and the cells that can still be filled are."""
+    it holds no item. A cell whose other kind holds more comes first, so the phishing calls
+    beside those genuine ones at tier 3 are written first."""
     cell = cell_templates(LEGITIMATE, ScenarioType.VOICE, 1)
     assert set(template_catalog(LEGITIMATE, ScenarioType.VOICE)) - cell  # a strict subset
     pool = [
         item(f"u{n}", answer=LEGITIMATE, channel=ScenarioType.VOICE, tier=3, template=t)
         for n, t in enumerate(sorted(cell))
     ]
+    first = stock_target(pool, (), rng=Random(2))
+    assert first == FillTarget(verdict=PHISHING, channel=ScenarioType.VOICE, tier=3)
     rng = Random(2)
-    seen = set()
-    for _ in range(300):
-        target = stock_target(pool, (), rng=rng)
-        assert target is not None
-        seen.add((target.verdict, target.channel, target.tier))
-    assert (LEGITIMATE, ScenarioType.VOICE, 1) not in seen
-    assert (LEGITIMATE, ScenarioType.VOICE, 2) in seen
+    filled = 0
+    while (target := stock_target(pool, (), rng=rng)) is not None:
+        assert (target.verdict, target.channel, target.tier) != (LEGITIMATE, ScenarioType.VOICE, 1)
+        template = generatable(
+            target.verdict, target.channel, unavailable_templates(pool, ()), tier=target.tier
+        )[0]
+        pool.append(
+            item(
+                f"f{filled}",
+                answer=target.verdict,
+                channel=target.channel,
+                tier=target.tier,
+                template=template,
+            )
+        )
+        filled += 1
+    assert filled > 100
 
 
 def test_every_mastery_achievement_can_be_earned_from_the_pool() -> None:
@@ -608,18 +641,20 @@ def test_every_mastery_achievement_can_be_earned_from_the_pool() -> None:
         assert len(showing) >= 2 * rules.mastery_window, (achievement, len(showing))
 
 
-def test_fresh_rounds_left_is_an_upper_bound_from_the_scarcer_class() -> None:
-    """A new learner can have at most 29 rounds of new scenarios from the library (each
-    needs 8, at least 3 of each class: 234 templates, 123 phishing and 111 genuine), and
-    none once every genuine template was met."""
-    catalog = {v: {t for c in ScenarioType for t in template_catalog(v, c)} for v in Verdict}
-    total = len(catalog[PHISHING]) + len(catalog[LEGITIMATE])
-    expected = min(len(catalog[PHISHING]) // 3, len(catalog[LEGITIMATE]) // 3, total // 8)
-    assert fresh_rounds_left([], [], set(), set()) == expected == 29
-    assert fresh_rounds_left([], [], set(), catalog[LEGITIMATE]) == 0
+def test_fresh_rounds_left_counts_the_items_cells_holding_both_kinds_can_serve() -> None:
+    """A new learner can have about 28 rounds of new scenarios from the library: each
+    channel's scarcer kind (49 emails, 30 calls, 33 sign-in pages) can pair with as many
+    of the other kind in common cells, 224 items, 28 rounds of 8. None once every genuine
+    template was met."""
+    pairs = sum(min(len(template_catalog(v, c)) for v in Verdict) for c in ScenarioType)
+    assert pairs == 112
+    assert fresh_rounds_left([], [], set(), set()) == 2 * pairs // 8 == 28
+    genuine = {t for c in ScenarioType for t in template_catalog(LEGITIMATE, c)}
+    assert fresh_rounds_left([], [], set(), genuine) == 0
     # Templates in the pool count once, whether published or still to be generated.
-    pool = [item("p0", answer=PHISHING, template=sorted(catalog[PHISHING])[0])]
-    assert fresh_rounds_left(pool, [], set(), set()) == expected
+    phishing = sorted(template_catalog(PHISHING, EMAIL))[0]
+    pool = [item("p0", answer=PHISHING, template=phishing)]
+    assert fresh_rounds_left(pool, [], set(), set()) == 28
 
 
 # The catalog and cells come from the generator's own selection (generation.plannable), and
@@ -741,7 +776,7 @@ def test_a_template_whose_items_are_all_withdrawn_is_filled_again_for_a_fitting_
     assert _SIGNIN in unavailable_templates(replaced, [])
     assert claim_generation(replaced, _SIGNIN) == 2
     fresh_new = fresh_rounds_left(replaced, [], set(), set())
-    assert fresh_new == fresh_rounds_left([], [], set(), set())  # present, counted once
+    assert fresh_new == fresh_rounds_left(old, [], set(), set())  # present, counted once
     met = {"youtube"}, {_SIGNIN}
     assert items_needed(replaced, *met) == items_needed(old, *met)
     assert _SIGNIN not in generatable(LEGITIMATE, EMAIL, set(), met[1])

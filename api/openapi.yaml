@@ -222,8 +222,10 @@ paths:
         Start a practice round of up to 8 items from the shared scenario pool. Never calls a
         model and counts against no quota.
       description: >
-        Items are ones the learner has never been served, by scenario or by template, 3 to
-        5 of them legitimate. Starting a round closes the learner's open round first, which
+        Items are ones the learner has never been served, by scenario or by template. Each
+        place's kind is a fair coin drawn after its channel and difficulty, so nothing shown
+        before an answer (channel, difficulty, place, how many items, earlier grades) tells
+        it. Starting a round closes the learner's open round first, which
         is recorded (abandoned unless every item was answered before it expired) and
         returned as `closedRound`. Safe to retry: the client chooses `roundId`, and a request
         that repeats an id the learner already used returns that round with 200 instead of
@@ -1301,11 +1303,11 @@ components:
       type: string
       enum: [counts, too_few_fresh, too_small, abandoned]
       description: >
-        `counts`: every item answered before the round expired, with at least 3 new items of
-        each class; it earns the round bonuses, a streak day and the round achievements. A
-        round with a correction phase also needs its corrections made before it expired.
-        `too_few_fresh` and `too_small`: finished, but with fewer than 3 new items (or items)
-        of a class. `abandoned`: not every item was answered in time (or, with a correction
+        `counts`: every item answered before the round expired, with at least 6 new items,
+        whatever their kinds; it earns the round bonuses, a streak day and the round
+        achievements. A round with a correction phase also needs its corrections made
+        before it expired. `too_few_fresh` and `too_small`: finished, but with fewer than 6
+        new items (or items). `abandoned`: not every item was answered in time (or, with a correction
         phase, not every correction was made in time). Answers earn their XP whatever the
         status.
     RoundSummary:
@@ -1541,7 +1543,8 @@ components:
       additionalProperties: false
       description: >
         Whether this learner can start a round that counts, in aggregate counts only (never
-        per class, so the split of the next round stays hidden).
+        per kind: they follow from what the learner has met and the pool holds, never from
+        the kinds a round will draw).
       required: [status, itemsNeeded, fillsAvailable, freshRoundsLeft]
       properties:
         status:
@@ -1569,10 +1572,11 @@ components:
           type: integer
           minimum: 0
           description: >
-            At most this many more rounds of scenarios new to this learner can be made
-            from the current library (in the pool or still to be generated): each needs 8
-            items with at least 3 of each class. An upper bound; with rounds of 3 to 5 of
-            each class it is usually a few fewer. 0 when out of practice.
+            About this many more rounds of 8 scenarios new to this learner can be made from
+            the current library (in the pool or still to be generated): a round places items
+            only where both kinds are left at the same channel and difficulty, so this
+            counts the scenarios that could stand there. Usually a few fewer, since a
+            round's coins can use up one kind of a place first. 0 when out of practice.
         fixItChecksReady:
           type: integer
           minimum: 0

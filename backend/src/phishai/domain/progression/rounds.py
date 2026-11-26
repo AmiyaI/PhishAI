@@ -1,24 +1,33 @@
 """Rounds: composing one from the shared pool, and the round as played and closed.
 
-Composition. A round has `size` items (8). The number of legitimate ones is drawn uniformly
-from min_per_class to size - min_per_class (3 to 5 of 8): half on average, but never a
-fixed split a learner could count on to work out the last answers. Only practice items the
-learner has never been served, by scenario or by template, are used, and at most one item
-of a template. The class counts come first, from the templates each class has (one with
-items in both classes serves either, never both), and a template's item is picked only
-while filling a class, so adding an item to the pool never shrinks a round. Within each
-class:
-- about half the slots (weak_focus_share, rounded up) go to items carrying the learner's
-  weakest red flag categories, taking the categories in turn from the weakest, so a round
-  practices what the learner misses without becoming a round about one thing;
-- every item is at the tier the skill estimate chooses for its channel, or as near to it
-  as the pool allows (for the weak category slots: as near as the pool has items with
-  that category, so targeting a weakness can take an item a tier away).
-The items are then shuffled. When the pool is short the plan has fewer items, never a crash
-and never a repeat, and reports each class that fell short; a round that ends up with
-fewer than min_per_class of a class does not count (below), so the caller should generate
-more items rather than serve it. Everything random comes from the injected generator, so
-the same pool (in the same order), inputs and seed give the same plan.
+Composition. Nothing a learner can see before answering tells an item's answer
+(docs/progression.md, Rounds): not its channel, its difficulty (the site's Hard tag), its
+company, its place in the round, how many items the round holds, nor the grades of the
+items already answered. So a round is made in this order:
+1. The places. A round has `size` places (8), or fewer when the learner's new items offer
+   fewer (standing.Supply.capacity), and none when they offer fewer than `min_size` (6),
+   which is not a round that counts (below), so the caller should generate items rather
+   than serve it.
+2. Each place's cell (its channel and tier: what the composer chooses by that the learner
+   sees), from the cells that hold both kinds for this learner, never more places in a
+   cell than it holds items of either kind (standing.Supply.both), so every place can be
+   filled whatever its kind turns out to be. The cells at the tier the skill estimate
+   prefers for their channel come first, then the nearest; among cells equally near, each
+   place goes to a cell in proportion to the places it can still take. A cell that holds
+   one kind gets no place.
+3. Each place's kind: one bit of a single uniform draw (kinds_drawn), a fair coin of its
+   own, drawn after the cells and independent of them and of every other place. So the
+   number of genuine items is anything from 0 to 8 (binomial, half on average), and no
+   bound a learner could count on lets the grades so far tell the rest.
+4. Each place's item: a new item of its cell and kind, at most one item of a template.
+   About half the places of each kind (weak_focus_share, rounded up) take an item carrying
+   the learner's weakest red flag categories, in turn from the weakest, when the cell has
+   one. The company is never looked at: it was drawn when the item was generated, from
+   the same weights for both kinds.
+5. The items are shuffled.
+Only practice items the learner has never been served, by scenario or by template, are
+used (standing.new_to_learner). Everything random comes from the injected generator, so
+the same pool, inputs and seed give the same plan.
 
 Playing. A Round is the declared list of served items, each marked fresh or not, with the
 time it opened and the time it expires. Closing it (`close_round`) records every declared
@@ -29,16 +38,18 @@ items: unanswered items in a closed round count as misses for the skill estimate
 
 What a closed round is (RoundStatus). Its answers earn as they are recorded whatever the
 status; the rest needs a real round:
-- COUNTS, a real round: finished, with at least min_per_class fresh items of each class.
-  Earns the round bonuses, a streak day and the round achievements.
-- TOO_FEW_FRESH: finished, but its fresh items alone have fewer than min_per_class of a
-  class. Nothing more: replaying items already seen is not showing up for a round.
-- TOO_SMALL: fewer than min_per_class items of a class. Nothing more.
+- COUNTS, a real round: finished, with at least min_size fresh items. Earns the round
+  bonuses, a streak day and the round achievements. How many of each kind it held never
+  matters: the kinds are coins, and a real round is about showing up.
+- TOO_FEW_FRESH: finished, but fewer than min_size of its items are fresh. Nothing more:
+  replaying items already seen is not showing up for a round.
+- TOO_SMALL: fewer than min_size items (a fix-it check has two). Nothing more.
 - ABANDONED: not finished (nothing answered is the extreme case). Nothing more.
 """
 
 import math
-from collections.abc import Collection, Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -51,24 +62,40 @@ from pydantic import Field, model_validator
 from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Text, Verdict
 from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import AnsweredItem, Count, PoolItem, Seconds
-from phishai.domain.progression.standing import NewItems
+from phishai.domain.progression.standing import (
+    Cell,
+    NewItems,
+    Supply,
+    cell_of,
+    one_per_template,
+    supply_of,
+)
 
 
 @dataclass(frozen=True, slots=True)
 class RoundRules:
     size: int = 8  # about three minutes, a short session with a clean end
-    min_per_class: int = 3  # in a plan, and among the items of a round that counts
+    # The fewest new items a round that counts serves, and the fewest places a plan has.
+    # A learner short of a full round still gets one this size, as before kinds were
+    # drawn per place (3 of each class, 6 in all).
+    min_size: int = 6
     weak_focus_share: Fraction = Fraction(1, 2)
     # Long enough for anyone who steps away mid round; past it the round is abandoned.
     time_limit: timedelta = timedelta(minutes=30)
 
     def __post_init__(self) -> None:
-        if self.min_per_class < 1 or self.size < 2 * self.min_per_class:
-            raise ValueError("a round holds at least min_per_class of each class")
+        if not 1 <= self.min_size <= self.size:
+            raise ValueError("a round's min_size is from 1 to its size")
         if not 0 <= self.weak_focus_share <= 1:
             raise ValueError("the weak category share is between 0 and 1")
         if self.time_limit <= timedelta(0):
             raise ValueError("a round's time limit is positive")
+
+    @property
+    def first_round_items(self) -> int:
+        """The new items an empty pool needs before a first round: min_size places, each
+        in a cell holding one item of each kind (standing.Supply)."""
+        return 2 * self.min_size
 
 
 DEFAULT_ROUND_RULES = RoundRules()
@@ -77,82 +104,66 @@ DEFAULT_ROUND_RULES = RoundRules()
 # Composition
 
 
-class Shortfall(DomainModel):
-    verdict: Verdict
-    wanted: int
-    available: int  # templates with fresh practice items of this class in the pool
-
-
 class RoundPlan(DomainModel):
     items: tuple[PoolItem, ...]
-    shortfalls: tuple[Shortfall, ...] = ()
 
 
-def _split(
-    wanted: Mapping[Verdict, int], own: Mapping[Verdict, int], shared: int, rules: RoundRules
-) -> dict[Verdict, int]:
-    """How many items of each class to take: as many as the pool's templates allow (a
-    template with items in both classes serves one of them), at most size - min_per_class
-    of a class, and as near the wanted split as that leaves."""
-    most = rules.size - rules.min_per_class
-    phishing, legitimate = Verdict.PHISHING, Verdict.LEGITIMATE
-    options = [
-        {phishing: p, legitimate: q}
-        for p in range(min(most, own[phishing] + shared) + 1)
-        for q in range(min(most, own[legitimate] + shared) + 1)
-        if p + q <= min(rules.size, own[phishing] + own[legitimate] + shared)
-    ]
-    return max(
-        options,
-        key=lambda take: (sum(take.values()), -sum(abs(take[v] - wanted[v]) for v in Verdict)),
-    )
+def kinds_drawn(rng: Random, places: int) -> list[Verdict]:
+    """Each place's kind: one bit of a single draw uniform over the 2^places vectors, so
+    the kinds are independent fair coins, whatever came before."""
+    bits = rng.getrandbits(places) if places else 0
+    return [Verdict.PHISHING if bits >> k & 1 else Verdict.LEGITIMATE for k in range(places)]
 
 
-def _choose(
-    candidates: Sequence[PoolItem],
-    count: int,
-    *,
-    weak: Sequence[IndicatorCategory],
-    tiers: Mapping[ScenarioType, int],
-    focus: int,
-    taken: set[str],
-    shared: Collection[str],
-    spare: int,
-) -> list[PoolItem]:
-    """`count` items of one class, one per template and none of a template in `taken`
-    (which it extends), at most `spare` of them of a template in `shared`."""
-    # Stable: among items equally near the preferred tier the shuffled order decides.
-    order = sorted(candidates, key=lambda item: abs(item.tier - tiers[item.channel]))
-    chosen: list[PoolItem] = []
-
-    def fits(item: PoolItem) -> bool:
-        if item.template_id in taken:
-            return False
-        return (
-            item.template_id not in shared or sum(i.template_id in shared for i in chosen) < spare
-        )
-
-    def take(item: PoolItem) -> None:
-        chosen.append(item)
-        taken.add(item.template_id)
-
-    targeted = min(focus, count)
-    active = list(dict.fromkeys(weak))
-    while active and len(chosen) < targeted:
-        for category in list(active):
-            if len(chosen) >= targeted:
-                break
-            pick = next((i for i in order if fits(i) and category in i.categories), None)
-            if pick is None:
-                active.remove(category)
-            else:
-                take(pick)
-    for item in order:
-        if len(chosen) >= count:
-            break
-        if fits(item):
-            take(item)
+def _cells(
+    supply: Supply, places: int, tiers: Mapping[ScenarioType, int], rng: Random
+) -> list[Cell]:
+    """Each place's cell, chosen before any kind: the nearest cells to the preferred tier
+    first, and among those, each place in proportion to the places a cell can still take
+    (the smaller of its two counts less the places it has)."""
+    room = {cell: supply.both(cell) for cell in sorted(supply.cells) if supply.both(cell)}
+    chosen: list[Cell] = []
+    for distance in sorted({abs(c.tier - tiers[c.channel]) for c in room}):
+        level = [c for c in room if abs(c.tier - tiers[c.channel]) == distance]
+        while len(chosen) < places and any(room[c] for c in level):
+            (cell,) = rng.choices(level, weights=[room[c] for c in level])
+            room[cell] -= 1
+            chosen.append(cell)
     return chosen
+
+
+def _fill(
+    order: Sequence[PoolItem],
+    cells: Sequence[Cell],
+    kinds: Sequence[Verdict],
+    weak: Sequence[IndicatorCategory],
+    share: Fraction,
+) -> list[PoolItem]:
+    """Each place's item, of its cell and kind, in `order` (shuffled) among equals; the
+    first places of each kind, about `share` of them, take an item carrying the weakest
+    categories in turn when their cell has one."""
+    left: dict[tuple[Cell, Verdict], list[PoolItem]] = defaultdict(list)
+    for item in order:
+        left[cell_of(item), item.answer].append(item)
+    focus = {v: math.ceil(sum(k is v for k in kinds) * share) for v in Verdict}
+    categories = list(dict.fromkeys(weak))
+    turn = dict.fromkeys(Verdict, 0)
+    items = []
+    for cell, kind in zip(cells, kinds, strict=True):
+        candidates = left[cell, kind]
+        pick = candidates[0]  # the cell holds one of this kind for every place it has
+        if focus[kind] and categories:
+            focus[kind] -= 1
+            for step in range(len(categories)):
+                category = categories[(turn[kind] + step) % len(categories)]
+                carrying = next((i for i in candidates if category in i.categories), None)
+                if carrying is not None:
+                    pick = carrying
+                    turn[kind] = (turn[kind] + step + 1) % len(categories)
+                    break
+        candidates.remove(pick)
+        items.append(pick)
+    return items
 
 
 def compose_round(
@@ -167,41 +178,20 @@ def compose_round(
     (phishai.domain.progression.standing.new_to_learner, read with the items held for
     fix-it checks counted as seen, phishai.domain.progression.fixits.holds, since a round
     never serves those). `weak_categories` is weakest first; `tiers` is the preferred tier
-    per channel (phishai.domain.progression.skill.preferred_tiers)."""
-    # Drawn first, so the split never depends on the pool.
-    legitimate = rng.randint(rules.min_per_class, rules.size - rules.min_per_class)
-    wanted = {Verdict.LEGITIMATE: legitimate, Verdict.PHISHING: rules.size - legitimate}
-    shuffled = list(fresh)
-    rng.shuffle(shuffled)
-    eligible = {verdict: [i for i in shuffled if i.answer is verdict] for verdict in Verdict}
-    templates = {verdict: {i.template_id for i in eligible[verdict]} for verdict in Verdict}
-    shared = templates[Verdict.PHISHING] & templates[Verdict.LEGITIMATE]
-    own = {verdict: len(templates[verdict] - shared) for verdict in Verdict}
-    take = _split(wanted, own, len(shared), rules)
-
-    # The first class leaves the second the shared templates it needs.
-    first, second = Verdict
-    needs = max(0, take[second] - own[second])
-    taken: set[str] = set()
-    items: list[PoolItem] = []
-    for verdict, spare in ((first, len(shared) - needs), (second, len(shared))):
-        items += _choose(
-            eligible[verdict],
-            take[verdict],
-            weak=weak_categories,
-            tiers=tiers,
-            focus=math.ceil(take[verdict] * rules.weak_focus_share),
-            taken=taken,
-            shared=shared,
-            spare=spare,
-        )
-    rng.shuffle(items)
-    shortfalls = tuple(
-        Shortfall(verdict=verdict, wanted=wanted[verdict], available=len(templates[verdict]))
-        for verdict in Verdict
-        if len(templates[verdict]) < wanted[verdict]
-    )
-    return RoundPlan(items=tuple(items), shortfalls=shortfalls)
+    per channel (phishai.domain.progression.skill.preferred_tiers). An empty plan when the
+    new items offer fewer than min_size places."""
+    items = one_per_template(fresh)
+    supply = supply_of(items)
+    places = min(rules.size, supply.capacity)
+    if places < rules.min_size:
+        return RoundPlan(items=())
+    order = list(items)
+    rng.shuffle(order)  # among equals, the shuffled order decides
+    cells = _cells(supply, places, tiers, rng)
+    kinds = kinds_drawn(rng, places)  # after the cells, and independent of them
+    chosen = _fill(order, cells, kinds, weak_categories, rules.weak_focus_share)
+    rng.shuffle(chosen)
+    return RoundPlan(items=tuple(chosen))
 
 
 # Playing
@@ -277,17 +267,11 @@ class ClosedRound(DomainModel):
     def status(self, rules: RoundRules = DEFAULT_ROUND_RULES) -> RoundStatus:
         if not self.finished:
             return RoundStatus.ABANDONED
-        if not _holds_both_classes(self.answered, rules):
+        if len(self.answered) < rules.min_size:
             return RoundStatus.TOO_SMALL
-        if not _holds_both_classes(self.fresh, rules):
+        if len(self.fresh) < rules.min_size:
             return RoundStatus.TOO_FEW_FRESH
         return RoundStatus.COUNTS
-
-
-def _holds_both_classes(answers: Sequence[AnsweredItem], rules: RoundRules) -> bool:
-    return all(
-        sum(a.item.answer is verdict for a in answers) >= rules.min_per_class for verdict in Verdict
-    )
 
 
 def open_round(
@@ -366,11 +350,15 @@ class Bias(StrEnum):
 # A lean is named only when the false alarm rate and the miss rate differ by more than a
 # third: one slip among 3 items of a class is not a habit, two among 4 or 5 are.
 BIAS_MARGIN = Fraction(1, 3)
+# And for a round, only on at least 3 answers of each kind: a round's kinds are coins, so
+# it can hold one genuine item, and one slip on it is not a lean.
+ROUND_BIAS_MIN_PER_KIND = 3
 
 
 class Calibration(DomainModel):
     """The answered items in signal detection terms, for the round summary. A rate is None
-    when no item of its class was answered, and then so is the bias."""
+    when no item of its class was answered, and so is the bias, which also needs the
+    caller's minimum of answers of each class."""
 
     hits: Count  # phishing answered phishing
     misses: Count  # phishing answered legitimate
@@ -382,19 +370,25 @@ class Calibration(DomainModel):
 
 
 def calibration(answers: Sequence[AnsweredItem]) -> Calibration:
-    """How these answers lean: a round's, or any recent answers the caller chooses."""
-    return calibration_of_calls([(a.item.answer, a.verdict) for a in answers if a.verdict])
+    """How a round's answers lean (a lean needs ROUND_BIAS_MIN_PER_KIND of each class)."""
+    return calibration_of_calls(
+        [(a.item.answer, a.verdict) for a in answers if a.verdict],
+        min_per_kind=ROUND_BIAS_MIN_PER_KIND,
+    )
 
 
-def calibration_of_calls(calls: Sequence[tuple[Verdict, Verdict]]) -> Calibration:
+def calibration_of_calls(
+    calls: Sequence[tuple[Verdict, Verdict]], *, min_per_kind: int = 1
+) -> Calibration:
     """The same summary from (true answer, verdict given) pairs, for callers that keep only
-    those (a learner's recent answers, phishai.domain.progression.learner)."""
+    those (a learner's recent answers, phishai.domain.progression.learner). A lean is named
+    only on at least `min_per_kind` answers of each class."""
     phishing = [verdict for answer, verdict in calls if answer is Verdict.PHISHING]
     legitimate = [verdict for answer, verdict in calls if answer is Verdict.LEGITIMATE]
     hits = sum(verdict is Verdict.PHISHING for verdict in phishing)
     false_alarms = sum(verdict is Verdict.PHISHING for verdict in legitimate)
     bias = None
-    if phishing and legitimate:
+    if min(len(phishing), len(legitimate)) >= max(1, min_per_kind):
         lean = Fraction(false_alarms, len(legitimate)) - Fraction(
             len(phishing) - hits, len(phishing)
         )

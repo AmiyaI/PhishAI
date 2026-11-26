@@ -477,13 +477,13 @@ prod's values; `environments/dev.tfvars` lowers them for dev.
 | `global_daily_quota` | `30` (dev `15`) | `model` calls across all learners per day; the ceiling on Bedrock spend. At least `user_daily_quota`. |
 | `user_daily_audio_quota` | `3` (dev `2`) | `audio` syntheses per learner per day (a cached clip is free). |
 | `global_daily_audio_quota` | `5` (dev `3`) | `audio` syntheses across all learners per day; the ceiling on Polly spend. At least `user_daily_audio_quota`. |
-| `user_daily_pool_quota` | `6` (dev `6`) | `pool` fills (shared practice pool items) per learner per day. At least 6, the items a first round needs. |
-| `global_daily_pool_quota` | `12` (dev `6`) | `pool` paid calls across all learners and the scheduled filler per day; the ceiling on the pool's Bedrock and Polly spend. At least `user_daily_pool_quota`. |
+| `user_daily_pool_quota` | `12` (dev `12`) | `pool` fills (shared practice pool items) per learner per day. At least 12, the items an empty pool needs before a first round (6 places, each in a cell holding one item of each kind). |
+| `global_daily_pool_quota` | `18` (dev `12`) | `pool` paid calls across all learners and the scheduled filler per day; the ceiling on the pool's Bedrock and Polly spend. At least `user_daily_pool_quota`. |
 | `pool_filler_daily_quota` | `6` (dev `0`) | The filler's own cap per day (fills and voice clips, one per run). `pool_filler_daily_quota + user_daily_pool_quota` must not exceed `global_daily_pool_quota`, so the filler never starves a learner's fill. The function gets `0` while the filler is disabled. |
 | `practice_pool_seeded` | `false` (dev `false`, prod `false`) | Set to `true` in an environment's tfvars once the full seed has run there. |
 | `pool_filler_enabled` | `false` (dev `false`, prod `false`) | Whether the scheduled practice pool filler fires. Needs `practice_pool_seeded = true` and a filler cap of at least 1 ([Practice pool](#practice-pool)). |
 | `pool_filler_schedule` | `rate(4 hours)` | EventBridge `rate(...)` or `cron(...)` expression of the filler: 6 runs a day, one paid call at most each. |
-| `lambda_reserved_concurrency` | `100` (dev `50`) | Shared by every route. Must exceed twice `global_daily_quota` plus `global_daily_audio_quota` plus `global_daily_pool_quota` (94 in prod, 48 in dev; calls started before UTC midnight overlap the next day's), so slow paid calls can never hold every slot. Reserving costs nothing; the account needs both environments' reservations plus 100 unreserved (the account limit is 400; 100 + 50 reserved leaves 250). |
+| `lambda_reserved_concurrency` | `110` (dev `64`) | Shared by every route. Must exceed twice `global_daily_quota` plus `global_daily_audio_quota` plus `global_daily_pool_quota` (106 in prod, 60 in dev; calls started before UTC midnight overlap the next day's), so slow paid calls can never hold every slot. Reserving costs nothing; the account needs both environments' reservations plus 100 unreserved (the account limit is 400; 110 + 64 reserved leaves 226). |
 | `api_throttling_burst_limit`, `api_throttling_rate_limit` | `10`, `5` (dev `5`, `2`) | Each signed-in route, and the stage default. |
 | `demo_throttling_burst_limit`, `demo_throttling_rate_limit` | `10`, `5` (dev `5`, `2`) | Each public demo route. |
 | `log_level`, `log_retention_days` | `INFO`, `30` (dev `14`) | |

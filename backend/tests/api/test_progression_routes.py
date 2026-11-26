@@ -1,6 +1,7 @@
 """Rounds, the practice pool, progression and reviews through the real app on moto."""
 
 import importlib.util
+import re
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -9,9 +10,8 @@ import pytest
 
 from phishai import progression_service
 from phishai.adapters.dynamodb import GLOBAL_PK, DynamoRepository
-from phishai.domain.demo import load_demo_pool
 from phishai.domain.errors import ServiceBusyError
-from phishai.domain.models import Verdict
+from phishai.domain.models import Scenario, Verdict
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.learner import LOGGED_WRONG_ATTEMPTS
 from phishai.domain.progression.pool import FillInProgressError, OutOfPracticeError, pool_item
@@ -29,9 +29,9 @@ from tests.api.harness import (
 from tests.api.test_routes import EMAIL_OUTPUT, _counter, _expect_polly
 from tests.bedrock_stubs import text_response
 from tests.conftest import TABLE
-from tests.pool_templates import demo_template
+from tests.pool_templates import demo_template, practice_demo_pool
 
-SCENARIOS = {s.id: s for s in load_demo_pool()}
+SCENARIOS = {s.id: s for s in practice_demo_pool()}
 ROUND = "0d5e1a2b-0000-4000-8000-000000000001"
 ROUND_2 = "0d5e1a2b-0000-4000-8000-000000000002"
 ZONE = "America/New_York"
@@ -70,9 +70,35 @@ def stocked(seeded: Api) -> Api:
     return seeded
 
 
+@pytest.fixture
+def genuine_emails(api: Api) -> Api:
+    """Six genuine emails at tier 1 (the demo pool's two, three times over) and nothing
+    else: a learner's next fill is a phishing email at tier 1, the one kind and cell that
+    lets a round start sooner (each place's cell must hold both kinds: docs/progression.md,
+    Rounds), and five more such fills make the first round."""
+    repo = DynamoRepository(api.dynamodb, TABLE, sleep=lambda _: None)
+    emails = [
+        s for s in SCENARIOS.values() if s.type.value == "email" and s.answer.value == "legitimate"
+    ]
+    for n in range(3):
+        for scenario in emails:
+            copy = scenario.model_copy(update={"id": f"{scenario.id}-c{n}"})
+            repo.add_pool_item(
+                ItemUse.PRACTICE,
+                copy,
+                pool_item(copy, demo_template(scenario, n), ItemUse.PRACTICE),
+            )
+    return api
+
+
+def _scenario(item_id: str) -> Scenario:
+    """The demo scenario an item is, or is a copy of."""
+    return SCENARIOS[re.sub(r"-c[0-9]+$", "", item_id)]
+
+
 def _truth(item_id: str) -> str:
     """The answer of a demo item or of one of its copies."""
-    return SCENARIOS[item_id.removesuffix("-c1").removesuffix("-c2")].answer.value
+    return _scenario(item_id).answer.value
 
 
 def _start(api: Api, round_id: str = ROUND, zone: str = ZONE, user: str = USER) -> Any:
@@ -132,13 +158,15 @@ def test_an_empty_pool_refuses_honestly_with_the_items_needed(api: Api) -> None:
     response = _start(api)
     assert response.status == 409
     assert response.body["code"] == "pool_exhausted"
-    # 3 of each class to start; the learner's 3 of the global 4 fills are left today; and
-    # the library holds at most 29 rounds of new scenarios (111 genuine, 123 phishing).
+    # Six places to start, each in a cell holding one item of each kind (12); the learner's
+    # 3 of the global 4 fills are left today; and the library could put 112 pairs of kinds
+    # in common cells (the scarcer kind of each channel: 49 emails, 30 calls, 33 sign-in
+    # pages), 224 items, 28 rounds of 8.
     assert response.body["practice"] == {
         "status": "preparing",
-        "itemsNeeded": 6,
+        "itemsNeeded": 12,
         "fillsAvailable": 3,
-        "freshRoundsLeft": 29,
+        "freshRoundsLeft": 28,
         "fixItChecksReady": 0,
     }
     assert api.call("getCurrentRound").status == 404
@@ -147,6 +175,7 @@ def test_an_empty_pool_refuses_honestly_with_the_items_needed(api: Api) -> None:
     assert "openRound" not in progress
 
 
+@pytest.mark.usefixtures("genuine_emails")
 def test_a_fill_generates_one_item_for_one_quota_unit(
     api: Api,
 ) -> None:
@@ -175,6 +204,7 @@ def _corrective_turn(api: Api) -> str:
     return text
 
 
+@pytest.mark.usefixtures("genuine_emails")
 def test_a_fill_corrects_a_reply_that_breaks_the_schema_once_for_one_unit(api: Api) -> None:
     """A pool fill goes through the generator's single corrective regeneration, which also
     covers a reply that parses but breaks the schema (schema_invalid)."""
@@ -189,6 +219,7 @@ def test_a_fill_corrects_a_reply_that_breaks_the_schema_once_for_one_unit(api: A
     assert _counter(api, f"USER#{USER}", "pool") == 1
 
 
+@pytest.mark.usefixtures("genuine_emails")
 def test_a_fill_with_a_calendar_date_is_sent_back_once(api: Api) -> None:
     """A pooled item is served for months, so a calendar date is a rejection the one
     regeneration corrects; the learner's own scenarios may name dates."""
@@ -202,6 +233,7 @@ def test_a_fill_with_a_calendar_date_is_sent_back_once(api: Api) -> None:
     assert _counter(api, f"USER#{USER}", "pool") == 1
 
 
+@pytest.mark.usefixtures("genuine_emails")
 def test_a_fill_that_does_not_flag_its_planned_ask_is_sent_back_once(api: Api) -> None:
     unflagged = {
         **EMAIL_OUTPUT,
@@ -214,6 +246,7 @@ def test_a_fill_that_does_not_flag_its_planned_ask_is_sent_back_once(api: Api) -
     assert _counter(api, f"USER#{USER}", "pool") == 1
 
 
+@pytest.mark.usefixtures("genuine_emails")
 def test_a_fill_that_fails_twice_counts_once_and_frees_its_template(api: Api) -> None:
     broken = _email_output(subject="")
     api.bedrock.add_response("converse", text_response(broken))
@@ -239,7 +272,7 @@ def test_the_scheduled_filler_stocks_through_the_real_generator(api: Api) -> Non
     assert _counter(api, f"USER#{POOL_FILLER}", "pool") == 1
     assert _counter(api, GLOBAL_PK, "pool") == 1
     assert _counter(api, GLOBAL_PK, "model") == 0
-    assert _start(api).body["practice"]["itemsNeeded"] == 5  # the item is in the pool
+    assert _start(api).body["practice"]["itemsNeeded"] == 11  # the item is in the pool
 
 
 def test_the_seed_script_runs_the_filler_through_the_real_generator(api: Api) -> None:
@@ -255,7 +288,7 @@ def test_the_seed_script_runs_the_filler_through_the_real_generator(api: Api) ->
     assert outcomes["cap"] == 1
     assert len(api.bedrock_calls) == 1
     assert _counter(api, GLOBAL_PK, "pool") == 0
-    assert _start(api).body["practice"]["itemsNeeded"] == 5
+    assert _start(api).body["practice"]["itemsNeeded"] == 11
 
 
 def test_a_fill_with_no_fresh_template_left_is_refused_before_counting(
@@ -273,14 +306,16 @@ def test_a_fill_with_no_fresh_template_left_is_refused_before_counting(
 
 
 def test_a_fill_is_refused_without_counting_when_the_pool_is_ready(api: Api) -> None:
-    # 5 phishing and 5 legitimate fresh templates at a new learner's tier: a full round
-    # in every split.
+    # The demo pool at tier 1 twice over: four places in each channel's tier 1 cell, 12 at
+    # a new learner's tier, a full round whatever kinds its places draw.
     repo = DynamoRepository(api.dynamodb, TABLE, sleep=lambda _: None)
-    for verdict in ("phishing", "legitimate"):
-        for scenario in [s for s in SCENARIOS.values() if s.answer.value == verdict][:5]:
-            easy = scenario.model_copy(update={"difficulty": 1})
+    for n in range(2):
+        for scenario in SCENARIOS.values():
+            copy = scenario.model_copy(update={"id": f"{scenario.id}-c{n}"})
             repo.add_pool_item(
-                ItemUse.PRACTICE, easy, pool_item(easy, demo_template(easy), ItemUse.PRACTICE)
+                ItemUse.PRACTICE,
+                copy,
+                pool_item(copy, demo_template(scenario, n), ItemUse.PRACTICE),
             )
     response = api.call("addPracticePoolItem")
     assert response.status == 409
@@ -306,7 +341,8 @@ def test_fill_failures_map_like_generation(api: Api) -> None:
     assert refused.body["quota"] == {"kind": "pool", "scope": "user"}
 
 
-def test_a_round_serves_fresh_items_without_answers_and_a_retry_returns_it(seeded: Api) -> None:
+def test_a_round_serves_fresh_items_without_answers_and_a_retry_returns_it(stocked: Api) -> None:
+    seeded = stocked
     started = _start(seeded)
     assert started.status == 201
     body = started.body
@@ -318,8 +354,6 @@ def test_a_round_serves_fresh_items_without_answers_and_a_retry_returns_it(seede
         assert "answer" not in entry["scenario"]
         assert "redFlags" not in entry["scenario"]
         assert "result" not in entry
-    legitimate = sum(SCENARIOS[i].answer.value == "legitimate" for i in _item_ids(started))
-    assert 3 <= legitimate <= 5
     assert body["round"]["timeZone"] == ZONE
     assert body["round"]["status"] == "open"
     replay = _start(seeded)
@@ -333,13 +367,13 @@ def test_a_round_serves_fresh_items_without_answers_and_a_retry_returns_it(seede
 def test_answering_pays_once_and_never_changes_the_recorded_verdict(seeded: Api) -> None:
     ids = _item_ids(_start(seeded))
     first = ids[0]
-    truth = SCENARIOS[first].answer.value
+    truth = _scenario(first).answer.value
     answered = _answer(seeded, first, truth)
     assert answered.status == 200
     assert answered.body["correct"] is True
     assert (
         answered.body["xpAwarded"]
-        == 10 * {1: 1, 2: 1.5, 3: 2}[{1: 1, 2: 1, 3: 2, 4: 3, 5: 3}[SCENARIOS[first].difficulty]]
+        == 10 * {1: 1, 2: 1.5, 3: 2}[{1: 1, 2: 1, 3: 2, 4: 3, 5: 3}[_scenario(first).difficulty]]
     )
     wrong = "legitimate" if truth == "phishing" else "phishing"
     repeat = _answer(seeded, first, wrong)
@@ -383,7 +417,8 @@ def test_answer_refusals(seeded: Api) -> None:
     assert "expired" in expired.body["detail"]
 
 
-def test_completing_a_round_returns_its_summary_and_a_retry_returns_the_same(seeded: Api) -> None:
+def test_completing_a_round_returns_its_summary_and_a_retry_returns_the_same(stocked: Api) -> None:
+    seeded = stocked  # a full round of 8, as Clean round needs
     ids = _item_ids(_start(seeded))
     _play(seeded, ids)
     done = seeded.call("completeRound", roundId=ROUND)
@@ -401,7 +436,7 @@ def test_completing_a_round_returns_its_summary_and_a_retry_returns_the_same(see
     # An answer retried after the round closed returns what was recorded.
     retried = _answer(seeded, ids[0], "phishing")
     assert retried.status == 200
-    assert retried.body["verdict"] == SCENARIOS[ids[0]].answer.value
+    assert retried.body["verdict"] == _truth(ids[0])
     assert seeded.call("completeRound", roundId=ROUND_2).status == 404
     assert seeded.call("completeRound", roundId="NOT_VALID").status == 400
     assert seeded.call("getCurrentRound").status == 404
@@ -453,16 +488,22 @@ def test_a_start_conditioned_on_the_open_round_is_refused_with_the_round_to_resu
     assert start(ROUND_2, ROUND).status == 200  # the same start again: replayed
 
 
-def test_the_pool_runs_out_honestly_after_every_template_was_served(seeded: Api) -> None:
-    # Every answer right, so no fix-it holds a pair back: the two rounds serve all 15.
-    _play(seeded, _item_ids(_start(seeded)))
+def test_the_pool_runs_out_honestly_once_its_cells_no_longer_hold_both_kinds(seeded: Api) -> None:
+    """Every answer right, so no fix-it holds a pair back. The demo pool at tier 1 holds
+    three of one kind and two of the other in each channel: six places, one round. Its two
+    places in a channel take two of the five, so at most one of each kind is left there,
+    and the second start is refused with what a round needs, as the progress page says."""
+    first = _item_ids(_start(seeded))
+    assert len(first) == 6
+    _play(seeded, first)
     seeded.clock[0] += timedelta(minutes=1)
     second = _start(seeded, ROUND_2)
-    assert second.status == 201
-    assert len(_item_ids(second)) == 7
-    third = _start(seeded, "0d5e1a2b-0000-4000-8000-000000000003")
-    assert third.status == 409
-    assert third.body["practice"]["itemsNeeded"] == 6
+    assert second.status == 409
+    assert second.body["code"] == "pool_exhausted"
+    practice = second.body["practice"]
+    assert practice["status"] == "preparing"
+    assert 3 <= practice["itemsNeeded"] <= 6  # at most three places are left
+    assert seeded.call("getProgression").body["practice"] == practice
 
 
 def test_learners_never_see_each_others_rounds_or_progress(seeded: Api) -> None:
@@ -506,7 +547,7 @@ def test_progression_shows_level_streak_accuracy_and_lean(seeded: Api) -> None:
     assert body["level"]["level"] == 1
     assert body["streak"]["days"] == 1
     assert body["timeZone"] == ZONE
-    assert sum(c["answered"] for c in body["byChannel"].values()) == 8
+    assert sum(c["answered"] for c in body["byChannel"].values()) == len(ids)
     assert sum(c["correct"] for c in body["byChannel"].values()) == 0
     assert all(c["caught"] == 0 for c in body["byCategory"])
     assert body["calibration"]["bias"] == "balanced"
@@ -518,10 +559,10 @@ def test_reviews_list_misses_and_pay_for_correct_reviews(seeded: Api) -> None:
     ids = _item_ids(_start(seeded))
     _play(seeded, ids, correct=False)
     listed = seeded.call("listReviewItems").body["items"]
-    assert len(listed) == 8
+    assert len(listed) == len(ids)
     assert all("answer" not in i["scenario"] for i in listed)
     target = listed[0]["scenario"]["id"]
-    truth = SCENARIOS[target].answer.value
+    truth = _scenario(target).answer.value
     reviewed = seeded.call("answerReviewItem", json_body={"verdict": truth}, itemId=target)
     assert reviewed.status == 200
     assert reviewed.body["xpAwarded"] == 5
@@ -578,6 +619,7 @@ def test_contention_on_answers_and_reviews_is_a_503(
     assert review.status == 503
 
 
+@pytest.mark.usefixtures("genuine_emails")
 def test_a_busy_pool_write_is_a_503(api: Api, monkeypatch: pytest.MonkeyPatch) -> None:
     def busy(*_: object) -> None:
         raise ServiceBusyError
@@ -657,7 +699,7 @@ def test_pool_audio_reaches_only_items_the_learner_was_served(api: Api) -> None:
 
 def test_pool_audio_of_a_message_that_is_not_a_call_is_a_conflict(seeded: Api) -> None:
     ids = _item_ids(_start(seeded))
-    written = next(i for i in ids if SCENARIOS[i].type.value != "voice")
+    written = next(i for i in ids if _scenario(i).type.value != "voice")
     response = seeded.call("createPoolItemAudio", itemId=written)
     assert response.status == 409
     assert seeded.call("createPoolItemAudio", itemId="demo-none-00").status == 404
@@ -744,7 +786,7 @@ def _correct(api: Api, item_id: str, verdict: str, attempt: int, round_id: str =
 
 
 def _wrong(item_id: str) -> str:
-    return "legitimate" if SCENARIOS[item_id].answer.value == "phishing" else "phishing"
+    return "legitimate" if _truth(item_id) == "phishing" else "phishing"
 
 
 def test_a_round_with_corrections_finishes_only_once_each_mistake_is_answered_right(
@@ -762,7 +804,7 @@ def test_a_round_with_corrections_finishes_only_once_each_mistake_is_answered_ri
     assert first.body["module"]["counted"] is True
     assert first.body["module"]["fixItOpened"] is True
     # Not before every item has its first answer.
-    early = _correct(seeded, missed, SCENARIOS[missed].answer.value, 1)
+    early = _correct(seeded, missed, _scenario(missed).answer.value, 1)
     assert early.status == 409
     assert early.body["code"] == "conflict"
     _play(seeded, ids[1:])
@@ -781,28 +823,28 @@ def test_a_round_with_corrections_finishes_only_once_each_mistake_is_answered_ri
     assert wrong.body["corrections"]["pending"] == [missed]
     assert _correct(seeded, missed, _wrong(missed), 1).body == wrong.body  # a retry
     # Attempt 1 again with the other verdict: another device, out of step, never a retry.
-    stale = _correct(seeded, missed, SCENARIOS[missed].answer.value, 1)
+    stale = _correct(seeded, missed, _scenario(missed).answer.value, 1)
     assert (stale.status, stale.body["code"], stale.body["attempts"]) == (
         409,
         "attempt_out_of_step",
         1,
     )
-    skipped = _correct(seeded, missed, SCENARIOS[missed].answer.value, 3)
+    skipped = _correct(seeded, missed, _scenario(missed).answer.value, 3)
     assert skipped.body["code"] == "attempt_out_of_step"  # skips 2
-    right = _correct(seeded, missed, SCENARIOS[missed].answer.value, 2)
+    right = _correct(seeded, missed, _scenario(missed).answer.value, 2)
     assert (right.body["correct"], right.body["attempt"]) == (True, 2)
     assert right.body["corrections"] == {"phase": "done", "pending": []}
     # A correction earns nothing and counts nowhere.
     progression = seeded.call("getProgression").body
     assert progression["totalXp"] == xp
-    assert progression["byChannel"][SCENARIOS[missed].type.value]["answered"] >= 1
+    assert progression["byChannel"][_scenario(missed).type.value]["answered"] >= 1
     seeded.clock[0] += timedelta(seconds=5)
     summary = seeded.call("completeRound", roundId=ROUND, json_body={"corrections": True})
     assert summary.status == 200
     assert summary.body["status"] == "counts"
     # Retried after the round closed, a correction returns what was recorded; the same
     # number with the other verdict is out of step; a later one finds the item done.
-    assert _correct(seeded, missed, SCENARIOS[missed].answer.value, 2).body == right.body
+    assert _correct(seeded, missed, _scenario(missed).answer.value, 2).body == right.body
     assert _correct(seeded, missed, _wrong(missed), 2).body["code"] == "attempt_out_of_step"
     assert _correct(seeded, missed, _wrong(missed), 3).body == right.body
     assert _correct(seeded, ids[1], _wrong(ids[1]), 1).status == 409  # was answered right
@@ -839,7 +881,7 @@ def test_a_client_that_does_not_ask_for_corrections_completes_as_before(seeded: 
     summary = seeded.call("completeRound", roundId=ROUND)
     assert summary.status == 200
     assert summary.body["status"] == "counts"
-    refused = _correct(seeded, ids[0], SCENARIOS[ids[0]].answer.value, 1)
+    refused = _correct(seeded, ids[0], _scenario(ids[0]).answer.value, 1)
     assert refused.status == 409
 
 
@@ -865,14 +907,17 @@ def test_an_expired_round_with_corrections_left_closes_abandoned(seeded: Api) ->
     _play(seeded, ids[:1], correct=False)
     _play(seeded, ids[1:])
     seeded.clock[0] += timedelta(minutes=31)
-    late = _correct(seeded, ids[0], SCENARIOS[ids[0]].answer.value, 1)
+    late = _correct(seeded, ids[0], _scenario(ids[0]).answer.value, 1)
     assert late.status == 409
     summary = seeded.call("completeRound", roundId=ROUND)
     assert summary.status == 200
     assert summary.body["status"] == "abandoned"
 
 
-def test_modules_fix_its_and_records(seeded: Api) -> None:
+def test_modules_fix_its_and_records(stocked: Api) -> None:
+    # Three copies of the demo pool, so the mistake's module still holds an item of each
+    # kind for its check however the first round's coins fell.
+    seeded = stocked
     progression = seeded.call("getProgression").body
     assert [m["module"] for m in progression["modules"]] == ["email", "voice", "web"]
     assert progression["modules"][0]["status"] == "not_shown"
@@ -891,7 +936,7 @@ def test_modules_fix_its_and_records(seeded: Api) -> None:
     assert fix_it["id"] == missed
     assert fix_it["state"] == "see_why"
     assert fix_it["cause"] == "wrong"
-    assert fix_it["answer"] == SCENARIOS[missed].answer.value
+    assert fix_it["answer"] == _truth(missed)
     assert seeded.call("getProgression").body["fixIts"] == {"open": 1, "seeWhy": 1, "ready": 0}
 
     seen = seeded.call("acknowledgeFixIt", itemId=missed)
@@ -919,7 +964,7 @@ def test_modules_fix_its_and_records(seeded: Api) -> None:
     assert "not a measure of how anyone handles real messages" in body["statement"]
     # Nothing but ids and verdicts: no scenario text in the export.
     text = str(body)
-    assert SCENARIOS[missed].explanation not in text
+    assert _scenario(missed).explanation not in text
 
     _the_fix_it_closes_only_through_its_check(seeded, missed, ids)
 
@@ -943,14 +988,14 @@ def _the_fix_it_closes_only_through_its_check(seeded: Api, missed: str, ids: lis
     assert check.body["round"]["kind"] == "fix_it_check"
     pair = _item_ids(check)
     assert len(pair) == 2
-    assert {SCENARIOS[i].type for i in pair} == {SCENARIOS[missed].type}
-    assert {SCENARIOS[i].answer for i in pair} == set(Verdict)
+    assert {_scenario(i).type for i in pair} == {_scenario(missed).type}
+    assert {_scenario(i).answer for i in pair} == set(Verdict)
     assert not set(pair) & set(ids)
     seeded.clock[0] += timedelta(seconds=10)
-    first = _answer(seeded, pair[0], SCENARIOS[pair[0]].answer.value, round_id=check_id)
+    first = _answer(seeded, pair[0], _scenario(pair[0]).answer.value, round_id=check_id)
     assert (first.body["module"]["counted"], first.body["xpAwarded"]) == (False, 0)
     assert first.body["module"]["fixItCleared"] is False  # nothing told before both are graded
-    second = _answer(seeded, pair[1], SCENARIOS[pair[1]].answer.value, round_id=check_id)
+    second = _answer(seeded, pair[1], _scenario(pair[1]).answer.value, round_id=check_id)
     assert (second.body["module"]["counted"], second.body["xpAwarded"]) == (False, 0)
     assert second.body["module"]["fixItCleared"] is True
     assert seeded.call("getFixIts").body["total"] == 0
@@ -998,7 +1043,7 @@ def test_review_attempts_are_numbered_logged_once_within_the_bound_and_resumable
     ids = _item_ids(_start(seeded))
     _play(seeded, ids, correct=False)
     target = ids[0]
-    truth, wrong = SCENARIOS[target].answer.value, _wrong(target)
+    truth, wrong = _scenario(target).answer.value, _wrong(target)
 
     def review(verdict: str, attempt: int | None = None) -> Any:
         body: dict[str, object] = {"verdict": verdict}
@@ -1055,7 +1100,7 @@ def test_contention_on_corrections_and_fix_its_is_a_503(
     if operation == "acknowledgeFixIt":
         response = seeded.call(operation, itemId=ids[0])
     else:
-        response = _correct(seeded, ids[0], SCENARIOS[ids[0]].answer.value, 1)
+        response = _correct(seeded, ids[0], _scenario(ids[0]).answer.value, 1)
     assert response.status == 503
 
 
@@ -1078,7 +1123,7 @@ def test_corrections_past_the_logging_bound_are_counted_and_the_right_one_finish
     _play(seeded, ids[:1], correct=False)
     _play(seeded, ids[1:])
     item = ids[0]
-    truth, wrong = SCENARIOS[item].answer.value, _wrong(item)
+    truth, wrong = _scenario(item).answer.value, _wrong(item)
     for n in range(1, LOGGED_WRONG_ATTEMPTS + 3):
         result = _correct(seeded, item, wrong, n)
         assert (result.status, result.body["correct"], result.body["attempt"]) == (200, False, n)
@@ -1109,7 +1154,7 @@ def test_a_review_past_the_logging_bound_is_finished_by_the_next_number(
     ids = _item_ids(_start(seeded))
     _play(seeded, ids, correct=False)
     target = ids[0]
-    truth, wrong = SCENARIOS[target].answer.value, _wrong(target)
+    truth, wrong = _scenario(target).answer.value, _wrong(target)
 
     def review(verdict: str, attempt: int | None = None) -> Any:
         body: dict[str, object] = {"verdict": verdict}
@@ -1146,7 +1191,7 @@ def test_a_partial_reset_fails_by_name_instead_of_retrying_forever(seeded: Api) 
     answer a retried 503. It is now a 500 at once, logged as the defect it is, and the
     documented reset (every USER#<sub> item, backend/scripts/reset_learner.py) works."""
     ids = _item_ids(_start(seeded))
-    _answer(seeded, ids[0], SCENARIOS[ids[0]].answer.value)
+    _answer(seeded, ids[0], _scenario(ids[0]).answer.value)
     seeded.dynamodb.delete_item(
         TableName=TABLE, Key={"pk": {"S": f"USER#{USER}"}, "sk": {"S": "PROGRESSION"}}
     )
@@ -1168,7 +1213,7 @@ def test_a_partial_reset_fails_by_name_instead_of_retrying_forever(seeded: Api) 
     replayed = _answer(
         seeded,
         first,
-        SCENARIOS[first].answer.value,
+        _scenario(first).answer.value,
         round_id="0d5e1a2b-0000-4000-8000-000000000009",
     )
     assert replayed.status == 200

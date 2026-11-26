@@ -590,8 +590,8 @@ run "lambda_is_bounded_and_configured" {
       GLOBAL_DAILY_QUOTA       = "30"
       USER_DAILY_AUDIO_QUOTA   = "3"
       GLOBAL_DAILY_AUDIO_QUOTA = "5"
-      USER_DAILY_POOL_QUOTA    = "6"
-      GLOBAL_DAILY_POOL_QUOTA  = "12"
+      USER_DAILY_POOL_QUOTA    = "12"
+      GLOBAL_DAILY_POOL_QUOTA  = "18"
       POOL_FILLER_DAILY_QUOTA  = "0"
       LOG_LEVEL                = "INFO"
     })
@@ -1084,8 +1084,8 @@ run "quotas_default_to_the_agreed_limits" {
   }
 
   assert {
-    condition     = var.user_daily_pool_quota == 6 && var.global_daily_pool_quota == 12 && var.pool_filler_daily_quota == 6
-    error_message = "Pool defaults must be 6 per learner, 12 in all and 6 for the filler per day."
+    condition     = var.user_daily_pool_quota == 12 && var.global_daily_pool_quota == 18 && var.pool_filler_daily_quota == 6
+    error_message = "Pool defaults must be 12 per learner, 18 in all and 6 for the filler per day."
   }
 
   assert {
@@ -1140,8 +1140,8 @@ run "paid_calls_can_never_hold_every_function_slot" {
   }
 
   assert {
-    condition     = var.lambda_reserved_concurrency == 100
-    error_message = "The default reserved concurrency must be 100 (docs/architecture.md, infra/README.md)."
+    condition     = var.lambda_reserved_concurrency == 110
+    error_message = "The default reserved concurrency must be 110 (docs/architecture.md, infra/README.md)."
   }
 }
 
@@ -1165,19 +1165,19 @@ run "rejects_concurrency_that_two_days_of_paid_calls_could_fill" {
   variables {
     global_daily_quota          = 30
     global_daily_audio_quota    = 5
-    global_daily_pool_quota     = 12
-    lambda_reserved_concurrency = 94
+    global_daily_pool_quota     = 18
+    lambda_reserved_concurrency = 106
   }
 
   expect_failures = [var.lambda_reserved_concurrency]
 }
 
-# The pool quota counts: 2 * (30 + 5 + 12) = 94 is rejected, 95 is accepted.
+# The pool quota counts: 2 * (30 + 5 + 18) = 106 is rejected, 107 is accepted.
 run "pool_quota_counts_toward_the_concurrency_bound" {
   command = plan
 
   variables {
-    lambda_reserved_concurrency = 94
+    lambda_reserved_concurrency = 106
   }
 
   expect_failures = [var.lambda_reserved_concurrency]
@@ -1187,12 +1187,12 @@ run "concurrency_just_above_twice_all_global_quotas_is_accepted" {
   command = plan
 
   variables {
-    lambda_reserved_concurrency = 95
+    lambda_reserved_concurrency = 107
   }
 
   assert {
-    condition     = var.lambda_reserved_concurrency == 95
-    error_message = "95 exceeds 2 * (30 + 5 + 12) and must be accepted."
+    condition     = var.lambda_reserved_concurrency == 107
+    error_message = "107 exceeds 2 * (30 + 5 + 18) and must be accepted."
   }
 }
 
@@ -1200,8 +1200,8 @@ run "rejects_global_pool_quota_below_user_pool_quota" {
   command = plan
 
   variables {
-    user_daily_pool_quota   = 8
-    global_daily_pool_quota = 7
+    user_daily_pool_quota   = 14
+    global_daily_pool_quota = 13
   }
 
   expect_failures = [var.global_daily_pool_quota]
@@ -1231,7 +1231,7 @@ run "rejects_a_learner_pool_quota_below_a_first_round" {
   command = plan
 
   variables {
-    user_daily_pool_quota = 5
+    user_daily_pool_quota = 11
   }
 
   expect_failures = [var.user_daily_pool_quota]

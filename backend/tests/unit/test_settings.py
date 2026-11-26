@@ -16,8 +16,8 @@ VALID = {
     "GLOBAL_DAILY_QUOTA": "50",
     "USER_DAILY_AUDIO_QUOTA": "5",
     "GLOBAL_DAILY_AUDIO_QUOTA": "10",
-    "USER_DAILY_POOL_QUOTA": "6",
-    "GLOBAL_DAILY_POOL_QUOTA": "12",
+    "USER_DAILY_POOL_QUOTA": "12",
+    "GLOBAL_DAILY_POOL_QUOTA": "18",
     "POOL_FILLER_DAILY_QUOTA": "6",
     "LOG_LEVEL": "INFO",
 }
@@ -36,7 +36,7 @@ def test_settings_load_from_environment() -> None:
     policy = settings.quota_policy()
     assert policy.for_kind(QuotaKind.MODEL) == QuotaLimits(per_user=20, global_=50)
     assert policy.for_kind(QuotaKind.AUDIO) == QuotaLimits(per_user=5, global_=10)
-    assert policy.for_kind(QuotaKind.POOL) == QuotaLimits(per_user=6, global_=12)
+    assert policy.for_kind(QuotaKind.POOL) == QuotaLimits(per_user=12, global_=18)
     assert settings.pool_filler_daily_quota == 6
 
 
@@ -76,8 +76,9 @@ def test_invalid_values_are_rejected_with_the_variable_name(name: str, value: st
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        # A learner could not fill the 6 items a first round needs in one day.
-        ({"USER_DAILY_POOL_QUOTA": "5"}, "USER_DAILY_POOL_QUOTA must be at least 6"),
+        # A learner could not fill the 12 items a first round needs in one day: 6 places,
+        # each in a cell holding one item of each kind (RoundRules.first_round_items).
+        ({"USER_DAILY_POOL_QUOTA": "11"}, "USER_DAILY_POOL_QUOTA must be at least 12"),
         # The filler could use room a learner's fills need.
         ({"POOL_FILLER_DAILY_QUOTA": "7"}, "POOL_FILLER_DAILY_QUOTA plus USER_DAILY_POOL_QUOTA"),
     ],
@@ -89,7 +90,7 @@ def test_the_filler_never_takes_a_learners_room(changes: dict[str, str], message
 
 def test_a_filler_cap_of_zero_is_allowed_while_the_filler_is_off() -> None:
     off = Settings.from_env(
-        {**VALID, "POOL_FILLER_DAILY_QUOTA": "0", "GLOBAL_DAILY_POOL_QUOTA": "6"}
+        {**VALID, "POOL_FILLER_DAILY_QUOTA": "0", "GLOBAL_DAILY_POOL_QUOTA": "12"}
     )
     assert off.pool_filler_daily_quota == 0
 

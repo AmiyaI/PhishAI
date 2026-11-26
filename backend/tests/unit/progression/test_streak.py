@@ -104,7 +104,7 @@ def test_an_abandoned_or_tiny_round_never_extends_a_streak() -> None:
     rounds = {
         "one item unanswered": closed(one_unanswered, at=tomorrow),
         "finished after it expired": closed(FULL, at=tomorrow, minutes=31),
-        "two of a class": closed(answers_of([True] * 6, [True] * 2), at=tomorrow),
+        "five items": closed(answers_of([True] * 3, [True] * 2), at=tomorrow),
     }
     for name, round_ in rounds.items():
         update = record_completion(start, round_, NEW_YORK)
@@ -126,11 +126,11 @@ def test_a_round_of_items_already_seen_never_extends_a_streak() -> None:
         assert (update.change, update.state) == (StreakChange.NOT_COUNTED, state)
         stats = award(record_streak(stats, update.state.current)).stats
     assert stats.earned == ()
-    two_fresh = closed(
-        answers_of([True] * 4, [True] * 2) + answers_of([], [True] * 2, prefix="s", fresh=False),
+    five_fresh = closed(
+        answers_of([True] * 3, [True] * 2) + answers_of([], [True] * 3, prefix="s", fresh=False),
         at=at(NEW_YORK, 2026, 11, 9),
     )
-    assert record_completion(state, two_fresh, NEW_YORK).change is StreakChange.NOT_COUNTED
+    assert record_completion(state, five_fresh, NEW_YORK).change is StreakChange.NOT_COUNTED
 
 
 def test_one_missed_day_uses_the_weekly_freeze() -> None:

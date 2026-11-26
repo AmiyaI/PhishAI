@@ -71,7 +71,7 @@ from phishai.domain.progression.pool import (
     stock_target,
     unavailable_templates,
 )
-from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, Round, compose_round, is_expired
+from phishai.domain.progression.rounds import Round, compose_round, is_expired
 from phishai.domain.progression.skill import preferred_tiers
 from phishai.domain.progression.standing import (
     ItemState,
@@ -524,8 +524,7 @@ class ProgressionService:
             tiers=preferred_tiers(state.skill),
             rng=self._rng,
         )
-        least = DEFAULT_ROUND_RULES.min_per_class
-        if any(sum(i.answer is v for i in plan.items) < least for v in Verdict):
+        if not plan.items:  # the new items offer fewer than min_size places (standing.Supply)
             if not practice_left(
                 practice.pool,
                 list(practice.reserved),
@@ -992,7 +991,7 @@ class ProgressionService:
         seen_ids, seen_templates = practice.round_seen_ids, practice.round_seen_templates
         reserved = list(practice.reserved)
         pool = practice.pool
-        needed = items_needed(pool, seen_ids, seen_templates)
+        needed = items_needed(pool, seen_ids, seen_templates, reserved=reserved)
         if not practice_left(pool, reserved, seen_ids, seen_templates):
             status = PracticeStatus.OUT_OF_PRACTICE
         elif needed == 0:
