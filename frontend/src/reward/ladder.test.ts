@@ -85,12 +85,12 @@ describe('the intensity ladder', () => {
     tick: { notes: 1, haptic: [10] },
     // Two notes, the second higher; a 15 ms tap.
     glint: { notes: 2, haptic: [15] },
-    // The run's note, then the full chord it resolves to; 15, pause 40, 15.
+    // A suspended chord topped by the run's note, then the chord it resolves to; 15, pause 40, 15.
     glow: { notes: 10, haptic: [15, 40, 15] },
     // A sweep onto a chord whose ninth resolves, and a shimmer; 15, 40, 25.
     refraction: { notes: 10, haptic: [15, 40, 25] },
-    // A bowed chord swelling into the full struck chord, and a long shimmer; 20, 50, 20, 50, 40.
-    spectrum: { notes: 11, haptic: [20, 50, 20, 50, 40] },
+    // A sweep onto the major ninth chord, and a long shimmer; 20, 50, 20, 50, 40.
+    spectrum: { notes: 10, haptic: [20, 50, 20, 50, 40] },
   }
 
   it('gives every step exactly one sound and one vibration, each within the step’s own length', () => {

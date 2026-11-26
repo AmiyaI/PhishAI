@@ -73,17 +73,19 @@ const TIMBRES: Record<SoundCue['timbre'], Timbre> = {
     lowpass: 12_000,
   },
   round: {
-    attack: 0.0015,
+    attack: 0.001,
     modes: [
-      { ratio: 1, level: 1, decay: 1, beat: 0.5 },
-      // Frosted and damped: the same glass, its modes muted by a soft mallet, so it is clearly glass yet short and kind.
-      { ratio: 2, level: 0.12, decay: 0.5, beat: 0.9 },
-      { ratio: 2.32, level: 0.3, decay: 0.4, beat: 1.1 },
-      { ratio: 4.25, level: 0.14, decay: 0.2, beat: 1.7 },
-      { ratio: 6.63, level: 0.05, decay: 0.1, beat: 2.2 },
+      { ratio: 1, level: 1, decay: 1, beat: 0.6 },
+      // Frosted glass: the same modes as the success sounds, a little softer up high, so it is
+      // unmistakably the same glass, only touched more lightly and falling.
+      { ratio: 2, level: 0.1, decay: 0.6, beat: 1.1 },
+      { ratio: 2.32, level: 0.3, decay: 0.55, beat: 1.5 },
+      { ratio: 4.25, level: 0.13, decay: 0.3, beat: 2.2 },
+      { ratio: 6.63, level: 0.06, decay: 0.16, beat: 3 },
+      { ratio: 9.38, level: 0.025, decay: 0.09, beat: 4 },
     ],
-    strike: { level: 0.3, band: 3400, q: 0.7, fall: 0.0012 },
-    lowpass: 5200,
+    strike: { level: 0.3, band: 4300, q: 0.8, fall: 0.0012 },
+    lowpass: 9000,
   },
 }
 
@@ -109,6 +111,8 @@ const SHIMMER = [
   { degree: 13, at: 270, ring: 720, level: 0.09 },
 ] as const
 const SHIMMER_ECHO = 0.034
+/** The stronger mode of each pair's share of its level: the beat's depth is twice the weaker one's. */
+const PAIR = 0.72
 /** A run mark's harmony notes against the note they sit under. */
 const HARMONY_LEVEL = 0.36
 
@@ -311,8 +315,8 @@ function strike(context: BaseAudioContext, bus: AudioNode, note: Strike): AudioS
   const { frequency, start, ring, level, swell, timbre, stopAt, bite = 1, plain = false } = note
   const sources: AudioScheduledSourceNode[] = []
   const peak = level * (ROOT_HZ / frequency) ** EQUAL_LOUDNESS
-  // The fundamental rings to about 40 dB down (e^-4.6) by the end of its ring; the gate takes the rest.
-  const tau = Math.max(0.004, ring / 4.6)
+  // The fundamental rings to about 30 dB down (e^-3.45) by the end of its ring, a full tail; the gate's long fade takes the rest.
+  const tau = Math.max(0.004, ring / 3.45)
   const rise = Math.max(timbre.attack, swell)
 
   for (const mode of frequency < LOW_NOTE ? BODY : timbre.modes) {
@@ -322,9 +326,11 @@ function strike(context: BaseAudioContext, bus: AudioNode, note: Strike): AudioS
     const high = pitch > HIGH_PARTIAL ? HIGH_PARTIAL / pitch : 1
     const modeLevel = peak * mode.level * high * (plain && mode.ratio > 1 ? 0.5 : 1)
     const modeTau = Math.max(0.003, tau * mode.decay * high * high)
-    // The pair: two sines `beat` Hz apart at half the level each, starting in phase, so they beat the same way in both ears and at every pitch.
-    for (const side of [-0.5, 0.5]) {
-      sources.push(tone(context, bus, { pitch: pitch + side * mode.beat, start, rise, peak: modeLevel / 2, tau: modeTau, stopAt }))
+    // The pair: two sines `beat` Hz apart, one stronger (PAIR of the level), starting in phase, so
+    // they beat the same way in both ears and at every pitch, gently (a ring that breathes, never
+    // one that dies away and swells back).
+    for (const [side, share] of [[-0.5, PAIR], [0.5, 1 - PAIR]] as const) {
+      sources.push(tone(context, bus, { pitch: pitch + side * mode.beat, start, rise, peak: modeLevel * share, tau: modeTau, stopAt }))
     }
   }
 
