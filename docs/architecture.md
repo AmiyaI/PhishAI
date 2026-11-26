@@ -875,12 +875,12 @@ which applies the older API first while the newer site is still live.
   this backend in production already reads and keeps what later ones store.
   This replaces the planned 1.6.1 compatibility release, which was needed
   only if 1.6.0 had reached production first. From then on a stored change
-  ships in two steps (Stored records, below).
+  an older release would mishandle ships in two steps (Stored records,
+  below).
 - **A new red flag category ships in two releases.** The first adds it to the
   contract, the site's labels and the backend enum, and emits nothing new
-  (it also lists the value in `persisted.STAGED_VALUES`: a stored value read
-  but not yet written, Stored records, below); the second adds it to
-  `EMITTED_CATEGORIES` and removes that entry. A site built with the open
+  (a stored value read but not yet written, Stored records, below); the
+  second adds it to `EMITTED_CATEGORIES`. A site built with the open
   enum shows a category it does not know generically, so the order is what
   gives each site its real label. A site built before the open enum (contract
   1.5.0, the release that added the six request categories) rejects any
@@ -895,9 +895,11 @@ which applies the older API first while the newer site is still live.
   Today only dev has such tabs: production does not run this site yet
   (`phishai.co` still serves the earlier app; its cutover is prod's first
   apply, Branches and environments, below), and every build it will run has
-  the open enum, so the site would take both releases at once there; the
-  release gate still holds `main` to one at a time, because the second
-  stores a value the first must already know (Stored records, below). Rolling the second release back stops new scenarios and analyses
+  the open enum, so the site would take both releases at once there; they
+  still reach `main` one at a time, because the second stores a value the
+  first must already know (Stored records, below: the release gate shows
+  the first's new enum value and holds it until the owner acknowledges it,
+  and the owner promotes the second only after the first serves). Rolling the second release back stops new scenarios and analyses
   carrying the new categories, but scenarios already stored (kept 90 days)
   and learners' statistics (kept) still return them, so a rollback goes no
   further than the first release: below it, the backend's enum no longer
@@ -923,7 +925,10 @@ revisits) and `structure` and `reviewed` on scenarios and pool items (content
 quality, also inside the learner's rounds and history). Each stored something
 the release before it did not know, and stored models forbade unknown fields,
 so a rollback would have made every learner or pool item written since
-unreadable. Two rules keep a rollback safe and correct.
+unreadable. Tolerant readers keep the commonest change safe across a
+rollback; the release gate detects every other change to what can be stored
+and holds it back until the owner has judged it; and a change an older
+release would mishandle ships in two releases.
 
 **Tolerant readers.** Every model the table stores derives from one base,
 `StoredModel` (`backend/src/phishai/domain/stored.py`), and is registered in
@@ -952,88 +957,145 @@ unreadable. Two rules keep a rollback safe and correct.
   response models stay strict. Request bodies are unchanged: strict.
 - **One boundary.** The adapter reads and writes stored models only through
   `persisted.py`, which refuses a model whose root is not registered, or that
-  holds a model neither tolerant nor declared strict, so a new stored model
-  cannot reach the table without joining the registry and the tests below.
-  `backend/tests/unit/test_stored_records.py` checks that nothing that talks
-  to DynamoDB serializes a model any other way, that every registered model is
-  tolerant (35 of the 45 persisted models; the other 10 are the strict ones
-  below), and plays a learner through every event that rewrites the
-  progression item with a unique unknown field, and one under each declared
-  field's Python name, on every object.
+  holds a model neither tolerant nor declared strict.
+  `backend/tests/unit/test_stored_records.py` checks that no module that
+  talks to DynamoDB dumps or validates a model any other way, nor a function
+  or class of ours the adapter calls directly, and that no module but the
+  boundary uses the storage context. What no scan can see, and is
+  convention held by review and the moto tests: a document assembled by hand
+  from a model's attributes (the adapter does that, on purpose, for a pool
+  judgement's four attributes), a helper reached through another helper.
+  The same file checks that every registered model is tolerant (35 of the
+  45 persisted models; the other 10 are the strict ones below), and plays a
+  learner through every event that rewrites the progression item with a
+  unique unknown field, and one under each declared field's Python name, on
+  every object.
   `backend/tests/adapters/test_stored_round_trip.py` covers every write path on
   moto, and `backend/tests/adapters/test_stored_journey.py` plays a rollback:
   a newer release's field on every object of every stored document and on
   every item, then this release writing everything it writes; every field
-  survives except on the objects replaced whole by design (a new day's ledger
-  and day marks, a released reservation, a parked listing removed on adoption).
+  survives with its value unchanged, except on the objects replaced whole by
+  design (a new day's ledger and day marks, a released reservation, a parked
+  listing removed on adoption).
 
-**Two-step changes.** Tolerance makes an older release safe (it neither
-refuses nor destroys what a newer one stored) but not correct: it acts without
-the meaning of what it keeps. It would score a revisit as a fresh item, or
-serve an item a newer release held back through a new field. So a change that
-stores something new ships in two releases (expand, then contract):
+**Every other change is detected, and held for a decision.** Tolerance
+covers one kind of change: a new field on a tolerant model, which the older
+release keeps and ignores. Anything else an older release reads differently:
+a new enum value or union alternative (refused), a widened limit (a record
+past the old limit refused), a removed field (read back with its default,
+which may mean something else), any field on a strict model (refused). No
+generator of sample records shows all of these reliably (two rounds of
+review found shapes one missed: a union alternative inside a map, a nullable
+alternative, a limit one higher), so the gate does not try to prove a change
+safe. It detects it:
 
-1. **Step one reads it.** The release can read, keep and correctly handle the
-   new field, enum value or model, but never stores one of its own: a field is
-   declared with a default and marked `Staged("...")`, a new enum value is
-   listed in `persisted.STAGED_VALUES`, a new stored model is registered in
-   `persisted.STAGED_ROOTS` (the write boundary refuses to write it). It reaches
-   `main` and production before step two.
-2. **Step two writes it.** The next release removes the mark and starts
-   writing. A rollback of it lands on step one, which already understands the
-   data: safe and correct, with nothing locked out and no repair afterwards.
+- **The snapshot.** `api/compatibility/stored-schema.json` is pydantic's JSON
+  Schema, in validation mode, of every registered root, one definition per
+  model and enum: properties and what is required, types and nullability,
+  unions at every position (map values and list items too), enum and literal
+  values, defaults, numeric and length bounds, patterns and whether unknown
+  fields are allowed; with each model's configuration and a fingerprint of
+  every custom validator and serializer on it (its source, the constants and
+  the functions of ours it names, followed to any depth). Fields never stored
+  and titles and descriptions are left out. `backend/tests/stored_schema.py`
+  generates it and `backend/tests/unit/test_stored_schema.py` fails while it
+  is stale, so any change to what the backend can read or write in a model
+  document changes this file, and shows in review.
+- **The gate** (`api/release-gates.json`, `infra/README.md`, Release gates)
+  compares the change's snapshot with the one committed at the release a
+  rollback returns to (`main`'s commit before the change, and `metBy` when
+  recorded). Identical, it passes. Different, it fails, printing the
+  difference definition by definition and the two-step rule below, unless
+  the gate's `schemaChanges` holds an entry for exactly that pair of
+  fingerprints:
 
-The three changes that motivated this, done this way:
+  ```json
+  {
+    "from": "<the release's snapshot fingerprint>",
+    "to": "<the change's snapshot fingerprint>",
+    "changed": ["<every definition the difference changes>"],
+    "rollbackSafe": "<why a rollback across it is safe>",
+    "decidedBy": "<who decided: the owner>"
+  }
+  ```
 
-- **Module scores (1.7.0).** Step one: a release whose `LearnerState`
-  declares `modules`, `answerLogCount` and `moduleEventCount` (staged) and
-  scores modules from them when present, but writes none. Step two: 1.7.0
-  itself. (1.7.0 shipped in one step, which is safe only because production
-  never ran 1.6.0: Deploys and versions, above.)
-- **Spaced revisits.** Step one: `ServedItem` declares `revisit` (staged,
-  default `None`) and the round, closing and history code score an item that
-  carries one as a revisit, but no round marks one. Step two: rounds start
-  serving revisits.
-- **Content quality's scenario fields.** Step one: `Scenario` declares
-  `structure` and `reviewed` (staged), and the pool code withholds or
-  withdraws an item by them when present; no generation writes them. Step two:
-  generation writes them. `Scenario` is strict today, so step one also makes
-  it tolerant, after the content-rules fingerprint is narrowed to the content
-  modules (below).
+  The gate prints the entry with everything but the statement filled in. The
+  fingerprints tie it to that one difference, and `changed` must name
+  exactly the definitions it changes, so an entry is never reused for
+  another change. The statement is the owner's judgement, for example
+  "additive optional field on a tolerant model: the older release keeps it,
+  and ignoring it is correct because nothing reads it to decide what to
+  serve", or "step one of a two-step change: this release reads the new
+  value and writes none; step two waits until this serves".
+- **The round trip,** as before: the release a rollback returns to reads,
+  with its own backend, `progression-1.7.0.json` (a learner's play as 1.7.0
+  stores it; every field known, written back unchanged) and
+  `future-records.json` (every tolerant model with every field set and
+  fields no release knows on every object at every depth, also under
+  declared fields' Python names, and realistic `revisit`, `structure` and
+  `reviewed`; written back whole, nothing added). These hold one value per
+  field: they are evidence of keeping, not of every shape a field accepts.
 
-**The release gate enforces it** on `main` (`api/release-gates.json`,
-`infra/README.md`, Release gates): a change reaches `main` only when the
-release a rollback returns to (`main`'s commit before it) reads every record
-in `api/compatibility/` with its own backend, as its own adapter reads it:
+**What this guarantees, exactly.** One release back (the release a rollback
+returns to, or `metBy`): unknown fields on the 35 tolerant models are read
+and written back unchanged; any other change to what a model document can
+hold is detected and blocked until acknowledged. **What it does not:**
+behaviour, which no snapshot shows: which code writes a field or value
+(step one and step two of a change can have the same schema), how an event
+computes what it stores, a validator's calls through objects or another
+module's attributes, and the adapter's own item attributes outside model
+documents (counters, claims, served sets, revision numbers). Nor more than
+one release back, nor which release prod serves (the owner confirms that,
+and records `metBy` when it is not `main`'s commit before the change).
 
-- `stored-shapes.json` (expect *known*): every shape the change can store,
-  generated from its models by `backend/tests/stored_shapes.py`, never kept by
-  hand: every persisted model (the strict ones too) with every field set,
-  with only what it requires, and with every other value of every enum,
-  literal or union field, so every value of every stored enum appears
-  wherever it can be stored; staged fields, values and models are left out.
-  The release before must know every field and value in it (none left over as
-  an unknown field) and write each record back unchanged.
-  `backend/tests/unit/test_compatibility_probe.py` fails when the file is
-  stale, so a new stored field, enum value or model changes it, and the gate
-  then fails with a message explaining the two-step rule until the release
-  before it knows what it stores.
-- `progression-1.7.0.json` (known): a learner's play as 1.7.0 stores it.
-- `future-records.json` (expect *kept*): every tolerant model with fields no
-  release knows on every object at every depth, also under declared fields'
-  Python names, and realistic `revisit`, `structure` and `reviewed` fields.
-  The release before must write each back with every field unchanged and
-  nothing added beside them.
+**Two-step changes.** A change to stored data whose meaning an older release
+would mishandle ships as a reading release, then a writing release (expand,
+then contract):
 
-**What the gate proves:** the release a rollback returns to can read, and
-re-save unchanged, every shape the candidate can write, and keeps fields it
-does not know. **What it does not prove:** behaviour (that the older release
-acts correctly on what it reads: that is step one's own tests and review);
-more than one release back (a rollback two releases back may meet a field the
-older release never knew, which it keeps but does not understand, and a field
-added to a strict model, which it refuses); which release prod actually
-serves (the owner confirms that, and records `metBy` when it is not `main`'s
-commit before the change).
+1. **The reading release** reads the new field, value or model and handles it
+   correctly where it is read, but writes none. Its snapshot changes (the
+   new definition is read), the gate shows it, and the acknowledgement says
+   this is step one and that nothing writes it yet. It reaches `main` and
+   serves production before step two.
+2. **The writing release** starts writing. Its snapshot is usually the same
+   as step one's, so the gate passes it without an entry: the owner promotes
+   it only after the reading release serves, which is why each step one's
+   acknowledgement says so. A rollback of it lands on the reading release,
+   which understands the data.
+
+Which changes need two releases:
+
+- **One release, with an acknowledgement:** a new optional field on a
+  tolerant model, when ignoring it is correct (the older release preserves
+  it). The statement says why ignoring it is correct.
+- **Two releases:** a new enum value, a new union alternative, a widened
+  limit, a removed field (first stop depending on it, then stop writing
+  it), and anything on a strict model (`Scenario`, the legacy
+  `LearnerProfile`): its reading release first makes it tolerant.
+- **One release, said so:** a brand-new item type that no older release
+  reads (a new root under keys nothing older looks up). There is nothing
+  for a reading release to read, so step one is unnecessary; the
+  acknowledgement says that.
+
+The three waiting changes, planned this way:
+
+- **Spaced revisits (`revisit` on served items).** Release one: `ServedItem`
+  declares `revisit` (optional, default `None`), and the round, closing and
+  history code score an item that carries one as a revisit; no round marks
+  one. Acknowledged as step one. Release two, after release one serves:
+  rounds start serving revisits; snapshot unchanged. Any new answer phase or
+  event kind for a revisit is in release one too.
+- **Content quality's scenario fields (`structure`, `reviewed`).** First the
+  content-rules fingerprint is narrowed to the content modules, so that
+  changing `Scenario`'s module no longer moves it. Release one: `Scenario`
+  and its parts become tolerant (they leave `persisted.STRICT`), declare
+  `structure` and `reviewed` as optional, and the pool code withholds or
+  withdraws an item by them when present; no generation writes them.
+  Acknowledged as step one. Release two: generation writes them. Descriptor
+  and round fields follow the same two steps.
+- **A new waitlist item type.** No older release reads it: one release, its
+  model a new registered root deriving from `StoredModel`, acknowledged as
+  a new item type that nothing older reads.
 
 **Values in a stored document.** Documents hold JSON values only, which is
 all any release's storage dump writes: strings, booleans, null, lists, maps
@@ -1044,12 +1106,18 @@ reservations), and up to DynamoDB's 38 digits in a document stored as a map
 fraction is a double and round-trips exactly, within DynamoDB's number range
 (1E-130 to below 1E126) in a map. A whole number in a map reads back as an
 integer (DynamoDB stores 1.0 and 1 as one number). A value no release writes
-in a document (a set, binary, a number no double holds exactly) is refused on
-read, never altered: values cross from map documents into JSON documents (a
-pool descriptor copied into a learner's round), where a DynamoDB-only type
-would have no faithful form. Attributes of an item outside its documents are
-never read into a model and survive this release's updates exactly, whatever
-their type.
+in a document (a DynamoDB set, binary, a number no double holds exactly) can
+come only from a release that broke that rule, or a hand edit; none is in the
+dev table. A read keeps it as read, in the unknown field, so it never fails
+a read; a storage dump of a document holding one is refused
+(`UnsupportedStoredValueError`), loudly, never written back altered, and the
+request fails with the generic 500, which the API's 5xx alarm counts. A pool
+index page descriptor holding one is left out of what the pool serves, with
+an error log (`pool items unwritable`, the count only), because no learner's
+round could be written holding it: so one bad descriptor never fails every
+learner's round start. Attributes of an item outside its documents are never
+read into a model and survive this release's updates exactly, whatever their
+type.
 
 **Limits that remain.**
 
@@ -1060,8 +1128,8 @@ their type.
   them moves the pin and leaves the practice pool unverified until the
   owner's backfill. They become tolerant in a follow-up release after the
   fingerprint is narrowed to the content modules, so that making a model
-  tolerant no longer moves it. Until then the gate holds back any one-step
-  addition to them, and a two-step one needs that follow-up first.
+  tolerant no longer moves it. Until then any field added to them breaks
+  the release before on read; the gate shows it.
 - An object an event replaces whole by design starts without the unknown
   fields of the one it replaces: a new learner day's ledger and day marks, a
   new round.
@@ -1069,25 +1137,28 @@ their type.
   later release stored anything new, breaks as before.
 
 **Rollback, from this release on.** Redeploy the release before by the
-runbook (`infra/README.md`) and roll forward when the cause is fixed: every
-record stays readable and whole, and because the gate held the change to two
-steps, the release rolled back to understands everything the rolled-back one
-stored. Nothing needs repairing afterwards.
+runbook (`infra/README.md`) and roll forward when the cause is fixed. One
+release back, every record a tolerant model holds stays readable and whole,
+and every other difference between the two releases' stored schemas was
+acknowledged by the owner with the reason a rollback across it is safe.
+Whether the older release then acts correctly on what it reads is that
+judgement, and the reading release's own tests: the gate does not prove it.
 
-**Adding a stored field, enum value or model from now on.**
+**Changing what is stored, from now on.**
 
-1. Step one, its own pull request and release: add it with a default and mark
-   it (`Staged`, `STAGED_VALUES`, `STAGED_ROOTS`); handle it correctly where
-   it is read; write none. Changes to an object an event read go through
-   `stored.revised` or `model_copy`, never a new object built from the known
-   fields. A new stored model derives from `StoredModel` and is registered in
-   `persisted.py`.
-2. Regenerate the records (`UPDATE_FIXTURES=1 uv run pytest
-   tests/unit/test_compatibility_probe.py --no-cov` from `backend/`); a staged
-   addition leaves `stored-shapes.json` unchanged.
-3. Step two, after step one is on `main` and serving production: remove the
-   mark and start writing; regenerate the records, which now hold it; the gate
-   passes because the release before knows it.
+1. Change the model. A new stored model derives from `StoredModel` and is
+   registered in `persisted.py`. Changes to an object an event read go
+   through `stored.revised` or `model_copy`, never a new object built from
+   the known fields.
+2. Regenerate the snapshot and the records (`UPDATE_FIXTURES=1 uv run pytest
+   tests/unit/test_stored_schema.py tests/unit/test_compatibility_probe.py
+   --no-cov` from `backend/`). The snapshot's diff in the pull request is the
+   change to what can be stored.
+3. Decide with the owner whether it needs two releases (above). Before it is
+   promoted, run the gate against `main`
+   (`python3 .github/scripts/release_gates.py --branch main --base
+   origin/main`), which prints the difference and the entry to fill in, and
+   add the owner's acknowledgement to `api/release-gates.json`.
 4. A new pool descriptor field must fit the index page: a full page of 500 of
    the largest descriptors, sized as DynamoDB sizes items, is about 320,000 of
    its 409,600 bytes, which leaves about 179 bytes per descriptor

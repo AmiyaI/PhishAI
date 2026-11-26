@@ -37,10 +37,19 @@ def _openapi(version: str) -> str:
     return f"openapi: 3.1.0\ninfo:\n  title: T\n  description: >\n    text\n  version: {version}\npaths: {{}}\n"
 
 
-def _gate_file(met_by: dict[str, str] | None, *, evidence: bool = True, probe_gate: bool = False) -> str:
+def _gate_file(
+    met_by: dict[str, str] | None,
+    *,
+    evidence: bool = True,
+    probe_gate: bool = False,
+    schema: bool = False,
+    changes: list[dict[str, object]] | None = None,
+) -> str:
     gate: dict[str, object] = {"id": "g", "branch": "main", "fromContract": "1.7.0", "requires": "the compatibility release.", "metBy": met_by}
     if probe_gate:
         gate |= {"probe": "api/compatibility/"}
+        if schema:
+            gate |= {"schema": "api/compatibility/stored-schema.json", "schemaChanges": changes or []}
     elif evidence:
         gate |= {"compatibilityContract": "1.6.1", "probe": "api/compatibility/records.json"}
     return json.dumps({"gates": [gate]})
@@ -99,12 +108,18 @@ def _commit(
     models: str | None = "keep",
     evidence: bool = True,
     probe_gate: bool = False,
+    snapshot: dict[str, object] | None = None,
+    changes: list[dict[str, object]] | None = None,
 ) -> str:
     """A commit of the gate file, records and probe, with a backend whose stored models
-    behave as `models` says, or none (`models=None`: no release of the backend yet)."""
+    behave as `models` says, or none (`models=None`: no release of the backend yet), and
+    with `snapshot`, its stored-schema snapshot, under a gate that compares it."""
     (repo / "api" / "compatibility").mkdir(parents=True, exist_ok=True)
     (repo / "api" / "openapi.yaml").write_text(_openapi(version))
-    (repo / "api" / "release-gates.json").write_text(_gate_file(met_by, evidence=evidence, probe_gate=probe_gate))
+    gate = _gate_file(met_by, evidence=evidence, probe_gate=probe_gate, schema=snapshot is not None, changes=changes)
+    (repo / "api" / "release-gates.json").write_text(gate)
+    if snapshot is not None:
+        (repo / "api" / "compatibility" / "stored-schema.json").write_text(json.dumps(snapshot))
     (repo / "api" / "compatibility" / "records.json").write_text(json.dumps(_RECORDS))
     if probe_gate:
         (repo / "api" / "compatibility" / "zz-more.json").write_text(json.dumps(_MORE))
@@ -226,6 +241,129 @@ def test_a_field_the_release_before_does_not_know_holds_the_change_back(repo: Pa
     found = gates.problems(repo, "main", base, _local_python)
     assert any("does not know /streakFreezes" in p for p in found)
     assert any("ships in two releases" in p for p in found)
+
+
+# The stored schema: any difference from the release a rollback returns to is held back
+# until exactly that difference is acknowledged.
+
+_SCHEMA = {
+    "description": "d",
+    "roots": {"stored.models:LearnerState": "LearnerState"},
+    "definitions": {
+        "LearnerState": {"properties": {"version": {"type": "integer"}}, "type": "object"},
+        "Phase": {"enum": ["first", "review"], "type": "string"},
+    },
+}
+
+
+def _widened() -> dict[str, object]:
+    changed = json.loads(json.dumps(_SCHEMA))
+    changed["definitions"]["Phase"]["enum"].append("revisit")
+    changed["definitions"]["LearnerState"]["properties"]["reviews"] = {"maxItems": 31, "type": "array"}
+    return changed
+
+
+def _entry(gates: ModuleType, old: dict[str, object], new: dict[str, object], **more: object) -> dict[str, object]:
+    return {
+        "from": gates.fingerprint(old),
+        "to": gates.fingerprint(new),
+        "changed": ["LearnerState", "Phase"],
+        "rollbackSafe": "step one of revisits: nothing writes the value yet",
+        "decidedBy": "owner",
+    } | more
+
+
+def test_an_identical_stored_schema_passes(repo: Path) -> None:
+    gates = _gates()
+    base = _commit(repo, "1.7.0", probe_gate=True, snapshot=_SCHEMA)
+    _commit(repo, "1.8.0", probe_gate=True, snapshot={**_SCHEMA, "description": "reworded"})
+    assert gates.problems(repo, "main", base, _local_python) == []
+
+
+def test_a_changed_stored_schema_is_held_back_and_shown(repo: Path) -> None:
+    gates = _gates()
+    base = _commit(repo, "1.7.0", probe_gate=True, snapshot=_SCHEMA)
+    _commit(repo, "1.8.0", probe_gate=True, snapshot=_widened())
+    (found,) = gates.problems(repo, "main", base, _local_python)
+    assert f"the stored schema differs from {base}'s" in found
+    assert "in LearnerState, Phase. Nothing acknowledges it." in found
+    assert '/enum: + "revisit"' in found
+    assert '/properties/reviews: added {"maxItems": 31, "type": "array"}' in found
+    assert "ships in two releases" in found
+    assert f'"from": "{gates.fingerprint(_SCHEMA)}"' in found
+    assert gates.main(["--repo", str(repo), "--branch", "main", "--base", base]) == 1
+
+
+def test_an_acknowledged_difference_passes_and_only_that_one(repo: Path) -> None:
+    gates = _gates()
+    base = _commit(repo, "1.7.0", probe_gate=True, snapshot=_SCHEMA)
+    _commit(repo, "1.8.0", probe_gate=True, snapshot=_widened(), changes=[_entry(gates, _SCHEMA, _widened())])
+    assert gates.problems(repo, "main", base, _local_python) == []
+    # The same entry does not let a different difference through.
+    further = _widened()
+    further["definitions"]["Phase"]["enum"].append("replay")
+    _commit(repo, "1.8.0", probe_gate=True, snapshot=further, changes=[_entry(gates, _SCHEMA, _widened())])
+    assert "Nothing acknowledges it." in gates.problems(repo, "main", base, _local_python)[0]
+
+
+@pytest.mark.parametrize(
+    ("more", "finding"),
+    [
+        ({"changed": ["Phase"]}, "it names Phase as changed, and the difference changes LearnerState, Phase"),
+        ({"rollbackSafe": "<why a rollback ...>"}, "its rollbackSafe statement is missing"),
+        ({"rollbackSafe": "  "}, "its rollbackSafe statement is missing"),
+        ({"decidedBy": None}, "it does not say who decided"),
+    ],
+    ids=["other definitions", "the placeholder", "blank", "nobody decided"],
+)
+def test_an_incomplete_acknowledgement_is_not_one(repo: Path, more: dict[str, object], finding: str) -> None:
+    gates = _gates()
+    base = _commit(repo, "1.7.0", probe_gate=True, snapshot=_SCHEMA)
+    _commit(repo, "1.8.0", probe_gate=True, snapshot=_widened(), changes=[_entry(gates, _SCHEMA, _widened(), **more)])
+    (found,) = gates.problems(repo, "main", base, _local_python)
+    assert "The entry for this pair is not enough" in found
+    assert finding in found
+
+
+def test_a_release_from_before_snapshots_compares_as_empty(repo: Path) -> None:
+    gates = _gates()
+    base = _commit(repo, "1.7.0", probe_gate=True)
+    _commit(repo, "1.8.0", probe_gate=True, snapshot=_SCHEMA)
+    (found,) = gates.problems(repo, "main", base, _local_python)
+    assert f"({gates.fingerprint({})} -> {gates.fingerprint(_SCHEMA)})" in found
+    assert "roots:" in found
+
+
+def test_a_change_without_its_snapshot_fails_closed(repo: Path) -> None:
+    gates = _gates()
+    base = _commit(repo, "1.7.0", probe_gate=True, snapshot=_SCHEMA)
+    _commit(repo, "1.8.0", probe_gate=True, snapshot=_SCHEMA)
+    (repo / "api" / "compatibility" / "stored-schema.json").unlink()
+    (found,) = gates.problems(repo, "main", base, _local_python)
+    assert "the change has no api/compatibility/stored-schema.json" in found
+
+
+def test_the_recorded_serving_release_is_compared_too(repo: Path) -> None:
+    gates = _gates()
+    serving = _commit(repo, "1.7.0", probe_gate=True, snapshot=_SCHEMA)
+    base = _commit(repo, "1.7.0", probe_gate=True, snapshot=_widened())
+    _commit(repo, "1.8.0", {"contract": "1.7.0", "commit": serving}, probe_gate=True, snapshot=_widened())
+    (found,) = gates.problems(repo, "main", base, _local_python)
+    assert f"differs from {serving}'s" in found
+
+
+def test_without_a_release_on_main_there_is_no_schema_to_compare(repo: Path) -> None:
+    gates = _gates()
+    base = _commit(repo, "1.0.0", models=None, probe_gate=True)
+    _commit(repo, "1.7.0", probe_gate=True, snapshot=_widened())
+    assert gates.problems(repo, "main", base, _local_python) == []
+
+
+def test_the_snapshot_is_not_a_records_file(repo: Path) -> None:
+    gates = _gates()
+    _commit(repo, "1.7.0", probe_gate=True, snapshot=_SCHEMA)
+    files = gates.records_files(repo, Path("api/compatibility"), Path("api/compatibility/stored-schema.json"))
+    assert {f.name for f in files} == {"records.json", "zz-more.json"}
 
 
 def test_the_probe_environment_is_installed_as_the_lambda_package_is(
@@ -399,19 +537,22 @@ def test_this_repository_holds_main_to_the_probe_of_every_records_file(monkeypat
     assert gate.branch == "main"
     assert gate.compatibility_contract is None
     assert gate.probe == Path("api/compatibility")
-    files = gates.records_files(REPO_ROOT, gate.probe)
-    assert {f.name for f in files} == {
-        "progression-1.7.0.json",
-        "stored-shapes.json",
-        "future-records.json",
-    }
+    assert gate.schema == Path("api/compatibility/stored-schema.json")
+    snapshot = json.loads((REPO_ROOT / gate.schema).read_text())
+    assert snapshot["roots"] and snapshot["definitions"]
+    for entry in gate.schema_changes:  # each acknowledgement is complete
+        assert gates._FINGERPRINT.match(entry["from"]) and gates._FINGERPRINT.match(entry["to"])
+        assert entry["changed"] and not gates.acknowledgement_problems(entry, entry["changed"])
+    files = gates.records_files(REPO_ROOT, gate.probe, gate.schema)
+    assert {f.name for f in files} == {"progression-1.7.0.json", "future-records.json"}
     expect = {f.name: json.loads(f.read_text())["expect"] for f in files}
-    assert expect == {"progression-1.7.0.json": "known", "stored-shapes.json": "known", "future-records.json": "kept"}
+    assert expect == {"progression-1.7.0.json": "known", "future-records.json": "kept"}
     future = json.loads((REPO_ROOT / "api" / "compatibility" / "future-records.json").read_text())
     assert {r["model"].rpartition(":")[2] for r in future["records"]} >= {"LearnerState", "ClosedRecord", "PoolItem"}
     assert gates.problems(REPO_ROOT, "dev", "HEAD") == []
     probed: list[tuple[str, list[Path]]] = []
     monkeypatch.setattr(gates, "run_probe", lambda _repo, commit, records, _python: probed.append((commit, list(records))) or ["lost"])
+    monkeypatch.setattr(gates, "schema_problems", lambda *_args: [])
     assert gates.problems(REPO_ROOT, "main", "HEAD")
     ((commit, records),) = probed
     assert records == files
@@ -421,6 +562,7 @@ def test_this_repository_holds_main_to_the_probe_of_every_records_file(monkeypat
     runbook = " ".join((REPO_ROOT / "infra" / "README.md").read_text().split())
     assert "the release a rollback returns to" in runbook
     assert "future-records.json" in runbook
+    assert "stored-schema.json" in runbook and "schemaChanges" in runbook
 
 
 def _jobs(workflow: str) -> dict:

@@ -1,18 +1,16 @@
-"""The records the release gate probes the release a rollback returns to with
+"""The records the release gate's round trip probes the release a rollback returns to with
 (api/compatibility/, docs/architecture.md, Stored records), and the probe itself
 (.github/scripts/compat_probe.py), with real pydantic models.
 
-- stored-shapes.json: every shape this release can store, generated from the stored
-  models (tests/stored_shapes.py). The release before must know every field and value in
-  it: a new stored field, enum value or model changes this file, and the gate then holds
-  the change back from `main` until the release before it knows it (two steps).
-- progression-1.7.0.json: a learner's play as contract 1.7.0 stores it.
-- future-records.json: every tolerant stored model with fields no release knows at every
-  depth, also under declared fields' Python names, and the fields of the three changes
-  that showed the need. The release before must keep them.
+- progression-1.7.0.json: a learner's play as contract 1.7.0 stores it. The release
+  before must know every field in it and write each record back unchanged.
+- future-records.json: every tolerant stored model with every field set and fields no
+  release knows at every depth, also under declared fields' Python names, and the fields
+  of the three changes that showed the need. The release before must keep them.
 
-All three are built here; run with UPDATE_FIXTURES=1 to rewrite them after a deliberate
-change to a stored model.
+Both are built here; run with UPDATE_FIXTURES=1 to rewrite them after a deliberate change
+to a stored model. What the backend can store is detected by the stored-schema snapshot
+(tests/unit/test_stored_schema.py), not by these records: they hold one value per field.
 """
 
 import importlib
@@ -35,24 +33,12 @@ from phishai.domain.persisted import read_json, storage_document, storage_json
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import PoolItem
 from phishai.domain.progression.rounds import ServedItem
+from tests.stored_instances import full_instance, instances
 from tests.stored_records import (
     sample_records,
     tolerant_models,
     with_python_names,
     with_unknown_fields,
-)
-from tests.stored_shapes import (
-    branch_of,
-    enum_positions,
-    enum_values,
-    full_instance,
-    instances,
-    is_set,
-    stored_fields,
-    stored_shapes,
-    union_branches,
-    values_in,
-    writable_models,
 )
 from tests.unit.progression.factories import LEGITIMATE, PHISHING, T0, item, other
 
@@ -254,120 +240,11 @@ def _probe(records: Path, *src: Path) -> subprocess.CompletedProcess[str]:
 def test_this_release_passes_its_own_probe() -> None:
     """Every records file the gate probes, as the gate runs it on the release a rollback
     returns to: so this release, once on main, is one a later release can roll back to."""
-    files = sorted(_probe_dir().glob("*.json"))
-    assert {f.name for f in files} == {
-        "progression-1.7.0.json",
-        "stored-shapes.json",
-        "future-records.json",
-    }
+    files = sorted(f for f in _probe_dir().glob("*.json") if f.name != "stored-schema.json")
+    assert {f.name for f in files} == {"progression-1.7.0.json", "future-records.json"}
     for records in files:
         ran = _probe(records, SRC)
         assert (ran.returncode, ran.stdout) == (0, ""), records.name
-
-
-# Stored shapes: everything this release can store, generated from its models.
-
-
-def _shapes_path() -> Path:
-    return _probe_dir() / "stored-shapes.json"
-
-
-def _shapes_built() -> dict[str, Any]:
-    return {
-        "description": (
-            "Every shape this release can store, generated from its stored models"
-            " (backend/tests/stored_shapes.py): every model the table stores, at every depth,"
-            " with every field set, with only what it requires, and with every other value of"
-            " every enum, literal or union field; what this release reads but does not write"
-            " yet (step one of a two-step change) is left out. The release gate"
-            " tolerant-readers-before-new-stored-fields has the release a rollback returns to"
-            " read each, knowing every field and value, and write it back unchanged"
-            " (.github/scripts/compat_probe.py). Built and checked by"
-            " backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1 rewrites it)."
-        ),
-        "expect": "known",
-        "records": [
-            {
-                "model": f"{shape.model.__module__}:{shape.model.__qualname__}",
-                "what": shape.what,
-                "stored": json.loads(storage_json(shape.instance)),
-            }
-            for shape in stored_shapes()
-        ],
-    }
-
-
-def test_the_stored_shapes_are_what_this_release_stores() -> None:
-    """Stale when a stored model changed. Regenerate with UPDATE_FIXTURES=1, and mind the
-    two-step rule: the release gate holds the change back from main until the release
-    before it knows every field and value the new file holds."""
-    built = _shapes_built()
-    if os.environ.get("UPDATE_FIXTURES"):
-        _shapes_path().write_text(json.dumps(built, indent=2, ensure_ascii=False) + "\n")
-    assert json.loads(_shapes_path().read_text()) == built, (
-        "What this release stores changed: regenerate api/compatibility/stored-shapes.json"
-        " (UPDATE_FIXTURES=1). A new stored field, enum value or model ships in two releases"
-        " (docs/architecture.md, Stored records, Two-step changes): the release gate holds"
-        " this change back from main until the release before it knows what it stores."
-    )
-
-
-def _shape_instances() -> list[tuple[str, BaseModel]]:
-    records = json.loads(_shapes_path().read_text())["records"]
-    return [(r["what"], read_json(_model(r["model"]), json.dumps(r["stored"]))) for r in records]
-
-
-def test_the_stored_shapes_hold_every_model_with_every_field_set() -> None:
-    """For every model this release can write, a record of it with every field it stores
-    holding a value (optional ones present, collections not empty)."""
-    full = {type(m): m for what, m in _shape_instances() if what == "every field set"}
-    assert set(full) == set(writable_models())
-    assert len(full) == len(persisted.persisted_models())
-    unset = [
-        f"{model.__name__}.{name}"
-        for model, instance in full.items()
-        for name in stored_fields(model)
-        if not is_set(getattr(instance, name))
-    ]
-    assert not unset, unset
-
-
-def test_the_stored_shapes_hold_every_value_of_every_stored_enum_where_it_is_stored() -> None:
-    held: dict[tuple[type[BaseModel], str], set[object]] = {}
-    for _, record in _shape_instances():
-        for instance in instances(record):
-            for name in enum_positions(type(instance)):
-                held.setdefault((type(instance), name), set()).update(
-                    values_in(getattr(instance, name))
-                )
-    missing: list[str] = []
-    for model in writable_models():
-        for name, kinds in enum_positions(model).items():
-            for kind in kinds:
-                values: set[object] = (
-                    set(enum_values(kind)) if isinstance(kind, type) else set(kind)
-                )
-                if lost := values - held.get((model, name), set()):
-                    missing.append(f"{model.__name__}.{name}: {sorted(map(str, lost))}")
-    assert not missing, "\n".join(missing)
-
-
-def test_the_stored_shapes_hold_every_branch_of_every_union() -> None:
-    held: dict[tuple[type[BaseModel], str], set[object]] = {}
-    for _, record in _shape_instances():
-        for instance in instances(record):
-            for name, branches in union_branches(type(instance)).items():
-                held.setdefault((type(instance), name), set()).add(
-                    branch_of(getattr(instance, name), branches)
-                )
-    missing = [
-        f"{model.__name__}.{name}: {branch}"
-        for model in writable_models()
-        for name, branches in union_branches(model).items()
-        for branch in branches
-        if branch not in held.get((model, name), set())
-    ]
-    assert not missing, missing
 
 
 def _write(tmp_path: Path, records: list[dict[str, Any]], expect: str) -> Path:
@@ -387,6 +264,8 @@ def _shape(model: type[BaseModel]) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("model", "field", "finding"),
     [
+        # The round trip's own finding for a field the release before does not declare
+        # (the stored-schema snapshot detects it first, tests/unit/test_stored_schema.py).
         # Reviewer B1: a field added to the strict scenario in one step.
         (Scenario, "structure", "refused (ValidationError"),
         # A field added to a tolerant model in one step: kept, but not known.
@@ -398,9 +277,8 @@ def _shape(model: type[BaseModel]) -> dict[str, Any]:
 def test_the_probe_holds_back_a_field_added_in_one_step(
     tmp_path: Path, model: type[BaseModel], field: str, finding: str
 ) -> None:
-    """What a change in one step looks like to the release before it: the change's stored
-    shapes carry a field that release does not declare. This release, probed as that
-    release, fails, and says why."""
+    """What a record with a field the release before does not declare looks like to the
+    probe's "known" check: this release, probed as that release, fails, and says why."""
     record = _shape(model)
     record["stored"][field] = "new"
     ran = _probe(_write(tmp_path, [record], "known"), SRC)

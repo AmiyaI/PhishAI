@@ -78,11 +78,18 @@ steps 1 to 5.
   generated types match it; fields are added before they are removed; the
   backend, the site, `infra/function-contract.json`, the organizations
   fixture and the Content-Security-Policy still agree.
-- **Stored records.** A new stored field, enum value or model ships in two
-  releases: this pull request either reads it without writing it (staged) or
-  writes what a release already on `main` reads; `api/compatibility/` is
-  regenerated, and the description says which step it is
-  (`docs/architecture.md`, Stored records, Two-step changes).
+- **Stored records.** A diff to `api/compatibility/stored-schema.json` is a
+  change to what can be stored: the description says what changed and
+  whether a rollback across it is safe. An additive optional field on a
+  tolerant model needs only that judgement (the older release keeps it;
+  say why ignoring it is correct). A new enum value or union alternative, a
+  widened limit, a removed field, or anything on `Scenario` or the legacy
+  profile ships in two releases: this pull request is either the reading
+  release (reads and handles it, writes none) or the writing release (after
+  the reading one serves prod), and says which. A brand-new item type no
+  older release reads needs one. Before promotion the owner's
+  acknowledgement goes in `api/release-gates.json` (`docs/architecture.md`,
+  Stored records, Two-step changes).
 - **Tests.** New tests fail without the change; no test, guard or gate was
   weakened; coverage holds.
 - **Product honesty.** Claims match what the code does; scenarios stay

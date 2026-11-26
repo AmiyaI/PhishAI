@@ -25,6 +25,7 @@ from phishai.domain.errors import ServiceBusyError
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario
 from phishai.domain.persisted import (
+    json_only,
     read_document,
     read_json,
     read_json_list,
@@ -173,6 +174,10 @@ def pool_template_sort_key(template_id: str, generation: int = 0) -> str:
 
 
 POOL_PARKED_SK = "PARKED"
+# Logged (with the count only) on a pool read that leaves out descriptors holding a value no
+# stored document holds (phishai.domain.persisted): no learner's round could be written
+# holding one (docs/architecture.md, Stored records).
+POOL_ITEMS_UNWRITABLE = "pool items unwritable"
 # Namespace of the idempotency tokens of parking transactions (any fixed UUID).
 _PARK_TOKENS = UUID("4f1d1c52-6b1e-4f7a-9a52-0c9e8d6a1b37")
 
@@ -187,8 +192,9 @@ def _number(value: Any) -> Any:
     Decimal, which a dump would turn into a string. So an integral number reads as an int
     (DynamoDB stores 1.0 as 1: they are one number) and any other as the float that is
     exactly that number, which _dynamo writes back as the same digits. A number no float
-    holds exactly stays a Decimal, which no release writes in a document and which
-    persisted.read_document refuses rather than alter."""
+    holds exactly stays a Decimal, which no release writes in a document: kept as read in a
+    field the model does not know, and refused by a write rather than altered
+    (phishai.domain.persisted)."""
     if isinstance(value, Decimal):
         if value == value.to_integral_value():
             return int(value)
@@ -705,9 +711,20 @@ class DynamoRepository:
     def get_pool(self, use: ItemUse) -> PoolSnapshot:
         index = self._index(use)
         items: list[PoolItem] = []
+        unwritable = 0
         for page in range(-(-index.count // POOL_PAGE)):
             values = self._get(pool_pk(use), pool_page_sort_key(page)) or {}
-            items += [read_document(PoolItem, d) for d in values.get("items", [])]
+            for document in values.get("items", []):
+                # A descriptor holding a value no stored document holds (a set a newer
+                # release put in a field this one does not know): no learner's round could
+                # be written holding it, so it is left out of what is served, rather than
+                # failing the pool read, or the write of every learner it is served to.
+                if json_only(document):
+                    items.append(read_document(PoolItem, document))
+                else:
+                    unwritable += 1
+        if unwritable:
+            logger.error(POOL_ITEMS_UNWRITABLE, extra={"use": use.value, "count": unwritable})
         # Read after the index: an item adopted in between is in the pages or still listed
         # here, and a reservation planned from this read fails on the revision it moved.
         indexed = {i.id for i in items}

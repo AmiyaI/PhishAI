@@ -72,7 +72,7 @@ READS = {
         "api/release-gates.json",  # tests/unit/test_compatibility_probe.py
         "api/compatibility/progression-1.7.0.json",  # the same
         "api/compatibility/future-records.json",  # the same
-        "api/compatibility/stored-shapes.json",  # the same
+        "api/compatibility/stored-schema.json",  # the same, and tests/unit/test_stored_schema.py
         ".github/scripts/compat_probe.py",  # the same, run with real pydantic models
         "infra/function-contract.json",  # tests/contract/test_function_contract.py
         "frontend/public/voiceovers/demo-voice-01.mp3",  # tests/unit/test_demo_audio.py
@@ -91,7 +91,7 @@ READS = {
         "api/release-gates.json",  # test_release_gates.py
         "api/compatibility/progression-1.7.0.json",  # the same
         "api/compatibility/future-records.json",  # the same
-        "api/compatibility/stored-shapes.json",  # the same
+        "api/compatibility/stored-schema.json",  # the same
         "frontend/public/voiceovers/demo-voice-01.mp3",  # test_runbook.py
     ],
 }

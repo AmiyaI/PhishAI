@@ -2,18 +2,15 @@
 not know (docs/architecture.md, Stored records).
 
 The table outlives every release, and a rollback hands the records a newer release stored
-to the release before it. Two rules together keep that safe:
-
-- **Tolerant readers.** Every model the DynamoDB adapter persists derives from StoredModel
-  (phishai.domain.persisted registers them). It reads a record with fields it does not
-  know, at every depth, still validating every field it knows exactly as before, and it
-  writes those fields back when it rewrites what it read.
-- **Two-step changes.** A change that stores something new (a field, an enum value, a
-  model) ships in two releases: the first reads, keeps and correctly handles it but never
-  writes it (a field it declares as Staged until then); only the second writes it. So the
-  release a rollback returns to always understands what it finds. The release gate holds
-  `main` to this (api/release-gates.json): the release before a change must know every
-  field and value the change can store.
+to the release before it. Every model the DynamoDB adapter persists derives from
+StoredModel (phishai.domain.persisted registers them), except the two strict roots
+persisted.STRICT names. It reads a record with fields it does not know, at every depth,
+still validating every field it knows exactly as before, and it writes those fields back
+when it rewrites what it read. Any other change to what can be stored (a new enum value or
+union alternative, a widened limit, a removed field, anything on a strict model) is not
+made safe here: the release gate detects it in the stored-schema snapshot and holds it
+back from `main` until the owner acknowledges it (api/release-gates.json), and a change an
+older release would mishandle ships in two releases, the reading one first.
 
 Unknown fields live in their own namespace, end to end: pydantic's extra fields
 (`__pydantic_extra__`), never the fields this release declares. They come only from
@@ -24,18 +21,22 @@ through the storage dump (the same context); every other dump, an API response a
 leaves them out. A change to a stored object names fields this release declares
 (`revised`, or `model_copy(update=...)`, which is the same thing): an unknown name is a
 programming error and raises, and the new values are validated as a new object's would be.
+A storage dump refuses an unknown field holding a value no stored document holds (a
+DynamoDB set, binary, a number no float holds exactly: UnsupportedStoredValueError), rather
+than write it back altered.
 """
 
+import math
 from collections.abc import Mapping
-from dataclasses import dataclass
-from functools import cache
 from types import MappingProxyType
-from typing import Any, Self
+from typing import Annotated, Any, Self
 
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Field,
     ModelWrapValidatorHandler,
+    PlainSerializer,
     SerializationInfo,
     SerializerFunctionWrapHandler,
     ValidationInfo,
@@ -56,32 +57,35 @@ def in_storage(context: object) -> bool:
     return isinstance(context, Mapping) and context.get("phishai.storage") is True
 
 
-@dataclass(frozen=True, slots=True)
-class Staged:
-    """Step one of a two-step change, on a stored field (docs/architecture.md, Stored
-    records): this release reads the field, keeps it and handles it correctly, but never
-    stores a value of its own in it, so the release before it, which does not know the
-    field, is never handed one. A staged field nobody set (neither read from storage nor
-    given) is left out of every dump, so this release stores records exactly as the one
-    before it did; whatever a newer release stored there, a null included, is written
-    back. The next release removes the Staged mark and starts writing the field. The
-    records the release gate probes leave a staged field unset
-    (backend/tests/stored_shapes.py), and tests/unit/test_stored_records.py checks that
-    no event of this release sets one.
-
-        revisit: Annotated[Revisit | None, Staged("spaced revisits, step 1")] = None
-    """
-
-    change: str
+class UnsupportedStoredValueError(ValueError):
+    """A storage dump met an unknown field holding a value no stored document holds (JSON
+    values only): writing it back would alter it, so the write is refused instead."""
 
 
-@cache
-def _staged(model: type[BaseModel]) -> tuple[tuple[str, str], ...]:
-    """Each Staged field of a model: its Python name and stored name."""
-    return tuple(
-        (name, field.alias or name)
-        for name, field in model.model_fields.items()
-        if any(isinstance(m, Staged) for m in field.metadata)
+def json_values_only(value: object, at: str) -> None:
+    """Raise UnsupportedStoredValueError unless `value` is a JSON value at every depth: what
+    every release's storage dump writes into a document, and so what one read back holds.
+    A DynamoDB set, binary or a number no float holds exactly is not: a JSON dump would
+    write it back as something else (a list, text)."""
+    if value is None or isinstance(value, str | bool | int):
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise UnsupportedStoredValueError(f"{at} is not a finite number")
+        return
+    if isinstance(value, Mapping):
+        for key, inner in value.items():
+            if not isinstance(key, str):
+                raise UnsupportedStoredValueError(f"{at} has a key that is not text")
+            json_values_only(inner, f"{at}.{key}")
+        return
+    if isinstance(value, list):
+        for n, inner in enumerate(value):
+            json_values_only(inner, f"{at}[{n}]")
+        return
+    raise UnsupportedStoredValueError(
+        f"{at} holds a {type(value).__name__}, which no stored document holds (JSON values"
+        " only, docs/architecture.md, Stored records): writing it back would alter it"
     )
 
 
@@ -90,10 +94,20 @@ def stored_names(model: type[BaseModel]) -> frozenset[str]:
     return frozenset(field.alias or name for name, field in model.model_fields.items())
 
 
+def _unknown_value(value: Any, info: SerializationInfo) -> Any:
+    """An unknown field's value as a dump writes it: as read in a storage dump (which has
+    checked it first), nothing in any other dump (which leaves the field out after). So a
+    value no other dump could serialize (a DynamoDB binary) never fails a response."""
+    return value if in_storage(info.context) else None
+
+
 class StoredModel(DomainModel):
     """A model the table stores: tolerant of fields it does not know, and keeping them."""
 
     model_config = ConfigDict(extra="allow")
+    __pydantic_extra__: dict[str, Annotated[Any, PlainSerializer(_unknown_value)]] = Field(
+        init=False
+    )
 
     @model_validator(mode="wrap")
     @classmethod
@@ -116,14 +130,15 @@ class StoredModel(DomainModel):
     def _unknown_fields_only_to_storage(
         self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
     ) -> dict[str, Any]:
-        dumped: dict[str, Any] = handler(self)
-        for name, stored in _staged(type(self)):
-            if name not in self.model_fields_set:
-                dumped.pop(stored, None)
         unknown = self.__pydantic_extra__
+        storage = in_storage(info.context)
+        if unknown and storage:
+            for name, value in unknown.items():
+                json_values_only(value, f"{type(self).__name__}.{name}")
+        dumped: dict[str, Any] = handler(self)
         if not unknown:
             return dumped
-        if not in_storage(info.context):
+        if not storage:
             for name in unknown:
                 dumped.pop(name, None)
             return dumped
@@ -168,10 +183,9 @@ def revised[M: StoredModel](model: M, /, **changes: object) -> M:
             f"{cls.__name__} has no field {', '.join(undeclared)}: a change names a field"
             " the model declares, by its Python name"
         )
-    # Only the fields the model was given (read or set), so one it was not given stays
-    # unset: a staged field this release never set is still not stored (Staged).
-    given = model.model_fields_set & fields.keys()  # the set includes unknown fields' names
-    declared = {name: model.__dict__[name] for name in given} | changes
+    # Every declared field by its Python name, never model_fields_set: that set also holds
+    # the names of unknown fields, which may equal a declared field's Python name.
+    declared = {name: model.__dict__[name] for name in fields} | changes
     return _with_unknown(
         cls.model_validate(declared, by_alias=False, by_name=True), unknown_fields(model)
     )

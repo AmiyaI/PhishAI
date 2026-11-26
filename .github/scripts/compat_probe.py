@@ -5,13 +5,9 @@ Run by `release_gates.py` with the Python environment and source of the release 
 (a commit's own `backend/`, its locked dependencies installed), against stored records in
 api/compatibility/. Each records file says what it expects of that release:
 
-- `"expect": "known"`: records the change can store (stored-shapes.json: every stored
-  model with every field set and every value of every stored enum, generated from the
-  change's models; and the records a release played out). The release must read each,
-  know every field in it at every depth (none left over as a field it does not know),
-  and write it back unchanged. This is the two-step rule: a new stored field, enum value
-  or model reaches `main` only after a release that knows it (docs/architecture.md, Stored
-  records).
+- `"expect": "known"`: records a release stores (progression-1.7.0.json: a learner's
+  play as 1.7.0 stores it). The release must read each, know every field in it at every
+  depth (none left over as a field it does not know), and write it back unchanged.
 - `"expect": "kept"`: records with fields no release knows at every depth
   (future-records.json). The release must read each and write it back with every field
   unchanged and nothing added beside them.
@@ -25,7 +21,9 @@ dump that carries unknown fields: phishai.domain.stored).
 Usage: python -I compat_probe.py [--src DIR]... RECORDS.json [RECORDS.json]...
 
 Prints one line per failing record and exits 1 when any fails. Standard library only (the
-models come from the release under test).
+models come from the release under test). This is the gate's second check: what the
+change can store is detected by comparing stored-schema snapshots (release_gates.py); the
+records here hold one value per field, never every shape a field accepts.
 """
 
 from __future__ import annotations
@@ -44,10 +42,10 @@ _SHOWN = 5  # paths named per failing record
 STORAGE_CONTEXT = {"phishai.storage": True}
 EXPECTATIONS = ("known", "kept")
 TWO_STEPS = (
-    "What a change stores must be known to the release a rollback returns to: a new stored"
-    " field, enum value or model ships in two releases, the first reading and keeping it"
-    " without writing it (a Staged field, persisted.STAGED_VALUES or STAGED_ROOTS), the"
-    " second writing it (docs/architecture.md, Stored records, Two-step changes)."
+    "What a change stores must be readable by the release a rollback returns to: a change"
+    " an older release would mishandle ships in two releases, the first reading and"
+    " correctly handling the new data without writing it, the second writing it"
+    " (docs/architecture.md, Stored records, Two-step changes)."
 )
 
 

@@ -13,13 +13,19 @@ tests/adapters/test_stored_journey.py.
 """
 
 import ast
+import importlib
+import importlib.util
+import inspect
 import json
 import math
 import random
+import sys
+import textwrap
 from collections.abc import Callable, Iterator, Mapping
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated, Any
+from types import ModuleType
+from typing import Any
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -29,7 +35,7 @@ from phishai.domain import persisted
 from phishai.domain.models import Scenario
 from phishai.domain.persisted import (
     NotPersistedError,
-    UnsupportedStoredValueError,
+    json_only,
     read_document,
     read_json,
     storage_document,
@@ -45,11 +51,12 @@ from phishai.domain.progression.views import AnswerRecordView, ModuleEventRecord
 from phishai.domain.progression.xp import DayLedger
 from phishai.domain.stored import (
     STORAGE_CONTEXT,
-    Staged,
     StoredModel,
+    UnsupportedStoredValueError,
     revised,
     unknown_fields,
 )
+from tests.stored_instances import instances
 from tests.stored_records import (
     Json,
     learner_steps,
@@ -63,7 +70,6 @@ from tests.stored_records import (
     with_python_names,
     with_unknown_fields,
 )
-from tests.stored_shapes import instances, stored_fields
 from tests.unit.progression.factories import PHISHING, T0, item
 from tests.unit.test_compatibility_probe import _records
 
@@ -195,19 +201,6 @@ def test_the_boundary_refuses_a_registered_root_holding_a_model_neither_tolerant
         persisted._require.cache_clear()
 
 
-def test_the_boundary_refuses_to_write_a_staged_root(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(persisted, "STAGED_ROOTS", {_Unregistered: "a new record, step 1"})
-    persisted.persisted_models.cache_clear()
-    persisted._require.cache_clear()
-    try:
-        assert read_json(_Unregistered, '{"answered": 2}').answered == 2
-        with pytest.raises(NotPersistedError, match="staged"):
-            storage_json(_Unregistered(answered=2))
-    finally:
-        persisted.persisted_models.cache_clear()
-        persisted._require.cache_clear()
-
-
 # Nothing that talks to DynamoDB dumps or validates a model except through the boundary.
 
 _MODEL_CALLS = frozenset(
@@ -252,17 +245,138 @@ def _talks_to_dynamodb(source: str) -> bool:
     return False
 
 
+_BOUNDARY = frozenset({"phishai.domain.persisted", "phishai.domain.stored"})
+
+
+def imported_helpers(source: str) -> Iterator[tuple[str, object]]:
+    """The functions and classes of ours a module names from another module of ours (by a
+    from-import, or as an attribute of a module it imports), the boundary's excepted: a
+    helper that dumps a model for the adapter lives in one of them."""
+    tree = ast.parse(source)
+    modules: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("phishai"):
+            module = importlib.import_module(str(node.module))
+            for alias in node.names:
+                value = getattr(module, alias.name, None)
+                if isinstance(value, ModuleType):
+                    modules[alias.asname or alias.name] = value.__name__
+                elif value is not None:
+                    yield f"{node.module}.{alias.name}", value
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.startswith("phishai"):
+                    modules[alias.asname or alias.name] = alias.name
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in modules
+        ):
+            value = getattr(importlib.import_module(modules[node.value.id]), node.attr, None)
+            if value is not None:
+                yield f"{modules[node.value.id]}.{node.attr}", value
+
+
+def helper_calls(source: str) -> list[str]:
+    """The model serialization calls in the functions and classes of ours a module
+    imports, outside the boundary (one level: what the adapter calls directly)."""
+    found: list[str] = []
+    for name, value in dict(imported_helpers(source)).items():
+        if not (inspect.isfunction(value) or inspect.isclass(value)):
+            continue
+        module = getattr(value, "__module__", "")
+        if not module.startswith("phishai") or module in _BOUNDARY:
+            continue
+        if inspect.isclass(value) and issubclass(value, BaseModel):
+            continue  # a model: its own validators, never a dump for the table
+        found += [
+            f"{name} {call}" for call in model_calls(textwrap.dedent(inspect.getsource(value)))
+        ]
+    return found
+
+
+def storage_context_uses(source: str) -> list[str]:
+    """Any use of the storage context: only the boundary dumps or reads with it."""
+    return [
+        f"line {node.lineno}"
+        for node in ast.walk(ast.parse(source))
+        if (isinstance(node, ast.Name | ast.Attribute) and "STORAGE_CONTEXT" in ast.unparse(node))
+        or (isinstance(node, ast.Constant) and node.value == "phishai.storage")
+    ]
+
+
 def test_nothing_that_talks_to_dynamodb_serializes_a_model_but_the_boundary() -> None:
     """Every module of the backend and its scripts that names DynamoDB reads and writes
-    stored models only through phishai.domain.persisted, which checks the registry."""
+    stored models only through phishai.domain.persisted, which checks the registry: no
+    pydantic dump or validation in it, nor, for an adapter (the only code that writes to
+    the table), in a function or class of ours it calls directly; and no module but the
+    boundary reads or dumps in the storage context.
+
+    What this cannot see, and is convention held by review and by the moto tests
+    (tests/adapters/): a document assembled by hand from a model's attributes (the
+    adapter does that, on purpose, for a pool judgement's four attributes), a helper
+    reached through another helper, and a write of a model reached through an object."""
     found: list[str] = []
     for path in sorted([*SRC.rglob("*.py"), *SCRIPTS.rglob("*.py")]):
-        if path.name == "persisted.py":
+        if path.name in ("persisted.py", "stored.py"):
             continue
         source = path.read_text(encoding="utf-8")
+        found += [f"{path.name} storage context at {at}" for at in storage_context_uses(source)]
         if _talks_to_dynamodb(source):
             found += [f"{path.name} {call}" for call in model_calls(source)]
+            if path.parent.name == "adapters":  # what writes to the table, not what wires it
+                found += [f"{path.name} calls {call}" for call in helper_calls(source)]
     assert not found, "\n".join(found)
+
+
+_HELPER = """def document(model):
+    return model.model_dump(mode="json")
+
+
+class Codec:
+    @staticmethod
+    def text(model):
+        return model.model_dump_json()
+"""
+
+
+@pytest.mark.parametrize(
+    "imports",
+    [
+        "from phishai.probe_helpers import document\n",
+        "from phishai.probe_helpers import Codec\n",
+        "import phishai.probe_helpers as helpers\nx = helpers.document\n",
+    ],
+    ids=["a function", "a class", "a module's attribute"],
+)
+def test_the_scan_finds_a_dump_helper_outside_the_adapter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, imports: str
+) -> None:
+    """Codex, verification: a helper that calls model_dump() in a module that does not
+    name DynamoDB, called by the adapter, was not flagged."""
+    path = tmp_path / "probe_helpers.py"
+    path.write_text(_HELPER)
+    spec = importlib.util.spec_from_file_location("phishai.probe_helpers", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "phishai.probe_helpers", module)
+    spec.loader.exec_module(module)
+    source = "from mypy_boto3_dynamodb import DynamoDBClient\n" + imports
+    assert _talks_to_dynamodb(source)
+    assert helper_calls(source)
+    clean = (
+        "from mypy_boto3_dynamodb import DynamoDBClient\n"
+        "from phishai.domain.persisted import storage_json\n"
+    )
+    assert helper_calls(clean) == []
+
+
+def test_the_scan_finds_the_storage_context_outside_the_boundary() -> None:
+    assert storage_context_uses("d = m.model_dump(context=stored.STORAGE_CONTEXT)\n")
+    assert storage_context_uses('d = m.model_dump(context={"phishai.storage": True})\n')
+    assert storage_context_uses("d = m.model_dump(mode='json')\n") == []
 
 
 @pytest.mark.parametrize(
@@ -445,18 +559,50 @@ def test_this_release_stores_a_record_exactly_as_the_one_before_it() -> None:
         assert json.loads(storage_json(parsed)) == record["stored"]
 
 
-# Documents read from a DynamoDB map hold JSON values only.
+# A value no stored document holds: kept on read, refused on write, never altered.
+
+_UNWRITABLE = [{"a", "b"}, b"\x00", Decimal("1.00000000000000000001"), math.inf, (1, 2), object()]
+_UNWRITABLE_IDS = ["set", "binary", "a number no float holds", "infinity", "tuple", "object"]
 
 
-@pytest.mark.parametrize(
-    "value",
-    [{"a", "b"}, b"\x00", Decimal("1.00000000000000000001"), math.inf, (1, 2), object()],
-    ids=["set", "binary", "a number no float holds", "infinity", "tuple", "object"],
-)
-def test_a_document_holding_a_value_no_release_writes_is_refused_not_altered(value: Any) -> None:
-    descriptor = storage_document(item("x"))
+@pytest.mark.parametrize("value", _UNWRITABLE, ids=_UNWRITABLE_IDS)
+def test_a_value_no_stored_document_holds_is_read_and_kept_but_never_written_back(
+    value: Any,
+) -> None:
+    """Codex, verification: a set inside one shared pool descriptor made every round start
+    fail on read. Now the read keeps it as read, in the unknown field, and nothing but a
+    storage dump sees it; a storage dump of what holds it is refused, loudly, rather than
+    writing it back as something else (a set as a list, a number as text)."""
+    descriptor = storage_document(item("x")) | {"newer": {"deep": [value]}}
+    parsed = read_document(PoolItem, descriptor)
+    assert unknown_fields(parsed)["newer"] == {"deep": [value]}
+    assert parsed.model_dump(mode="json") == storage_document(item("x"))
+    assert not json_only(descriptor)
+    with pytest.raises(UnsupportedStoredValueError, match=r"PoolItem\.newer\.deep\[0\]"):
+        storage_document(parsed)
+    with pytest.raises(UnsupportedStoredValueError, match=r"PoolItem\.newer"):
+        storage_json(parsed)
+    # Carried into a learner's round, it refuses that write too: the pool read leaves such
+    # a descriptor out of what is served (tests/adapters/test_stored_round_trip.py).
+    state = next(r for r in sample_records() if isinstance(r, ln.LearnerState) and r.open_round)
+    assert state.open_round is not None
+    served = state.open_round.round.items[0].model_copy(update={"item": parsed})
+    round_ = state.open_round.round.model_copy(
+        update={"items": (served, *state.open_round.round.items[1:])}
+    )
     with pytest.raises(UnsupportedStoredValueError):
-        read_document(PoolItem, descriptor | {"newer": {"deep": [value]}})
+        storage_json(
+            state.model_copy(
+                update={"open_round": state.open_round.model_copy(update={"round": round_})}
+            )
+        )
+
+
+def test_a_known_field_never_holds_a_value_no_stored_document_holds() -> None:
+    descriptor = storage_document(item("x"))
+    with pytest.raises(ValidationError):
+        read_document(PoolItem, descriptor | {"tier": Decimal("1.00000000000000000001")})
+    assert json_only(descriptor)
 
 
 def test_a_document_keeps_every_json_number_a_release_stores() -> None:
@@ -578,50 +724,6 @@ def test_a_closed_round_keeps_what_its_open_round_carried() -> None:
     assert all(a["futureMark"] for a in stored["answers"].values())
     assert all(i["item"]["futureMark"] for i in stored["round"]["items"])
     assert read_json(ln.ClosedRecord, storage_json(closed)) == closed
-
-
-# Two-step changes: what this release reads but does not write yet
-
-
-class _WithStaged(StoredModel):
-    kept: int = 0
-    revisit: Annotated[str | None, Staged("spaced revisits, step 1")] = None
-
-
-def test_a_staged_field_is_read_and_kept_but_not_among_what_this_release_stores() -> None:
-    assert set(stored_fields(_WithStaged)) == {"kept"}
-    assert persisted.closure((_WithStaged,), staged=False) == {_WithStaged}
-    newer = _WithStaged.model_validate({"kept": 1, "revisit": "r-1"}, context=STORAGE_CONTEXT)
-    assert newer.revisit == "r-1"
-    assert json.loads(newer.model_dump_json(context=STORAGE_CONTEXT)) == {
-        "kept": 1,
-        "revisit": "r-1",
-    }
-    # Not set by this release, it is not stored at all: step one stores records exactly as
-    # the release before it did, which does not know the field, also after a change.
-    mine = revised(_WithStaged(kept=1), kept=2)
-    assert json.loads(mine.model_dump_json(context=STORAGE_CONTEXT)) == {"kept": 2}
-    assert mine.model_dump(mode="json") == {"kept": 2}
-    # A null a newer release stored there is its value, written back as stored.
-    newer_null = _WithStaged.model_validate({"kept": 1, "revisit": None}, context=STORAGE_CONTEXT)
-    again = revised(newer_null, kept=3)
-    assert json.loads(again.model_dump_json(context=STORAGE_CONTEXT)) == {
-        "kept": 3,
-        "revisit": None,
-    }
-
-
-def test_no_event_of_this_release_sets_a_staged_field() -> None:
-    """Step one of a two-step change never stores a value of its own in the staged field:
-    no object of any record this release's events produce has it set (a set one, even to
-    its default, would be stored)."""
-    set_staged: list[str] = []
-    for record in sample_records():
-        for model in instances(record):
-            for name, f in type(model).model_fields.items():
-                if persisted.is_staged(f) and name in model.model_fields_set:
-                    set_staged.append(f"{type(model).__name__}.{name}")
-    assert not set_staged
 
 
 # Nothing unknown reaches a client.

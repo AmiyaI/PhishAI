@@ -103,16 +103,17 @@ Put each test where its layer is tested. No test reaches AWS.
   name-check and validate the change, never a new object built from known
   fields; a rewrite of an item is an UpdateItem of this release's attributes,
   a Put only creates.
-- A new stored field, enum value or model ships in two releases. Step one
-  reads, keeps and correctly handles it but writes none (a field marked
-  `Staged`, a value in `persisted.STAGED_VALUES`, a model in
-  `persisted.STAGED_ROOTS`); step two, after step one is on `main`, writes
-  it. Regenerate the release gate's records with
-  `UPDATE_FIXTURES=1 uv run pytest tests/unit/test_compatibility_probe.py --no-cov`:
-  `../api/compatibility/stored-shapes.json` is generated from the models, and
-  the gate holds back from `main` a change whose release before does not know
-  every field and value in it. `tests/unit/test_stored_records.py` enforces
-  the rest.
+- Any change to what a stored model accepts or writes changes the
+  stored-schema snapshot, `../api/compatibility/stored-schema.json`.
+  Regenerate it, and the records the release gate probes, with
+  `UPDATE_FIXTURES=1 uv run pytest tests/unit/test_stored_schema.py tests/unit/test_compatibility_probe.py --no-cov`.
+  The gate holds the difference back from `main` until the owner
+  acknowledges it in `../api/release-gates.json`. A change an older release
+  would mishandle (a new enum value or union alternative, a widened limit, a
+  removed field, anything on a strict model) ships in two releases: the
+  first reads and handles it and writes none, the next writes it
+  (`../docs/architecture.md`, Stored records). `tests/unit/test_stored_records.py`
+  enforces the rest.
 - A new environment variable or AWS call also needs
   `../infra/function-contract.json` and the Terraform that grants it, in the
   same pull request.

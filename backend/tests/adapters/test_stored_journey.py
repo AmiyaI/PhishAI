@@ -9,7 +9,6 @@ except on the objects replaced whole by design, each named here.
 """
 
 import json
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -75,6 +74,7 @@ class Placed:
     item: str
     kind: str
     path: str
+    value: Any
 
 
 class _Newer:
@@ -87,8 +87,9 @@ class _Newer:
     def _mark(self, model: BaseModel, document: dict[str, Any], where: str) -> dict[str, Any]:
         for path, (node_model, node) in _paths(model, document):
             name = f"{TOKEN}{len(self.placed)}"
-            node[name] = {"n": len(self.placed), "deep": [1.5, None, {"x": True}]}
-            self.placed.append(Placed(name, where, type(node_model).__name__, path))
+            value = {"n": len(self.placed), "deep": [1.5, None, {"x": True}], "at": path}
+            node[name] = value
+            self.placed.append(Placed(name, where, type(node_model).__name__, path, value))
         return document
 
     def item(self, raw: dict[str, Any]) -> dict[str, Any]:
@@ -126,8 +127,9 @@ class _Newer:
                     self._mark(r, d, f"{where} pending[{n}:{r.token}]")
                 out[attribute] = {"S": json.dumps(documents)}
         name = f"{TOKEN}{len(self.placed)}"
-        out[name] = {"M": {"level": {"N": "2"}, "set": {"SS": ["a", "b"]}}}
-        self.placed.append(Placed(name, where, "item", "/"))
+        n = len(self.placed)
+        out[name] = {"M": {"level": {"N": str(n)}, "set": {"SS": ["a", where]}}}
+        self.placed.append(Placed(name, where, "item", "/", {"level": n, "set": {"a", where}}))
         return out
 
     def _text(self, model: type[BaseModel], text: str, where: str) -> str:
@@ -146,8 +148,29 @@ def _paths(
         yield f"#{n}", pair
 
 
-def _stored_text(dynamodb: DynamoDBClient) -> str:
-    return json.dumps(_scan(dynamodb), default=str)
+def _markers(value: Any, found: dict[str, list[Any]]) -> None:
+    """Every marker in a stored value, with its value, inside JSON text too."""
+    if isinstance(value, str) and value[:1] in "{[":
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            if key.startswith(TOKEN):
+                found.setdefault(key, []).append(inner)
+            _markers(inner, found)
+    elif isinstance(value, list | set | frozenset):
+        for inner in value:
+            _markers(inner, found)
+
+
+def _stored_markers(dynamodb: DynamoDBClient) -> dict[str, list[Any]]:
+    """Each marker the table holds, with every value it holds it under."""
+    found: dict[str, list[Any]] = {}
+    for raw in _scan(dynamodb):
+        _markers({k: _number(_deserializer.deserialize(v)) for k, v in raw.items()}, found)
+    return found
 
 
 def _save(
@@ -263,8 +286,16 @@ def test_every_field_a_newer_release_stored_survives_this_releases_writes(
     later = NOW + timedelta(minutes=1)
     assert repo.claim_audio(USER, "s-1", "second", later, later + timedelta(seconds=30))
 
-    stored = _stored_text(dynamodb)
-    lost = [p for p in newer.placed if not re.search(rf"{p.name}(?!\d)", stored)]
+    stored = _stored_markers(dynamodb)
+    lost = [p for p in newer.placed if p.name not in stored]
+    # Every marker still stored holds exactly the value the newer release wrote, wherever
+    # it is (a descriptor's is also in the round that served it): never altered.
+    altered = [
+        f"{p.kind} {p.path} in {p.item}: {stored[p.name]}"
+        for p in newer.placed
+        if p.name in stored and any(v != p.value for v in stored[p.name])
+    ]
+    assert not altered, "\n".join(altered)
 
     # Replaced or removed whole by design: the learner's day ledger and the day marks of a
     # new day (the ledger of bonuses and limits starts afresh each day); a reservation

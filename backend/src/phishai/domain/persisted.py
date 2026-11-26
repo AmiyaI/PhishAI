@@ -5,26 +5,29 @@ A model is persisted only when its root is registered here: tolerant (it derives
 phishai.domain.stored.StoredModel, and so does every model nested in it) or declared strict
 with the reason. The DynamoDB adapter reads and writes stored models only through the
 functions below, which refuse any model that is not registered, or that nests a model
-that is neither tolerant nor declared strict (NotPersistedError), so a new stored model
-cannot reach the table without joining this registry, and with it the guard tests and the
-records the release gate probes. backend/tests/unit/test_stored_records.py checks that the
-adapter dumps and validates models nowhere else.
+that is neither tolerant nor declared strict (NotPersistedError), so a stored model cannot
+reach the table through them without joining this registry, and with it the guard tests
+and the stored-schema snapshot the release gate compares (api/compatibility/
+stored-schema.json). backend/tests/unit/test_stored_records.py checks that no module that
+talks to DynamoDB, nor any function or class of ours it imports, dumps or validates a model
+another way; a document assembled by hand from a model's attributes is beyond any scan,
+and is convention (the adapter does it for a pool judgement's four attributes, on purpose).
 
 Reads go by stored name only (a field's alias), so a field a newer release stored under a
 name that happens to be a known field's Python name stays an unknown field, never that
-field. Documents read from a DynamoDB map hold JSON values only, which is all any release's
-storage dump writes there; anything else (a set, binary, a number no float holds exactly)
-is refused, never altered (UnsupportedStoredValueError).
+field. A read never refuses a value it cannot write back (a DynamoDB set, binary, a number
+no float holds exactly, in a field it does not know): it keeps it as read, so a shared pool
+page holding one still reads. A write of a document holding one is refused, loudly
+(UnsupportedStoredValueError), rather than altered.
 """
 
-import math
 import typing
 from collections.abc import Iterator, Mapping, Sequence
-from enum import Enum
 from functools import cache
 from typing import Any
 
 from pydantic import BaseModel, TypeAdapter
+from pydantic_core import PydanticSerializationError
 
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario
@@ -33,7 +36,12 @@ from phishai.domain.progression.items import PoolItem
 from phishai.domain.progression.learner import ClosedRecord, LearnerState
 from phishai.domain.progression.pool import Reservation
 from phishai.domain.progression.records import AnswerEntry, ModuleEvent
-from phishai.domain.stored import STORAGE_CONTEXT, Staged, StoredModel
+from phishai.domain.stored import (
+    STORAGE_CONTEXT,
+    StoredModel,
+    UnsupportedStoredValueError,
+    json_values_only,
+)
 
 # Every root the table stores whose models are tolerant (phishai.domain.stored).
 TOLERANT: tuple[type[StoredModel], ...] = (
@@ -46,9 +54,10 @@ TOLERANT: tuple[type[StoredModel], ...] = (
     Attempt,
 )
 
-# Stored roots that still forbid fields they do not know, and why. Each is a follow-up: a
-# release that adds a field to one is held back by the release gate until the release
-# before it knows the field (two steps, docs/architecture.md, Stored records).
+# Stored roots that still forbid fields they do not know, and why. Each is a follow-up:
+# until it is tolerant, any field added to one breaks the release before it on read, so
+# such a change ships in two releases, the first making the model tolerant
+# (docs/architecture.md, Stored records).
 STRICT: Mapping[type[BaseModel], str] = {
     Scenario: (
         "the stored scenario's modules are inside the content-rules fingerprint"
@@ -60,23 +69,10 @@ STRICT: Mapping[type[BaseModel], str] = {
     ),
 }
 
-# Step one of a two-step change for a whole stored model: registered so this release
-# reads it, never written by it (the write boundary refuses one). Model to the change.
-STAGED_ROOTS: Mapping[type[BaseModel], str] = {}
-
-# Step one of a two-step change for enum values: this release reads them but never
-# stores them, so the records the release gate probes leave them out. Enum to the staged
-# values and the change.
-STAGED_VALUES: Mapping[type[Enum], Mapping[Enum, str]] = {}
-
 
 class NotPersistedError(TypeError):
     """A model reached the table's serialization boundary without being a registered,
     tolerant or declared-strict stored model: a programming error."""
-
-
-class UnsupportedStoredValueError(ValueError):
-    """A stored document holds a value no release writes in one (JSON values only)."""
 
 
 def models_in(annotation: object) -> Iterator[type[BaseModel]]:
@@ -91,15 +87,9 @@ def models_in(annotation: object) -> Iterator[type[BaseModel]]:
         yield from models_in(argument)
 
 
-def is_staged(field: Any) -> bool:
-    """Whether a model field (FieldInfo) is step one of a two-step change."""
-    return any(isinstance(m, Staged) for m in field.metadata)
-
-
-def closure(roots: Sequence[type[BaseModel]], *, staged: bool = True) -> frozenset[type[BaseModel]]:
+def closure(roots: Sequence[type[BaseModel]]) -> frozenset[type[BaseModel]]:
     """The roots and every model nested in a field they store (an excluded field, such as
-    LearnerState.outbox, is never stored). With staged=False, without what only a staged
-    field leads to: what this release can write."""
+    LearnerState.outbox, is never stored)."""
     found: set[type[BaseModel]] = set()
     todo = list(roots)
     while todo:
@@ -108,13 +98,13 @@ def closure(roots: Sequence[type[BaseModel]], *, staged: bool = True) -> frozens
             continue
         found.add(model)
         for field in model.model_fields.values():
-            if not field.exclude and (staged or not is_staged(field)):
+            if not field.exclude:
                 todo += models_in(field.annotation)
     return frozenset(found)
 
 
 def roots() -> tuple[type[BaseModel], ...]:
-    return (*TOLERANT, *STRICT, *STAGED_ROOTS)
+    return (*TOLERANT, *STRICT)
 
 
 @cache
@@ -155,23 +145,26 @@ def _require(model: type[BaseModel]) -> None:
         )
 
 
-def _writable(model: BaseModel) -> None:
-    kind = type(model)
-    _require(kind)
-    if kind in STAGED_ROOTS:
-        raise NotPersistedError(
-            f"{kind.__qualname__} is staged ({STAGED_ROOTS[kind]}): this release reads it"
-            " and never writes it"
-        )
-
-
 # Writes
+
+
+def _refused(error: PydanticSerializationError) -> Exception:
+    """The storage dump's refusal of an unknown value it cannot write back (raised in
+    StoredModel's serializer, which pydantic wraps), or the error itself."""
+    text = str(error)
+    marker = f"{UnsupportedStoredValueError.__name__}: "
+    if marker in text:
+        return UnsupportedStoredValueError(text.rpartition(marker)[2])
+    return error
 
 
 def storage_json(model: BaseModel) -> str:
     """The JSON text the table stores for a model: every field, unknown ones included."""
-    _writable(model)
-    return model.model_dump_json(context=dict(STORAGE_CONTEXT))
+    _require(type(model))
+    try:
+        return model.model_dump_json(context=dict(STORAGE_CONTEXT))
+    except PydanticSerializationError as error:
+        raise _refused(error) from error
 
 
 def storage_json_list(models: Sequence[BaseModel]) -> str:
@@ -181,8 +174,13 @@ def storage_json_list(models: Sequence[BaseModel]) -> str:
 
 def storage_document(model: BaseModel, *, exclude_none: bool = False) -> dict[str, Any]:
     """The JSON document the table stores as a map: every field, unknown ones included."""
-    _writable(model)
-    return model.model_dump(mode="json", exclude_none=exclude_none, context=dict(STORAGE_CONTEXT))
+    _require(type(model))
+    try:
+        return model.model_dump(
+            mode="json", exclude_none=exclude_none, context=dict(STORAGE_CONTEXT)
+        )
+    except PydanticSerializationError as error:
+        raise _refused(error) from error
 
 
 # Reads
@@ -211,32 +209,21 @@ def read_json_list[M: BaseModel](model: type[M], text: str | bytes) -> tuple[M, 
     )
 
 
-def _json_values(value: object, at: str) -> None:
-    if value is None or isinstance(value, str | bool | int):
-        return
-    if isinstance(value, float):
-        if not math.isfinite(value):
-            raise UnsupportedStoredValueError(f"{at or '/'} is not a finite number")
-        return
-    if isinstance(value, Mapping):
-        for key, inner in value.items():
-            _json_values(inner, f"{at}/{key}")
-        return
-    if isinstance(value, list):
-        for n, inner in enumerate(value):
-            _json_values(inner, f"{at}/{n}")
-        return
-    raise UnsupportedStoredValueError(
-        f"{at or '/'} holds a {type(value).__name__}: a stored document holds JSON values"
-        " only (docs/architecture.md, Stored records)"
-    )
+def json_only(document: object) -> bool:
+    """Whether a stored document holds JSON values only, so that a record holding it (a
+    pool descriptor copied into a learner's round) can be written."""
+    try:
+        json_values_only(document, "")
+    except UnsupportedStoredValueError:
+        return False
+    return True
 
 
 def read_document[M: BaseModel](model: type[M], document: Mapping[str, Any]) -> M:
-    """A stored model from the document the table holds as a map (JSON values only:
-    numbers as ints and floats, the adapter's reading)."""
+    """A stored model from the document the table holds as a map (numbers as ints and
+    floats where they are exact, the adapter's reading). A value no JSON document holds, in
+    a field the model does not know, is kept as read; writing it back is refused."""
     _require(model)
-    _json_values(document, "")
     return model.model_validate(
         document, context=dict(STORAGE_CONTEXT), by_alias=True, by_name=False
     )

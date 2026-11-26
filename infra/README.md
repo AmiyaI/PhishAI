@@ -1622,35 +1622,42 @@ deploy's first job runs it before it selects an environment, so a push to
 `main` that bypassed a pull request deploys nothing either. `dev` is never
 held back.
 
-The one gate today holds `main`, from contract 1.7.0, to this: the release a
-rollback returns to knows everything the change can store and keeps every
-record (`docs/architecture.md`, Stored records). It is checked by what that
-release does, not by its version: the probe (`.github/scripts/compat_probe.py`)
-extracts the release's own `backend/`, installs its locked runtime
-dependencies the way the Lambda package is built (exported from its own
-`uv.lock`, hash checked, binary wheels only, into a fresh environment; its own
-source is imported, never built; nothing touches AWS) and has its stored models
-read every record in every file under `api/compatibility/`, through its own
-storage boundary, and write each back. Each file says what it expects:
+The one gate today holds `main`, from contract 1.7.0, to this: what the
+change can store is what the release a rollback returns to can read and write
+back (`docs/architecture.md`, Stored records). Two checks, each against that
+release:
 
-- `stored-shapes.json` and `progression-1.7.0.json` expect the records to be
-  *known*: the release must know every field and value in them, at every
-  depth, and write each back unchanged. `stored-shapes.json` is every shape
-  the change can store, generated from its models (every persisted model with
-  every field set, with only what it requires, and with every other value of
-  every enum, literal or union field). A change that adds a stored field, enum
-  value or model in one step fails here, with a line explaining the two-step
-  rule: the release before must ship the reading half first.
-- `future-records.json` expects fields no release knows to be *kept*: every
+- **The stored schema.** `api/compatibility/stored-schema.json` (the gate's
+  `schema`) is the JSON Schema of every model the table stores, with each
+  model's configuration and a fingerprint of its custom validators, generated
+  from the models (`backend/tests/stored_schema.py`; a backend test fails
+  while it is stale). The gate compares the change's file with the one
+  committed at the release a rollback returns to. Identical, it passes.
+  Different, it fails, printing the difference definition by definition and
+  the two-step rule, unless the gate's `schemaChanges` holds an entry for
+  exactly that pair of fingerprints: `from` (the release's) and `to` (the
+  change's), `changed` (exactly the definitions the difference changes),
+  `rollbackSafe` (the reviewed statement of why a rollback across it is
+  safe) and `decidedBy` (who decided: the owner). The gate prints that entry
+  with the statement left to fill in. The machine detects every change to
+  what can be stored; whether a rollback across it is safe is the owner's
+  judgement, recorded there.
+- **The round trip.** The probe (`.github/scripts/compat_probe.py`) extracts
+  the release's own `backend/`, installs its locked runtime dependencies the
+  way the Lambda package is built (exported from its own `uv.lock`, hash
+  checked, binary wheels only, into a fresh environment; its own source is
+  imported, never built; nothing touches AWS) and has its stored models read
+  every record in every other file under `api/compatibility/`, through its
+  own storage boundary, and write each back. Each file says what it expects:
+  `progression-1.7.0.json` *known* (every field known at every depth, each
+  record written back unchanged); `future-records.json` *kept* (every
   tolerant stored model with unknown fields at every depth, also under
-  declared fields' Python names, and the fields of spaced revisits and content
-  quality. The release must write each back with every field unchanged and
-  nothing added.
-
-`backend/tests/unit/test_compatibility_probe.py` builds all three and fails
-when one is stale. A release that refuses a record, does not know a field or
-value of a known record, or reads one and drops or adds something, fails with
-the file, the record and the paths.
+  declared fields' Python names, and the fields of spaced revisits and
+  content quality, written back with every field unchanged and nothing
+  added). `backend/tests/unit/test_compatibility_probe.py` builds both and
+  fails when one is stale. A release that refuses a record, does not know a
+  field of a known record, or reads one and drops or adds something, fails
+  with the file, the record and the paths.
 
 Which release is probed:
 
@@ -1659,18 +1666,25 @@ Which release is probed:
   commit's first parent. Nothing needs recording for it.
 - **Before any release of the backend is on `main`** (today: `main` still
   holds the earlier app, and prod serves none of this backend) there is
-  nothing to roll back to, so the change's own backend must pass instead: the
-  first release to reach `main` is then one the next can roll back to. Since
-  `dev` carries the tolerant readers, that first release does.
+  nothing to roll back to: no schema to compare, and the change's own backend
+  must pass the round trip instead, so the first release to reach `main` is
+  one the next can roll back to. Since `dev` carries the tolerant readers,
+  that first release does.
 - **`metBy`, when the owner records it.** The gate cannot see what prod
   serves. When that is not `main`'s commit before the change (after a
   rollback, or a prod deploy that did not finish), the owner records the
   release prod serves, in the pull request that promotes the change:
   `"metBy": {"contract": "<its version>", "commit": "<40 hex characters>"}`.
   The gate checks that the commit is on `main` and carries that contract
-  version, and probes it too. Otherwise `metBy` stays `null`.
+  version, and compares and probes it too. Otherwise `metBy` stays `null`.
 
-So the owner records nothing for an ordinary promotion. Before merging one,
+So the owner records nothing for an ordinary promotion that stores nothing
+new. One whose stored schema differs needs the owner's acknowledgement in
+`schemaChanges` (run the gate locally against `main` to print it:
+`python3 .github/scripts/release_gates.py --branch main --base origin/main`).
+A writing release (step two of a two-step change) usually has the same
+schema as its reading release, so the gate cannot tell it apart: promote it
+only after the reading release serves prod. Before merging any promotion,
 the owner confirms that prod serves `main`'s current commit: the `deploy`
 workflow run of that commit on `main` (Actions, deploy) finished green
 through **Apply**, which applies the function built from that commit, checks
@@ -1680,15 +1694,16 @@ commit (above), and no later prod deploy failed or was rolled back. If it
 does not, record the release it does serve as `metBy` (above) before merging.
 After a rollback, remove `metBy` once prod again serves `main`'s commit.
 
-**What the gate proves:** the release a rollback returns to can read, and
-re-save unchanged, every shape the change can store, and keeps fields it does
-not know. **What it cannot prove:** which release is deployed and serving on
-every instance (GitHub's history is all it can see, so that is the owner's
-check above); that the older release behaves correctly on what it reads (that
-is step one's own tests and review); anything more than one release back; or
-anything a file under `api/compatibility/` does not show. The probe tests the
-models' round trip; the backend's tests cover every write path of the adapter
-(`backend/tests/adapters/test_stored_round_trip.py`,
+**What the gate guarantees:** one release back, every unknown field on the
+35 tolerant models is read and written back unchanged, and any other change
+to what a model document can hold is detected and blocked until
+acknowledged. **What it cannot see:** behaviour (which code writes a field
+or value, how an event computes it, so a reading and a writing release with
+the same schema look alike); the adapter's own item attributes outside model
+documents; which release is deployed and serving on every instance (GitHub's
+history is all it can see, so that is the owner's check above); and anything
+more than one release back. The backend's tests cover every write path of
+the adapter (`backend/tests/adapters/test_stored_round_trip.py`,
 `backend/tests/adapters/test_stored_journey.py`).
 
 In the deploy workflow the gate is its own job (`Release gates`, which reads

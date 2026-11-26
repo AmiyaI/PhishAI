@@ -17,6 +17,7 @@ from mypy_boto3_dynamodb import DynamoDBClient
 from phishai.adapters.dynamodb import (
     PARTITION_KEY,
     POOL_INDEX_SK,
+    POOL_ITEMS_UNWRITABLE,
     POOL_PAGE,
     POOL_PARKED_SK,
     PROGRESSION_SK,
@@ -37,7 +38,6 @@ from phishai.domain.demo import load_demo_pool
 from phishai.domain.grading import Attempt
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.persisted import (
-    UnsupportedStoredValueError,
     read_document,
     storage_document,
     storage_json,
@@ -47,6 +47,7 @@ from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.pool import Reservation, pool_item
 from phishai.domain.progression.records import AnswerEntry, ModuleEvent
+from phishai.domain.stored import UnsupportedStoredValueError, unknown_fields
 from phishai.ports import LearnerWrite
 from tests.conftest import TABLE
 from tests.stored_records import sample_records, with_unknown_fields
@@ -251,27 +252,51 @@ def test_a_pool_item_keeps_unknown_fields_in_its_page_and_its_record(
     ],
     ids=["string set", "number set", "binary", "a number no float holds"],
 )
-def test_a_document_holding_a_value_no_release_writes_is_refused_not_altered(
-    repo: DynamoRepository, dynamodb: DynamoDBClient, value: dict[str, Any]
+def test_a_value_no_release_writes_in_a_document_never_fails_a_pool_read(
+    repo: DynamoRepository,
+    dynamodb: DynamoDBClient,
+    value: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Documents hold JSON values only, which is all any release's storage dump writes in
-    one (phishai.domain.persisted). A set, binary or a number no float holds exactly in a
-    descriptor, written by hand or by a release that broke that rule, is refused on read
-    rather than read as something else and written back changed."""
-    item, _ = _future_item(random.Random(SEED))
-    repo.add_pool_item(PRACTICE, SCENARIOS[0], item)
-    key = _key(pool_pk(PRACTICE), pool_item_sort_key(item.id))
-    dynamodb.update_item(
-        TableName=TABLE,
-        Key=key,
-        UpdateExpression="SET #item.#newer = :v",
-        ExpressionAttributeNames={"#item": "item", "#newer": "newer"},
-        ExpressionAttributeValues={":v": value},
-    )
-    before = _raw(dynamodb, pool_pk(PRACTICE), pool_item_sort_key(item.id))
+    """Codex, verification: a string set in one shared pool page descriptor made every
+    learner's round start fail with a 500. Documents hold JSON values only, which is all
+    any release's storage dump writes in one, so such a value comes only from a release
+    that broke that rule, or a hand edit. Now the pool read leaves that descriptor out of
+    what is served (no learner's round could be written holding it) and logs the count;
+    the item's own record still reads, keeping the value as read; nothing is rewritten."""
+    items = [_future_item(random.Random(SEED), n)[0] for n in range(3)]
+    for n, item in enumerate(items):
+        repo.add_pool_item(PRACTICE, SCENARIOS[n], item)
+    page = _key(pool_pk(PRACTICE), pool_page_sort_key(0))
+    record = _key(pool_pk(PRACTICE), pool_item_sort_key(items[0].id))
+    for key, path, names in (
+        (page, "#items[0].#newer", {"#items": "items", "#newer": "newer"}),
+        (record, "#item.#newer", {"#item": "item", "#newer": "newer"}),
+    ):
+        dynamodb.update_item(
+            TableName=TABLE,
+            Key=key,
+            UpdateExpression=f"SET {path} = :v",
+            ExpressionAttributeNames=names,
+            ExpressionAttributeValues={":v": value},
+        )
+    before = _scan_all(dynamodb)
+    with caplog.at_level("ERROR"):
+        served = repo.get_pool(PRACTICE).items
+    assert [i.id for i in served] == [i.id for i in items[1:]]
+    assert POOL_ITEMS_UNWRITABLE in caplog.text
+    entry = repo.get_pool_entry(PRACTICE, items[0].id)
+    assert entry is not None
+    assert "newer" in unknown_fields(entry.item)
     with pytest.raises(UnsupportedStoredValueError):
-        repo.get_pool_entry(PRACTICE, item.id)
-    assert _raw(dynamodb, pool_pk(PRACTICE), pool_item_sort_key(item.id)) == before
+        storage_document(entry.item)
+    assert _scan_all(dynamodb) == before
+
+
+def _scan_all(dynamodb: DynamoDBClient) -> list[dict[str, Any]]:
+    return sorted(
+        dynamodb.scan(TableName=TABLE)["Items"], key=lambda i: (i["pk"]["S"], i["sk"]["S"])
+    )
 
 
 def test_an_item_attribute_of_any_type_beside_this_releases_survives_its_writes(
