@@ -96,6 +96,7 @@ def _legit(  # noqa: PLR0917 (one call per entry, read as a row)
     alias_of: str | None = None,
     retired: str | None = None,
     learner_calls: bool = False,
+    placed_by_learner: bool = False,
     sign_in_page: bool = False,
     document_secret: bool = False,
     follows_request: bool = False,
@@ -120,6 +121,7 @@ def _legit(  # noqa: PLR0917 (one call per entry, read as a row)
         alias_of=alias_of,
         retired=retired,
         learner_calls=learner_calls,
+        placed_by_learner=placed_by_learner,
         sign_in_page=sign_in_page,
         document_secret=document_secret,
         follows_request=follows_request,
@@ -154,9 +156,14 @@ PRETEXTS: tuple[Pretext, ...] = (
         _F.ACCOUNT_SECURITY,
         _A.SIGN_IN,
         "a device maker's account team",
+        # One story: the account is locked (Apple's page, E11: scammers "claim that someone
+        # broke into your iPhone or iCloud account"). "Or storage is full" offered a second
+        # problem, which the model told alongside the first; the sender, the premise and the
+        # ask are unchanged, so the id stays, and the premise fingerprint withdraws the
+        # items written from the earlier wording.
         (
-            "a notice that the learner's device-maker account is locked or storage is full and "
-            "must be unlocked by signing in through a link"
+            "a notice that the learner's device-maker account is locked and must be unlocked "
+            "by signing in through a link"
         ),
         {_S.ONLINE_ACCOUNT},
         (2, 3),
@@ -372,7 +379,12 @@ PRETEXTS: tuple[Pretext, ...] = (
             "a giveaway message saying the learner won a rare in-game item and must reply with "
             "the login code just sent to their phone to claim it"
         ),
-        {_S.GAMING, _S.SOCIAL},
+        # An in-game item is a game company's to give (the basis, E37, counts sites that
+        # mimic gaming platforms among the most imitated): a social network giving one
+        # away is a story no learner would believe of that company, so the entry fits
+        # gaming companies only. Sectors are judged from the current facts, so the id stays
+        # and items about a social network are withdrawn by their company.
+        {_S.GAMING},
         (2, 3),
         {_I.CODE_REQUEST, _I.IMPERSONATION, _I.TOO_GOOD_TO_BE_TRUE, _I.URGENCY_OR_THREAT},
         link=False,
@@ -954,11 +966,16 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         {_S.RETAIL, _S.STREAMING, _S.TELECOM, _S.ONLINE_ACCOUNT},
         (2, 3),
-        {_I.PERSONAL_INFORMATION_REQUEST, _I.IMPERSONATION, _I.TOO_GOOD_TO_BE_TRUE},
+        # A refund owed for a duplicate charge is ordinary, not too good to be true: the
+        # sign is the ask (E42: impostors want "bank information", and Amazon asks for no
+        # payment or bank transfer by email or phone), so the entry plans no
+        # too_good_to_be_true flag for the model to stretch.
+        {_I.PERSONAL_INFORMATION_REQUEST, _I.IMPERSONATION},
         link=False,
         basis=(
             "FTC phishing guidance (messages that ask for account or financial details); Amazon, "
-            "how to avoid scams (real refunds go back to the original payment method)"
+            "how to avoid scams (impostors seek bank information; Amazon never asks for payment "
+            "or a bank transfer by email or phone)"
         ),
         sources=("V6", "E42"),
     ),
@@ -1046,9 +1063,15 @@ PRETEXTS: tuple[Pretext, ...] = (
         _F.SUBSCRIPTION,
         _A.SIGN_IN,
         "the company's membership team",
+        # A story every streaming company with a subscription can tell (the basis, P2:
+        # lookalike "payments" domains of a streaming brand used in phishing emails).
+        # "Profiles and viewing history" are a video membership's, and the entry reached
+        # Twitch and Spotify, which have neither. The sender, the premise (the membership
+        # is on hold) and the ask are unchanged, so the id stays, and the premise
+        # fingerprint withdraws the items written from the earlier wording.
         (
-            "a notice that the learner's membership is on hold and their profiles and "
-            "history will be deleted unless they sign in through a link to restore it"
+            "a notice that the learner's membership is on hold and will be cancelled unless "
+            "they sign in through a link to restore it"
         ),
         {_S.STREAMING},
         (1, 3),
@@ -3182,6 +3205,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V6", "V15"),
         needs=(_K.PASSWORD_SIGNIN, _K.PHONE_SUPPORT),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-learner-calls-carrier-number-delayed-parcel",
@@ -3208,6 +3232,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V49", "V6"),
         needs=(_K.PHONE_SUPPORT,),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-security-change-alert-app",
@@ -3266,6 +3291,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "the change or a password reset in the app; replaced by "
             "voice-learner-calls-noticed-account-change, the call without them"
         ),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-learner-calls-noticed-account-change",
@@ -3294,6 +3320,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V15", "V16", "V6"),
         needs=(_K.PASSWORD_SIGNIN, _K.PHONE_SUPPORT),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-bank-automated-declined-card-info",
@@ -3412,6 +3439,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V16", "V15"),
         needs=(_K.PHONE_SUPPORT,),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-learner-calls-card-number-dispute",
@@ -3438,6 +3466,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V16", "V15"),
         needs=(_K.PHONE_SUPPORT,),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-learner-calls-bank-wrong-payee",
@@ -3463,6 +3492,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V16", "V15"),
         needs=(_K.PHONE_SUPPORT, _K.P2P_PAYMENTS),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-learner-calls-card-number-redeem-points",
@@ -3488,6 +3518,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V16", "V15"),
         needs=(_K.PHONE_SUPPORT, _K.REWARDS_POINTS),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-bank-callback-you-requested",
@@ -3533,6 +3564,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V15", "V18"),
         needs=(_K.PHONE_SUPPORT,),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-carrier-store-appointment-reminder",
@@ -3585,6 +3617,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V15", "V16", "V6"),
         needs=(_K.PHONE_SUPPORT, _K.STORE_APPOINTMENTS),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-learner-calls-app-number-damaged-order",
@@ -3611,6 +3644,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V48",),
         needs=(_K.PHONE_SUPPORT, _K.ORDERS),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-learner-calls-support-plan-renewal",
@@ -3644,6 +3678,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V48", "V6"),
         needs=(_K.PHONE_SUPPORT, _K.SUBSCRIPTION),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-learner-calls-crypto-withdrawal-pending",
@@ -3669,6 +3704,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V48",),
         needs=(_K.PHONE_SUPPORT, _K.CRYPTO),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-learner-calls-bill-number-charge-question",
@@ -3691,6 +3727,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         basis=("FTC phishing guidance (contact the company through a number you know is real)"),
         sources=("V6",),
         needs=(_K.PHONE_SUPPORT, _K.STATEMENTS),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-learner-calls-carrier-port-out-pin",
@@ -3718,6 +3755,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V6", "V20"),
         needs=(_K.PHONE_SUPPORT,),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-streaming-support-returned-call",
@@ -3942,6 +3980,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V15", "V16", "V6"),
         needs=(_K.PHONE_SUPPORT, _K.STATEMENTS),
+        placed_by_learner=True,
     ),
     _legit(
         "voice-tax-software-question-callback",

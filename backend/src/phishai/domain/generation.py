@@ -14,7 +14,7 @@ import ipaddress
 import re
 import string
 import unicodedata
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
@@ -33,6 +33,7 @@ from phishai.domain.analyzer.urls import (
     registrable_domain,
 )
 from phishai.domain.call_statements import CallStatement, statement_for
+from phishai.domain.content_quality import Problem, flag_problem, unfilled_content
 from phishai.domain.lookalikes import (
     CHANNEL_TECHNIQUES,
     Lookalike,
@@ -76,10 +77,12 @@ from phishai.domain.pretexts import (
     PRETEXTS,
     Identities,
     Pretext,
+    automated_sender,
     carries,
     channel_organizations,
     choose_pretext,
     draw_identities,
+    learner_placed,
     never_calls_organizations,
     pretext_weights,
 )
@@ -257,16 +260,20 @@ committing fraud. Write the message a learner would receive, nothing more.
 - Write fluent, correct, professional language at every difficulty. Never plant spelling \
 or grammar mistakes, odd formatting or a strange greeting as clues: real attackers write \
 well, and difficulty comes from the premise.
+- Every line is finished: no placeholders, and no relative time as the value of a \
+date field such as Check-in:.
 - The ask, what the message wants the learner to do, is the main warning sign of a \
 phishing scenario. List it in redFlags with its request category.
+- Never flag the same words twice under the same category. A domain category quotes \
+its host.
 - Caller ID, a padlock or https, a real logo and a professional look prove nothing \
 either way. Never present them as a warning sign or as reassurance.
 - Each red flag's evidence is copied exactly, character for character, from one \
 content field: the shortest phrase that shows the warning sign. Quote, never \
 describe or summarize, and do not shorten with an ellipsis.
-- The explanation teaches the learner in two to four plain sentences why the \
-scenario is phishing or legitimate, starting from what it asks them to do, and what to \
-check next time.
+- The explanation speaks to the learner as you and teaches in two to four plain \
+sentences why the scenario is phishing or legitimate, starting from what it asks them \
+to do, and what to check next time.
 - Voice transcripts are what the caller says, under {MAX_TRANSCRIPT_CHARS - 300} characters.
 Reply with JSON that matches the provided schema and nothing else."""
 
@@ -499,7 +506,7 @@ def plan_for(
         targets=targets,
         organization=organization,
         pretext=pretext,
-        identities=draw_identities(verdict, rng),
+        identities=draw_identities(verdict, rng, pretext),
         lookalike=lookalike,
         today=today,
         teaching_point=_teaching_point(organization, pretext, verdict),
@@ -550,7 +557,7 @@ def make_pinned_plan(
         targets=(),
         organization=organization,
         pretext=pretext,
-        identities=draw_identities(pretext.verdict, rng),
+        identities=draw_identities(pretext.verdict, rng, pretext),
         lookalike=draw_lookalike(organization, scenario_type, rng) if phishing else None,
         today=today,
         teaching_point=_teaching_point(organization, pretext, pretext.verdict),
@@ -668,11 +675,12 @@ def _email_lines(plan: GenerationPlan) -> list[str]:
             "no password, and linkText never asks the learner to sign in or log in: "
             "they sign in on their own."
         )
-    return [
-        f"fromName names {org.name}. fromAddress is exactly {_sender(plan)}. "
-        f"Sign as {ids.agent_name} if the email is signed.",
-        link,
-    ]
+    signer = (
+        "It is automated: sign it with the company's or a team's name, never a person's."
+        if automated_sender(plan.pretext)
+        else f"Sign as {ids.agent_name} if the email is signed."
+    )
+    return [f"fromName names {org.name}. fromAddress is exactly {_sender(plan)}. {signer}", link]
 
 
 def _voice_lines(plan: GenerationPlan) -> list[str]:
@@ -689,11 +697,20 @@ def _voice_lines(plan: GenerationPlan) -> list[str]:
             f"If the caller names a website, it is {org.primary_domain}, written "
             "as text (name.com), never spelled out."
         )
-    return [
-        f"callerId is {ids.caller_id}. claimedIdentity names {org.name}. The caller "
-        f"is {ids.agent_name} and speaks to {ids.learner_name}.",
-        site,
-    ]
+    if learner_placed(plan.pretext):
+        caller = (
+            f"{ids.learner_name} placed this call and {ids.agent_name} answers it: the "
+            "transcript opens as an answer (such as: thank you for calling), never with "
+            "I'm calling or calling from."
+        )
+    elif automated_sender(plan.pretext):
+        caller = (
+            f"It is an automated recording for {ids.learner_name} that names no person, "
+            f"unless it connects them to one, {ids.agent_name}."
+        )
+    else:
+        caller = f"The caller is {ids.agent_name} and speaks to {ids.learner_name}."
+    return [f"callerId is {ids.caller_id}. claimedIdentity names {org.name}. {caller}", site]
 
 
 def _web_lines(plan: GenerationPlan) -> list[str]:
@@ -741,7 +758,8 @@ RELATIVE_DATES_RULE = (
     "name or year anywhere. Say when things happen relatively, such as today, yesterday, "
     "within 24 hours, in 3 days, this month or your latest statement. This holds for the "
     "premise too: where it mentions dates, a deadline or an appointment, give them "
-    "relatively, such as in 12 days, next week or tomorrow at 3 pm."
+    "relatively, such as in 12 days, next week or tomorrow at 3 pm, in a sentence, "
+    "never as the value of a date field such as Check-in: or Date:."
 )
 _MONTHS = "January|February|March|April|June|July|August|September|October|November|December"
 _WEEKDAYS = "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday"
@@ -1440,6 +1458,51 @@ def check_red_flags(
         )
 
 
+def check_flag_evidence(
+    red_flags: Sequence[RedFlag], org: Organization, hosts: Sequence[NamedHost], content: Content
+) -> None:
+    """No quote is flagged twice under one category (different quotes may share one) and
+    each domain flag quotes its host, for any
+    scenario, generated, stored or demo (content_quality.flag_problem): a lookalike flag
+    quotes a host that imitates the company, a link flag the link's host or its text, a
+    sender flag the sender's domain. Whether the words of another category show it is not
+    an exact question, so it is not asked here."""
+    sender = None
+    if isinstance(content, EmailContent):
+        domain = content.from_address.rpartition("@")[2]
+        report = parse_url(_fold(domain))
+        sender = _written([_host(report, domain, in_address=True)]) if report.host else []
+    _raise(
+        flag_problem(
+            red_flags,
+            links=_written(h for h in hosts if not h.in_address),
+            imitations=_written(h for h in hosts if _imitates(h, org)),
+            sender=sender,
+            foreign=_written(h for h in hosts if h.registrable not in org.domains),
+            link_text=content.link_text if isinstance(content, EmailContent) else None,
+        )
+    )
+
+
+def check_content_quality(content: Content, red_flags: Sequence[RedFlag]) -> None:
+    """The structural rules of a finished message, for any scenario, generated, stored or
+    demo (content_quality.unfilled_content): no unfilled template slot where content stands
+    (one a red flag quotes is shown on purpose), and no point-in-time field holding only a
+    relative offset."""
+    _raise(unfilled_content(content, red_flags))
+
+
+def _written(hosts: Iterable[NamedHost]) -> list[str]:
+    """Each host as it may be quoted: as the browser resolves it, as it shows it, and its
+    registrable domain (the part a lesson points at)."""
+    return [n for h in hosts for n in (h.name, h.shown, h.registrable) if n]
+
+
+def _raise(problem: Problem | None) -> None:
+    if problem is not None:
+        raise GenerationRejectedError(*problem)
+
+
 def _imitates(host: NamedHost, org: Organization) -> bool:
     found = imitation(host.name, host.shown)
     return found is not None and found[0] == org and found[1].is_lookalike
@@ -1609,6 +1672,8 @@ def build_scenario(
     check_red_flags(generated.red_flags, plan.organization, plan.verdict, hosts)
     if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
         _check_planned_ask(generated, plan)
+    check_flag_evidence(generated.red_flags, plan.organization, hosts, generated.content)
+    check_content_quality(generated.content, generated.red_flags)
     _check_teaching_point(generated, plan)
     if plan.today is None:
         _check_no_calendar_dates(generated)

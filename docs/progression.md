@@ -278,10 +278,15 @@ not a leak, and it is 1.2 percent of the items served (right 100 percent of
 the time). The rest is an artefact of how often the library's entries and
 weights give each company to each kind: guessing every other item's kind
 from its company with the library's frequencies per kind and channel
-(learned from 12 other pools) is right 57.0 percent of the time in simulated
-play (54.9 to 58.9 over seeds 1 to 3, 300 learners each, one round a day;
-over whole pools, 52.7 for emails, 66.1 for calls and 52.4 for sign-in
-pages). Using it takes mining the public
+(learned from 12 other pools) is right 57.9 percent of the time in simulated
+play (56.3 to 58.8 over seeds 1 to 3, 300 learners each, one round a day;
+over whole pools, 55.7 for emails, 64.3 for calls and 56.2 for sign-in
+pages). These rose about a point in play, and three points for emails and
+pages, when entries were narrowed to the companies their story fits (an
+in-game giveaway is a game company's, not a social network's): fewer
+companies share each phishing story, so the company says a little more.
+More genuine entries per company lower it (the work list below). Using it
+takes mining the public
 library: a learner going by their own answered items is right 48.4 percent
 (without replacement, what they met of a company's kind is what is left
 less often). Tests pin these figures a point above
@@ -1531,6 +1536,29 @@ item.
     dev's 145 seeded templates still in the catalog, 24 changed premise (13
     emails, 6 pages, 5 calls). The function never reads stored scenarios
     for any of this.
+  - *The backfill's floor, a second guard.* A channel whose live items a
+    learner has not met are all of one answer gives that answer away to
+    that learner. The round composition prevents that for every learner (a
+    separate change, `fix/round-composition-no-leak`), and it must be in
+    force before a backfill on an environment learners use: a global count
+    cannot, since it does not know what a learner has met. The floor only
+    stops a backfill that would leave a channel nearly empty for everyone:
+    it first judges every descriptor in memory, with reads only, and
+    refuses, writing nothing, when it would leave fewer than 20 distinct
+    templates with a live item (`BACKFILL_FLOOR`; `--floor`, 0 or more, is
+    the owner's explicit override) in any channel and answer.
+  - *The audit.* `--audit` (free, read-only) prints what the next
+    revalidation would withdraw (template, company, channel, answer, the
+    rule and at most 40 characters of what the rule quotes), the live items
+    left of each channel and answer, the floor, and the top-up's estimate
+    and the `--max-calls` cap it needs. It reads the pool with the code it
+    runs, so it can run before the deploy that moves `CONTENT_RULES`.
+  - *Rollout after a `CONTENT_RULES` change.* `--audit`; the owner approves
+    the cap it prints; the composition change is in force; deploy;
+    `--backfill` at once (refused if the floor
+    does not hold, and then nothing changes and the pool stays unverified
+    until the owner decides); then at once `--dry-run` and the capped
+    `--all-templates --max-calls <cap> --confirm-cost` top-up.
 - **Tiers.** An item keeps the tier it was published at, also when new
   entries later narrow its entry's windows so that its cell at that tier no
   longer holds the template: the tier is the difficulty the scenario was
@@ -1597,6 +1625,11 @@ item.
   | honest, 90 percent | 82 (79 to 84) / 20 (18 to 22) / 19% / 12 | 80 (75 to 84) / 20 (19 to 22) / 20% / 28 |
   | honest, 95 percent | 99 (99 to 100) / 74 (71 to 76) / 1% / 13 | 99 (98 to 99) / 74 (73 to 76) / 1% / 29 |
   | strongest blind guesser | right on 58.0% of round items (57.8 to 58.4); 80 in some module 0.3 to 2.0% | right on 49.9% (49.4 to 50.5); 1 guesser in 900 reached 80 in one module |
+
+  The table was measured before the content rules narrowed some entries to the
+  companies their story fits. On that library the honest 90 percent learner under
+  the rule now reads 78 (76 to 80) / 21 (20 to 22) / 28 never met, same seeds:
+  level with the table within the spread between seeds.
 
   On dev's own pool (read from the environment on 2026-11-26: 235 live
   templates, every one the catalog holds, email 51 / 49, calls 35 / 30,

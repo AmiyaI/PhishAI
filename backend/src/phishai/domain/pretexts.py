@@ -7,13 +7,20 @@ answers use weigh more, so the kind of story rarely gives the answer away, and p
 that can show an indicator the learner keeps missing weigh more, with the genuine stories
 of the same kinds (pretext_weights).
 Names, mailboxes and caller ids are drawn here too, so two scenarios rarely share them; the
-model is told to use them as given. The attacker's domain is built in phishai.domain.lookalikes.
+model is told to use them as given. A specialised mailbox (statements@, billing@) is
+drawn only for an entry family it may serve (mailbox_fits); whether the entry's sender is a
+system or a person (automated_sender) is read from the entry's sender, and whether the
+learner placed a call (learner_placed) from the entry's declaration. The attacker's domain
+is built in phishai.domain.lookalikes.
 """
 
-from collections.abc import Callable, Collection, Sequence
+import re
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from functools import cache
 from random import Random
+from types import MappingProxyType
 
 from phishai.domain.call_statements import says_never_calls, statement_for
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
@@ -22,13 +29,19 @@ from phishai.domain.pretext_library import PRETEXTS
 from phishai.domain.pretext_model import MAX_DIFFICULTY, Channel, Family, Pretext
 
 __all__ = [
+    "MAILBOX_FAMILIES",
     "PRETEXTS",
     "Identities",
+    "MailboxRole",
     "Pretext",
+    "automated_sender",
     "carries",
     "channel_organizations",
     "choose_pretext",
     "draw_identities",
+    "learner_placed",
+    "mailbox_fits",
+    "mailbox_roles",
     "never_calls_organizations",
     "pretext_weights",
     "pretexts_for",
@@ -77,10 +90,127 @@ class Identities:
     caller_id: str
 
 
-def draw_identities(verdict: Verdict, rng: Random) -> Identities:
+class MailboxRole(StrEnum):
+    """A specialised mailbox: one whose address says what its mail is about. A plan names
+    the mailbox a genuine email comes from, and draws a specialised one only for an entry
+    family it serves (MAILBOX_FAMILIES, mailbox_fits), so a new sign-in alert never names
+    statements@ (a live review of dev's pool found such mail). This is planning data only:
+    no mailbox withdraws or refuses an item, since a mailbox and a family alone cannot show
+    a message is certainly wrong (FedEx Billing Online sends password resets; a statement
+    may be sent for signature). A general mailbox (no-reply, support, security) fits any
+    message."""
+
+    MONEY = "money"  # statements, billing, invoices, renewals: one family in practice
+    SHIPPING = "shipping"
+    CAREERS = "careers"
+    REWARDS = "rewards"
+
+
+# The words that make a mailbox local part specialised.
+_ROLE_WORDS: Mapping[MailboxRole, re.Pattern[str]] = MappingProxyType(
+    {
+        MailboxRole.MONEY: re.compile(
+            r"\bstatements?\b|\bbilling\b|\binvoic(?:e|es|ing)\b|\brenewals?\b", re.I
+        ),
+        MailboxRole.SHIPPING: re.compile(
+            r"\bshipping\b|\bshipments?\b|\bdeliver(?:y|ies)\b|\btracking\b", re.I
+        ),
+        MailboxRole.CAREERS: re.compile(
+            r"\bcareers?\b|\brecruit(?:ing|ment|ers?)?\b|\bjobs?\b|\btalent\b|\bhiring\b", re.I
+        ),
+        MailboxRole.REWARDS: re.compile(r"\brewards?\b|\bloyalty\b", re.I),
+    }
+)
+_F = Family
+# The genuine families with no money and no account-statement aspect at all: sign-in and
+# account notices, codes, recovery, shared documents, policy notices, job applications and
+# parcel notices ("nothing to pay"). A money mailbox may write about anything else.
+_NO_MONEY = frozenset(
+    {
+        _F.ACCOUNT_SECURITY,
+        _F.ONE_TIME_CODE,
+        _F.ACCOUNT_RECOVERY,
+        _F.DOCUMENT_SHARE,
+        _F.POLICY_VIOLATION,
+        _F.JOB_OFFER,
+        _F.PARCEL_DELIVERY,
+    }
+)
+# The entry families the planner draws each specialised mailbox for, as data on the
+# family: money mailboxes every family but those; shipping ones anything a parcel is part
+# of (deliveries, orders, sales to ship, shipping and return receipts, support about
+# them); careers ones hiring; rewards ones rewards.
+MAILBOX_FAMILIES: Mapping[MailboxRole, frozenset[Family]] = MappingProxyType(
+    {
+        MailboxRole.MONEY: frozenset(Family) - _NO_MONEY,
+        MailboxRole.SHIPPING: frozenset(
+            {
+                _F.PARCEL_DELIVERY,
+                _F.ORDER_PROBLEM,
+                _F.MARKETPLACE_TRADE,
+                _F.INVOICE_OR_RENEWAL,
+                _F.REFUND_OR_OVERPAYMENT,
+                _F.CUSTOMER_SUPPORT,
+            }
+        ),
+        MailboxRole.CAREERS: frozenset({_F.JOB_OFFER}),
+        MailboxRole.REWARDS: frozenset({_F.PRIZE_OR_REWARD}),
+    }
+)
+
+
+def mailbox_roles(local_part: str) -> frozenset[MailboxRole]:
+    """The specialised mailboxes a local part names ("statements", "shipping-updates"):
+    none for a general-purpose one (no-reply, support)."""
+    words = re.sub(r"[._+-]+", " ", local_part)
+    return frozenset(r for r, pattern in _ROLE_WORDS.items() if pattern.search(words))
+
+
+def mailbox_fits(local_part: str, pretext: Pretext) -> bool:
+    """A mailbox local part fits a message of this entry: every specialised mailbox it
+    names may serve this entry's family."""
+    return all(pretext.family in MAILBOX_FAMILIES[r] for r in mailbox_roles(local_part))
+
+
+# A sender that is a system, not a person: what the entry's sender says it is (an automated
+# or recorded message, a notice, receipt, alert or reminder, a system). Read from
+# Pretext.sender_role only, the library's own words for who sends it: never from the story
+# (a person's call may mention a receipt) and never from the generated text. The sender is
+# the role before a clause after a comma or "on behalf of": "a buyer for the learner's
+# listed item, forwarding a payment notice" is a buyer, while "an apparent colleague via a
+# file-sharing notice" arrives as the service's notice.
+_AUTOMATED_SENDER = re.compile(
+    r"\bautomated\b|\brecord(?:ed|ing)\b|\brobocall|\b(?:notices?|receipts?|alerts?|"
+    r"reminders?|notifications?|system)\b",
+    re.IGNORECASE,
+)
+
+
+def _sender_head(sender_role: str) -> str:
+    return re.split(r",| on behalf of ", sender_role, maxsplit=1)[0]
+
+
+def automated_sender(pretext: Pretext) -> bool:
+    """The entry's sender is a system (an automated notice or a recording), not a person,
+    by its sender_role. The prompt asks for that register (phishai.domain.generation)."""
+    return _AUTOMATED_SENDER.search(_sender_head(pretext.sender_role)) is not None
+
+
+def learner_placed(pretext: Pretext) -> bool:
+    """The learner placed the call, by the entry's own declaration (Pretext.learner_calls
+    for a phishing call to a planted number, Pretext.placed_by_learner for a genuine call
+    to the company's own number), so the prompt has the company's side answer it
+    (phishai.domain.generation)."""
+    return pretext.channel is Channel.VOICE and (pretext.learner_calls or pretext.placed_by_learner)
+
+
+def draw_identities(verdict: Verdict, rng: Random, pretext: Pretext) -> Identities:
+    """The fictional people and line of a plan, with a mailbox that fits the entry's family
+    (mailbox_fits): never statements@ or billing@ for a sign-in notice."""
     learner = rng.choice(GIVEN_NAMES)
     agent = f"{rng.choice([n for n in GIVEN_NAMES if n != learner])} {rng.choice(FAMILY_NAMES)}"
-    mailboxes = LEGITIMATE_LOCAL_PARTS if verdict is Verdict.LEGITIMATE else ATTACKER_LOCAL_PARTS
+    names = LEGITIMATE_LOCAL_PARTS if verdict is Verdict.LEGITIMATE else ATTACKER_LOCAL_PARTS
+    mailboxes = [m for m in names if mailbox_fits(m, pretext)]
     line = rng.choice(FICTIONAL_LINES)
     return Identities(
         learner_name=learner,

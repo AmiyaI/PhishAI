@@ -86,7 +86,9 @@ def test_a_correction_to_what_the_model_is_asked_to_write_changes_the_premise() 
         replace(renewal, ask=Ask.CALL_OFFICIAL_NUMBER),
         replace(renewal, sender_role="the company's billing team"),
         replace(renewal, genuine_markers=(*renewal.genuine_markers, "names the plan")),
-        replace(renewal, follows_request=True, learner_calls=False),
+        # Who placed the call: the company calling back, or not declared as the learner's.
+        replace(renewal, follows_request=True, placed_by_learner=False),
+        replace(renewal, placed_by_learner=False),
     ]
     assert all(premise_fingerprint(c) != base for c in corrected)
     # Who it may be about and when are judged elsewhere (the company from today's facts,

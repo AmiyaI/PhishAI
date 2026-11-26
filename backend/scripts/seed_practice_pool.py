@@ -47,9 +47,36 @@ a deploy that changes the rules, such items are not served or replaced, the func
 them as "pool items unverified" (the stack's alarm counts it), and a paid run refuses, since
 what is left is not known.
 
-Logs and output carry counts only, never scenario text.
+The backfill's floor, a second guard. A channel whose live items a learner has not met
+are all of one answer gives that answer away to that learner; the round composition is
+what prevents that for every learner (a separate change, fix/round-composition-no-leak,
+which must be in force before a backfill on any environment learners use). A global count
+cannot: it does not know what a learner has met. It only stops a backfill that would leave
+a channel and answer nearly empty for everyone: --backfill first judges every descriptor in
+memory, with reads only, and refuses, writing nothing and exiting 2, when the pool it would
+leave holds fewer than --floor distinct templates with a live item (BACKFILL_FLOOR unless
+given) in any channel and answer. --backfill --dry-run prints the same judgement and
+whether the floor holds, and writes nothing.
+
+--audit (free, read-only, writes nothing) prints, for the pool as the next revalidation
+would leave it, the live items of each channel and answer, every item it would withdraw
+(template, company, channel, answer, the rule, and at most MAX_FRAGMENT_CHARS characters of
+what the rule quotes), the counts by rule, and the cost of the top-up that replaces them,
+so the owner can see what the rules in force withdraw before approving anything.
+
+Rollout after a deploy that moves CONTENT_RULES (docs/progression.md): --audit (it reads the
+pool with this code, so it can run before the deploy), the owner approves the cap it
+prints, the composition change is deployed first, --backfill (refused if the floor does not
+hold), then at once --dry-run and the capped --all-templates top-up.
+
+Logs and output carry counts only, never scenario text, except --audit's fragments of at
+most MAX_FRAGMENT_CHARS characters.
 
 Usage:
+    uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> \
+        --audit
+    uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> \
+        --backfill --dry-run
     uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> \
         --backfill
     uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> \
@@ -79,12 +106,20 @@ from botocore.config import Config
 
 from phishai.adapters.audio import PollyAudioStore
 from phishai.adapters.bedrock import BedrockModel
-from phishai.adapters.dynamodb import DynamoRepository
+from phishai.adapters.dynamodb import DynamoRepository, PoolRevalidation
+from phishai.domain.generation import GenerationRejectedError, check_stored_scenario
 from phishai.domain.models import MAX_TRANSCRIPT_CHARS, ScenarioType, Verdict
-from phishai.domain.progression.items import ItemUse
+from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.pool import template_catalog, unavailable_templates
-from phishai.domain.progression.standing import ItemState, item_state
-from phishai.ports import PoolSnapshot
+from phishai.domain.progression.standing import (
+    ItemState,
+    item_state,
+    library_entry,
+    needs_judgement,
+    premise_changed,
+    revalidated,
+)
+from phishai.ports import PoolEntry, PoolSnapshot
 from phishai.progression_service import ProgressionService, StockOutcome
 from phishai.quota_gate import QuotaGate
 from phishai.wiring import (
@@ -130,6 +165,13 @@ SPEECH_USD_PER_MILLION_CHARS: Mapping[str, float] = {
     "generative": 30.0,
     "long-form": 100.0,
 }
+# The fewest distinct templates with a live item of one channel and answer --backfill may
+# leave: a second guard against emptying a channel for everyone, not a proof for any one
+# learner (a learner who has met them all still sees one answer there); the round
+# composition is that proof. A lower --floor is the owner's explicit choice.
+BACKFILL_FLOOR = 20
+# The longest scenario fragment --audit prints: enough to find the flaw, never the scenario.
+MAX_FRAGMENT_CHARS = 40
 BUSY_PAUSE_SECONDS = 5
 MAX_BUSY_RUNS = 3
 # The outcomes of a run that finished the item it paid for.
@@ -307,6 +349,239 @@ def hard_ceiling(max_calls: int, clip_usd: float) -> str:
     )
 
 
+class PoolEntryReader(PoolReader, Protocol):
+    def get_pool_entry(self, use: ItemUse, item_id: str) -> PoolEntry | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Judged:
+    """One practice descriptor as stored, and as the next revalidation would leave it."""
+
+    item: PoolItem
+    after: PoolItem
+
+
+def judge_pool(repository: PoolEntryReader) -> list[Judged]:
+    """What --backfill would do, in memory, with reads only: every descriptor the
+    revalidation judges (standing.needs_judgement) judged from its stored scenario exactly
+    as it would be (standing.revalidated); the others as they are. Nothing is written. The
+    reads are not one snapshot, so a pool that changes meanwhile (dev keeps the filler off)
+    can differ from what a later --backfill judges."""
+    judged = []
+    for item in repository.get_pool(ItemUse.PRACTICE).items:
+        if item.use is not ItemUse.PRACTICE:
+            continue
+        after = item
+        if needs_judgement(item):
+            entry = repository.get_pool_entry(ItemUse.PRACTICE, item.id)
+            after = revalidated(item, entry.scenario if entry else None)
+        judged.append(Judged(item=item, after=after))
+    return judged
+
+
+type Cell = tuple[ScenarioType, Verdict]
+
+
+def _cells() -> list[Cell]:
+    """Every channel and answer the catalog serves."""
+    return [(c, v) for c in ScenarioType for v in Verdict if template_catalog(v, c)]
+
+
+def live_by_cell(items: list[PoolItem]) -> Counter[Cell]:
+    return Counter((i.channel, i.answer) for i in items if item_state(i) is ItemState.LIVE)
+
+
+def live_templates_by_cell(items: list[PoolItem]) -> Counter[Cell]:
+    """Distinct templates with a live item, by channel and answer: what a learner can still
+    meet there (two items of one template are one story, served to a learner once)."""
+    live = {(i.channel, i.answer, i.template_id) for i in items if item_state(i) is ItemState.LIVE}
+    return Counter((channel, answer) for channel, answer, _ in live)
+
+
+def short_cells(judged: list[Judged], floor: int) -> list[tuple[Cell, int]]:
+    """The channels and answers the revalidation would leave with fewer than `floor`
+    templates with a live item, with how many it would leave."""
+    live = live_templates_by_cell([j.after for j in judged])
+    return [(cell, live[cell]) for cell in _cells() if live[cell] < floor]
+
+
+def _name(cell: Cell) -> str:
+    return f"{cell[0].value} {cell[1].value}"
+
+
+def cell_table(judged: list[Judged]) -> str:
+    """Live items by channel and answer once the revalidation has run, and how many it
+    withdraws of each (those --audit lists)."""
+    after = [j.after for j in judged]
+    live, templates = live_by_cell(after), live_templates_by_cell(after)
+    gone = Counter((j.item.channel, j.item.answer) for j in _newly_withdrawn(judged))
+    return "\n".join(
+        f"  {_name(cell)}: {live[cell]} live after ({templates[cell]} templates),"
+        f" {gone[cell]} newly withdrawn, {len(template_catalog(cell[1], cell[0]))} catalog"
+        " templates"
+        for cell in _cells()
+    )
+
+
+def _withdrawn_now(judged: list[Judged]) -> list[Judged]:
+    """The items the revalidation leaves withdrawn that the pool did not count as withdrawn
+    already: not refused by a rule at an earlier judgement, nor replaced by a later item of
+    their template."""
+    newest: dict[str, int] = {}
+    for j in judged:
+        newest[j.item.template_id] = max(newest.get(j.item.template_id, 0), j.item.generation)
+    return [
+        j
+        for j in judged
+        if item_state(j.after) is ItemState.WITHDRAWN
+        and j.item.rejected is None
+        and j.item.generation >= newest[j.item.template_id]
+    ]
+
+
+def _newly_withdrawn(judged: list[Judged]) -> list[Judged]:
+    """Of those, the ones the rules in force or a changed premise withdraw (what --audit
+    lists). An item withdrawn on dev for an earlier change of its entry, and not yet
+    replaced, is counted here too: the descriptor does not record which version of the
+    library withdrew it."""
+    return [j for j in _withdrawn_now(judged) if _reason(j.after) != _BY_THE_LIBRARY]
+
+
+# Withdrawn whatever its content (item_state): its template is retired or an alias, or the
+# library no longer admits its company. Not a content rule, so counted apart.
+_BY_THE_LIBRARY = "company_or_template"
+
+
+def _reason(after: PoolItem) -> str:
+    entry = library_entry(after.template_id)
+    if entry is None or entry.retired is not None or entry.alias_of is not None:
+        return _BY_THE_LIBRARY  # withdrawn by its template, whatever else it fails
+    if after.rejected is not None:
+        return after.rejected
+    if premise_changed(after):
+        return "premise_changed"
+    return _BY_THE_LIBRARY
+
+
+def floor_report(judged: list[Judged], floor: int) -> tuple[bool, str]:
+    """Whether the pool the revalidation leaves keeps `floor` templates with a live item in
+    every channel and answer, and the lines that say so."""
+    short = short_cells(judged, floor)
+    if not short:
+        return True, (
+            f"Floor: every channel and answer keeps at least {floor} templates with a live item."
+        )
+    cells = ", ".join(f"{_name(cell)} ({n})" for cell, n in short)
+    return False, (
+        f"Floor: refusing. The revalidation would leave fewer than {floor} templates with a"
+        " live item in"
+        f" {cells}, which could give the answer away by channel until the top-up replaces"
+        " them. Nothing was written."
+    )
+
+
+_QUOTED = re.compile(r"'([^'\n]{1,200})'|\"([^\"\n]{1,200})\"")
+
+
+def _fragment(repository: PoolEntryReader, judged: Judged) -> str | None:
+    """At most MAX_FRAGMENT_CHARS characters of what the rule's reason quotes, judged again
+    in memory: enough to find the flaw, never the scenario."""
+    entry = repository.get_pool_entry(ItemUse.PRACTICE, judged.item.id)
+    pretext = library_entry(judged.item.template_id)
+    if entry is None or pretext is None or judged.after.rejected is None:
+        return None
+    try:
+        check_stored_scenario(entry.scenario, pretext)
+    except GenerationRejectedError as error:
+        found = _QUOTED.search(str(error))
+        if error.code != judged.after.rejected or found is None:
+            return None
+        return (found.group(1) or found.group(2))[:MAX_FRAGMENT_CHARS]
+    return None
+
+
+def top_up_after(judged: list[Judged]) -> tuple[int, int, int]:
+    """What the top-up after the revalidation fills, from the pool it would leave: catalog
+    templates with no live or unverified item (pool.unavailable_templates), as
+    (replacements of pooled templates, new templates, voice fills among both)."""
+    after = [j.after for j in judged]
+    unavailable = unavailable_templates(after, [])
+    pooled = {i.template_id for i in after}
+    replacements = new = voice = 0
+    for cell in _cells():
+        left = set(template_catalog(cell[1], cell[0])) - unavailable
+        replacements += len(left & pooled)
+        new += len(left - pooled)
+        voice += len(left) if cell[0] is ScenarioType.VOICE else 0
+    return replacements, new, voice
+
+
+def audit(repository: PoolEntryReader, clip_usd: float, floor: int) -> str:
+    """--audit: the pool as the next revalidation would leave it, read only."""
+    judged = judge_pool(repository)
+    gone = _newly_withdrawn(judged)
+    rules = Counter(_reason(j.after) for j in gone)
+    templates: Counter[str] = Counter()
+    lines = ["Withdrawn by the next revalidation (template | company | channel | answer | rule):"]
+    for j in sorted(gone, key=lambda j: (j.item.template_id, j.item.generation, j.item.id)):
+        templates[j.item.template_id] += 1
+        fragment = _fragment(repository, j)
+        lines.append(
+            f"  {j.item.template_id} | {j.after.organization} | {j.item.channel.value} |"
+            f" {j.item.answer.value} | {_reason(j.after)}"
+            + (f" | {fragment!r}" if fragment else "")
+        )
+    replacements, new, voice = top_up_after(judged)
+    fills = replacements + new
+    calls = fills + voice
+    ok, floor_line = floor_report(judged, floor)
+    library = len(_withdrawn_now(judged)) - len(gone)
+    lines += [
+        f"Pool: {len(judged)} practice items; {len(gone)} newly withdrawn from"
+        f" {len(templates)} templates. By rule: "
+        + (", ".join(f"{r} {n}" for r, n in sorted(rules.items())) or "none"),
+        f"Withdrawn by the library whatever their content (a retired or alias template, or a"
+        f" company its entry no longer admits), not listed: {library}.",
+        "By channel and answer:",
+        cell_table(judged),
+        floor_line,
+        f"Top-up after the backfill: {replacements} replacements and {new} new templates"
+        f" ({voice} of them calls, each with a clip), plus any live call still without a clip"
+        " (the --dry-run after the backfill counts those).",
+        estimate(Left(fills=fills, clips=voice), calls, clip_usd),
+        hard_ceiling(calls, clip_usd),
+        f"Cap to approve: --max-calls {calls}.",
+    ]
+    if not ok:
+        lines.append("Do not deploy and backfill until the floor holds (see the docstring).")
+    return "\n".join(lines)
+
+
+class Revalidator(PoolEntryReader, Protocol):
+    def revalidate_pool(self, use: ItemUse) -> PoolRevalidation: ...
+
+
+def backfill(repository: Revalidator, floor: int, *, dry_run: bool) -> tuple[int, str]:
+    """--backfill: judge the pool in memory first and refuse, writing nothing, when the
+    pool it would leave breaks the floor; otherwise (and not a dry run) revalidate it.
+    Returns the exit code and what to print."""
+    judged = judge_pool(repository)
+    ok, floor_line = floor_report(judged, floor)
+    table = f"By channel and answer:\n{cell_table(judged)}\n{floor_line}"
+    if not ok:
+        return 2, table
+    if dry_run:
+        return 0, f"{table}\nDry run: nothing was written."
+    done = repository.revalidate_pool(ItemUse.PRACTICE)
+    failed = ", ".join(f"{rule} {n}" for rule, n in done.rejected.items()) or "none"
+    return 0, (
+        f"{table}\nRevalidation: {done.checked} pool items judged under the content rules in"
+        f" force, {done.withdrawn} withdrawn ({done.premise_changed} written from an earlier"
+        f" version of their entry; failed rules: {failed}), {done.adopted} parked adopted,"
+        f" {done.still_parked} still parked (rerun to finish)."
+    )
+
+
 def seed(
     service: ProgressionService, max_calls: int, sleep: Callable[[float], None] = time.sleep
 ) -> Counter[str]:
@@ -408,6 +683,14 @@ def paid_run_refusal(args: argparse.Namespace, left: Left) -> str | None:
     return None
 
 
+def _non_negative(value: str) -> int:
+    """--floor: a count, so 0 or more (0 is the owner's explicit choice to waive it)."""
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError(f"{value} is negative: give 0 or more")
+    return number
+
+
 def main(argv: list[str]) -> int:
     region, defined = environments()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
@@ -429,7 +712,22 @@ def main(argv: list[str]) -> int:
         action="store_true",
         help="judge every pool item not checked under the rules in force again, from its stored"
         " scenario, and record the premise it was written from, withdrawing those that fail or"
-        " whose entry changed (free, idempotent)",
+        " whose entry changed (free, idempotent); refused, with nothing written, when it would"
+        " leave a channel and answer below --floor templates with a live item; with --dry-run,"
+        " writes nothing",
+    )
+    parser.add_argument(
+        "--floor",
+        type=_non_negative,
+        default=BACKFILL_FLOOR,
+        help=f"fewest templates with a live item of each channel and answer --backfill may"
+        f" leave (default {BACKFILL_FLOOR}; 0 or more)",
+    )
+    parser.add_argument(
+        "--audit",
+        action="store_true",
+        help="print what the next revalidation would withdraw and what replacing it costs"
+        " (free, read-only)",
     )
     args = parser.parse_args(argv)
     try:
@@ -441,16 +739,25 @@ def main(argv: list[str]) -> int:
         f"Target: {target.environment}, table {target.names.table}, account and region verified.\n"
     )
     service, repository = build_service(target)
-    if args.backfill:
-        done = repository.revalidate_pool(ItemUse.PRACTICE)
-        failed = ", ".join(f"{rule} {n}" for rule, n in done.rejected.items()) or "none"
-        sys.stdout.write(
-            f"Revalidation: {done.checked} pool items judged under the content rules in force,"
-            f" {done.withdrawn} withdrawn ({done.premise_changed} written from an earlier"
-            f" version of their entry; failed rules: {failed}), {done.adopted} parked adopted,"
-            f" {done.still_parked} still parked (rerun to finish).\n"
-        )
     clip_usd = usd_per_clip(target.engine)
+    if args.audit:
+        sys.stdout.write(f"{audit(repository, clip_usd, args.floor)}\n")
+        return 0
+    if args.backfill:
+        code, message = backfill(repository, args.floor, dry_run=args.dry_run)
+        sys.stdout.write(f"{message}\n")
+        if code or args.dry_run:
+            return code
+    return _run_templates(args, service, repository, clip_usd)
+
+
+def _run_templates(
+    args: argparse.Namespace,
+    service: ProgressionService,
+    repository: DynamoRepository,
+    clip_usd: float,
+) -> int:
+    """What is left after any backfill, and the dry run or the capped paid top-up."""
     left = work_left(service, repository)
     sys.stdout.write(
         f"Left: {left.fills} templates to publish ({left.replacements} of them replacements"

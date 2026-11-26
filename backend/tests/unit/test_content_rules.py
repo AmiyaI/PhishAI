@@ -230,6 +230,7 @@ CLOSURE = {
     "phishai.domain.analyzer.urls": "the one host parser: which host a link names",
     "phishai.domain.analyzer.uts46": "how a host is normalised before it is compared",
     "phishai.domain.call_statements": "what a company says about calls it never makes",
+    "phishai.domain.content_quality": "the exact rules a finished message must meet",
     "phishai.domain.difficulty": "the difficulty a profile asks for",
     "phishai.domain.generation": "the root: build_scenario and check_stored_scenario",
     "phishai.domain.lookalikes": "which attacker hosts may be drawn",

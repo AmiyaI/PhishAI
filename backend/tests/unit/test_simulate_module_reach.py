@@ -121,7 +121,7 @@ def test_in_simulated_play_channels_and_positions_say_nothing() -> None:
     # A call about a company that says it never phones is phishing: the lesson, not a leak.
     assert found.company_never_calls > 0.99
     # Every other item: the library's known limit (docs/progression.md, Known limits),
-    # 56.8 percent from the company alone with the library's frequencies, pinned a point
+    # 58.0 percent from the company alone with the library's frequencies, pinned a point
     # above so no library change raises it unnoticed.
     assert found.company_rest <= COMPANY_REST_PIN, found.company_rest
 
@@ -129,15 +129,16 @@ def test_in_simulated_play_channels_and_positions_say_nothing() -> None:
 # The company's advantage outside the never-calls lane, measured on this branch's library
 # and pinned a point above (docs/progression.md, Known limits: the work list that lowers
 # it is the library's). Lower them when a library change lowers the measure.
-COMPANY_REST_PIN = 0.578
-COMPANY_BY_CHANNEL_PIN = {"email": 0.537, "voice": 0.671, "web": 0.534}
+COMPANY_REST_PIN = 0.590
+COMPANY_BY_CHANNEL_PIN = {"email": 0.567, "voice": 0.653, "web": 0.572}
 
 
 def test_the_company_tells_no_more_than_the_known_limit_in_any_channel() -> None:
     """Over whole pools (every template once, three pools the filler builds), guessing each
     item's kind from its company with the library's frequencies (12 other pools): emails
-    52.7 percent, calls 66.1 (outside the never-calls lane), sign-in pages 52.4, each
-    pinned a point above."""
+    55.7 percent, calls 64.3 (outside the never-calls lane), sign-in pages 56.2, each
+    pinned a point above. Entries narrowed to the companies their story fits moved emails
+    and pages up three points and calls down two (docs/progression.md, Known limits)."""
     library = SIM._library_company_counts(12)
     never = {o.id for o in never_calls_organizations(ScenarioType.VOICE)}
     companies = len({c for _, c, _ in library})

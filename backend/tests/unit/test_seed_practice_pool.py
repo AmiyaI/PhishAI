@@ -49,6 +49,7 @@ from phishai.domain.progression.standing import (
 from phishai.progression_service import ProgressionService
 from tests.unit.progression.test_seeded import CHANGED_SINCE_SEED
 from tests.unit.progression_fakes import FakeAudio, FakeProgressionStore
+from tests.unit.test_content_quality import booking, stored
 from tests.unit.test_progression_service import SCENARIOS, Generator
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "seed_practice_pool.py"
@@ -221,7 +222,13 @@ def test_old_descriptors_are_judged_again_for_free_before_a_paid_run(
     assert script.main(paid) == 2
     assert "Run --backfill first" in capsys.readouterr().err
     assert generator.calls == 0
-    assert script.main([*base, "--backfill"]) == 0
+    # These stand-in scenarios fail for most items, so the default floor refuses and
+    # nothing is written (test_the_backfill_refuses_below_its_floor); the owner's explicit
+    # --floor 0 lets it run.
+    assert script.main([*base, "--backfill"]) == 2
+    assert "Floor: refusing." in capsys.readouterr().out
+    assert script.work_left(service, store).unverified == len(STORED) - 13
+    assert script.main([*base, "--backfill", "--floor", "0"]) == 0
     out = capsys.readouterr().out
     assert f"Revalidation: {len(STORED)} pool items judged" in out
     items = [e.item for e in store.pool[ItemUse.PRACTICE]]
@@ -236,7 +243,7 @@ def test_old_descriptors_are_judged_again_for_free_before_a_paid_run(
     assert f"({len(freed)} of them replacements of withdrawn items)" in out
     assert script.work_left(service, store).unverified == 0
     assert generator.calls == 0
-    assert script.main([*base, "--backfill"]) == 0
+    assert script.main([*base, "--backfill", "--floor", "0"]) == 0
     assert "Revalidation: 0 pool items judged" in capsys.readouterr().out
 
 
@@ -523,3 +530,178 @@ def test_the_fill_estimate_covers_the_longest_sampled_request(script: Any) -> No
     assert longest < 8000  # the documented "about 6,800 characters" has room, not slack
     assert model + guardrail <= script.MAX_USD_PER_FILL_ESTIMATE
     assert model + guardrail > 0.8 * script.MAX_USD_PER_FILL_ESTIMATE  # not a stale overshoot
+
+
+def _live_pool(store: FakeProgressionStore, *, failing: int) -> list[str]:
+    """One live, judged item for every catalog template, the stand-in scenarios of their
+    channel and answer about a company the entry admits; then `failing` of the genuine
+    calls made unjudged with a stored scenario that is another item's, which the
+    revalidation withdraws (scenario_mismatch). Returns those items' ids."""
+    failed: list[str] = []
+    n = 0
+    for verdict in Verdict:
+        for channel in ScenarioType:
+            base = next(s for s in SCENARIOS.values() if s.type is channel and s.answer is verdict)
+            for template in sorted(template_catalog(verdict, channel)):
+                n += 1
+                company = min(template_companies(verdict, channel)[template])
+                scenario = base.model_copy(
+                    update={
+                        "id": f"live-{n:03d}",
+                        "organization": ScenarioOrganization.of(ORGANIZATIONS_BY_ID[company]),
+                    }
+                )
+                item = pool_item(scenario, template, ItemUse.PRACTICE)
+                cell = (channel, verdict) == (ScenarioType.VOICE, Verdict.LEGITIMATE)
+                if cell and len(failed) < failing:
+                    item = item.model_copy(update={"checked": None})
+                    scenario = scenario.model_copy(update={"id": "another-item"})
+                    failed.append(item.id)
+                store.add(ItemUse.PRACTICE, scenario, item)
+    return failed
+
+
+GENUINE_CALLS = len(template_catalog(Verdict.LEGITIMATE, ScenarioType.VOICE))
+
+
+def _main(
+    script: Any, monkeypatch: pytest.MonkeyPatch, store: FakeProgressionStore, *args: str
+) -> tuple[int, Generator]:
+    generator = Generator()
+    service = _service(store, generator, FakeAudio())
+    monkeypatch.setattr(script, "verify", lambda args, region: _resolve(script, args.environment))
+    monkeypatch.setattr(script, "build_service", lambda _: (service, store))
+    return script.main(["--environment", "dev", "--account", ACCOUNT, *args]), generator
+
+
+def _snapshot(store: FakeProgressionStore) -> list[Any]:
+    return [e.item for e in store.pool[ItemUse.PRACTICE]]
+
+
+def test_the_backfill_refuses_below_its_floor(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Withdrawing enough genuine calls to leave fewer than the floor refuses, names the
+    channel and answer, exits 2 and writes nothing; one fewer withdrawal leaves exactly the
+    floor, and the backfill runs."""
+    assert script.BACKFILL_FLOOR == 20
+    over = GENUINE_CALLS - script.BACKFILL_FLOOR + 1
+    store = FakeProgressionStore()
+    _live_pool(store, failing=over)
+    before = _snapshot(store)
+    code, generator = _main(script, monkeypatch, store, "--backfill")
+    assert code == 2
+    out = capsys.readouterr().out
+    assert "Floor: refusing." in out
+    assert f"voice legitimate ({script.BACKFILL_FLOOR - 1})" in out
+    assert "Revalidation:" not in out
+    assert _snapshot(store) == before
+    assert generator.calls == 0
+
+    store = FakeProgressionStore()
+    _live_pool(store, failing=over - 1)
+    code, _ = _main(script, monkeypatch, store, "--backfill")
+    assert code == 0
+    out = capsys.readouterr().out
+    assert f"at least {script.BACKFILL_FLOOR} templates with a live item" in out
+    assert f"Revalidation: {over - 1} pool items judged" in out
+    assert sum(withdrawn(i) for i in _snapshot(store)) == over - 1
+
+
+def test_a_backfill_dry_run_reports_the_floor_and_writes_nothing(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for failing, code in ((GENUINE_CALLS - script.BACKFILL_FLOOR + 1, 2), (1, 0)):
+        store = FakeProgressionStore()
+        _live_pool(store, failing=failing)
+        before = _snapshot(store)
+        assert _main(script, monkeypatch, store, "--backfill", "--dry-run")[0] == code
+        out = capsys.readouterr().out
+        assert ("Floor: refusing." in out) is (code == 2)
+        assert ("Dry run: nothing was written." in out) is (code == 0)
+        assert _snapshot(store) == before
+
+
+def test_the_audit_lists_what_the_backfill_withdraws_and_the_top_up_cap_for_free(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--audit judges in memory: it lists each item the revalidation would withdraw with its
+    rule, counts them by rule and by channel and answer, states the floor and the top-up's
+    estimate and cap, and writes and pays nothing."""
+    store = FakeProgressionStore()
+    failed = _live_pool(store, failing=3)
+    before = _snapshot(store)
+    code, generator = _main(script, monkeypatch, store, "--audit")
+    assert code == 0
+    out = capsys.readouterr().out
+    assert out.count("| voice | legitimate | scenario_mismatch") == len(failed) == 3
+    assert "3 newly withdrawn from 3 templates. By rule: scenario_mismatch 3" in out
+    assert (
+        f"voice legitimate: {GENUINE_CALLS - 3} live after ({GENUINE_CALLS - 3} templates),"
+        " 3 newly withdrawn"
+    ) in out
+    assert "Top-up after the backfill: 3 replacements and 0 new templates (3 of them calls" in out
+    assert "= 0.33 USD at list prices" in out  # 3 fills x 0.025 + 3 clips x 0.084
+    assert "Cap to approve: --max-calls 6." in out
+    assert _snapshot(store) == before
+    assert generator.calls == 0
+
+
+def test_the_floor_counts_distinct_templates_not_items(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nit: a second live item of a template a learner can meet once is not a second story,
+    so it does not hold the floor up. With enough genuine calls withdrawn to break the floor,
+    adding a second live item to each surviving template still refuses."""
+    over = GENUINE_CALLS - script.BACKFILL_FLOOR + 1
+    store = FakeProgressionStore()
+    failed = set(_live_pool(store, failing=over))
+    calls = [
+        e
+        for e in store.pool[ItemUse.PRACTICE]
+        if (e.item.channel, e.item.answer) == (ScenarioType.VOICE, Verdict.LEGITIMATE)
+        and e.item.id not in failed
+    ]
+    for n, e in enumerate(calls):
+        twin = e.scenario.model_copy(update={"id": f"twin-{n:03d}"})
+        item = pool_item(twin, e.item.template_id, ItemUse.PRACTICE)
+        store.add(ItemUse.PRACTICE, twin, item.model_copy(update={"generation": 1}))
+    code, _ = _main(script, monkeypatch, store, "--backfill", "--dry-run")
+    assert code == 2
+    out = capsys.readouterr().out
+    assert f"voice legitimate ({script.BACKFILL_FLOOR - 1})" in out
+    left = script.BACKFILL_FLOOR - 1
+    assert f"{2 * left} live after ({left} templates)" in out
+
+
+@pytest.mark.parametrize("floor", ["-1", "-20"])
+def test_a_negative_floor_is_refused(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], floor: str
+) -> None:
+    store = FakeProgressionStore()
+    _live_pool(store, failing=0)
+    with pytest.raises(SystemExit) as exited:
+        _main(script, monkeypatch, store, "--backfill", "--floor", floor)
+    assert exited.value.code == 2
+    assert "is negative" in capsys.readouterr().err
+
+
+def test_the_audit_quotes_at_most_a_short_fragment(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The fragment is what the rule's reason quotes, cut to MAX_FRAGMENT_CHARS: enough to
+    find the flaw, never the scenario. The quoted field here is longer than the limit."""
+    long_value = "Check-in date: in one hundred and twenty days at 10:30 AM."
+    assert len(long_value) > 40
+    body = f"Hi Ines,\n\nReference: B4K-7829\n{long_value}\n\nAirbnb"
+    scenario = stored("email-booking-confirmation", "airbnb", booking(body))
+    item = pool_item(scenario, "tpl-email-booking-confirmation", ItemUse.PRACTICE)
+    store = FakeProgressionStore()
+    store.add(ItemUse.PRACTICE, scenario, item.model_copy(update={"checked": None}))
+    assert _main(script, monkeypatch, store, "--audit", "--floor", "0")[0] == 0
+    out = capsys.readouterr().out
+    assert script.MAX_FRAGMENT_CHARS == 40
+    assert f"| relative_field_value | {long_value[:40]!r}" in out
+    assert long_value[40:] not in out
+    assert "Hi Ines" not in out
+    assert "B4K-7829" not in out

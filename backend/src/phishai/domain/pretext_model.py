@@ -199,6 +199,12 @@ class Pretext:
     # one the company or the caller started. A company's own words about calls it never
     # makes (phishai.domain.call_statements) say nothing about such a call.
     learner_calls: bool = False
+    # A genuine call the learner placed to the company's own number (on its site, app, card
+    # or bill): the company's side answers it, which the prompt says
+    # (phishai.domain.pretexts.learner_placed). It is declared here, not read from the story,
+    # and it touches nothing else: selection and the company's words about calls read
+    # learner_calls, which marks the phishing calls the learner placed to a planted number.
+    placed_by_learner: bool = False
     # A genuine page that is the company's sign-in form, opened by the learner on their own
     # (typed or bookmarked). Only such a page asks for the account password; no genuine
     # email, call or other page does (phishai.domain.generation).
@@ -298,6 +304,10 @@ def _problems(p: Pretext) -> list[str]:  # noqa: PLR0912, PLR0915 (one flat list
         problems.append("it cannot require and forbid the same capability")
     if p.learner_calls and p.channel is not Channel.VOICE:
         problems.append("only a call is one the learner placed")
+    if p.placed_by_learner and (
+        p.channel is not Channel.VOICE or p.verdict is Verdict.PHISHING or p.follows_request
+    ):
+        problems.append("only a genuine call the company did not place is placed by the learner")
     if p.sign_in_page and (p.channel is not Channel.WEB or p.verdict is Verdict.PHISHING):
         problems.append("only a genuine page is the company's sign-in form")
     # Password sign-in: the sign-in form is the account-security page of a company that signs
@@ -375,6 +385,7 @@ PREMISE_ATTRIBUTES: tuple[str, ...] = (
     "genuine_markers",
     "has_link",
     "learner_calls",
+    "placed_by_learner",
     "purpose",
     "red_flags",
     "sender_role",
