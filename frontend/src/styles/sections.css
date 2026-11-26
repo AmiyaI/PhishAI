@@ -309,6 +309,20 @@
       opacity: 0;
       transform: translateY(calc(var(--spacing) * 6));
     }
+    /*
+     * Keyboard focus on its source shows a figure's card at once, with no
+     * fade, so the focused link and its ring are never invisible; the figure
+     * itself still arrives as usual once its turn is marked, so it is held
+     * hidden until then.
+     */
+    .stakes-ai-figure:has(:focus-visible) {
+      opacity: 1;
+      transform: none;
+      transition: none;
+    }
+    .stakes-ai-figure[data-arrived='false']:has(:focus-visible) .stakes-glyphs {
+      opacity: 0;
+    }
     .stakes-voice {
       display: flex;
       align-items: center;
@@ -561,6 +575,33 @@
     }
     .stakes-beat[data-state='after'] {
       transform: translateY(calc(var(--spacing) * 6));
+    }
+    /*
+     * Keyboard focus on a source brings its fact on stage (StakesFacts.tsx):
+     * the fact is marked data-arriving in the focus event itself, before the
+     * scroll it starts reaches the stage, and is shown at once, with no delay
+     * or fade, while the fact it replaces is gone at once. A focused link and
+     * its ring are never invisible or doubled. Its figure still arrives as
+     * usual once the fact is on stage, so it is held hidden until then. While
+     * focus is in the facts, they change without a fade.
+     */
+    .stakes-beats:has(:focus-visible) .stakes-beat {
+      --arrive-after: 0ms;
+      transition: none;
+    }
+    .stakes-beat[data-arriving] {
+      opacity: 1;
+      transform: none;
+      pointer-events: auto;
+      transition: none;
+
+      .stakes-glyphs {
+        opacity: 0;
+      }
+    }
+    .stakes-beats:has(.stakes-beat[data-arriving]) .stakes-beat:not([data-arriving]) {
+      opacity: 0;
+      transition: none;
     }
     /* The rail: a hairline under the dots, and its fill. */
     .stakes-dots {

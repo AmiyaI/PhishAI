@@ -110,6 +110,49 @@ async function sampleFigures(page: Page, selector: string, ms: number, act: () =
   return page.evaluate(() => (window as Sampled).stakesSampling ?? Promise.resolve([]))
 }
 
+type FocusSeen = { focused: boolean; state: string | null; firstFrame: number; othersFirstFrame: number }
+
+/**
+ * Presses Tab from the focusable element `from` (focused without scrolling) and records how
+ * visible `target` is on the first frame painted after focus lands on it (nothing is painted
+ * before): the product of its own and its ancestors' opacity, what a reader sees of the link and
+ * its ring. `state` is the `container`'s `stateAttribute` as focus lands, before any of the page's
+ * own handlers run, and `othersFirstFrame` the most visible of the container's siblings on that
+ * frame.
+ */
+async function tabInto(page: Page, from: string, target: string, container: string, stateAttribute: string): Promise<FocusSeen> {
+  await page.evaluate(
+    ([fromSelector, targetSelector, containerSelector, attribute]) => {
+      const visible = (node: Element | null): number => {
+        let opacity = 1
+        for (let at = node; at; at = at.parentElement) opacity *= Number(getComputedStyle(at).opacity)
+        return opacity
+      }
+      const link = document.querySelector(targetSelector)
+      const box = link?.closest(containerSelector)
+      if (!link || !box) throw new Error('No target.')
+      document.querySelector<HTMLElement>(fromSelector)?.focus({ preventScroll: true })
+      ;(window as { focusSeen?: Promise<FocusSeen> }).focusSeen = new Promise((resolve) => {
+        // On the window in the capture phase, so it runs before the page's own focus handlers.
+        window.addEventListener(
+          'focusin',
+          () => {
+            const state = box.getAttribute(attribute)
+            requestAnimationFrame(() => {
+              const others = [...(box.parentElement?.children ?? [])].filter((other) => other !== box)
+              resolve({ focused: document.activeElement === link, state, firstFrame: visible(link), othersFirstFrame: Math.max(0, ...others.map(visible)) })
+            })
+          },
+          { once: true, capture: true },
+        )
+      })
+    },
+    [from, target, container, stateAttribute] as const,
+  )
+  await page.keyboard.press('Tab')
+  return page.evaluate(() => (window as { focusSeen?: Promise<FocusSeen> }).focusSeen ?? Promise.reject(new Error('No focus seen.')))
+}
+
 test.beforeEach(async ({ page }) => {
   await mockApi(page)
 })
@@ -274,12 +317,15 @@ test.describe('wide screens', () => {
     await page.keyboard.press('Enter')
     await expect.poll(() => current(page)).toBe(1)
 
-    // The source of the last fact, reached with the keyboard, is on stage when it has focus.
-    const source = beats(page).nth(4).getByRole('link')
-    await source.focus()
+    // The source of the last fact, reached with Tab from the fact before, is fully visible on the first frame after it has focus, and the fact it replaces is already gone.
+    const beat = (index: number) => `#why-it-matters .stakes-beat:nth-child(${String(index)}) a`
+    const seen = await tabInto(page, beat(4), beat(5), '.stakes-beat', 'data-state')
+    expect(seen.focused).toBe(true)
+    expect(seen.state, 'not yet made active by script').not.toBe('active')
+    expect(seen.firstFrame).toBe(1)
+    expect(seen.othersFirstFrame).toBe(0)
     await expect.poll(() => current(page)).toBe(4)
-    await expect(source).toBeInViewport()
-    await expect(beats(page).nth(4)).toHaveCSS('opacity', '1')
+    await expect(beats(page).nth(4).getByRole('link')).toBeInViewport()
   })
 
   test('labels each dot with its figure on wide screens, so the rail reads as a table of contents', async ({ page }) => {
@@ -476,9 +522,13 @@ test('tabbing to an AI source brings its figure in at once, so focus never rests
   await strip.waitFor()
   const third = strip.locator('.stakes-ai-figure').nth(2)
   await expect(third).toHaveAttribute('data-arrived', 'false')
-  await third.getByRole('link').focus()
+  // Not arrived as focus lands, and fully visible on the first frame painted after.
+  const figure = (index: number) => `#why-it-matters .stakes-ai-figure:nth-child(${String(index)} of .stakes-ai-figure) a`
+  const seen = await tabInto(page, figure(2), figure(3), '.stakes-ai-figure', 'data-arrived')
+  expect(seen.focused).toBe(true)
+  expect(seen.state).toBe('false')
+  expect(seen.firstFrame).toBe(1)
   await expect(third).toHaveAttribute('data-arrived', 'true')
-  await expect(third).toHaveCSS('opacity', '1')
 })
 
 test('the AI strip brings its three figures in one after another, and the voice line lights a part for each', async ({ page }) => {

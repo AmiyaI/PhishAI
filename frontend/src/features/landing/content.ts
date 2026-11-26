@@ -76,7 +76,8 @@ export const steps = {
     },
     {
       title: 'Make the call',
-      body: 'Decide whether it is phishing or legitimate. Take your time. There is no timer.',
+      // The minutes are a round's time limit (RoundRules.time_limit in rounds.py), checked by scripts/round-time.test.ts.
+      body: 'Decide whether it is phishing or legitimate. No message is timed and speed earns nothing. A round stays open for 30 minutes.',
     },
     {
       title: 'Learn the tells',

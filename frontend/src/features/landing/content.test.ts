@@ -75,6 +75,11 @@ describe('marketing and legal copy', () => {
     expect(joined).not.toMatch(/streak|in a row|every day|daily goal/)
   })
 
+  it('promises no untimed round: a signed in round closes after its time limit (scripts/round-time.test.ts)', () => {
+    const joined = [...strings(landing), ...strings(legal)].join(' ').toLowerCase()
+    expect(joined).not.toMatch(/no timer|untimed|no time limit|as long as you (like|want|need)|take your time/)
+  })
+
   it('never brings back the old claims or promises a result', () => {
     // The landing page's own copy: the legal text rightly says it keeps no analytics cookies.
     const joined = strings(landing).join(' ').toLowerCase()

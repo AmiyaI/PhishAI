@@ -1,5 +1,5 @@
 import { HandSwipeLeftIcon } from '@phosphor-icons/react'
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { beats, stakes, type Stat } from './stakes.ts'
 import { railLabel, scrollTargetFor } from './stakeBeats.ts'
 import { StakesFigure } from './StakesFigure.tsx'
@@ -102,13 +102,31 @@ export function StakesFacts({ layout, still, intro, onTooTall }: { layout: Stake
     const onFocus = (event: FocusEvent) => {
       const beat = (event.target as Element).closest('.stakes-beat')
       const index = beat ? [...element.children].indexOf(beat) : -1
-      if (index >= 0 && beat?.getAttribute('data-state') !== 'active') showRef.current(index, true)
+      if (index < 0 || !beat || beat.getAttribute('data-state') === 'active') return
+      // Shown from this moment (sections.css, data-arriving), not once the scroll below reaches the stage; cleared when it is the active fact.
+      for (const other of element.querySelectorAll('[data-arriving]')) other.removeAttribute('data-arriving')
+      if (layout === 'pinned') beat.setAttribute('data-arriving', '')
+      showRef.current(index, true)
+    }
+    // A fact that loses focus before it reached the stage is no longer held on show.
+    const onBlur = (event: FocusEvent) => {
+      const beat = (event.target as Element).closest('.stakes-beat')
+      if (beat && !(event.relatedTarget instanceof Node && beat.contains(event.relatedTarget))) beat.removeAttribute('data-arriving')
     }
     element.addEventListener('focusin', onFocus)
+    element.addEventListener('focusout', onBlur)
     return () => {
       element.removeEventListener('focusin', onFocus)
+      element.removeEventListener('focusout', onBlur)
+      for (const other of element.querySelectorAll('[data-arriving]')) other.removeAttribute('data-arriving')
     }
   }, [layout])
+  // Once the fact is the active one its state shows it, before that frame is painted.
+  useLayoutEffect(() => {
+    const element = list.current
+    const arriving = element?.querySelector('[data-arriving]')
+    if (element && arriving && [...element.children].indexOf(arriving) === active) arriving.removeAttribute('data-arriving')
+  }, [active])
 
   const trackStyle = { '--beats': beats.length } as CSSProperties
   return (

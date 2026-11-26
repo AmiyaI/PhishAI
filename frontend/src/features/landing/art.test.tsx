@@ -1,8 +1,9 @@
 import { screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import type { Art, Rendition } from '../../components/Artwork.tsx'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { renderApp } from '../../test/render.tsx'
+import { LANDING_CHUNKS_TIMEOUT, loadLandingChunks } from '../../test/landing.ts'
 import { channelsArt, gridSizes, heroConduitsArt, heroFishArt } from './art.ts'
 import { prismFishArt } from './prismArt.ts'
 import { HERO_NARROW, HERO_PICTURES, HERO_ROUTE } from './heroPictures.ts'
@@ -95,6 +96,8 @@ function urls(rendition: Rendition): string[] {
 
 const ART: readonly Art[] = [heroFishArt, heroConduitsArt, channelsArt, prismFishArt]
 const KB = 1024
+
+beforeAll(loadLandingChunks, LANDING_CHUNKS_TIMEOUT)
 
 describe('landing pictures', () => {
   it.each(ART)('ships $id at density steps, every file the size it declares', (art) => {
@@ -205,7 +208,7 @@ describe('landing pictures', () => {
   it('places the channels art beside the key features as a lazy, decorative picture', async () => {
     renderApp('/', { auth: createFakeAuth() })
     // Below the demo, in the landing page's second chunk.
-    const section = await screen.findByRole('region', { name: keyFeatures.heading }, { timeout: 5000 })
+    const section = await screen.findByRole('region', { name: keyFeatures.heading })
     const panel = section.querySelector(`[data-art="${channelsArt.id}"]`)
     if (!(panel instanceof HTMLElement)) throw new Error('No channels illustration.')
 
