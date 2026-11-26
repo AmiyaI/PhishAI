@@ -22,9 +22,14 @@ export const BACKUPS =
 export const ACCESS_LOG =
   'Every request to PhishAI’s servers is recorded in an access log: when it was made, your IP address, your browser’s user agent, which part of the service was called and how it answered, never what you sent. The log is used to investigate abuse and faults, and is kept for up to 30 days, then deleted, usually within a few days.'
 
-/** The function's own log group has the same retention (infra/lambda.tf). */
+/**
+ * The function's own log group has the same retention (infra/lambda.tf). What it records
+ * is checked against this sentence by backend/tests/api/test_logs_match_the_privacy_page.py:
+ * no record holds anything a request sent, and the one field that follows a request's
+ * choice (the waitlist outcome: a filled hidden field is not kept) is named here.
+ */
 export const SERVICE_LOG =
-  'The service’s own logs record what it did, such as counts and error types, never what you sent and never your email address, and are kept for the same period.'
+  'The service’s own logs record what it did, such as counts, error types and whether it kept a waitlist request, never what you sent and never your email address, and are kept for the same period.'
 
 /** The site's pages are served by AWS Amplify Hosting, which keeps access logs of its own. */
 export const HOSTING_LOG = 'The site’s pages are served by AWS Amplify, which keeps its own logs of page requests.'

@@ -5,7 +5,9 @@ sequence of answers, depends on whether an address is listed or whether the hidd
 was filled: the environment's sign up mode, then the network's and the global daily quota,
 then one admission under the list's cap, which counts admitted joins, not addresses. Only
 then does the hidden field matter, and only to the store: a filled one stores nothing.
-Logs carry the outcome, the coarse source and counts, never the address or the network.
+Logs carry the outcome and counts only: nothing the request sent (not the address, the
+source or the hidden field) and not the network, as the privacy page says
+(tests/api/test_logs_match_the_privacy_page.py).
 """
 
 from collections.abc import Callable
@@ -90,13 +92,7 @@ class WaitlistService:
             outcome = JoinOutcome.FULL
         else:
             outcome = JoinOutcome.DISCARDED if caught else JoinOutcome.ADMITTED
-        logger.info(
-            "waitlist request",
-            extra={
-                "waitlist_outcome": outcome.value,
-                "waitlist_source": request.source or "unknown",
-            },
-        )
+        logger.info("waitlist request", extra={"waitlist_outcome": outcome.value})
         if near_capacity(admission.count, self._max_entries):
             logger.warning(
                 WAITLIST_NEAR_CAPACITY,
