@@ -394,7 +394,7 @@ variable "waitlist_global_daily_quota" {
 }
 
 variable "waitlist_max_entries" {
-  description = "The most joins the waitlist admits: a join counts whether its address is new or already listed (so no answer says which), and every stored entry was written by one, so it also bounds the entries stored. Only joins raise the count and nothing lowers it (deletes, purges and TTL leave it, so no answer depends on what was listed) except the owner's reset of a closed list. Once reached, every join is refused with 409 waitlist_full, and from 90 percent the waitlist near capacity alarm fires."
+  description = "The most joins the waitlist admits: a join counts whether its address is new or already listed (so no answer says which), and every stored entry was written by one, so it also bounds the entries stored. Only joins raise the count and nothing lowers it (deletes, purges and TTL leave it, so no answer depends on what was listed): capacity comes back only by raising this value. Once reached, every join the daily limits let through is refused with 409 waitlist_full, and from 90 percent the waitlist near capacity alarm fires."
   type        = number
   default     = 10000
 

@@ -18,7 +18,7 @@ Named to run before test_routes.py, whose last test checks that every documented
 import importlib.util
 import io
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -49,8 +49,8 @@ POOL = [f"pool{n}@example.com" for n in range(4)]
 NETWORKS = ["198.51.100.10", "198.51.100.11", "203.0.113.12", "2001:db8:aa::1"]
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "waitlist.py"
 # Every maintenance operation of scripts/waitlist.py, and DynamoDB TTL. `count` and
-# `export` only read; the rest change what is stored or whether joins are admitted.
-MAINTENANCE = ("count", "export", "delete", "purge", "ttl", "close", "reopen", "reset")
+# `export` only read; the rest change what is stored, never the capping count.
+MAINTENANCE = ("count", "export", "delete", "purge", "ttl")
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,11 +138,6 @@ def _maintain(dynamodb: DynamoDBClient, step: Maintain, exports: list[Any]) -> N
             sk = item["sk"]["S"]
             if sk.startswith("ENTRY#") and sk.removeprefix("ENTRY#") not in kept:
                 dynamodb.delete_item(TableName=TABLE, Key={"pk": item["pk"], "sk": item["sk"]})
-    elif step.operation in {"close", "reopen"}:
-        OPERATOR.set_closed(dynamodb, TABLE, closed=step.operation == "close")
-    elif step.operation == "reset":
-        with suppress(OPERATOR.ListOpenError):
-            OPERATOR.reset(dynamodb, TABLE)
 
 
 def _run(

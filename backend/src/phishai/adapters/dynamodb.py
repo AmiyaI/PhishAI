@@ -138,17 +138,14 @@ def pool_template_sort_key(template_id: str, generation: int = 0) -> str:
 # The waitlist (docs/architecture.md, Data model): one item per address, keyed by the
 # normalised address, and one count of the joins admitted, which caps the list: every
 # entry was written by an admitted join, so the entries stored never outnumber it. Only
-# joins raise the count and nothing lowers it except the owner's full reset of a closed
-# list (scripts/waitlist.py), because a count lowered by deleting entries would depend on
-# which addresses were listed, and every later answer with it. The count item also holds a
-# version that every change to it increments, and `closed` while the owner has closed the
-# list for that reset: then no join is admitted. The script queries this partition with
-# the owner's own credentials; the function never queries.
+# joins write the count, and nothing ever lowers it or sets it (scripts/waitlist.py has no
+# such command), because a count lowered by deleting entries would depend on which
+# addresses were listed, and every later answer with it. Capacity comes back only by
+# raising WAITLIST_MAX_ENTRIES. The script queries this partition with the owner's own
+# credentials; the function never queries.
 WAITLIST_PK = "WAITLIST"
 WAITLIST_COUNT_SK = "COUNT"
 WAITLIST_COUNT_ATTRIBUTE = "count"
-WAITLIST_VERSION_ATTRIBUTE = "version"
-WAITLIST_CLOSED_ATTRIBUTE = "closed"
 # What an entry keeps of its address's first admitted join (a repeat never changes them,
 # so it can neither extend the entry's retention nor replace its record of consent), and
 # a revision every admitted join replaces with a new random value, so the owner's purge
@@ -479,14 +476,14 @@ class DynamoRepository:
     def admit_waitlist_join(
         self, entry: WaitlistEntry, max_entries: int, *, store: bool
     ) -> WaitlistAdmission:
-        """Add one to the count of admitted joins while it is below max_entries and the
-        list is not closed and, in the same transaction, update the entry (store) or the
-        discarded item (not store): both or neither. The update is the same whatever is
-        listed: the first join's day, consent version, source and expiry are set only if
-        absent, so a repeat keeps them, and the revision is always replaced. Which address
-        is listed therefore changes neither the outcome nor the count nor the operations
-        made: one transaction of two Updates with the same expressions, then one read of
-        the count. Contention is retried as for the quota counters."""
+        """Add one to the count of admitted joins while it is below max_entries and, in the
+        same transaction, update the entry (store) or the discarded item (not store): both
+        or neither. The update is the same whatever is listed: the first join's day,
+        consent version, source and expiry are set only if absent, so a repeat keeps them,
+        and the revision is always replaced. Which address is listed therefore changes
+        neither the outcome nor the count nor the operations made: one transaction of two
+        Updates with the same expressions, then one read of the count. Contention is
+        retried as for the quota counters."""
         sort_key = waitlist_entry_sort_key(entry.email) if store else WAITLIST_DISCARDED_SK
         names = {
             "#joined": WAITLIST_JOINED_ATTRIBUTE,
@@ -512,16 +509,9 @@ class DynamoRepository:
             "Update": {
                 "TableName": self._table,
                 "Key": _key(WAITLIST_PK, WAITLIST_COUNT_SK),
-                "UpdateExpression": "ADD #count :one, #version :one",
-                "ConditionExpression": (
-                    "(attribute_not_exists(#count) OR #count < :cap)"
-                    " AND attribute_not_exists(#closed)"
-                ),
-                "ExpressionAttributeNames": {
-                    "#count": WAITLIST_COUNT_ATTRIBUTE,
-                    "#version": WAITLIST_VERSION_ATTRIBUTE,
-                    "#closed": WAITLIST_CLOSED_ATTRIBUTE,
-                },
+                "UpdateExpression": "ADD #count :one",
+                "ConditionExpression": "attribute_not_exists(#count) OR #count < :cap",
+                "ExpressionAttributeNames": {"#count": WAITLIST_COUNT_ATTRIBUTE},
                 "ExpressionAttributeValues": {
                     ":one": {"N": "1"},
                     ":cap": {"N": str(max_entries)},

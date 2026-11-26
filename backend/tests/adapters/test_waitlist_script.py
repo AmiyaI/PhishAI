@@ -1,12 +1,13 @@
-"""The owner's waitlist script (scripts/waitlist.py) against moto: target checks, export,
-delete, purge, close, reopen and reset, over entries the function itself wrote, and their
-races with joins that land while they run."""
+"""The owner's waitlist script (scripts/waitlist.py) against moto: target checks, count,
+export, delete and purge, over entries the function itself wrote, and their races with
+joins that land while they run."""
 
 import argparse
 import csv
 import importlib.util
 import io
 import stat
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from random import Random
@@ -126,7 +127,7 @@ def test_count_prints_numbers_only(
 ) -> None:
     script.run(argparse.Namespace(command="count"), listed, _target(script), NOW, io.StringIO())
     out = capsys.readouterr().out
-    assert out == "dev: 2 entries kept, 3 stored, capping count 3, list open.\n"
+    assert out == "dev: 2 entries kept, 3 stored, capping count 3.\n"
 
 
 def test_delete_reads_the_address_from_standard_input_and_never_lowers_the_count(
@@ -159,25 +160,23 @@ def _join(email: str, at: datetime = NOW) -> WaitlistEntry:
     return WaitlistEntry(email=email, joined_at=at, consent_version="2026-11-25")
 
 
-class _JoinsDuring:
-    """A DynamoDB client that lets the function's joins land in the middle of the
-    script's reads, the race a strongly consistent read cannot prevent."""
+class _Interleaving:
+    """A DynamoDB client that runs `before` ahead of every call the script makes, so the
+    function's joins land between any two of the script's reads and writes: the races a
+    strongly consistent read cannot prevent."""
 
-    def __init__(self, client: DynamoDBClient, joins: list[str], cap: int = 100) -> None:
+    def __init__(self, client: DynamoDBClient, before: Callable[[str], None]) -> None:
         self._client = client
-        self._joins = joins
-        self._cap = cap
-        self._repo = DynamoRepository(client, TABLE, sleep=lambda _: None)
+        self._before = before
 
     def __getattr__(self, name: str) -> Any:
-        return getattr(self._client, name)
+        method = getattr(self._client, name)
 
-    def query(self, **params: Any) -> Any:
-        page = self._client.query(**params)
-        if self._joins:
-            email = self._joins.pop(0)
-            self._repo.admit_waitlist_join(_join(email), self._cap, store=True)
-        return page
+        def call(**params: Any) -> Any:
+            self._before(name)
+            return method(**params)
+
+        return call
 
 
 def _export_rows(script: ModuleType, client: DynamoDBClient) -> list[Any]:
@@ -253,91 +252,173 @@ def test_purge_needs_its_confirmation_and_a_real_export(
     assert _count(listed) == 3
 
 
-def test_reset_is_refused_while_the_list_admits_joins(
-    script: ModuleType, listed: DynamoDBClient, capsys: pytest.CaptureFixture[str]
+def test_the_script_has_no_command_that_resets_closes_or_writes_the_count(
+    script: ModuleType,
 ) -> None:
-    target = _target(script)
-    unconfirmed = argparse.Namespace(command="reset", confirm_delete_all=False)
-    assert script.run(unconfirmed, listed, target, NOW, io.StringIO()) == 2
-    reset = argparse.Namespace(command="reset", confirm_delete_all=True)
-    assert script.run(reset, listed, target, NOW, io.StringIO()) == 2
-    assert "the list admits joins" in capsys.readouterr().err
-    assert len(_stored(listed)) == 3
+    """Review round three: the destructive reset (and the close and reopen it needed)
+    raced the function's joins. They are gone, so the capping count only ever rises."""
+    assert set(script.COMMANDS) == {"count", "export", "delete", "purge"}
+    for removed in ("reset", "close", "reopen"):
+        with pytest.raises(SystemExit):
+            script.parser(["dev"]).parse_args(
+                ["--environment", "dev", "--account", ACCOUNT, removed]
+            )
+
+
+def _command(script: ModuleType, name: str, export: Path) -> tuple[argparse.Namespace, io.StringIO]:
+    """Each command as the owner runs it. delete removes b@example.com, never the address
+    the tests join alongside; purge purges an export taken before the race."""
+    if name == "export":
+        return argparse.Namespace(command="export", out="-"), io.StringIO()
+    if name == "delete":
+        return argparse.Namespace(command="delete"), io.StringIO("b@example.com\n")
+    if name == "purge":
+        purge = argparse.Namespace(
+            command="purge", export=str(export), confirm_delete_exported=True
+        )
+        return purge, io.StringIO()
+    return argparse.Namespace(command=name), io.StringIO()
+
+
+def _export_file(script: ModuleType, client: DynamoDBClient, path: Path) -> Path:
+    with path.open("w", newline="", encoding="utf-8") as out:
+        script.export_csv(list(script.entries(client, TABLE, NOW)), out)
+    return path
+
+
+def _writes_of(client: DynamoDBClient, calls: list[tuple[str, dict[str, Any]]]) -> Any:
+    class _Recording:
+        def __getattr__(self, name: str) -> Any:
+            method = getattr(client, name)
+
+            def call(**params: Any) -> Any:
+                calls.append((name, params))
+                return method(**params)
+
+            return call
+
+    return _Recording()
+
+
+COMMANDS = ["count", "export", "delete", "purge"]
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_codex_round_three_an_accepted_rejoin_survives_any_command_running_alongside(
+    script: ModuleType,
+    listed: DynamoDBClient,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+) -> None:
+    """Codex's first reproduction: close, reset read address A, reopen, A joined again and
+    was accepted, then reset deleted A anyway, so an accepted join was lost. Here A joins
+    again, accepted, before every single call each command makes; whatever the command,
+    A's last accepted join is still stored afterwards."""
+    export = _export_file(script, listed, tmp_path / "export.csv")  # A at its old revision
+    repo = DynamoRepository(listed, TABLE, sleep=lambda _: None)
+
+    def rejoin(_: str) -> None:
+        assert repo.admit_waitlist_join(_join("a@example.com"), 100, store=True).admitted
+
+    args, stdin = _command(script, command, export)
+    assert script.run(args, _Interleaving(listed, rejoin), _target(script), NOW, stdin) == 0
+    capsys.readouterr()
+    last = _revision(listed, "a@example.com")
+    rejoin("check")  # one more accepted join, and the stored revision follows it
+    assert _revision(listed, "a@example.com") != last
+    assert "a@example.com" in _stored(listed)
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_codex_round_three_no_command_running_alongside_joins_fits_more_entries_than_the_cap(
+    script: ModuleType,
+    dynamodb: DynamoDBClient,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+) -> None:
+    """Codex's second reproduction: with a cap of 2 and A stored, close, reset read A,
+    reopen, B joined, close again, reset deleted A and wrote a count of 0 under B, so C
+    and D then fitted three entries under a cap of 2. Here B joins in the middle of each
+    command, then C and D try: the count still holds every admitted join, so both are
+    refused and never more than 2 entries are stored."""
+    cap = 2
+    repo = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
+    assert repo.admit_waitlist_join(_join("a@example.com"), cap, store=True).admitted
+    export = _export_file(script, dynamodb, tmp_path / "export.csv")
+    pending = ["b@example.com"]
+
+    def join_once(_: str) -> None:
+        if pending:
+            assert repo.admit_waitlist_join(_join(pending.pop()), cap, store=True).admitted
+
+    args, stdin = _command(script, command, export)
+    assert script.run(args, _Interleaving(dynamodb, join_once), _target(script), NOW, stdin) == 0
+    capsys.readouterr()
+    assert not pending
+    for late in ("c@example.com", "d@example.com"):
+        refused = repo.admit_waitlist_join(_join(late), cap, store=True)
+        assert (refused.admitted, refused.count) == (False, cap)
+    assert len(_stored(dynamodb)) <= _count(dynamodb) == cap
+    assert "c@example.com" not in _stored(dynamodb)
+    assert "d@example.com" not in _stored(dynamodb)
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_no_command_writes_the_capping_count(
+    script: ModuleType,
+    listed: DynamoDBClient,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+) -> None:
+    """The only writes the script makes are deletes of entries (delete, purge); the count
+    item is only ever read."""
+    export = _export_file(script, listed, tmp_path / "export.csv")
+    calls: list[tuple[str, dict[str, Any]]] = []
+    args, stdin = _command(script, command, export)
+    assert script.run(args, _writes_of(listed, calls), _target(script), NOW, stdin) == 0
+    capsys.readouterr()
+    for name, params in calls:
+        assert name in {"query", "get_item", "delete_item"}, name
+        if name == "delete_item":
+            assert params["Key"]["sk"]["S"].startswith("ENTRY#")
     assert _count(listed) == 3
 
 
-def test_close_then_reset_empties_the_list_and_reopen_admits_joins_again(
-    script: ModuleType, listed: DynamoDBClient, capsys: pytest.CaptureFixture[str]
+def test_seeded_races_between_every_command_and_joins_lose_no_accepted_join(
+    script: ModuleType, dynamodb: DynamoDBClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    target = _target(script)
-    repo = DynamoRepository(listed, TABLE, sleep=lambda _: None)
-    repo.admit_waitlist_join(_join("bot@example.com"), 100, store=False)
-    assert (
-        script.run(
-            argparse.Namespace(command="close", confirm=False), listed, target, NOW, io.StringIO()
-        )
-        == 2
-    )
-    assert (
-        script.run(
-            argparse.Namespace(command="close", confirm=True), listed, target, NOW, io.StringIO()
-        )
-        == 0
-    )
-    assert not repo.admit_waitlist_join(_join("new@example.com"), 100, store=True).admitted
-    capsys.readouterr()
-    reset = argparse.Namespace(command="reset", confirm_delete_all=True)
-    assert script.run(reset, listed, target, NOW, io.StringIO()) == 0
-    assert (
-        capsys.readouterr().out == "Deleted 4 items; the count is 0 and the list is still closed.\n"
-    )
-    assert _stored(listed) == []
-    assert (
-        listed.query(
-            TableName=TABLE,
-            KeyConditionExpression="pk = :pk",
-            ExpressionAttributeValues={":pk": {"S": WAITLIST_PK}},
-        )["Count"]
-        == 1
-    )  # the count alone
-    assert _count(listed) == 0
-    assert not repo.admit_waitlist_join(_join("new@example.com"), 100, store=True).admitted
-    assert (
-        script.run(
-            argparse.Namespace(command="reopen", confirm=True), listed, target, NOW, io.StringIO()
-        )
-        == 0
-    )
-    assert repo.admit_waitlist_join(_join("new@example.com"), 100, store=True).admitted
-    assert _count(listed) == 1
+    """Randomized interleavings: joins (new, repeated, caught) land before random calls of
+    every command. Afterwards each address's last accepted join is still stored at its
+    revision (except the address a delete was asked to remove), and the entries stored
+    never exceed the count, nor the count the cap."""
+    cap = 6
+    rng = Random(20261126)
+    repo = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
+    pool = [f"p{n}@example.com" for n in range(5)] + ["b@example.com"]
+    for round_ in range(40):
+        export = _export_file(script, dynamodb, tmp_path / f"export-{round_}.csv")
+        command = rng.choice(COMMANDS)
+        accepted: dict[str, str] = {}  # each address's last accepted join, by revision
 
+        def maybe_join(_: str, accepted: dict[str, str] = accepted) -> None:
+            if rng.random() < 0.5:
+                email, store = rng.choice(pool), rng.random() < 0.8
+                if repo.admit_waitlist_join(_join(email), cap, store=store).admitted and store:
+                    accepted[email] = _revision(dynamodb, email)
 
-def test_reset_never_zeroes_a_list_reopened_while_it_ran(
-    script: ModuleType, listed: DynamoDBClient
-) -> None:
-    """The count is set to 0 only while the list is still closed, so a join admitted
-    after a reopen can never be left without its count."""
-    script.set_closed(listed, TABLE, closed=True)
-
-    class _ReopensDuring:
-        def __init__(self, client: DynamoDBClient) -> None:
-            self._client = client
-
-        def __getattr__(self, name: str) -> Any:
-            return getattr(self._client, name)
-
-        def query(self, **params: Any) -> Any:
-            page = self._client.query(**params)
-            script.set_closed(self._client, TABLE, closed=False)
-            DynamoRepository(self._client, TABLE, sleep=lambda _: None).admit_waitlist_join(
-                _join("late@example.com"), 100, store=True
-            )
-            return page
-
-    with pytest.raises(script.ListOpenError):
-        script.reset(_ReopensDuring(listed), TABLE)
-    assert "late@example.com" in _stored(listed)
-    assert len(_stored(listed)) <= _count(listed)
+        args, stdin = _command(script, command, export)
+        racing = _Interleaving(dynamodb, maybe_join)
+        assert script.run(args, racing, _target(script), NOW, stdin) == 0
+        capsys.readouterr()
+        stored = _revisions(dynamodb)
+        for email, revision in accepted.items():
+            if command == "delete" and email == "b@example.com":
+                continue
+            assert stored.get(email) == revision, (command, email)
+        assert len(stored) <= _count_or_zero(dynamodb) <= cap, command
 
 
 @pytest.mark.parametrize(
@@ -382,10 +463,10 @@ def test_maintenance_and_joins_never_let_the_entries_outnumber_the_count_or_the_
     script: ModuleType, dynamodb: DynamoDBClient
 ) -> None:
     """Seeded sequences of joins (new, repeated, caught by the hidden field), deletes,
-    exports, purges, closes, reopens and resets, and TTL deleting expired entries on its
-    own: after every step the entries stored never exceed the count, the count never
-    exceeds the cap, and a purge removes exactly the exported entries whose revision was
-    still the exported one, never an entry a later join wrote."""
+    exports, purges, and TTL deleting expired entries on its own: after every step the
+    entries stored never exceed the count, the count never exceeds the cap, and a purge
+    removes exactly the exported entries whose revision was still the exported one, never
+    an entry a later join wrote."""
     cap = 6
     rng = Random(4242)
     repo = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
@@ -404,9 +485,6 @@ def test_maintenance_and_joins_never_let_the_entries_outnumber_the_count_or_the_
                     "export",
                     "purge",
                     "ttl",
-                    "close",
-                    "reopen",
-                    "reset",
                 ]
             )
             if step == "join":
@@ -425,22 +503,8 @@ def test_maintenance_and_joins_never_let_the_entries_outnumber_the_count_or_the_
                         TableName=TABLE,
                         Key={"pk": {"S": WAITLIST_PK}, "sk": {"S": f"ENTRY#{email}"}},
                     )
-            elif step in {"close", "reopen", "reset"}:
-                _close_reopen_or_reset(script, dynamodb, step)
             count = _count_or_zero(dynamodb)
             assert len(_stored(dynamodb)) <= count <= cap, step
-
-
-def _close_reopen_or_reset(script: ModuleType, client: DynamoDBClient, step: str) -> None:
-    if step != "reset":
-        script.set_closed(client, TABLE, closed=step == "close")
-        return
-    try:
-        script.reset(client, TABLE)
-    except script.ListOpenError:
-        assert not script.stored_count(client, TABLE).closed
-    else:
-        assert (_stored(client), _count_or_zero(client)) == ([], 0)
 
 
 def _purge_exactly_the_unchanged_exported(

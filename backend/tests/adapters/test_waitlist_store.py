@@ -172,11 +172,18 @@ def test_a_repeat_does_not_revive_an_expired_entry_ttl_has_not_deleted_yet(
     assert fresh["joinedOn"] == {"S": "2026-11-25"}
 
 
-def test_a_closed_list_admits_nothing_whatever_is_listed(
+def test_the_count_item_holds_only_the_count_and_nothing_can_close_the_list(
     repo: DynamoRepository, dynamodb: DynamoDBClient
 ) -> None:
-    """The owner closes the list before a full reset (scripts/waitlist.py)."""
+    """Review round three: no closed flag and no version (they served only the owner's
+    reset, which raced joins and is gone). Admission depends on the count and the cap
+    alone, so a leftover `closed` attribute changes nothing."""
     repo.admit_waitlist_join(_entry("a@example.com"), 10, store=True)
+    repo.admit_waitlist_join(_entry("b@example.com"), 10, store=False)
+    item = _item(dynamodb, WAITLIST_COUNT_SK)
+    assert item is not None
+    assert set(item) == {"pk", "sk", "count"}
+    assert item["count"] == {"N": "2"}
     dynamodb.update_item(
         TableName=TABLE,
         Key={"pk": {"S": WAITLIST_PK}, "sk": {"S": WAITLIST_COUNT_SK}},
@@ -184,22 +191,8 @@ def test_a_closed_list_admits_nothing_whatever_is_listed(
         ExpressionAttributeNames={"#closed": "closed"},
         ExpressionAttributeValues={":yes": {"BOOL": True}},
     )
-    for email, store in (("a@example.com", True), ("b@example.com", True), ("c@x.com", False)):
-        refused = repo.admit_waitlist_join(_entry(email), 10, store=store)
-        assert (refused.admitted, refused.count) == (False, 1)
-    assert _item(dynamodb, waitlist_entry_sort_key("b@example.com")) is None
-
-
-def test_every_change_to_the_count_moves_its_version(
-    repo: DynamoRepository, dynamodb: DynamoDBClient
-) -> None:
-    """The owner's maintenance writes the count only if its version is unchanged
-    (scripts/waitlist.py), so every join must move it."""
-    repo.admit_waitlist_join(_entry("a@example.com"), 10, store=True)
-    repo.admit_waitlist_join(_entry("b@example.com"), 10, store=False)
-    item = _item(dynamodb, WAITLIST_COUNT_SK)
-    assert item is not None
-    assert (item["count"], item["version"]) == ({"N": "2"}, {"N": "2"})
+    assert repo.admit_waitlist_join(_entry("c@example.com"), 10, store=True).admitted
+    assert _count(dynamodb) == 3
 
 
 def _canceled(*reasons: str) -> dict[str, Any]:
