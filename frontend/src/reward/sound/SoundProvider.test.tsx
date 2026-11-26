@@ -7,7 +7,7 @@ import { LADDER, type Step } from '../ladder.ts'
 import { SoundToggle } from './SoundControls.tsx'
 import { SoundAndMotion, VIBRATION_SUPPORT } from './SoundSettings.tsx'
 import { SoundProvider } from './SoundProvider.tsx'
-import { SETTING_UNSAVED, keepSoundSettingsOf, soundKeys, useFeedback, type Feedback } from './soundStore.ts'
+import { keepSoundSettingsOf, soundKeys, unsavedLine, useFeedback, type Feedback } from './soundStore.ts'
 import { MotionProvider } from '../../motion/MotionProvider.tsx'
 
 const engine = { play: vi.fn(), stop: vi.fn() }
@@ -224,11 +224,13 @@ describe('sound and vibration', () => {
     // Consent that cannot be kept is no consent: off, the switch says so, and so do words beside it.
     expect(probe.feedback?.sound).toBe(false)
     expect(speaker()).not.toBeChecked()
-    expect(probe.feedback?.unsaved).toBe(true)
+    // Only sound was chosen, so only sound is said to have failed.
+    expect(probe.feedback?.unsaved).toEqual({ sound: true, vibration: false })
+    const line = 'This browser could not save the sound setting on this device, so sound stays off.'
     // Beside the settings, and said once by the region.
-    expect(screen.getByRole('group', { name: 'Sound and motion' })).toHaveTextContent(SETTING_UNSAVED)
-    expect(document.querySelector('[data-sound-status]')?.textContent).toBe(SETTING_UNSAVED)
-    expect(speaker()).toHaveAttribute('title', SETTING_UNSAVED)
+    expect(screen.getByRole('group', { name: 'Sound and motion' })).toHaveTextContent(line)
+    expect(document.querySelector('[data-sound-status]')?.textContent).toBe(line)
+    expect(speaker()).toHaveAttribute('title', line)
     expect(engine.play).not.toHaveBeenCalled()
   })
 
@@ -818,5 +820,75 @@ describe('a synthesiser that cannot be downloaded (Codex’s review of #32)', ()
     })
     await settle()
     expect(vibrate).toHaveBeenCalledWith([10])
+  })
+})
+
+describe('the line that a setting could not be saved (Codex’s fourth pass on #32)', () => {
+  const group = () => screen.getByRole('group', { name: 'Sound and motion' })
+  function vibrationDevice() {
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vi.fn(() => true) })
+    mockMatchMedia({ '(pointer: coarse)': true })
+  }
+
+  it('goes once storage can be read again: on, read failure, storage back, the page shown again', () => {
+    window.localStorage.setItem(SOUND_STORAGE_KEY, 'on')
+    renderSound()
+    expect(probe.feedback?.sound).toBe(true)
+    const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    act(() => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(probe.feedback?.sound).toBe(false)
+    expect(group()).toHaveTextContent(unsavedLine({ sound: true, vibration: false }) ?? 'missing')
+    read.mockRestore()
+    act(() => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    // Read again: sound is on, as stored, and nothing says otherwise.
+    expect(probe.feedback?.sound).toBe(true)
+    expect(probe.feedback?.unsaved).toEqual({ sound: false, vibration: false })
+    expect(group()).not.toHaveTextContent('could not save')
+    expect(speaker()).not.toHaveAttribute('title')
+  })
+
+  it('names only the setting that failed: vibration not saved while sound plays on', async () => {
+    vibrationDevice()
+    window.localStorage.setItem(SOUND_STORAGE_KEY, 'on')
+    const realSet = Storage.prototype.setItem.bind(window.localStorage)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === VIBRATION_STORAGE_KEY) throw new Error('full')
+      realSet(key, value)
+    })
+    renderSound()
+    await userEvent.click(screen.getByRole('switch', { name: 'Vibration' }))
+    expect(probe.feedback?.vibration).toBe(false)
+    expect(probe.feedback?.sound).toBe(true)
+    expect(probe.feedback?.unsaved).toEqual({ sound: false, vibration: true })
+    expect(group()).toHaveTextContent('This browser could not save the vibration setting on this device, so vibration stays off.')
+    expect(group()).not.toHaveTextContent(/sound (?:and vibration )?stays? off/i)
+    // Sound is not blamed: its own speaker carries no warning.
+    expect(speaker()).not.toHaveAttribute('title')
+  })
+
+  it('goes once the failed setting is saved after all', async () => {
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    renderSound()
+    await userEvent.click(speaker())
+    expect(group()).toHaveTextContent(unsavedLine({ sound: true, vibration: false }) ?? 'missing')
+    write.mockRestore()
+    await userEvent.click(speaker())
+    expect(probe.feedback?.sound).toBe(true)
+    expect(group()).not.toHaveTextContent('could not save')
+  })
+
+  it('words each case for what failed', () => {
+    expect(unsavedLine({ sound: false, vibration: false })).toBeNull()
+    expect(unsavedLine({ sound: true, vibration: false })).toBe('This browser could not save the sound setting on this device, so sound stays off.')
+    expect(unsavedLine({ sound: false, vibration: true })).toBe('This browser could not save the vibration setting on this device, so vibration stays off.')
+    expect(unsavedLine({ sound: true, vibration: true })).toBe('This browser could not save the sound and vibration settings on this device, so both stay off.')
   })
 })

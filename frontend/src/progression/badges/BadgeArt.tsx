@@ -2,7 +2,8 @@ import { useId } from 'react'
 import '../../styles/badges.css'
 import { isHidden, isRetiring } from '../achievements.ts'
 import { badgeFor, tierOf, type BadgeSpec, type Tier } from './catalogue.ts'
-import { DETAIL, geometryOf, type BadgeSize, type Run } from './shapes.ts'
+import { usePlainGlass } from './plainGlass.ts'
+import { DETAIL, geometryOf, type BadgeSize, type Geometry, type Run } from './shapes.ts'
 import { progressShare, type BadgeProgress, type BadgeState } from './state.ts'
 
 type Props = {
@@ -38,9 +39,11 @@ type Props = {
  * Locked, it is an unlit outline with its glyph muted, and a hidden achievement's outline shows
  * no glyph at all. In progress, an arc lights along the edge for the share done.
  *
- * Pure SVG with no filter or mask, every gradient id unique to the instance, a fixed box (no layout
- * shift), and still: the round summary assembles it (styles/moments.css). Decoration only: the name
- * and the state are always text beside it.
+ * SVG, every id unique to the instance, a fixed box (no layout shift), and still: the round summary
+ * assembles it (styles/moments.css). The sizes shown many at once (24, 40, 64) have no filter, mask
+ * or clip; earned at 128 the glass has its volume (VolumeInside, VolumeGlints), from filters over
+ * the badge's own box, unless the system asks for plain glass (plainGlass.ts). Decoration only:
+ * the name and the state are always text beside it.
  */
 export function BadgeArt({ id, state, size, tier = 1, tierCount = 1, progress, forming = false, className = '' }: Props) {
   const spec = badgeFor(id)
@@ -51,6 +54,9 @@ export function BadgeArt({ id, state, size, tier = 1, tierCount = 1, progress, f
   const detail = DETAIL[size]
   const facetCount = spec && detail.facets > 0 ? Math.min(Math.max(Math.round(tierCount), 1), 3) : 1
   const facetStrip = facetCount > 1 ? detail.facets : 0
+  // The large sizes give earned glass its volume, unless the system asks for plain glass (plainGlass.ts).
+  const plainGlass = usePlainGlass()
+  const volume = spec !== null && shown === 'earned' && detail.volume && !plainGlass
   return (
     <span
       aria-hidden
@@ -61,9 +67,10 @@ export function BadgeArt({ id, state, size, tier = 1, tierCount = 1, progress, f
       data-tier={material}
       data-size={size}
       data-plain={isRetiring({ id }) ? '' : undefined}
+      data-volume={volume ? '' : undefined}
     >
       {spec ? (
-        <Glass spec={spec} hidden={isHidden({ id })} plain={isRetiring({ id })} state={shown} size={size} material={material} tier={tier} facetCount={facetCount} facetStrip={facetStrip} share={share} forming={forming} />
+        <Glass spec={spec} hidden={isHidden({ id })} plain={isRetiring({ id })} state={shown} size={size} material={material} tier={tier} facetCount={facetCount} facetStrip={facetStrip} share={share} forming={forming} volume={volume} />
       ) : (
         <UnknownRing size={size} />
       )}
@@ -95,18 +102,20 @@ type GlassProps = {
   facetStrip: number
   share: number | null
   forming: boolean
+  /** Draw the glass's volume (VolumeInside, VolumeGlints): the large sizes, earned, unless the system asks for plain glass. */
+  volume: boolean
 }
 
 /** The spectrum's four light stops, in the order a prism spreads them. */
 const SPECTRUM = ['violet', 'blue', 'cyan', 'pink'] as const
 
-function Glass({ spec, hidden, plain, state, size, material, tier, facetCount, facetStrip, share, forming }: GlassProps) {
+function Glass({ spec, hidden, plain, state, size, material, tier, facetCount, facetStrip, share, forming, volume }: GlassProps) {
   const uid = `ba${useId().replace(/[^a-zA-Z0-9]/g, '')}`
   const lit = state === 'earned'
   const arc = share === null ? null : state === 'progress' || lit ? share : null
   return (
     <>
-      {lit ? <EarnedGlass spec={spec} plain={plain} size={size} material={material} arc={arc} forming={forming} uid={uid} /> : <UnlitGlass spec={spec} hidden={hidden} size={size} arc={arc} uid={uid} />}
+      {lit ? <EarnedGlass spec={spec} plain={plain} size={size} material={material} arc={arc} forming={forming} volume={volume} uid={uid} /> : <UnlitGlass spec={spec} hidden={hidden} size={size} arc={arc} uid={uid} />}
       {facetStrip > 0 && <Facets size={size} height={facetStrip} count={facetCount} lit={Math.min(Math.max(Math.round(tier), 0), facetCount)} earned={lit} />}
     </>
   )
@@ -126,9 +135,9 @@ function Glass({ spec, hidden, plain, state, size, material, tier, facetCount, f
  *   dispersion fringe, cyan with pink split just inside it (the prism's own motif).
  * - The glyph, cut into the glass: its lit lower edge, its shaded upper edge, then the cut itself.
  *
- * Pure SVG, no filter or mask; small sizes draw less (shapes.ts, DETAIL).
+ * Small sizes draw less (shapes.ts, DETAIL); only the large ones add the volume, with its filters.
  */
-function EarnedGlass({ spec, plain, size, material, arc, forming, uid }: { spec: BadgeSpec; plain: boolean; size: BadgeSize; material: Tier; arc: number | null; forming: boolean; uid: string }) {
+function EarnedGlass({ spec, plain, size, material, arc, forming, volume, uid }: { spec: BadgeSpec; plain: boolean; size: BadgeSize; material: Tier; arc: number | null; forming: boolean; volume: boolean; uid: string }) {
   const detail = DETAIL[size]
   const geometry = geometryOf(spec.group, size)
   const ref = (name: string) => `url(#${uid}-${name})`
@@ -211,11 +220,14 @@ function EarnedGlass({ spec, plain, size, material, arc, forming, uid }: { spec:
               </linearGradient>
             ))}
           {arc !== null && <ArcGradient id={`${uid}-arc`} />}
+          {(sheen || volume) && (
+            <clipPath id={`${uid}-shape`}>
+              <path d={geometry.outer} />
+            </clipPath>
+          )}
+          {volume && <VolumeDefs uid={uid} size={size} />}
           {sheen && (
             <>
-              <clipPath id={`${uid}-shape`}>
-                <path d={geometry.outer} />
-              </clipPath>
               <linearGradient id={`${uid}-sheen`} x1="0" y1="0" x2="1" y2="0">
                 <stop offset="0" className="ba-sheen-0" />
                 <stop offset="0.5" className="ba-sheen-1" />
@@ -229,7 +241,7 @@ function EarnedGlass({ spec, plain, size, material, arc, forming, uid }: { spec:
         <g className="ba-glass">
           <path d={geometry.outer} fill={ref('body')} />
           <path d={geometry.face ?? geometry.outer} fill={ref('core')} />
-          {geometry.face && <path d={`${geometry.outer} ${geometry.face}`} fillRule="evenodd" fill={ref('bevel')} />}
+          {geometry.face && <path className="ba-bevel" d={`${geometry.outer} ${geometry.face}`} fillRule="evenodd" fill={ref('bevel')} />}
           {faceted &&
             geometry.facets.map((facet, index) => (
               <path
@@ -242,6 +254,8 @@ function EarnedGlass({ spec, plain, size, material, arc, forming, uid }: { spec:
           {faceted && geometry.table && <path className="ba-table" d={geometry.table} fill="none" strokeWidth={size >= 64 ? 0.75 : 0.5} />}
           <path className="ba-rim" d={geometry.outer} fill="none" stroke={geometry.face ? ref('rim') : undefined} strokeWidth={detail.rim} />
         </g>
+
+        {volume && <VolumeInside geometry={geometry} size={size} uid={uid} />}
 
         {/* The light through it: the caustic, the specular highlight, the fringe. */}
         {detail.caustic && <path className="ba-caustic" d={geometry.caustic.d} fill="none" stroke={ref('caustic')} strokeWidth={size >= 128 ? 2.5 : 1.5} strokeLinecap="round" />}
@@ -256,7 +270,15 @@ function EarnedGlass({ spec, plain, size, material, arc, forming, uid }: { spec:
           </g>
         )}
 
+        {volume && <VolumeGlints geometry={geometry} size={size} detail={detail} uid={uid} />}
+
         {/* The glyph, cut into the glass: the cut's lit lower edge, its shaded upper edge, then the cut. */}
+        {volume && (
+          // From 128 the cut has depth: a soft shadow inside it, where the glass is thinner. (The glyph is an icon, so it never takes a light colour: design rules B4.)
+          <g className="ba-volume" filter={ref('soft')}>
+            <Glyph className="ba-v-sunk" x={glyphAt.x + engrave * 0.8} y={glyphAt.y + engrave * 1.6} {...glyphProps} />
+          </g>
+        )}
         {detail.engraved >= 1 && <Glyph className="ba-glyph-lit" x={glyphAt.x + engrave * 0.6} y={glyphAt.y + engrave} {...glyphProps} />}
         {detail.engraved >= 2 && <Glyph className="ba-glyph-shade" x={glyphAt.x - engrave * 0.4} y={glyphAt.y - engrave * 0.6} {...glyphProps} />}
         <Glyph className="ba-glyph" x={glyphAt.x} y={glyphAt.y} {...glyphProps} />
@@ -271,6 +293,128 @@ function EarnedGlass({ spec, plain, size, material, arc, forming, uid }: { spec:
         )}
       </svg>
     </>
+  )
+}
+
+/** A filter's region: the badge's own box, in its pixels, so nothing it draws reaches past it. */
+function region(size: BadgeSize) {
+  return { filterUnits: 'userSpaceOnUse' as const, x: 0, y: 0, width: size, height: size, colorInterpolationFilters: 'sRGB' as const }
+}
+
+/**
+ * A band of the painted shape just inside its edge, `spread` pixels deep: the shape made solid
+ * (its paint is translucent, and its own alpha would leave the whole face painted), blurred, and
+ * taken out of the paint, which is left only where the blurred copy thins, along the edge.
+ */
+function EdgeBand({ id, size, spread }: { id: string; size: BadgeSize; spread: number }) {
+  return (
+    <filter id={id} {...region(size)}>
+      <feComponentTransfer in="SourceAlpha" result="solid">
+        <feFuncA type="linear" slope={64} intercept={0} />
+      </feComponentTransfer>
+      <feGaussianBlur in="solid" stdDeviation={spread} result="inset" />
+      <feComposite in="SourceGraphic" in2="inset" operator="out" />
+    </filter>
+  )
+}
+
+/**
+ * The volume's paints and filters (the large sizes only). Widely supported primitives alone, the
+ * same in Chromium, Firefox and Safari: feGaussianBlur, feComponentTransfer (a linear alpha),
+ * feComposite (out) and feMerge, each over the badge's own box, in sRGB. No lighting filter (its
+ * relief follows the screen's pixel density, and Safari's differs), and no feTurbulence, feImage
+ * or feDisplacementMap.
+ */
+function VolumeDefs({ uid, size }: { uid: string; size: BadgeSize }) {
+  return (
+    <>
+      {/* Light deep in the glass, spread as it is through thick glass. */}
+      <filter id={`${uid}-deep`} {...region(size)}>
+        <feGaussianBlur stdDeviation={size * 0.06} />
+      </filter>
+      {/* The walls' thickness: a band of their light just inside the edge. */}
+      <EdgeBand id={`${uid}-wall`} size={size} spread={size * 0.03} />
+      {/* The wall's lip: the same, narrow, a sharp line of light refracted just inside the edge (the Fresnel edge, as along the fish's outline). */}
+      <EdgeBand id={`${uid}-lip`} size={size} spread={size * 0.007} />
+      {/* A glint with its own bloom: a blurred copy under the sharp one. */}
+      <filter id={`${uid}-glint`} {...region(size)}>
+        <feGaussianBlur in="SourceGraphic" stdDeviation={size * 0.02} result="bloom" />
+        <feMerge>
+          <feMergeNode in="bloom" />
+          <feMergeNode in="bloom" />
+          <feMergeNode in="SourceGraphic" />
+        </feMerge>
+      </filter>
+      {/* A touch of softness: the shadow inside the glyph's cut, the reflection's edge. */}
+      <filter id={`${uid}-soft`} {...region(size)}>
+        <feGaussianBlur stdDeviation={size * 0.007} />
+      </filter>
+      <radialGradient id={`${uid}-vcore`}>
+        <stop offset="0" className="ba-v-core-0" />
+        <stop offset="0.55" className="ba-v-core-1" />
+        <stop offset="1" className="ba-v-core-2" />
+      </radialGradient>
+      <radialGradient id={`${uid}-vexit`}>
+        <stop offset="0" className="ba-v-exit-0" />
+        <stop offset="0.45" className="ba-v-exit-1" />
+        <stop offset="1" className="ba-v-exit-2" />
+      </radialGradient>
+      {/* The walls' light, by where each part faces: lit toward the light, clear on the sides, cyan then pink where the light leaves. */}
+      <linearGradient id={`${uid}-vwall`} x1="0.1" y1="0" x2="0.9" y2="1">
+        <stop offset="0" className="ba-v-wall-0" />
+        <stop offset="0.3" className="ba-v-wall-1" />
+        <stop offset="0.6" className="ba-v-wall-2" />
+        <stop offset="0.78" className="ba-v-wall-3" />
+        <stop offset="1" className="ba-v-wall-4" />
+      </linearGradient>
+      <linearGradient id={`${uid}-vroom`} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" className="ba-v-room-0" />
+        <stop offset="1" className="ba-v-room-1" />
+      </linearGradient>
+    </>
+  )
+}
+
+/**
+ * Inside the glass, under its glints: the light gathered deep in it (a violet core low down, and a
+ * tight gathering of light at the wall it leaves by), the thickness of its walls as two sharp
+ * edges (the outer lip and the inner face's line), each lit by where it faces, and a reflection of
+ * the room across its upper face. All clipped to the glass; the body between stays clear.
+ */
+function VolumeInside({ geometry, size, uid }: { geometry: Geometry; size: BadgeSize; uid: string }) {
+  const { box, exit } = geometry.volume
+  const ref = (name: string) => `url(#${uid}-${name})`
+  const room = { x: box.x + box.width * 0.38, y: box.y + box.height * 0.2 }
+  return (
+    <g className="ba-volume" clipPath={ref('shape')}>
+      <g className="ba-v-light" filter={ref('deep')}>
+        <ellipse className="ba-v-core" cx={box.x + box.width * 0.54} cy={box.y + box.height * 0.84} rx={box.width * 0.3} ry={box.height * 0.16} fill={ref('vcore')} />
+        <ellipse className="ba-v-exit" cx={exit[0]} cy={exit[1]} rx={size * 0.11} ry={size * 0.11} fill={ref('vexit')} />
+      </g>
+      <path className="ba-v-wall" d={geometry.outer} fill={ref('vwall')} filter={ref('wall')} />
+      <path className="ba-v-lip" d={geometry.outer} fill={ref('vwall')} filter={ref('lip')} />
+      {geometry.face && <path className="ba-v-face" d={geometry.face} fill="none" stroke={ref('vwall')} strokeWidth={size * 0.009} />}
+      <ellipse className="ba-v-room" cx={room.x} cy={room.y} rx={box.width * 0.3} ry={box.height * 0.05} transform={`rotate(-24 ${String(room.x)} ${String(room.y)})`} fill={ref('vroom')} filter={ref('soft')} />
+    </g>
+  )
+}
+
+/**
+ * Over the glass: the highlight with its glow, the fringe's dispersion kept tight to its edge, and
+ * the hot spot, a sharp point of light with a small bloom. Clipped to the glass, so no light leaves
+ * it (design rules B4: the cast under it is the only light outside).
+ */
+function VolumeGlints({ geometry, size, detail, uid }: { geometry: Geometry; size: BadgeSize; detail: (typeof DETAIL)[BadgeSize]; uid: string }) {
+  const ref = (name: string) => `url(#${uid}-${name})`
+  const [hx, hy] = geometry.volume.hotspot
+  return (
+    <g className="ba-volume ba-v-glints" clipPath={ref('shape')}>
+      <path className="ba-v-rimlight" d={geometry.highlight.d} fill="none" stroke={ref('highlight')} strokeWidth={detail.highlight * 1.8} strokeLinecap="round" filter={ref('soft')} />
+      <path className="ba-v-spread" d={geometry.fringe.d} fill="none" stroke={ref('fringe')} strokeWidth={detail.fringe * 1.6} strokeLinecap="round" filter={ref('soft')} />
+      <g className="ba-v-hotspot" filter={ref('glint')}>
+        <ellipse className="ba-v-spot" cx={hx} cy={hy} rx={size * 0.018} ry={size * 0.007} transform={`rotate(-55 ${String(hx)} ${String(hy)})`} />
+      </g>
+    </g>
   )
 }
 

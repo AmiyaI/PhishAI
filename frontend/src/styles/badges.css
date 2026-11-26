@@ -9,6 +9,12 @@
  * edge the dispersion fringe, cyan with pink split inside it, as at the glass
  * fish's tail on the landing page. The glyph is cut into the glass.
  *
+ * At 128 (the detail and the earned moment) the glass has its volume: light
+ * blurred deep inside, the walls' thickness with a sharp lip, a reflection of
+ * the room, a hot spot and the glyph's cut in shadow (BadgeArt's VolumeInside
+ * and VolumeGlints, SVG filters), and a small caustic in its cast. Forced
+ * colours and less transparency draw the plain glass instead.
+ *
  * Every colour comes from the brand light stops and the theme, and the white
  * of a specular highlight; the glass's light lives on the SVG (`badge-svg`),
  * where no text sits. The only light outside the glass is the soft cast under
@@ -263,6 +269,87 @@
       stop-opacity: 0.1;
     }
 
+    /*
+     * The volume, at the large sizes only (BadgeArt's VolumeInside and VolumeGlints). Clear glass,
+     * never milky: the body between the walls stays see-through. A saturated violet core deep and
+     * low; a tight gathering of light at the wall the light leaves by, white into cyan; the walls
+     * as two sharp edges, the outer lip and the inner face's line, each bright where it faces the
+     * light (white) and where the light leaves (cyan, then pink), and clear on the sides; a
+     * reflection of the room high on the face; the highlight's glow, the fringe's dispersion held
+     * to its edge, the hot spot; the shadow inside the glyph's cut.
+     */
+    .ba-v-core-0 {
+      stop-color: var(--glow-violet);
+      stop-opacity: 0.8;
+    }
+    .ba-v-core-1 {
+      stop-color: var(--glow-violet);
+      stop-opacity: 0.35;
+    }
+    .ba-v-core-2 {
+      stop-color: var(--glow-violet);
+      stop-opacity: 0;
+    }
+    .ba-v-exit-0 {
+      stop-color: white;
+      stop-opacity: 0.5;
+    }
+    .ba-v-exit-1 {
+      stop-color: var(--glow-cyan);
+      stop-opacity: 0.3;
+    }
+    .ba-v-exit-2 {
+      stop-color: var(--glow-cyan);
+      stop-opacity: 0;
+    }
+    .ba-v-wall-0 {
+      stop-color: white;
+      stop-opacity: 0.85;
+    }
+    .ba-v-wall-1 {
+      stop-color: var(--ba-night);
+      stop-opacity: 0.5;
+    }
+    .ba-v-wall-2 {
+      stop-color: var(--ba-night);
+      stop-opacity: 0.35;
+    }
+    .ba-v-wall-3 {
+      stop-color: var(--glow-cyan);
+      stop-opacity: 0.85;
+    }
+    .ba-v-wall-4 {
+      stop-color: var(--glow-pink);
+      stop-opacity: 0.95;
+    }
+    .ba-v-wall {
+      opacity: 0.8;
+    }
+    .ba-v-face {
+      opacity: 0.8;
+    }
+    .ba-v-room-0 {
+      stop-color: white;
+      stop-opacity: 0.14;
+    }
+    .ba-v-room-1 {
+      stop-color: white;
+      stop-opacity: 0;
+    }
+    .ba-v-rimlight {
+      opacity: 0.55;
+    }
+    .ba-v-spread {
+      opacity: 0.45;
+    }
+    .ba-v-spot {
+      fill: white;
+    }
+    .ba-v-sunk {
+      color: var(--ba-night);
+      opacity: 0.9;
+    }
+
     /* The band of light the round summary passes through a forming badge (styles/moments.css). At rest it is unseen. */
     .ba-sheen {
       opacity: 0;
@@ -344,6 +431,29 @@
       stop-color: var(--glow-blue);
       stop-opacity: 0.6;
     }
+  }
+  /*
+   * With its volume, the light it gathers toward the wall it leaves by falls on the surface under
+   * it as a small caustic, cyan with pink split beside it, over the violet pool; each at its
+   * capped strength, the violet the larger part, all inside the badge's box.
+   */
+  .badge-art[data-volume] .badge-cast {
+    background:
+      radial-gradient(13% 4% at 64% 93%, color-mix(in srgb, var(--glow-cyan) var(--moment-cyan), transparent), transparent),
+      radial-gradient(9% 3% at 71% 95%, color-mix(in srgb, var(--glow-pink) var(--moment-glow-b), transparent), transparent),
+      radial-gradient(38% 11% at 54% 93%, color-mix(in srgb, var(--glow-violet) var(--moment-glow-a), transparent), transparent);
+  }
+  :root[data-theme='light'] .badge-art[data-volume] .badge-cast {
+    background:
+      radial-gradient(13% 4% at 63% 94%, color-mix(in srgb, var(--glow-cyan) var(--moment-cyan), transparent), transparent),
+      radial-gradient(9% 3% at 70% 95%, color-mix(in srgb, var(--glow-pink) var(--moment-glow-b), transparent), transparent),
+      radial-gradient(40% 13% at 52% 93%, color-mix(in srgb, var(--glow-violet) var(--moment-glow-a), transparent), transparent);
+  }
+  /* With its volume (the large sizes), the glass holds more of its colour low down, as the fish's does, its light deep inside it. */
+  .badge-art[data-volume] .badge-svg {
+    --ba-tint-clear: 0.08;
+    --ba-tint-mid: 0.3;
+    --ba-tint-shade: 0.7;
   }
   /* Spectrum: the whole face is clearer, so the spectrum shows through it. */
   .badge-art[data-tier='spectrum'] .badge-svg {
@@ -443,6 +553,111 @@
       stroke-opacity: 0.3;
     }
   }
+  /*
+   * Light, with its volume: luminous and see-through, never milky. The page shows through the
+   * clear upper face; the colour gathers low and saturated (violet warming toward pink, as the
+   * fish's belly does on the light hero); no dark outline round it, as a sticker would have. Its
+   * walls are cyan where they face the light, deepen to violet on the shaded side (glass bends the
+   * room's darker colours into its edges) and turn pink where the light leaves; the room's
+   * reflection is a white band; the hot spot sits on the violet it is brightest against.
+   */
+  :root[data-theme='light'] .badge-art[data-volume] {
+    .badge-svg {
+      --ba-tint-clear: 0;
+      --ba-tint-mid: 0.04;
+      --ba-tint-shade: 0.55;
+    }
+    .ba-body-2 {
+      stop-color: color-mix(in oklab, var(--glow-violet) 78%, var(--glow-pink));
+    }
+    .ba-core-0 {
+      stop-opacity: 0.2;
+    }
+    .ba-bevel-0 {
+      stop-opacity: 0.45;
+    }
+    .ba-v-core-0 {
+      stop-color: color-mix(in oklab, var(--glow-violet) 72%, var(--glow-pink));
+      stop-opacity: 0.5;
+    }
+    .ba-v-core-1 {
+      stop-opacity: 0.1;
+    }
+    .ba-rim-0 {
+      stop-color: var(--glow-cyan);
+      stop-opacity: 0.95;
+    }
+    .ba-rim-1 {
+      stop-color: var(--glow-violet);
+      stop-opacity: 0.6;
+    }
+    .ba-rim-2 {
+      stop-color: color-mix(in oklab, var(--glow-violet) 50%, var(--glow-pink));
+      stop-opacity: 0.9;
+    }
+    .ba-v-wall-0 {
+      stop-color: var(--glow-cyan);
+      stop-opacity: 0.9;
+    }
+    .ba-v-wall-1 {
+      stop-color: var(--accent-hover);
+      stop-opacity: 0.14;
+    }
+    .ba-v-wall-2 {
+      stop-color: var(--accent-hover);
+      stop-opacity: 0.22;
+    }
+    .ba-v-wall-3 {
+      stop-color: var(--glow-violet);
+      stop-opacity: 0.7;
+    }
+    .ba-v-wall-4 {
+      stop-opacity: 1;
+    }
+    .ba-v-wall {
+      opacity: 0.7;
+    }
+    .ba-v-room-0 {
+      stop-opacity: 0.6;
+    }
+    .ba-v-exit-0 {
+      stop-color: var(--glow-pink);
+      stop-opacity: 0.5;
+    }
+    .ba-v-exit-1 {
+      stop-color: var(--glow-violet);
+      stop-opacity: 0.25;
+    }
+    .ba-v-exit-2 {
+      stop-color: var(--glow-violet);
+    }
+    .ba-v-sunk {
+      color: var(--accent-hover);
+      opacity: 0.4;
+    }
+    /* The cut's lit edge is a line of light inside the glass, not a white shadow under it. */
+    .ba-glyph-lit {
+      opacity: 0.55;
+    }
+  }
+  /* The cut seen through the glass: the glyph lets a little of the glass's light through it, as a cut in glass does. */
+  .badge-art[data-volume] .ba-glyph {
+    opacity: 0.72;
+  }
+  /*
+   * With its volume the walls carry the glass's thickness (VolumeInside), so the flat bevel band
+   * steps back, never a second ring round the face, and the highlight runs unbroken along the
+   * bevel, a reflection on a curved edge rather than a dashed line.
+   */
+  .badge-art[data-volume] .ba-bevel {
+    opacity: 0.35;
+  }
+  .badge-art[data-volume] .ba-highlight {
+    stroke-dasharray: none;
+  }
+  :root[data-theme='light'] .badge-art[data-volume] .ba-glyph {
+    opacity: 0.85;
+  }
   :root[data-theme='light'] .badge-art:is([data-tier='prism'], [data-tier='spectrum']) {
     .ba-rim:not([stroke]) {
       stroke: color-mix(in oklab, var(--glow-blue) 60%, var(--accent-hover));
@@ -450,6 +665,17 @@
     .ba-rim-0,
     .ba-rim-1 {
       stop-color: color-mix(in oklab, var(--glow-blue) 60%, var(--accent-hover));
+    }
+  }
+
+  /*
+   * Plain glass: where the system asks for forced colours or less transparency, the large badges
+   * drop their volume and draw the filter free glass of the smaller sizes (plainGlass.ts drops it
+   * from the drawing too, under the same query; this holds before it has run).
+   */
+  @media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+    .badge-art .ba-volume {
+      display: none;
     }
   }
 
@@ -534,6 +760,8 @@
     width: min(calc(100% - var(--spacing) * 8), 400px);
     max-height: calc(100dvh - var(--spacing) * 8);
     overflow-y: auto;
+    /* Its own scroll never carries on into the page held behind it. */
+    overscroll-behavior: contain;
     border: 1px solid var(--line);
     border-radius: var(--radius-3xl);
     background-color: var(--surface);

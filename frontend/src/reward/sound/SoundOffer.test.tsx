@@ -4,7 +4,7 @@ import { mockMatchMedia } from '../../test/media.ts'
 import { MotionProvider } from '../../motion/MotionProvider.tsx'
 import { OFFER_DWELL_MS, SoundOffer } from './SoundControls.tsx'
 import { SoundProvider } from './SoundProvider.tsx'
-import { SETTING_UNSAVED, soundKeys } from './soundStore.ts'
+import { soundKeys, unsavedLine } from './soundStore.ts'
 
 const LEARNER = 'sub-learner'
 const OFFER = soundKeys(LEARNER).offer
@@ -201,10 +201,31 @@ describe('the one time sound offer counts as made once it was presented (Codexâ€
     drivenObserver()
     renderOffer()
     fireEvent.click(screen.getByRole('button', { name: 'Turn on sound' }))
-    const line = screen.getByText(SETTING_UNSAVED, { selector: 'p[tabindex]' })
+    const line = screen.getByText(unsavedLine({ sound: true, vibration: false }) ?? 'missing', { selector: 'p[tabindex]' })
     expect(line).toHaveFocus()
     // Said once, by the line that took focus, not again by the region.
     expect(document.querySelector('[data-sound-status]')?.textContent).toBe('')
     vi.restoreAllMocks()
+  })
+
+  it('confirms only what was turned on: sound saved, vibration not (Codexâ€™s fourth pass on #32)', () => {
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vi.fn(() => true) })
+    mockMatchMedia({ '(pointer: coarse)': true })
+    const realSet = Storage.prototype.setItem.bind(window.localStorage)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === soundKeys(LEARNER).vibration) throw new Error('full')
+      realSet(key, value)
+    })
+    drivenObserver()
+    renderOffer()
+    fireEvent.click(screen.getByRole('button', { name: 'Turn them on' }))
+    const line = screen.getByText(/^Sound is on\./, { selector: 'p[tabindex]' })
+    expect(line).toHaveFocus()
+    expect(line).toHaveTextContent('This browser could not save the vibration setting on this device, so vibration stays off.')
+    expect(line).not.toHaveTextContent('Sound and vibration are on')
+    expect(window.localStorage.getItem(soundKeys(LEARNER).sound)).toBe('on')
+    expect(window.localStorage.getItem(soundKeys(LEARNER).vibration)).toBeNull()
+    vi.restoreAllMocks()
+    Reflect.deleteProperty(navigator, 'vibrate')
   })
 })

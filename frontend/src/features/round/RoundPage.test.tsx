@@ -1751,6 +1751,34 @@ describe('who celebrates a completed round', () => {
     await expectStill()
   })
 
+  it('celebrates when the response to this page’s last answer was lost and a retry with the other verdict returns the one this page sent first (Codex’s fourth pass on #32)', async () => {
+    roundServer({ open: roundWith({ answered: 7 }) })
+    const last = PLANNED[7]
+    if (!last) throw new Error('No last item.')
+    let recorded: Verdict | null = null
+    server.use(
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, async ({ request }) => {
+        const { verdict } = (await request.json()) as { verdict: Verdict }
+        // The server keeps the first answer; the response to it is lost on the way back.
+        if (recorded === null) {
+          recorded = verdict
+          return HttpResponse.error()
+        }
+        return HttpResponse.json(gradedAnswer(last, recorded, regularLearner.totalXp))
+      }),
+    )
+    renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'Phishing' }))
+    // The learner tries again, with the other verdict this time: the server answers with the one it kept, this page's own first answer.
+    await userEvent.click(await screen.findByRole('button', { name: 'Legitimate' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    expect(recorded).toBe('phishing')
+    await heading('Round complete')
+    await waitFor(() => {
+      expect(stage()).toHaveAttribute('data-motion', 'running')
+    })
+  })
+
   it('keeps nothing about celebrations on the device: no storage beyond the remembered round', async () => {
     roundServer({ open: roundWith({ answered: 7 }) })
     renderRound()

@@ -60,7 +60,9 @@ review screenshots in `docs/screenshots/` for every page in both themes at
 shipped demo scenario plus the stress cases in `e2e/brands.ts` (very light and
 black brand colours, wordmark companies). It also captures `badges.png` in the
 two desktop looks: every achievement's badge art in every state at 24, 40, 64
-and 128 pixels, the three tier materials, badges in place and the shelf. That sheet
+and 128 pixels beside the landing page's glass fish (the large badges' volume
+against the art they belong with), the three tier materials, badges in place and
+the shelf. That sheet
 (`src/test/badgeSheet/`) is served by the dev server on port 4179, which the
 run starts only with `SCREENSHOTS=1`; it is never part of a build. The
 second spec runs on the waitlist mode build and adds `waitlist.png`,
@@ -80,13 +82,25 @@ on its own (`shapes.ts`: 24 a silhouette, 40 the body, highlight and fringe, 64
 and 128 everything), and draws an id it does not know as a plain ring. A new
 achievement id fails the type check until it has a row in `BADGES`; which
 achievements are hidden or being retired is said once, in
-`src/progression/achievements.ts`. The art is SVG with no filter or mask and is
-still; a badge assembles only in the round summary's reveal
-(`styles/moments.css`). Its styles are in `styles/badges.css`, a luminous root
-under design rule B4. On Progress, `AchievementShelf.tsx` shows the earned ones
-as a grid of trophies and lists the rest by group with their rules; each opens
-its detail in the browser's modal dialog, which holds the page still
-(`src/components/scrollLock.ts`, shared with the menu).
+`src/progression/achievements.ts`. The art is SVG and still; a badge assembles
+only in the round summary's reveal (`styles/moments.css`). The sizes shown many
+at once (24, 40, 64) have no filter, mask or clip. Earned at 128 (the detail and
+the achievement earned moment), the glass has its volume: light blurred deep
+inside it, the thickness of its walls with a sharp lip, a reflection of the room,
+a hot spot, the glyph's cut in shadow and a small caustic cast under it, from
+SVG filters that every engine draws alike (`feGaussianBlur`,
+`feComponentTransfer`, `feComposite`, `feMerge`), each over the badge's own box,
+with unique ids per badge. Forced colours or a request for less transparency
+draw the plain glass instead (`plainGlass.ts`, and the same query in the
+stylesheet). Its styles are in `styles/badges.css`, a luminous root under design
+rule B4. On Progress, `AchievementShelf.tsx` shows the earned ones as a grid of
+trophies and lists the rest by group with their rules; each opens its detail in
+the browser's modal dialog, which reads the achievement from the current data
+(a refresh while it is open shows in it, and closing returns focus to the
+achievement wherever the shelf now draws it) and holds the page still
+(`src/components/scrollLock.ts`, shared with the menu: no scroll, the room of a
+classic scrollbar kept so nothing moves sideways, no overscroll, and the exact
+position back on close).
 
 ## Toolchain notes
 
@@ -151,7 +165,10 @@ There is no inline script: the theme is applied before first paint by
 `assets/boot-<hash>.js` with the landing route's preload appended (the
 landing chunk and the hero pictures, on `/` only; `vite.config.ts`,
 `scripts/route-preload.ts`), so the landing page's downloads start with the
-bundle's at no cost of a request of their own. Everything after the hero
+bundle's at no cost of a request of their own. The signed in layout
+(`src/layout/AppLayout.tsx`, with its header, footer and the sound and
+vibration provider) is a chunk of its own that arrives with the signed in
+pages, so the landing page's bundle never carries it. Everything after the hero
 (why this matters, the demo and the sections below it) is a second chunk,
 with its own stylesheet (`src/styles/sections.css`), fetched once the hero
 has painted and the page has loaded, or sooner when the visitor scrolls

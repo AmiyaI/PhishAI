@@ -182,9 +182,26 @@ describe('design rules', () => {
     // A badge forms only in the summary's reveal, timed by the summary's step, under its root.
     expect(MOMENTS_CSS).toMatch(/\.moment-reveal-badge \{[^}]*animation: moment-badge-settle calc\(var\(--step-duration\)/)
     // Its glass assembles there, part by part, each under the summary's root: the body, the band, the highlight, the caustic, the fringe last.
-    for (const part of ['ba-glass', 'ba-sheen', 'ba-highlight', 'ba-caustic', 'ba-fringe']) {
+    // At 128 its volume takes part too: the light deep in the glass travels through it, and the hot spot catches with the highlight.
+    for (const part of ['ba-glass', 'ba-sheen', 'ba-highlight', 'ba-caustic', 'ba-fringe', 'ba-v-light', 'ba-v-glints']) {
       expect(MOMENTS_CSS, part).toMatch(new RegExp(`\\.moment-reveal-badge \\.${part} \\{[^}]*animation: moment-badge-[a-z]+ calc\\(var\\(--step-duration\\)`))
     }
+  })
+
+  it('gives the large badges’ volume a plain fallback and takes every one of its colours from the stylesheet (B4)', () => {
+    // Forced colours and less transparency drop the volume, in the stylesheet and in the drawing, under one query.
+    const plain = readFileSync(new URL('../src/progression/badges/plainGlass.ts', import.meta.url), 'utf8')
+    const query = /PLAIN_GLASS_QUERY = '([^']+)'/.exec(plain)?.[1] ?? ''
+    expect(query).toBe('(forced-colors: active), (prefers-reduced-transparency: reduce)')
+    expect(BADGES_CSS).toContain(`@media ${query} {\n    .badge-art .ba-volume {\n      display: none;`)
+    // The drawing holds no colour of its own, so the paint guard above reads every one: a literal
+    // fill or stroke is only `none`, and no stop, flood or lighting colour is set on an element.
+    const art = files.find((file) => file.path === 'progression/badges/BadgeArt.tsx')?.text ?? ''
+    expect(art).toMatch(/<filter /)
+    expect([...art.matchAll(/\b(?:fill|stroke)="([^"]*)"/g)].map((match) => match[1]).filter((value) => value !== 'none')).toEqual([])
+    expect(art).not.toMatch(/\b(?:stopColor|floodColor|lightingColor|stop-color|flood-color|lighting-color)=/)
+    // The light outside the glass is still only the cast: every filter's region is the badge's own box.
+    expect(art).toMatch(/filterUnits: 'userSpaceOnUse' as const, x: 0, y: 0, width: size, height: size/)
   })
 
   it('reads the stylesheet as the browser resolves it, nested rules included', () => {

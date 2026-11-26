@@ -1,8 +1,10 @@
-import { render } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act, render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SCHEMAS } from '../../api/responseSchemas.ts'
+import { mockMatchMedia } from '../../test/media.ts'
 import { achievements } from '../../test/progression.ts'
 import { BadgeArt } from './BadgeArt.tsx'
+import { PLAIN_GLASS_QUERY } from './plainGlass.ts'
 import { featured, isHidden, isRetiring } from '../achievements.ts'
 import { BADGE_GROUPS, BADGES, GROUP_COPY, TIERS, TIER_NAMES, badgeFor, hiddenRemaining, tierLine, tierOf, toEarnOf, trophiesOf } from './catalogue.ts'
 import { BADGE_SIZES, DETAIL, OUTLINES, centreOf, circlePath, geometryOf, roundedPolygon } from './shapes.ts'
@@ -185,6 +187,10 @@ describe('the geometry', () => {
   })
 })
 
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
 function art(container: HTMLElement): HTMLElement {
   const element = container.querySelector<HTMLElement>('.badge-art')
   if (!element) throw new Error('no badge art')
@@ -242,8 +248,56 @@ describe('BadgeArt', () => {
     expect(root.querySelectorAll('.ba-fringe path')).toHaveLength(2)
     // The body is tinted glass, never a flat fill: its paint is a gradient whose stops the stylesheet keeps translucent.
     expect(root.querySelector('.ba-glass path')?.getAttribute('fill')).toMatch(/^url\(#ba/)
-    // No filter or mask anywhere: the glass is gradients only.
-    expect(root.querySelector('filter, mask')).toBeNull()
+    // No mask anywhere; the filters belong to the volume alone (below).
+    expect(root.querySelector('mask')).toBeNull()
+  })
+
+  it('gives the large badge its volume with filters, and only there: widely supported primitives, inside its own box, on the volume’s layers alone', () => {
+    const { container } = render(<BadgeArt id="domain_eye" state="earned" size={128} />)
+    const root = art(container)
+    expect(root).toHaveAttribute('data-volume', '')
+    // The volume: the light deep inside, the walls and their lip, the inner face's line, the room's reflection, the glints, the hot spot, the glyph's cut.
+    for (const part of ['.ba-v-light', '.ba-v-wall', '.ba-v-lip', '.ba-v-face', '.ba-v-room', '.ba-v-rimlight', '.ba-v-spread', '.ba-v-spot', '.ba-v-sunk']) expect(root.querySelector(part), part).not.toBeNull()
+    const filters = [...root.querySelectorAll('filter')]
+    expect(filters.length).toBeGreaterThanOrEqual(4)
+    for (const filter of filters) {
+      // Its region is the badge's own box, in its pixels: nothing it draws reaches past it, and nothing shifts.
+      expect(filter.getAttribute('filterUnits')).toBe('userSpaceOnUse')
+      expect([filter.getAttribute('x'), filter.getAttribute('y'), filter.getAttribute('width'), filter.getAttribute('height')]).toEqual(['0', '0', '128', '128'])
+      expect(filter.getAttribute('color-interpolation-filters')).toBe('sRGB')
+      // The primitives every engine draws alike (no lighting, turbulence, image or displacement).
+      for (const primitive of filter.querySelectorAll('*')) expect(['feGaussianBlur', 'feComposite', 'feMerge', 'feMergeNode', 'feComponentTransfer', 'feFuncA']).toContain(primitive.tagName)
+    }
+    // Every filtered layer is part of the volume, which the plain fallback leaves out whole; and the volume's light stays inside the glass (clipped to it).
+    const filtered = [...root.querySelectorAll('[filter]')]
+    expect(filtered.length).toBeGreaterThan(0)
+    for (const element of filtered) expect(element.closest('.ba-volume'), element.getAttribute('class') ?? element.tagName).not.toBeNull()
+    for (const group of root.querySelectorAll('.ba-v-light, .ba-v-glints')) expect(group.closest('[clip-path]')).not.toBeNull()
+  })
+
+  it('draws the large badge without its volume where the system asks for plain glass (forced colours, less transparency), and follows a change', () => {
+    const media = mockMatchMedia({ [PLAIN_GLASS_QUERY]: true })
+    const { container } = render(<BadgeArt id="domain_eye" state="earned" size={128} />)
+    const root = art(container)
+    expect(root).not.toHaveAttribute('data-volume')
+    expect(root.querySelector('filter, [filter], .ba-volume')).toBeNull()
+    // The glass is all still there, drawn as the smaller sizes draw it.
+    for (const part of ['.ba-glass', '.ba-caustic', '.ba-highlight', '.ba-fringe', '.ba-glyph']) expect(root.querySelector(part), part).not.toBeNull()
+    act(() => {
+      media.set(PLAIN_GLASS_QUERY, false)
+    })
+    expect(root).toHaveAttribute('data-volume', '')
+    expect(root.querySelector('filter')).not.toBeNull()
+  })
+
+  it('keeps the volume to earned glass: a locked or in progress badge at 128 has no filter', () => {
+    const { container } = render(
+      <>
+        <BadgeArt id="domain_eye" state="locked" size={128} />
+        <BadgeArt id="domain_eye" state="progress" size={128} progress={{ current: 1, target: 2 }} />
+      </>,
+    )
+    expect(container.querySelector('filter, [filter], [data-volume]')).toBeNull()
   })
 
   it('draws less as the size shrinks, and stays cheap where many are shown', () => {
@@ -256,16 +310,21 @@ describe('BadgeArt', () => {
         fringe: root.querySelectorAll('.ba-fringe path').length,
         highlight: root.querySelector('.ba-highlight') !== null,
         engraved: root.querySelectorAll('.ba-glyph-lit, .ba-glyph-shade').length,
+        filtered: root.querySelector('filter, [filter], mask, clipPath, [data-volume]') !== null,
       }
       unmount()
       return parts
     }
-    expect(count(24)).toMatchObject({ caustic: false, fringe: 0, highlight: true, engraved: 0 })
-    expect(count(40)).toMatchObject({ caustic: false, fringe: 1, highlight: true, engraved: 1 })
-    expect(count(64)).toMatchObject({ caustic: true, fringe: 2, engraved: 2 })
-    // About 30 elements at 40 px (the shelf and Home show many), no more than the first version.
+    expect(count(24)).toMatchObject({ caustic: false, fringe: 0, highlight: true, engraved: 0, filtered: false })
+    expect(count(40)).toMatchObject({ caustic: false, fringe: 1, highlight: true, engraved: 1, filtered: false })
+    expect(count(64)).toMatchObject({ caustic: true, fringe: 2, engraved: 2, filtered: false })
+    // About 30 elements at 40 px (the shelf and Home show many), no more than the first version;
+    // and the sizes shown many at once are exactly as cheap as before the large sizes had volume
+    // (Codex's measures of #33: 16, 34 and 53 elements), with no filter, mask or clip.
     expect(count(24).elements).toBeLessThanOrEqual(22)
     expect(count(40).elements).toBeLessThanOrEqual(34)
+    expect(count(64).elements).toBeLessThanOrEqual(53)
+    expect(count(128).filtered).toBe(true)
   })
 
   it('makes the three tiers three materials: smooth Clear, faceted Prism with one band of split light, Spectrum through every facet', () => {

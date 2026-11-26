@@ -194,6 +194,18 @@ test('round moments', async ({ page }, testInfo) => {
   await expect(page.getByRole('heading', { level: 2, name: 'Not quite' })).toBeVisible()
   await page.waitForTimeout(600)
   await capture(page, 'round-miss', project)
+  // An achievement earned in the round: the summary reveals its badge large, with its volume, once formed.
+  const finishing = learner({ openAnswered: 7, earned: [] })
+  await mockApi(page, { learner: finishing })
+  await page.addInitScript(() => {
+    window.localStorage.setItem('phishai-rounds-note', 'seen')
+  })
+  await page.goto('/app/round')
+  await page.getByRole('group', { name: 'Your answer' }).getByRole('button', { name: finishing.answerOf(7) === 'phishing' ? 'Phishing' : 'Legitimate' }).click()
+  await page.getByRole('button', { name: 'See your results' }).click()
+  await expect(page.getByRole('note', { name: 'Achievement earned' }).locator('.badge-art[data-volume]')).toBeVisible()
+  await page.waitForTimeout(2200)
+  await capture(page, 'round-achievement', project)
 })
 
 test('round on a short laptop screen', async ({ page }, testInfo) => {

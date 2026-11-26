@@ -1,8 +1,16 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { placeFocus } from '../../components/focusHandoff.ts'
 import { achievements } from '../../test/progression.ts'
 import { AchievementShelf } from './AchievementShelf.tsx'
+
+// The app's own focus moves, counted (each runs the real one).
+vi.mock('../../components/focusHandoff.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../components/focusHandoff.ts')>()
+  return { ...actual, placeFocus: vi.fn(actual.placeFocus) }
+})
+const placeFocusSpy = vi.mocked(placeFocus)
 
 /** The words a sighted learner sees: the descriptions kept for screen readers (`hidden`) are left out. */
 const VISIBLE = { ignore: '[hidden], script, style' }
@@ -81,20 +89,52 @@ describe('the achievement detail', () => {
     expect(dialog).toHaveAccessibleDescription('Finish a round with at least 3 legitimate messages and no false alarms, catching most of the phishing. Earned')
     expect(dialog.querySelector('.badge-art[data-size="128"][data-state="earned"]')).not.toBeNull()
     expect(document.body.style.overflow).toBe('hidden')
-    let closes = 0
-    dialog.addEventListener('close', () => {
-      closes += 1
-    })
+    placeFocusSpy.mockClear()
     await user.click(within(dialog).getByRole('button', { name: 'Close' }))
-    expect(closes).toBe(1)
     expect(dialog).not.toHaveAttribute('open')
     expect(tile).toHaveFocus()
+    // The app's own close ran once: focus was handed back once, to the tile, not twice (Codex's verification of #33: counting the dialog's native close events could not tell).
+    expect(placeFocusSpy).toHaveBeenCalledTimes(1)
+    expect(placeFocusSpy).toHaveBeenCalledWith(tile)
     expect(document.body.style.overflow).toBe('')
     // Unmounted while open (the learner navigates away), it still lets the page scroll again.
     await user.click(screen.getByRole('button', { name: 'Level head' }))
     expect(screen.getByRole('dialog', { name: 'Level head' })).toHaveAccessibleDescription(/Not earned yet$/)
     expect(document.body.style.overflow).toBe('hidden')
     unmount()
+    expect(document.body.style.overflow).toBe('')
+  })
+
+  it('follows a refresh while open: a locked one earned meanwhile says so, and closing returns to its new trophy (Codex’s verification of #33)', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<AchievementShelf achievements={achievements(['first_catch'])} />)
+    await user.click(screen.getByRole('button', { name: 'Level head' }))
+    const dialog = screen.getByRole('dialog', { name: 'Level head' })
+    expect(dialog).toHaveAccessibleDescription(/Not earned yet$/)
+    // The data refreshes with Level head earned: the row it opened from is replaced by a trophy.
+    rerender(<AchievementShelf achievements={achievements(['first_catch', 'level_head'])} />)
+    expect(dialog).toHaveAttribute('open')
+    expect(dialog).toHaveAccessibleDescription(/Earned$/)
+    expect(within(dialog).queryByText('Not earned yet')).toBeNull()
+    expect(dialog.querySelector('.badge-art[data-state="earned"]')).not.toBeNull()
+    // The page stays held still through the refresh.
+    expect(document.body.style.overflow).toBe('hidden')
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    const trophy = within(screen.getByRole('list', { name: 'Earned' })).getByRole('button', { name: 'Level head' })
+    expect(trophy).toHaveFocus()
+    expect(document.body.style.overflow).toBe('')
+  })
+
+  it('closes when its achievement is gone after a refresh, and hands focus to the shelf’s heading, never to the page', async () => {
+    const user = userEvent.setup()
+    const all = achievements(['first_catch'])
+    const { rerender } = render(<AchievementShelf achievements={all} />)
+    await user.click(screen.getByRole('button', { name: 'Level head' }))
+    expect(screen.getByRole('dialog', { name: 'Level head' })).toHaveAttribute('open')
+    rerender(<AchievementShelf achievements={all.filter((entry) => entry.id !== 'level_head')} />)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('heading', { level: 3, name: 'Earned' })).toHaveFocus()
+    expect(document.activeElement).not.toBe(document.body)
     expect(document.body.style.overflow).toBe('')
   })
 })
