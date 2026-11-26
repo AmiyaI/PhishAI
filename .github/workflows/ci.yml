@@ -243,15 +243,18 @@ jobs:
 
   # The whole Playwright suite, every project, split by test across the
   # matrix: E2E_SHARD=<shard>/<number of shards> is Playwright's --shard
-  # (frontend/e2e/shard.ts). Each shard writes a blob report, traces and
-  # screenshots of failures included, for frontend-e2e-report to merge. To
-  # add a shard, add the next number: the total is the matrix size.
+  # (frontend/e2e/shard.ts). Each shard uploads its blob report, traces and
+  # screenshots of failures included, and its own listing as its receipt, for
+  # frontend-e2e-report to merge and check. To add a shard, add the next
+  # number: the total is the matrix size.
   frontend-e2e:
     name: Frontend end-to-end ${{ matrix.shard }}/${{ strategy.job-total }}
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Measured 4.0 to 6.0 minutes a shard, 1.5 of them setup (runs 45738089798
+    # and 45739133211); 15 leaves room for retries and a slow runner.
+    timeout-minutes: 15
     permissions:
       contents: read
     strategy:
@@ -285,8 +288,19 @@ jobs:
         env:
           E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: pnpm test:e2e
+      # The receipt: what this shard selects, beside its blob report (after the
+      # tests, because the blob reporter clears its folder when it writes).
+      - name: List this shard
+        if: ${{ !cancelled() }}
+        env:
+          E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/frontend/blob-report/listed.json
+        run: pnpm exec playwright test --list --reporter=json > /dev/null
       # Also on failure: the merged report is where a failure is read. The
       # report job merges these minutes later, so they are kept one day.
+      # overwrite: a re-run of this job uploads the same name again in the same
+      # run, which an artifact name already taken would refuse
+      # (actions/upload-artifact README, "Overwriting an Artifact").
       - name: Upload blob report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -295,12 +309,14 @@ jobs:
           path: ${{ github.workspace }}/frontend/blob-report/
           retention-days: 1
           if-no-files-found: ignore
+          overwrite: true
 
-  # One HTML report from every shard, and the proof that the shards together
-  # ran the whole suite once: every test `playwright test --list` selects is
-  # in the merged run, exactly once (.github/scripts/check_e2e_coverage.py).
-  # It runs when a shard failed too, so that run's report is there to read,
-  # and then fails.
+  # One HTML report from every shard, and the check of what ran
+  # (.github/scripts/check_e2e_coverage.py): every shard 1 to N reported and
+  # ran what it selected, the shards together ran every test the unsharded
+  # listing selects exactly once, and the tests that skipped are exactly those
+  # in frontend/e2e/expected-skips.json. It runs when a shard failed too, so
+  # that run's report is there to read, and then fails.
   frontend-e2e-report:
     name: Frontend end-to-end report
     needs: [changes, frontend-e2e]
@@ -326,18 +342,43 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - name: Install
         run: pnpm install --frozen-lockfile
+      # One folder a shard (shards/playwright-blob-N), so each receipt stays
+      # with its own report.
       - name: Download the shard reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: playwright-blob-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/blob-report
+          path: ${{ runner.temp }}/shards
+      # A shard whose report cannot be merged is left without ran.json, which
+      # the coverage check reports by name.
+      - name: Merge each shard's report alone
+        run: |
+          for shard in "$RUNNER_TEMP/shards/"*/; do
+            if ! PLAYWRIGHT_JSON_OUTPUT_NAME="${shard}ran.json" pnpm exec playwright merge-reports --reporter=json "$shard" > /dev/null; then
+              echo "::error::The blob report in $shard could not be merged."
+            fi
+          done
       - name: Merge the shard reports
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/e2e-ran.json
-        run: pnpm exec playwright merge-reports --reporter=html,json "$RUNNER_TEMP/blob-report"
+        run: |
+          mkdir -p "$RUNNER_TEMP/blob-report"
+          cp "$RUNNER_TEMP/shards/"*/*.zip "$RUNNER_TEMP/blob-report/"
+          pnpm exec playwright merge-reports --reporter=html,json "$RUNNER_TEMP/blob-report"
+      # The config's own selection, every project, no shard. The JSON goes to
+      # the file; the same list as text, one line a test, is not printed.
+      - name: List the suite
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/e2e-listed.json
+        run: pnpm exec playwright test --list --reporter=json > /dev/null
+      # Counts per project and shard go to the job summary. The skips this run
+      # saw, in expected-skips.json form, go into the report artifact: the file
+      # to commit when a change to what skips is intended.
+      - name: Check every shard reported and every listed test ran or skipped as expected
+        run: python3 ../.github/scripts/check_e2e_coverage.py check --listed "$RUNNER_TEMP/e2e-listed.json" --ran "$RUNNER_TEMP/e2e-ran.json" --shards "$RUNNER_TEMP/shards" --expected-skips e2e/expected-skips.json --write-skips playwright-report/expected-skips.json
       # Also on success: a test that failed and then passed on retry is a flake
-      # worth reading in the report.
+      # worth reading in the report. overwrite: as for the blob reports, so a
+      # re-run of this job can upload it again.
       - name: Upload Playwright report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -346,14 +387,7 @@ jobs:
           path: ${{ github.workspace }}/frontend/playwright-report/
           retention-days: 7
           if-no-files-found: ignore
-      # The config's own selection, every project, no shard. The JSON goes to
-      # the file; the same list as text, one line a test, is not printed.
-      - name: List the suite
-        env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/e2e-listed.json
-        run: pnpm exec playwright test --list --reporter=json > /dev/null
-      - name: Require every listed test to have run once
-        run: python3 ../.github/scripts/check_e2e_coverage.py "$RUNNER_TEMP/e2e-listed.json" "$RUNNER_TEMP/e2e-ran.json"
+          overwrite: true
       - name: Require every shard to pass
         if: ${{ !cancelled() }}
         env:

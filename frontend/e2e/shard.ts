@@ -11,6 +11,8 @@ export function parseShard(value: string | undefined): Shard | null {
   if (!match) throw new Error(`E2E_SHARD must look like 2/4 (this shard of that many), not ${JSON.stringify(value)}`)
   const current = Number(match[1])
   const total = Number(match[2])
+  // Past Number.MAX_SAFE_INTEGER digits round (or become Infinity), and the comparison below would lie.
+  if (!Number.isSafeInteger(current) || !Number.isSafeInteger(total)) throw new Error(`E2E_SHARD ${value} holds a number too large to read exactly`)
   if (current > total) throw new Error(`E2E_SHARD ${value} names a shard past the last one`)
   return { current, total }
 }
