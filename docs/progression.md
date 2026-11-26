@@ -278,9 +278,10 @@ not a leak, and it is 1.2 percent of the items served (right 100 percent of
 the time). The rest is an artefact of how often the library's entries and
 weights give each company to each kind: guessing every other item's kind
 from its company with the library's frequencies per kind and channel
-(learned from 12 other pools) is right 57.2 percent of the time in simulated
-play (300 learners, one round a day; over whole pools, 52.7 for emails, 66.1
-for calls and 52.4 for sign-in pages). Using it takes mining the public
+(learned from 12 other pools) is right 57.0 percent of the time in simulated
+play (54.9 to 58.9 over seeds 1 to 3, 300 learners each, one round a day;
+over whole pools, 52.7 for emails, 66.1 for calls and 52.4 for sign-in
+pages). Using it takes mining the public
 library: a learner going by their own answered items is right 48.4 percent
 (without replacement, what they met of a company's kind is what is left
 less often). Tests pin these figures a point above
@@ -1421,8 +1422,9 @@ item.
   items (below) are not in it, their replacements are.
 - **Templates a learner never meets.** When a channel's scarcer kind runs out
   for a learner, the rest of the channel is never served to them: on average
-  28 templates when a learner stops (90 percent right, one round a day; 12
-  under the rules before; 37 had the tier been a cell too). Where they sat
+  28 templates when a learner stops (90 percent right, one round a day; 27.2
+  to 28.0 over seeds 1 to 3; 12 under the rules before; 37 had the tier been a
+  cell too, seed 1). Where they sat
   in the first round of review (27 then, per learner): phishing 19.5 (calls
   7.8, sign-in pages 6.6, emails 5.1) and genuine 7.3. Two parts: the library's surplus of phishing (123 against 112:
   5 calls, 4 sign-in pages and 2 emails), and the coins, which empty one kind
@@ -1434,18 +1436,18 @@ item.
 - **The company** tells the answer partly by design (a call about a company
   that never phones is phishing, the lesson of those calls, 1.2 percent of
   items) and partly by how often the library gives each company to each kind
-  (57.2 percent right on every other item from the company alone with the
+  (57.0 percent right on every other item from the company alone with the
   library's frequencies; Rounds has the figures, pinned by tests). The
   composer could close it, at a cost no learner should pay. Measured (300
-  learners, one round a day, the library adversary on every other item;
-  all three at 80 / all three at 100 / stuck below 80 / templates never met
-  at 90 percent right, then 85 and 95):
+  learners each, seeds 1 to 3, means; one round a day, the library adversary
+  on every other item; all three at 80 / all three at 100 / stuck below 80 /
+  templates never met at 90 percent right, then 85 and 95):
 
   | Composition | Company adversary | 90 percent | 85 percent | 95 percent | Rounds |
   |---|---|---|---|---|---|
-  | today: channel, coin, nearest tier | 57.2 | 84 / 19 / 16% / 28 | 37 / 2 / 63% / 25 | 99 / 76 / 1% / 30 | 21 |
-  | the company before the kind: each place a cell of channel and company holding both kinds | 50.2 (and the never-calls lane is never served: it holds one kind) | 9 / 2 / 91% / 146 | 1 / 0 / 99% / 137 | 33 / 5 / 67% / 153 | 9 |
-  | the company drawn after the coin with one weight for both kinds (companies holding both kinds in the channel; the lane kept) | 51.0 | 11 / 1 / 89% / 144 | 2 / 0 / 98% / 136 | 33 / 7 / 67% / 151 | 9 |
+  | today: channel, coin, slots | 57.0 (54.9 to 58.9) | 80 / 20 / 20% / 28 | 38 / 3 / 62% / 26 | 99 / 74 / 1% / 29 | 21 |
+  | the company before the kind: each place a cell of channel and company holding both kinds | 49.9 (49.7 to 50.2), and the never-calls lane is never served: it holds one kind | 13 / 1 / 87% / 145 | 2 / 0 / 98% / 137 | 42 / 9 / 58% / 152 | 9 |
+  | the company drawn after the coin with one weight for both kinds (companies holding both kinds in the channel; the lane kept) | 50.7 (50.1 to 51.0) | 13 / 1 / 87% / 144 | 3 / 0 / 97% / 136 | 44 / 9 / 56% / 151 | 9 |
 
   Either strands every item of a company's surplus kind, about 145 of the
   235 templates per learner, so neither is taken. The fix belongs to the
@@ -1553,7 +1555,10 @@ item.
   fix-it can ever be checked. Learners are paired: whether a first answer to
   an item is right is drawn once per learner and item, so "before" and
   "after" rows are the same learners answering the same items the same way
-  until their rounds part. 300 learners each, seed 1, three pools. Five ways
+  until their rounds part. 300 learners each, seeds 1 to 3 (the tables give
+  the means; the all three columns differ by up to 8 points between seeds at
+  90 percent right, so a difference smaller than that is sampling), three
+  pools. Five ways
   to play: one round a day, every explanation seen at once and every
   correction made; every round on day 1; one round a day with 1 in 20 left
   halfway; one round a day with no explanation seen until no round can be
@@ -1564,64 +1569,66 @@ item.
 
   | Play | Right | Email | Phone calls | Sign-in pages | All 80 | All 100 | Any 100 | Checks cleared | Never met |
   |---|---|---|---|---|---|---|---|---|---|
-  | one round a day | 85 percent | 86 / 34% | 63 / 27% | 67 / 22% | 37% | 2% | 63% | 73% | 25 |
-  | one round a day | 90 percent | 99 / 70% | 91 / 52% | 93 / 55% | 84% | 19% | 93% | 81% | 28 |
-  | one round a day | 95 percent | 100 / 96% | 99 / 86% | 100 / 90% | 99% | 76% | 100% | 90% | 30 |
-  | all rounds on day 1 | 85 percent | 88 / 4% | 67 / 6% | 71 / 5% | 43% | 0% | 14% | 72% | 22 |
-  | all rounds on day 1 | 90 percent | 98 / 18% | 90 / 21% | 93 / 21% | 81% | 0% | 48% | 81% | 24 |
-  | all rounds on day 1 | 95 percent | 100 / 57% | 98 / 56% | 100 / 56% | 98% | 16% | 93% | 91% | 28 |
-  | a day, 1 in 20 left halfway | 85 percent | 75 / 26% | 51 / 20% | 59 / 19% | 26% | 2% | 50% | 73% | 25 |
-  | a day, 1 in 20 left halfway | 90 percent | 95 / 57% | 80 / 43% | 84 / 42% | 64% | 15% | 83% | 81% | 28 |
-  | a day, 1 in 20 left halfway | 95 percent | 100 / 89% | 96 / 71% | 98 / 72% | 94% | 49% | 98% | 91% | 29 |
-  | a day, "see why" late | 85 percent | 88 / 3% | 67 / 7% | 70 / 5% | 44% | 0% | 15% | 72% | 21 |
-  | a day, "see why" late | 90 percent | 98 / 17% | 89 / 21% | 94 / 22% | 82% | 0% | 49% | 81% | 24 |
-  | a day, "see why" late | 95 percent | 100 / 56% | 99 / 55% | 99 / 57% | 98% | 16% | 93% | 91% | 28 |
-  | a day, "see why" never | 85 percent | 88 / 1% | 67 / 3% | 70 / 2% | 44% | 0% | 7% | none | 74 |
-  | a day, "see why" never | 90 percent | 98 / 6% | 89 / 9% | 94 / 10% | 82% | 0% | 23% | none | 62 |
-  | a day, "see why" never | 95 percent | 100 / 28% | 99 / 30% | 99 / 29% | 98% | 1% | 66% | none | 47 |
+  | one round a day | 85 percent | 84 / 33% | 64 / 26% | 69 / 25% | 38% | 3% | 63% | 73% | 26 |
+  | one round a day | 90 percent | 98 / 69% | 88 / 52% | 93 / 56% | 80% | 20% | 92% | 81% | 28 |
+  | one round a day | 95 percent | 100 / 96% | 100 / 87% | 99 / 88% | 99% | 74% | 100% | 91% | 29 |
+  | all rounds on day 1 | 85 percent | 88 / 4% | 66 / 7% | 73 / 4% | 43% | 0% | 14% | 72% | 22 |
+  | all rounds on day 1 | 90 percent | 98 / 17% | 90 / 22% | 93 / 19% | 81% | 0% | 47% | 81% | 24 |
+  | all rounds on day 1 | 95 percent | 100 / 56% | 99 / 58% | 100 / 56% | 98% | 17% | 93% | 91% | 28 |
+  | a day, 1 in 20 left halfway | 85 percent | 76 / 27% | 53 / 20% | 60 / 19% | 25% | 2% | 50% | 73% | 26 |
+  | a day, 1 in 20 left halfway | 90 percent | 94 / 58% | 80 / 44% | 84 / 43% | 65% | 12% | 85% | 81% | 27 |
+  | a day, 1 in 20 left halfway | 95 percent | 100 / 91% | 97 / 76% | 98 / 76% | 95% | 55% | 98% | 91% | 28 |
+  | a day, "see why" late | 85 percent | 88 / 3% | 66 / 7% | 74 / 4% | 44% | 0% | 14% | 72% | 21 |
+  | a day, "see why" late | 90 percent | 98 / 16% | 91 / 22% | 93 / 20% | 82% | 0% | 48% | 81% | 24 |
+  | a day, "see why" late | 95 percent | 100 / 55% | 99 / 58% | 99 / 56% | 98% | 17% | 93% | 91% | 28 |
+  | a day, "see why" never | 85 percent | 88 / 1% | 66 / 3% | 74 / 1% | 44% | 0% | 6% | none | 74 |
+  | a day, "see why" never | 90 percent | 98 / 5% | 91 / 9% | 93 / 8% | 82% | 0% | 20% | none | 62 |
+  | a day, "see why" never | 95 percent | 100 / 25% | 99 / 32% | 99 / 30% | 98% | 2% | 65% | none | 47 |
 
   **Before and after this rule** (`--rules both`, one round a day; "before"
   replays the composer it replaced, `compose_by_class` in the script, served
-  whenever a round held 3 of each class), beside the first version of this
-  rule, which kept the difficulty shown before the answer and so had to make
-  each place's channel and tier a cell (measured with that version's code on
-  the same pool and learners). All three at 80 / all three at 100 / stuck
+  whenever a round held 3 of each class), means over seeds 1 to 3 with the
+  range of the all three columns. All three at 80 / all three at 100 / stuck
   below 80 in some module / templates never met:
 
-  | Learner | Before | Now (channel cells, difficulty after the answer, slots, an open round counted by channel) | The first round of review (the nearest items to however many places drew each kind) | Channel and tier cells |
-  |---|---|---|---|---|
-  | honest, 85 percent | 37 / 2 / 63% / 12 | 37 / 2 / 63% / 25 | 38 / 2 / 62% / 25 | 31 / 1 / 69% / 32 |
-  | honest, 90 percent | 81 / 22 / 19% / 12 | 84 / 19 / 16% / 28 | 75 / 22 / 25% / 27 | 71 / 14 / 29% / 37 |
-  | honest, 95 percent | 99 / 76 / 1% / 13 | 99 / 76 / 1% / 30 | 99 / 73 / 1% / 29 | 96 / 65 / 4% / 42 |
-  | strongest blind guesser | any 80 2.0%; right on 58.4% of round items | any 80 0%; right on 50.5% | any 80 0%; right on 50.4% | |
+  | Learner | Before (dev) | Now |
+  |---|---|---|
+  | honest, 85 percent | 40 (37 to 42) / 2 (2 to 3) / 61% / 12 | 38 (37 to 39) / 3 (2 to 3) / 62% / 26 |
+  | honest, 90 percent | 82 (79 to 84) / 20 (18 to 22) / 19% / 12 | 80 (75 to 84) / 20 (19 to 22) / 20% / 28 |
+  | honest, 95 percent | 99 (99 to 100) / 74 (71 to 76) / 1% / 13 | 99 (98 to 99) / 74 (73 to 76) / 1% / 29 |
+  | strongest blind guesser | right on 58.0% of round items (57.8 to 58.4); 80 in some module 0.3 to 2.0% | right on 49.9% (49.4 to 50.5); 1 guesser in 900 reached 80 in one module |
 
   On dev's own pool (read from the environment on 2026-11-26: 235 live
   templates, every one the catalog holds, email 51 / 49, calls 35 / 30,
-  sign-in pages 37 / 33, tiers spread evenly): 40 / 2 / 60% / 25, 84 / 22 /
-  16% / 27 and 97 / 71 / 3% / 29 at 85, 90 and 95 percent right, a median
-  of 19, 21 and 23 rounds; the same as the simulated pool within sampling.
+  sign-in pages 37 / 33, tiers spread evenly), seeds 1 to 3: 37 / 2 / 64% /
+  25, 80 / 20 / 20% / 27 and 98 / 70 / 2% / 29 at 85, 90 and 95 percent right,
+  19, 21 and 23 rounds; the same as the simulated pool within sampling.
 
-  Per module, stuck below 80 at 85 / 90 percent right: Email 17 / 3 before
-  and 14 / 1 now, Phone calls 35 / 9 and 37 / 9, Sign-in pages 30 / 8 and
-  33 / 7.
+  Per module, stuck below 80 at 85 / 90 percent right: Email 16 / 2 before
+  and 16 / 2 now, Phone calls 33 / 10 and 36 / 12, Sign-in pages 29 / 8 and
+  31 / 7.
 
   The strongest blind guesser never reads an item: in a round it answers the
   kind most likely given the grades shown so far (exact, under each rule's
   split), and in a check a coin and then the opposite of the first item's
   grade, so it clears half its checks. Before, the bounded split made it
   right on 58.4 percent of round items (the exact figure for full rounds,
-  139 / 240, is 57.9), enough to reach 80 in some module 2 percent of the
-  time; now 50.5, a coin, and it never reaches 80.
+  139 / 240, is 57.9), enough to reach 80 in some module 0.3 to 2 percent of
+  the time; now 49.9, a coin (1 guesser in 900, by luck, once in one module).
 
   The cost to honest learners is the templates a learner never meets: a
   channel's surplus kind once its scarcer kind is used up (Known limits,
-  Templates a learner never meets): 28 instead of 12. At 85 and 95 percent
-  right it costs almost nothing; at 90 percent all three at 80 is 84 percent
-  (81 before) and all three at 100 19 (22 before). The slots moved these
-  from the first round of review (75 / 22 at 90 percent, 73 at 100 at 95):
-  the items each place holds differ, and with them which first answers a
-  learner gets wrong; the figures are paired, the same learners and items.
-  Keeping the difficulty shown would have cost more (71 / 14, 37 never met). Smaller rounds at the
+  Templates a learner never meets): 28 instead of 12 (27.2 to 28.0 against
+  12.0 to 12.7 over seeds). Reach is level with the rules before, within
+  sampling: at 90 percent right all three at 80 is 80 (75 to 84) against 82
+  (79 to 84), and at 100 20 against 20. Neither the cells nor the slots move
+  it systematically here: a simulated learner's first answer to an item is
+  right with one fixed chance whatever the item's tier, so which items a
+  round serves only changes which drawn outcomes fall in which record window
+  (seed 1 alone read 84 / 19 against 81 / 22, the first round of review's
+  composer 75 / 22, a channel and tier cell 71 / 14 with 37 never met). What
+  the slots cost a real learner, items farther from their preferred tier
+  (Rounds, step 4), this simulation cannot see. Smaller rounds at the
   end (a round of 3 served when 6 cannot be) were not taken: such rounds
   would not count, and a real round stays 6 items or more.
 
@@ -1660,10 +1667,10 @@ item.
   are needed to push it out, and none are left), and for 11 to 52 percent of
   them a fix-it is open too, its pair used by a failed check with no other
   left. A learner who runs out of library below 80 stays there: at 85
-  percent right, one round a day, 14 percent of learners never reach 80 in
-  Email, 37 percent in Phone calls and 33 percent in Sign-in pages (at 90
-  percent: 1, 9 and 7; under the composer before this rule, 17, 35 and 30,
-  and 3, 9 and 8). Spaced revisits counted as fresh evidence are the
+  percent right, one round a day, 16 percent of learners never reach 80 in
+  Email, 36 percent in Phone calls and 31 percent in Sign-in pages (at 90
+  percent: 2, 12 and 7; under the composer before this rule, 16, 33 and 29,
+  and 2, 10 and 8; means over seeds 1 to 3). Spaced revisits counted as fresh evidence are the
   planned way out (Left for later). A learner who plays everything in one
   sitting has nothing left on later days to push late mistakes out or to
   replace a failed check's pair, so 100 there needs very few mistakes:
