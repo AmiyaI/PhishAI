@@ -27,11 +27,21 @@ from phishai.domain.errors import ContentBlockedError, ModelOutputError, Upstrea
 from phishai.domain.generation import (
     GENERATION_MAX_TOKENS,
     GENERATION_SYSTEM_PROMPT,
+    GeneratedScenario,
     GenerationRejectedError,
     build_generation_prompt,
     generation_schema,
+    planned_register,
 )
 from phishai.domain.models import ScenarioType
+from phishai.domain.review import (
+    REVIEW_MAX_TOKENS,
+    REVIEW_RUBRIC,
+    REVIEW_SYSTEM_PROMPT,
+    brief_for,
+    review_prompt,
+    review_schema,
+)
 from tests.bedrock_stubs import (
     GUARDRAIL_ID,
     GUARDRAIL_VERSION,
@@ -41,19 +51,20 @@ from tests.bedrock_stubs import (
     text_response,
 )
 from tests.conftest import REGION
-from tests.plans import PHISHING_EMAIL, plan
+from tests.plans import PHISHING_EMAIL, build, model_reply, plan, pretext
+from tests.reviews import passing_output
 
 PLAN = plan()
 SCENARIO_ID = "4b8e7c1e-2f7a-4d55-9c1b-5b7c3c0f9a10"
-GENERATED = PHISHING_EMAIL
+GENERATED = model_reply(PHISHING_EMAIL, PLAN)
 # Rejected by validation: the phishing "attacker" sends from PayPal's own domain.
 REJECTED = {
-    **PHISHING_EMAIL,
-    "content": {**PHISHING_EMAIL["content"], "fromAddress": "fixture-only@paypal.com"},
+    **GENERATED,
+    "content": {**GENERATED["content"], "fromAddress": "fixture-only@paypal.com"},
 }
 # Fails the schema the domain validates: an empty subject, as the live evaluation saw for
 # web pages (an empty submitLabel). The model-facing schema cannot express "non-empty".
-INVALID = {**PHISHING_EMAIL, "content": {**PHISHING_EMAIL["content"], "subject": ""}}
+INVALID = {**GENERATED, "content": {**GENERATED["content"], "subject": ""}}
 ANALYSIS = {
     "verdict": "likely_phishing",
     "confidence": "high",
@@ -103,7 +114,9 @@ def test_generator_sends_the_full_request_and_parses_output(bedrock: Bedrock) ->
             "guardrailIdentifier": GUARDRAIL_ID,
             "guardrailVersion": GUARDRAIL_VERSION,
         },
-        "outputConfig": _structured("scenario", generation_schema(ScenarioType.EMAIL)),
+        "outputConfig": _structured(
+            "scenario", generation_schema(ScenarioType.EMAIL, planned_register(PLAN))
+        ),
     }
     stubber.assert_no_pending_responses()
 
@@ -608,3 +621,82 @@ def test_answered_or_blocked_calls_are_not_failures(
     with contextlib.suppress(ContentBlockedError):
         BedrockScenarioGenerator(model).generate(PLAN, SCENARIO_ID)
     assert _failure_records(log_records) == []
+
+
+# The publish review: after the generation, under the same unit and time budget.
+
+BUILT = build(GeneratedScenario.model_validate(GENERATED), PLAN, SCENARIO_ID)
+PASSING_REVIEW = passing_output(BUILT).model_dump(mode="json", by_alias=True)
+REFUSING_REVIEW = {
+    **PASSING_REVIEW,
+    "answers": [{**a, "passes": a["question"] != "one_story"} for a in PASSING_REVIEW["answers"]],
+}
+
+
+def test_a_pool_fill_is_generated_then_reviewed_by_the_regeneration_client() -> None:
+    r = _retrying()
+    r.first.add_response("converse", text_response(GENERATED))
+    r.second.add_response("converse", text_response(PASSING_REVIEW))
+    scenario = r.generator.generate_reviewed(PLAN, SCENARIO_ID)
+    assert scenario.review is not None
+    assert scenario.review.rejected is None
+    assert scenario.review.rubric == REVIEW_RUBRIC
+    assert scenario.review.model_id == MODEL_ID
+    [review] = r.second_calls
+    assert review["system"] == [{"text": REVIEW_SYSTEM_PROMPT}]
+    assert review["inferenceConfig"] == {"maxTokens": REVIEW_MAX_TOKENS}
+    assert review["outputConfig"] == _structured("review", review_schema(BUILT.answer))
+    assert review["messages"][0]["content"][0]["text"] == review_prompt(
+        BUILT, brief_for(BUILT, PLAN.pretext)
+    )
+    r.assert_done()
+
+
+def test_one_corrective_retry_then_the_review_is_three_calls_and_no_more() -> None:
+    r = _retrying()
+    r.first.add_response("converse", text_response(REJECTED))
+    r.second.add_response("converse", text_response(GENERATED))
+    r.second.add_response("converse", text_response(PASSING_REVIEW))
+    assert r.generator.generate_reviewed(PLAN, SCENARIO_ID).review is not None
+    assert len(r.first_calls) + len(r.second_calls) == 3
+    r.assert_done()
+
+
+def test_a_refused_review_fails_the_fill_closed_and_is_reported(log_records: list[str]) -> None:
+    r = _retrying()
+    r.first.add_response("converse", text_response(GENERATED))
+    r.second.add_response("converse", text_response(REFUSING_REVIEW))
+    with pytest.raises(ModelOutputError):
+        r.generator.generate_reviewed(PLAN, SCENARIO_ID)
+    assert any("review_one_story" in x and UPSTREAM_MODEL_FAILURE in x for x in log_records)
+    r.assert_done()
+
+
+@pytest.mark.parametrize(
+    "reply", [{"requests": [], "answers": "none"}, {**PASSING_REVIEW, "answers": []}]
+)
+def test_an_unusable_review_fails_the_fill_closed(reply: dict[str, Any]) -> None:
+    r = _retrying()
+    r.first.add_response("converse", text_response(GENERATED))
+    r.second.add_response("converse", text_response(reply))
+    with pytest.raises(ModelOutputError):
+        r.generator.generate_reviewed(PLAN, SCENARIO_ID)
+    r.assert_done()
+
+
+def test_no_review_starts_after_its_latest_start(log_records: list[str]) -> None:
+    r = _retrying(Clock(step=13.5), latest_start=13.0)
+    r.first.add_response("converse", text_response(GENERATED))
+    with pytest.raises(ModelOutputError):
+        r.generator.generate_reviewed(PLAN, SCENARIO_ID)
+    assert r.second_calls == []
+    assert any("no time to review" in x for x in log_records)
+    r.assert_done()
+
+
+def test_a_stored_item_is_reviewed_in_one_call_and_its_refusal_returned(bedrock: Bedrock) -> None:
+    model, stubber, calls = bedrock
+    stubber.add_response("converse", text_response(REFUSING_REVIEW))
+    review = BedrockScenarioGenerator(model).review(BUILT, pretext(PLAN.pretext.id))
+    assert review.rejected == "review_one_story"
+    assert len(calls) == 1

@@ -158,6 +158,119 @@ class RedFlag(DomainModel):
     evidence: Text
 
 
+# What a message asks the reader to do, as the generator declares it and the publish review
+# reads it (docs/architecture.md, Generated scenarios, "Finished messages"). Free text cannot
+# say exactly whether a sentence asks for a code back ("read me the code so nobody else can
+# access your account") or warns against it ("never share this code"), so the model commits
+# to each request in these fields and code applies exact rules to them.
+
+
+class RequestAction(StrEnum):
+    """How, and to whom, the reader acts on a request."""
+
+    # Types it into a page: the page shown, a page the link opens, or the company's own
+    # page or app the reader opens themselves.
+    TYPE_ON_PAGE = "type_on_page"
+    SAY_ON_CALL = "say_on_call"  # says, reads back or keys it in on the call itself
+    REPLY_TO_SENDER = "reply_to_sender"  # replies, texts or emails it to the sender
+    OPEN_LINK = "open_link"
+    OPEN_ATTACHMENT = "open_attachment"
+    CALL_NUMBER = "call_number"
+    PRESS_KEY = "press_key"  # a keypad menu choice
+    INSTALL_OR_ALLOW = "install_or_allow"  # installs software, allows control, runs a command
+    PAY_OR_TRANSFER = "pay_or_transfer"  # pays, buys gift cards, moves or withdraws money
+    KEEP_SECRET = "keep_secret"  # noqa: S105 - an action's name: keeps the request from others
+    USE_OWN_APP = "use_own_app"  # opens the company's app or types its address themselves
+
+
+class RequestTarget(StrEnum):
+    """What the reader gives or acts on."""
+
+    ONE_TIME_CODE = "one_time_code"  # a code sent to them, or an approval prompt
+    PASSWORD = "password"  # noqa: S105 - a target's name: the account's password or PIN
+    CARD_DETAILS = "card_details"  # a card number, expiry, security code or card PIN
+    BANK_DETAILS = "bank_details"  # account and routing numbers, online banking access
+    IDENTITY_DETAILS = "identity_details"  # SSN, date of birth, ID document, selfie, tax data
+    CONTACT_DETAILS = "contact_details"  # name, address, phone number, email address
+    MONEY = "money"
+    DEVICE = "device"  # the reader's computer or phone
+    NOTHING = "nothing"  # nothing is given: a page to read, a menu choice, a call
+
+
+# What only the account holder may know: given to whoever sent a message, it hands over the
+# account or the money. A genuine message never asks for one back (content_quality).
+SECRET_TARGETS: frozenset[RequestTarget] = frozenset(
+    {
+        RequestTarget.ONE_TIME_CODE,
+        RequestTarget.PASSWORD,
+        RequestTarget.CARD_DETAILS,
+        RequestTarget.BANK_DETAILS,
+    }
+)
+# Giving something to the sender directly, not through a page the reader controls.
+DISCLOSING_ACTIONS: frozenset[RequestAction] = frozenset(
+    {RequestAction.SAY_ON_CALL, RequestAction.REPLY_TO_SENDER}
+)
+
+
+class MessageRequest(DomainModel):
+    """One request a message makes of its reader, and the words that make it."""
+
+    action: RequestAction
+    target: RequestTarget
+    evidence: Text  # quoted exactly from one content field, as a red flag's is
+
+
+class RegisterKind(StrEnum):
+    PERSON = "person"  # a named person writes or speaks
+    AUTOMATED = "automated"  # a system: a notice, a receipt, a recording
+
+
+class Register(DomainModel):
+    """Who speaks or signs, as the plan fixed it and the output declared it. Never read
+    from the prose: the generation schema of a plan has only the fields its register allows
+    (an automated plan has no name field, a person's call no keypad menu)."""
+
+    kind: RegisterKind
+    name: Text | None = None  # the person: the plan's agent; None for an automated sender
+    hands_off_to: Text | None = None  # a recording that connects the reader to this person
+    keypad_keys: tuple[Text, ...] = ()  # the keys an automated call's menu offers
+
+
+class ScenarioStructure(DomainModel):
+    """What a generated scenario committed to besides its text, stored with it and never
+    returned by the API: every request it makes, why each red flag shows its category (one
+    note per flag, in order) and its register. Scenarios generated before these were asked
+    for have none; the publish review then reads their requests (ScenarioReview.requests)."""
+
+    requests: tuple[MessageRequest, ...]
+    flag_notes: tuple[Text, ...] = ()
+    sender: Register | None = None  # its register: who writes or speaks
+
+
+class ReviewAnswer(DomainModel):
+    """The publish review's answer to one rubric question (phishai.domain.review)."""
+
+    question: str  # a rubric question's id (phishai.domain.review.QUESTIONS)
+    passes: bool
+    quote: Text  # the words of the scenario the answer rests on, quoted exactly
+    reason: Text
+
+
+class ScenarioReview(DomainModel):
+    """A second model pass over a scenario before it is published to the shared pool, under
+    a fixed rubric (phishai.domain.review.REVIEW_RUBRIC). Stored with the scenario: the rubric
+    it was judged under, the model that judged, one answer per question, and the requests the
+    reviewer read in the message (its own reading, so a request the generator left out is
+    still judged). `rejected` is the rule it broke, or None when it passed."""
+
+    rubric: Text
+    model_id: Text
+    answers: tuple[ReviewAnswer, ...]
+    requests: tuple[MessageRequest, ...]
+    rejected: Text | None = None
+
+
 class _ScenarioBase(DomainModel):
     """What every scenario has: its id, channel, difficulty and the content for it."""
 
@@ -288,6 +401,32 @@ def evidence_in_content(evidence: str, content: Content) -> bool:
     return evidence_excerpt(evidence, content) is not None
 
 
+def evidence_spans(evidence: str, content: Content) -> frozenset[tuple[int, int, int]]:
+    """Every place the evidence quotes, as (field, start, end) in the field's normalized
+    text (compared as evidence_excerpt compares). Empty when it quotes none."""
+    needle = _normalized(evidence)[0].strip(_QUOTE_EDGES)
+    spans: set[tuple[int, int, int]] = set()
+    if not needle:
+        return frozenset()
+    for index, field in enumerate(_fields(content)):
+        haystack = _normalized(field)[0]
+        at = haystack.find(needle)
+        while at != -1:
+            spans.add((index, at, at + len(needle)))
+            at = haystack.find(needle, at + 1)
+    return frozenset(spans)
+
+
+def quotes_overlap(first: str, second: str, content: Content) -> bool:
+    """True when two quotations of the content share words in one field: a red flag that
+    quotes a request points at it."""
+    return any(
+        a_field == b_field and a_start < b_end and b_start < a_end
+        for a_field, a_start, a_end in evidence_spans(first, content)
+        for b_field, b_start, b_end in evidence_spans(second, content)
+    )
+
+
 class ScenarioOrganization(DomainModel):
     """The company a scenario, generated or demo, is about, as it is stored.
 
@@ -311,6 +450,11 @@ class Scenario(_ScenarioBase):
     explanation: Text
     # Set on generated and demo scenarios; None on scenarios stored before organizations.
     organization: ScenarioOrganization | None = None
+    # What the generator committed to besides the text; None on scenarios generated before
+    # it was asked for, and on the curated demo pool. Never returned by the API.
+    structure: ScenarioStructure | None = None
+    # The publish review of a shared pool item; None until one has judged it.
+    review: ScenarioReview | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -321,6 +465,12 @@ class Scenario(_ScenarioBase):
         for flag in self.red_flags:
             if not evidence_in_content(flag.evidence, self.content):
                 raise ValueError(f"red flag evidence for {flag.category} is not in the scenario")
+        if (
+            self.structure is not None
+            and self.structure.flag_notes
+            and (len(self.structure.flag_notes) != len(self.red_flags))
+        ):
+            raise ValueError("a scenario's flag notes are one per red flag")
         return self
 
     @model_validator(mode="wrap")

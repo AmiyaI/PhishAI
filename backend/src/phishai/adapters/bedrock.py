@@ -38,10 +38,21 @@ from phishai.domain.generation import (
     build_scenario,
     correction_prompt,
     generation_schema,
+    planned_register,
     schema_rejection,
 )
-from phishai.domain.models import Scenario
+from phishai.domain.models import Scenario, ScenarioReview
 from phishai.domain.output_schema import field_names, safe_location
+from phishai.domain.pretexts import Pretext
+from phishai.domain.review import (
+    REVIEW_MAX_TOKENS,
+    REVIEW_SYSTEM_PROMPT,
+    ReviewOutput,
+    brief_for,
+    review_prompt,
+    review_schema,
+    reviewed,
+)
 from phishai.observability import logger
 
 if TYPE_CHECKING:
@@ -77,6 +88,7 @@ class BedrockModel:
     ) -> None:
         self._client = client
         self._model_id = model_id
+        self.model_id = model_id
         self._guardrail = {
             "guardrailIdentifier": guardrail_id,
             "guardrailVersion": guardrail_version,
@@ -229,7 +241,7 @@ class BedrockScenarioGenerator:
             generated = model.converse(
                 system=GENERATION_SYSTEM_PROMPT,
                 messages=messages,
-                schema=generation_schema(plan.scenario_type),
+                schema=generation_schema(plan.scenario_type, planned_register(plan)),
                 schema_name="scenario",
                 max_tokens=GENERATION_MAX_TOKENS,
                 result=GeneratedScenario,
@@ -244,7 +256,59 @@ class BedrockScenarioGenerator:
 
     def generate(self, plan: GenerationPlan, scenario_id: str) -> Scenario:
         retry = self._regeneration
+        return self._generate(plan, scenario_id, retry.monotonic() if retry else 0.0)
+
+    def generate_reviewed(self, plan: GenerationPlan, scenario_id: str) -> Scenario:
+        """A scenario for the shared pool: generated as `generate` does, then judged by the
+        publish review (phishai.domain.review) in the same time budget and under the same
+        quota unit. The review starts only while a regeneration still could (it is one
+        call of the same worst case), so every call of a fill ends within the upstream
+        budget; when it cannot start, or it refuses the scenario, or its reply is
+        unusable, the fill fails closed with ModelOutputError and nothing is published."""
+        retry = self._regeneration
         started = retry.monotonic() if retry else 0.0
+        scenario = self._generate(plan, scenario_id, started)
+        model = self._model
+        if retry is not None:
+            elapsed = retry.monotonic() - started
+            if elapsed > retry.latest_start_seconds:
+                logger.warning("no time to review", extra={"elapsed_seconds": elapsed})
+                raise ModelOutputError("no time left to review the scenario")
+            model = retry.model
+        review = self._review(model, scenario, plan.pretext)
+        if review.rejected is not None:
+            logger.warning(
+                "generated scenario refused by review", extra={"reason": review.rejected}
+            )
+            model.report_failure(GenerationRejectedError(review.rejected, ""), "review")
+            raise ModelOutputError("the publish review refused the scenario")
+        return scenario.model_copy(update={"review": review})
+
+    def review(self, scenario: Scenario, pretext: Pretext) -> ScenarioReview:
+        """The publish review of a stored scenario of this entry, passed or not (the owner's
+        capped run stores it either way). One paid call; output that breaks the schema
+        raises ModelOutputError (fail closed: the item stays unverified)."""
+        return self._review(self._model, scenario, pretext)
+
+    @staticmethod
+    def _review(model: BedrockModel, scenario: Scenario, pretext: Pretext) -> ScenarioReview:
+        prompt = review_prompt(scenario, brief_for(scenario, pretext))
+        try:
+            output = model.converse(
+                system=REVIEW_SYSTEM_PROMPT,
+                messages=[{"role": "user", "content": [{"text": prompt}]}],
+                schema=review_schema(scenario.answer),
+                schema_name="review",
+                max_tokens=REVIEW_MAX_TOKENS,
+                result=ReviewOutput,
+            )
+        except InvalidModelOutputError as error:
+            model.report_failure(error, "review")
+            raise
+        return reviewed(scenario, output, model_id=model.model_id)
+
+    def _generate(self, plan: GenerationPlan, scenario_id: str, started: float) -> Scenario:
+        retry = self._regeneration
         messages: list[MessageTypeDef] = [
             {"role": "user", "content": [{"text": build_generation_prompt(plan)}]}
         ]

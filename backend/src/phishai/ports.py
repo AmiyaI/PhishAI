@@ -9,7 +9,8 @@ from phishai.domain.analysis import Analysis, MessageKind
 from phishai.domain.analyzer.checks import CheckReport
 from phishai.domain.generation import GenerationPlan
 from phishai.domain.grading import Attempt
-from phishai.domain.models import Scenario
+from phishai.domain.models import Scenario, ScenarioReview
+from phishai.domain.pretexts import Pretext
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.learner import ClosedRecord, LearnerState
@@ -235,6 +236,11 @@ class ProgressionStore(Protocol):
         """Publish the parked items (no model call); returns how many were indexed."""
         ...
 
+    def record_review(self, use: ItemUse, scenario: Scenario) -> None:
+        """Store a pool item's scenario with its publish review (ScenarioReview), its
+        descriptors untouched; a missing item is a defect, never created."""
+        ...
+
     def claim_pool_audio(
         self, use: ItemUse, item_id: str, token: str, now: datetime, expires_at: datetime
     ) -> bool:
@@ -253,6 +259,21 @@ class ScenarioGenerator(Protocol):
         Raises ModelOutputError when the model's output is unusable, after at most one
         corrected regeneration that the caller's single quota unit also covers.
         """
+        ...
+
+
+class PoolScenarioGenerator(ScenarioGenerator, Protocol):
+    """A generator for the shared pool, whose items pass the publish review."""
+
+    def generate_reviewed(self, plan: GenerationPlan, scenario_id: str) -> Scenario:
+        """A scenario for the plan that passed domain validation and the publish review
+        (phishai.domain.review), with its review. Raises ModelOutputError when either
+        refuses it or the review cannot run in time (fail closed). The caller's single
+        quota unit covers every call."""
+        ...
+
+    def review(self, scenario: Scenario, pretext: Pretext) -> ScenarioReview:
+        """The publish review of a stored scenario, passed or not: one paid call."""
         ...
 
 

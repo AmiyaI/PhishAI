@@ -45,10 +45,11 @@ Put each test where its layer is tested. No test reaches AWS.
   code and frames only, and `tests/unit/test_observability.py` proves it.
 - A paid request (Bedrock, Polly) increments the learner's and the global
   daily counter in one transaction before it runs. If the counters cannot be
-  updated the request is refused (fail closed). One unit can cover two
-  Converse calls: a generated scenario that validation (schema or content
-  rules) rejects is sent back to
-  the model once (`docs/architecture.md`), so do not count calls per unit. Paid clients make exactly one
+  updated the request is refused (fail closed). One unit can cover up
+  to three Converse calls: a generated scenario that validation (schema or
+  content rules) rejects is sent back to the model once, and a shared pool
+  fill then makes one publish review (`docs/architecture.md`), so do not
+  count calls per unit. Paid clients make exactly one
   attempt and are never retried by the SDK.
 - The analyzer never fetches a URL. Its checks only parse strings, and their
   findings set a floor the model cannot lower.

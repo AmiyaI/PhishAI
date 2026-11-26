@@ -80,6 +80,9 @@ SERVED_PAGE = 2000
 # is billed on the page's size (twice, in a transaction), so pages stay small: about 10 KB.
 LOG_PAGE = 25
 POOL_WRITE_RETRIES = 4
+# The most actions one DynamoDB transaction may hold: a revalidation commits every changed
+# index page (POOL_PAGE descriptors each) in one.
+MAX_TRANSACTION_ITEMS = 100
 
 _serializer = TypeSerializer()
 _deserializer = TypeDeserializer()
@@ -230,6 +233,19 @@ class PoolRevalidation:
             premise_changed=sum(premise_changed(i) for i in judged),
             withdrawn=sum(item_state(i) is ItemState.WITHDRAWN for i in judged),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class RevalidationPlan:
+    """A revalidation as read, not yet written (DynamoRepository.plan_revalidation): each
+    index page as read and as it would be written, the judged descriptors (as read, as
+    judged, and whether their record exists), the parked ones likewise, and the whole pool
+    as it would stand once committed, which the owner's script checks before it commits."""
+
+    pages: Mapping[int, tuple[list[PoolItem], list[PoolItem]]]
+    judged: tuple[tuple[PoolItem, PoolItem, bool], ...]
+    parked: tuple[tuple[PoolItem, PoolItem, bool], ...]
+    pool_after: tuple[PoolItem, ...]
 
 
 class DynamoRepository:
@@ -946,56 +962,120 @@ class DynamoRepository:
             adopted += outcome is PoolAddOutcome.ADDED
         return adopted
 
+    def record_review(self, use: ItemUse, scenario: Scenario) -> None:
+        """Store a pool item's scenario with its publish review: the record's scenario only,
+        never a descriptor, so the servable pool does not change until the owner's
+        revalidation releases it (commit_revalidation)."""
+        self._client.update_item(
+            TableName=self._table,
+            Key=_key(pool_pk(use), pool_item_sort_key(scenario.id)),
+            ConditionExpression="attribute_exists(pk)",
+            UpdateExpression="SET #scenario = :scenario",
+            ExpressionAttributeNames={"#scenario": "scenario"},
+            ExpressionAttributeValues={":scenario": _serializer.serialize(_json(scenario))},
+        )
+
     def revalidate_pool(self, use: ItemUse) -> PoolRevalidation:
         """The owner's free, idempotent revalidation (seed_practice_pool.py --backfill):
-        every descriptor not judged under the content rules in force, or with no premise
-        recorded, has its stored scenario judged again
-        (phishai.domain.progression.standing.revalidated: its company, CONTENT_RULES, the rule it
-        broke, if any, and the premise it was written from), written to its own record and to its
-        index page entry (conditioned on that entry still naming the item; pages are append
-        only). Parked descriptors are judged in their record and then adopted, which indexes
-        the record's descriptor. No model is called; rerunning writes nothing new."""
-        judged_items: list[PoolItem] = []
+        plan_revalidation, then commit_revalidation. No model is called; rerunning writes
+        nothing new."""
+        return self.commit_revalidation(use, self.plan_revalidation(use))
+
+    def plan_revalidation(self, use: ItemUse) -> RevalidationPlan:
+        """Every descriptor that needs judging (standing.needs_judgement: not judged under
+        the content rules in force, with no premise recorded, or with no passing review
+        recorded under the rubric in force) judged against its stored scenario
+        (standing.revalidated), and the pool as it would be once committed. Reads only:
+        the owner's audit reads this and writes nothing."""
+        pages: dict[int, tuple[list[PoolItem], list[PoolItem]]] = {}
+        changed: list[tuple[PoolItem, PoolItem, bool]] = []
         for page in range(-(-self._index(use).count // POOL_PAGE)):
             values = self._get(pool_pk(use), pool_page_sort_key(page)) or {}
-            for position, raw in enumerate(values.get("items", [])):
-                item = PoolItem.model_validate(raw)
+            before = [PoolItem.model_validate(raw) for raw in values.get("items", [])]
+            after = list(before)
+            for position, item in enumerate(before):
                 if not needs_judgement(item):
                     continue
-                judged = self._judge_record(use, item)
-                self._client.update_item(
-                    TableName=self._table,
-                    Key=_key(pool_pk(use), pool_page_sort_key(page)),
-                    ConditionExpression=f"#items[{position}].#id = :id",
-                    **_judgement_update(
-                        judged, f"#items[{position}].", {"#items": "items", "#id": "id"}
-                    ),
-                    ExpressionAttributeValues=_judgement_values(judged) | {":id": {"S": item.id}},
-                )
-                judged_items.append(judged)
+                entry = self.get_pool_entry(use, item.id)
+                judged = revalidated(item, entry.scenario if entry else None)
+                after[position] = judged
+                changed.append((item, judged, entry is not None))
+            pages[page] = (before, after)
         parked = [i for i in self._parked(use) if needs_judgement(i)]
-        judged_items += [self._judge_record(use, item) for item in parked]
-        adopted = self.adopt_parked(use) if parked else 0
+        parked_judged: list[tuple[PoolItem, PoolItem, bool]] = []
+        for item in parked:
+            entry = self.get_pool_entry(use, item.id)
+            parked_judged.append(
+                (item, revalidated(item, entry.scenario if entry else None), entry is not None)
+            )
+        indexed = [i for _, after in pages.values() for i in after]
+        listed = {i.id for i in indexed}
+        return RevalidationPlan(
+            pages=pages,
+            judged=tuple(changed),
+            parked=tuple(parked_judged),
+            pool_after=(*indexed, *(j for _, j, _ in parked_judged if j.id not in listed)),
+        )
+
+    def commit_revalidation(self, use: ItemUse, plan: RevalidationPlan) -> PoolRevalidation:
+        """Write a planned revalidation: first each judged descriptor onto its own record
+        (records are not what rounds read), then every changed index page in one
+        transaction, each conditioned on the page holding what was read (pages are append
+        only), so the servable pool changes in one step: a release of reviewed items and
+        replacements, and the withdrawal of the items they replace, are never seen half
+        done. A page appended to since the plan was read fails the transaction with nothing
+        written to the pages (ServiceBusyError: plan again). Parked descriptors are judged in
+        their record and then adopted, which indexes the record's descriptor."""
+        for before, judged, has_record in (*plan.judged, *plan.parked):
+            if has_record and judged != before:
+                self._write_judgement(use, judged)
+        updates: list[TransactWriteItemTypeDef] = []
+        for page, (read, written) in sorted(plan.pages.items()):
+            if written == read:
+                continue
+            updates.append(
+                {
+                    "Update": {
+                        "TableName": self._table,
+                        "Key": _key(pool_pk(use), pool_page_sort_key(page)),
+                        "UpdateExpression": "SET #items = :items",
+                        "ConditionExpression": "size(#items) = :count",
+                        "ExpressionAttributeNames": {"#items": "items"},
+                        "ExpressionAttributeValues": {
+                            ":items": _serializer.serialize(
+                                [i.model_dump(mode="json") for i in written]
+                            ),
+                            ":count": {"N": str(len(read))},
+                        },
+                    }
+                }
+            )
+        if len(updates) > MAX_TRANSACTION_ITEMS:
+            raise ValueError("more index pages changed than one transaction can write")
+        if updates:
+            try:
+                self._client.transact_write_items(TransactItems=updates)
+            except ClientError as error:
+                if _cancellation_reasons(error) is None:
+                    raise
+                raise ServiceBusyError from error
+        judged_items = [j for _, j, _ in plan.judged] + [j for _, j, _ in plan.parked]
+        adopted = self.adopt_parked(use) if plan.parked else 0
         return PoolRevalidation.of(
             judged_items,
             adopted=adopted,
             still_parked=sum(needs_judgement(i) for i in self._parked(use)),
         )
 
-    def _judge_record(self, use: ItemUse, item: PoolItem) -> PoolItem:
-        """The descriptor judged against its stored scenario, written onto the record's own
-        descriptor (when the record is there)."""
-        entry = self.get_pool_entry(use, item.id)
-        judged = revalidated(item, entry.scenario if entry else None)
-        if entry is not None:
-            self._client.update_item(
-                TableName=self._table,
-                Key=_key(pool_pk(use), pool_item_sort_key(item.id)),
-                ConditionExpression="attribute_exists(pk)",
-                **_judgement_update(judged, "#item.", {"#item": "item"}),
-                ExpressionAttributeValues=_judgement_values(judged),
-            )
-        return judged
+    def _write_judgement(self, use: ItemUse, judged: PoolItem) -> None:
+        """The judged descriptor, written onto the record's own descriptor."""
+        self._client.update_item(
+            TableName=self._table,
+            Key=_key(pool_pk(use), pool_item_sort_key(judged.id)),
+            ConditionExpression="attribute_exists(pk)",
+            **_judgement_update(judged, "#item.", {"#item": "item"}),
+            ExpressionAttributeValues=_judgement_values(judged),
+        )
 
 
 def _judgement_update(judged: PoolItem, path: str, names: dict[str, str]) -> dict[str, Any]:
@@ -1004,17 +1084,26 @@ def _judgement_update(judged: PoolItem, path: str, names: dict[str, str]) -> dic
     the rule broken, removed when it passed (a rerun under newer rules may pass what older
     ones refused)."""
     sets = [f"{path}#checked = :checked", f"{path}#premise = :premise"]
+    removes: list[str] = []
     if judged.organization is not None:
         sets.append(f"{path}#org = :org")
+    for field, name in (("rejected", "#rejected"), ("reviewed", "#reviewed")):
+        if getattr(judged, field) is not None:
+            sets.append(f"{path}{name} = :{field}")
+        else:
+            removes.append(f"{path}{name}")
     expression = "SET " + ", ".join(sets)
-    if judged.rejected is not None:
-        expression += f", {path}#rejected = :rejected"
-    else:
-        expression += f" REMOVE {path}#rejected"
+    if removes:
+        expression += " REMOVE " + ", ".join(removes)
     return {
         "UpdateExpression": expression,
         "ExpressionAttributeNames": names
-        | {"#checked": "checked", "#rejected": "rejected", "#premise": "premise"}
+        | {
+            "#checked": "checked",
+            "#rejected": "rejected",
+            "#premise": "premise",
+            "#reviewed": "reviewed",
+        }
         | ({"#org": "organization"} if judged.organization is not None else {}),
     }
 
@@ -1027,4 +1116,6 @@ def _judgement_values(judged: PoolItem) -> Item:
         values[":org"] = {"S": judged.organization}
     if judged.rejected is not None:
         values[":rejected"] = {"S": judged.rejected}
+    if judged.reviewed is not None:
+        values[":reviewed"] = {"S": judged.reviewed}
     return values

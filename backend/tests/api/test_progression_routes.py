@@ -11,7 +11,7 @@ from phishai import progression_service
 from phishai.adapters.dynamodb import GLOBAL_PK, DynamoRepository
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.errors import ServiceBusyError
-from phishai.domain.models import Verdict
+from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.learner import LOGGED_WRONG_ATTEMPTS
 from phishai.domain.progression.pool import FillInProgressError, OutOfPracticeError, pool_item
@@ -30,8 +30,11 @@ from tests.api.test_routes import EMAIL_BODY, EMAIL_OUTPUT, _counter, _expect_po
 from tests.bedrock_stubs import text_response
 from tests.conftest import TABLE
 from tests.pool_templates import demo_template
+from tests.reviews import passing_reply, with_review
 
-SCENARIOS = {s.id: s for s in load_demo_pool()}
+SCENARIOS = {s.id: with_review(s) for s in load_demo_pool()}
+# What the publish review of a pool fill of EMAIL_OUTPUT replies.
+REVIEW = passing_reply(ScenarioType.EMAIL, Verdict.PHISHING)
 ROUND = "0d5e1a2b-0000-4000-8000-000000000001"
 ROUND_2 = "0d5e1a2b-0000-4000-8000-000000000002"
 ZONE = "America/New_York"
@@ -151,10 +154,11 @@ def test_a_fill_generates_one_item_for_one_quota_unit(
     api: Api,
 ) -> None:
     api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
+    api.bedrock.add_response("converse", text_response(REVIEW))
     response = api.call("addPracticePoolItem")
     assert response.status == 201
     assert response.body == {"itemsNeeded": 5}  # never what was generated
-    assert len(api.bedrock_calls) == 1
+    assert len(api.bedrock_calls) == 2  # the generation and its publish review
     # The pool quota, never the analyzer's model quota.
     assert _counter(api, f"USER#{USER}", "pool") == 1
     assert _counter(api, GLOBAL_PK, "pool") == 1
@@ -166,7 +170,7 @@ def test_a_fill_generates_one_item_for_one_quota_unit(
 
 
 def _email_output(**content: str) -> dict[str, Any]:
-    original: dict[str, Any] = EMAIL_OUTPUT["content"]  # type: ignore[assignment]
+    original: dict[str, Any] = EMAIL_OUTPUT["content"]
     return {**EMAIL_OUTPUT, "content": {**original, **content}}
 
 
@@ -181,10 +185,11 @@ def test_a_fill_corrects_a_reply_that_breaks_the_schema_once_for_one_unit(api: A
     broken = _email_output(subject="")
     api.bedrock.add_response("converse", text_response(broken))
     api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
+    api.bedrock.add_response("converse", text_response(REVIEW))
     response = api.call("addPracticePoolItem")
     assert response.status == 201
     assert response.body == {"itemsNeeded": 5}
-    assert len(api.bedrock_calls) == 2
+    assert len(api.bedrock_calls) == 3
     assert "content.subject must not be empty" in _corrective_turn(api)
     assert _counter(api, f"USER#{USER}", "pool") == 1
 
@@ -196,8 +201,9 @@ def test_a_fill_with_a_calendar_date_is_sent_back_once(api: Api) -> None:
     dated = _email_output(body=body)
     api.bedrock.add_response("converse", text_response(dated))
     api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
+    api.bedrock.add_response("converse", text_response(REVIEW))
     assert api.call("addPracticePoolItem").status == 201
-    assert len(api.bedrock_calls) == 2
+    assert len(api.bedrock_calls) == 3
     assert "write no calendar dates" in _corrective_turn(api)
     assert _counter(api, f"USER#{USER}", "pool") == 1
 
@@ -209,8 +215,9 @@ def test_a_fill_that_does_not_flag_its_planned_ask_is_sent_back_once(api: Api) -
     }
     api.bedrock.add_response("converse", text_response(unflagged))
     api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
+    api.bedrock.add_response("converse", text_response(REVIEW))
     assert api.call("addPracticePoolItem").status == 201
-    assert len(api.bedrock_calls) == 2
+    assert len(api.bedrock_calls) == 3
     assert _counter(api, f"USER#{USER}", "pool") == 1
 
 
@@ -223,6 +230,7 @@ def test_a_fill_that_fails_twice_counts_once_and_frees_its_template(api: Api) ->
     assert _counter(api, f"USER#{USER}", "pool") == 1
     # The reservation was released, so the next fill plans again at once (no 503).
     api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
+    api.bedrock.add_response("converse", text_response(REVIEW))
     assert api.call("addPracticePoolItem").status == 201
     assert _counter(api, f"USER#{USER}", "pool") == 2
 
@@ -232,9 +240,10 @@ def test_the_scheduled_filler_stocks_through_the_real_generator(api: Api) -> Non
     from the pool quota, and gets the same single corrective regeneration."""
     api.bedrock.add_response("converse", text_response(_email_output(subject="")))
     api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
+    api.bedrock.add_response("converse", text_response(REVIEW))
     result = api.progression.stock_pool()
     assert result.outcome is StockOutcome.FILLED
-    assert len(api.bedrock_calls) == 2
+    assert len(api.bedrock_calls) == 3
     assert "write no calendar date" in api.bedrock_calls[0]["messages"][0]["content"][0]["text"]
     assert _counter(api, f"USER#{POOL_FILLER}", "pool") == 1
     assert _counter(api, GLOBAL_PK, "pool") == 1
@@ -250,10 +259,11 @@ def test_the_seed_script_runs_the_filler_through_the_real_generator(api: Api) ->
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
     api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
+    api.bedrock.add_response("converse", text_response(REVIEW))
     outcomes = script.seed(api.progression, 1, sleep=lambda _: None)
     assert outcomes["filled"] == 1
     assert outcomes["cap"] == 1
-    assert len(api.bedrock_calls) == 1
+    assert len(api.bedrock_calls) == 2
     assert _counter(api, GLOBAL_PK, "pool") == 0
     assert _start(api).body["practice"]["itemsNeeded"] == 5
 
@@ -584,6 +594,7 @@ def test_a_busy_pool_write_is_a_503(api: Api, monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(DynamoRepository, "add_pool_item", busy)
     api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
+    api.bedrock.add_response("converse", text_response(REVIEW))
     response = api.call("addPracticePoolItem")
     assert response.status == 503
     # The model was paid and the fill counted: the problem must not say otherwise.

@@ -14,10 +14,10 @@ from typing import Any
 
 import pytest
 
-from phishai.domain.generation import GeneratedScenario, GenerationPlan, build_scenario
+from phishai.domain.generation import GeneratedScenario, GenerationPlan
 from phishai.domain.lookalikes import Technique
 from phishai.domain.models import ScenarioType, Verdict
-from tests.plans import PHISHING_EMAIL, PHISHING_VOICE, PHISHING_WEB, plan
+from tests.plans import PHISHING_EMAIL, PHISHING_VOICE, PHISHING_WEB, build, plan, structured
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "generated_scenarios.json"
 RIGHT_QUOTE, LEFT_DOUBLE, RIGHT_DOUBLE = "\u2019", "\u201c", "\u201d"
@@ -27,7 +27,7 @@ def _sample(
     base: dict[str, Any], content: dict[str, Any], flags: list[list[str]]
 ) -> dict[str, Any]:
     return {
-        **base,
+        **{k: v for k, v in base.items() if k != "requests"},  # the sample's flags' requests
         "content": {**base["content"], **content},
         "redFlags": [{"category": c, "evidence": e} for c, e in flags],
     }
@@ -45,7 +45,7 @@ SAMPLES: list[tuple[str, GenerationPlan, dict[str, Any]]] = [
             },
             [
                 ["credential_request", "Confirm your LOGIN"],
-                # One flag per category (content_quality.red_flag_problem); the evidence
+                # One flag per category (content_quality.flag_problem); the evidence
                 # is written with a straight apostrophe where the content has a curly one.
                 ["urgency_or_threat", "We can't hold it open."],
                 ["lookalike_domain", f"{LEFT_DOUBLE}paypal-secure-login.test{RIGHT_DOUBLE}"],
@@ -86,9 +86,11 @@ SAMPLES: list[tuple[str, GenerationPlan, dict[str, Any]]] = [
 
 def _built() -> list[dict[str, Any]]:
     return [
-        build_scenario(
-            GeneratedScenario.model_validate(output), sample_plan, scenario_id
-        ).model_dump(mode="json", exclude_none=True)
+        # What the API side of a stored scenario carries: its structure and review stay
+        # on the server, so the fixture the site reads leaves them out.
+        build(
+            GeneratedScenario.model_validate(structured(output)), sample_plan, scenario_id
+        ).model_dump(mode="json", exclude_none=True, exclude={"structure", "review"})
         for scenario_id, sample_plan, output in SAMPLES
     ]
 

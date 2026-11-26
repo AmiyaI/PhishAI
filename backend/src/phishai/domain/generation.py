@@ -35,10 +35,9 @@ from phishai.domain.analyzer.urls import (
 from phishai.domain.call_statements import CallStatement, statement_for
 from phishai.domain.content_quality import (
     Problem,
-    dangling_reference,
-    explanation_problem,
-    genuine_secret_ask,
-    red_flag_problem,
+    explanation_of,
+    flag_problem,
+    request_problem,
     unfilled_content,
 )
 from phishai.domain.errors import SchemaProblem
@@ -62,9 +61,16 @@ from phishai.domain.models import (
     DomainModel,
     EmailContent,
     IndicatorCategory,
+    MessageRequest,
     RedFlag,
+    Register,
+    RegisterKind,
+    RequestAction,
+    RequestTarget,
     Scenario,
     ScenarioOrganization,
+    ScenarioReview,
+    ScenarioStructure,
     ScenarioType,
     Text,
     Verdict,
@@ -81,9 +87,7 @@ from phishai.domain.organizations import (
 from phishai.domain.output_schema import text
 from phishai.domain.pretext_model import ASK_CATEGORY, ASK_TEXT, Ask
 from phishai.domain.pretexts import (
-    FAMILY_NAMES,
     FICTIONAL_LINES,
-    GIVEN_NAMES,
     PRETEXTS,
     Identities,
     Pretext,
@@ -101,9 +105,10 @@ from phishai.domain.profile import IndicatorStats, LearnerProfile
 
 TARGET_COUNT = 2
 PHISHING_SHARE = 0.7
-# Output budget for one generated scenario: the longest transcript plus red flags and an
-# explanation, with room to spare, while staying inside the Bedrock client's read timeout.
-GENERATION_MAX_TOKENS = 1200
+# Output budget for one generated scenario: the longest transcript plus its requests, red
+# flags with their notes and an explanation, with room to spare, while staying inside the
+# Bedrock client's read timeout.
+GENERATION_MAX_TOKENS = 1400
 # Generated scenarios (with their answers) are deleted by DynamoDB TTL after this long.
 # Attempts and the learner profile are kept.
 SCENARIO_RETENTION = timedelta(days=90)
@@ -274,19 +279,25 @@ well, and difficulty comes from the premise.
 - Tell one story: one problem, one ask; of alternatives in the premise, pick one.
 - A legitimate message never asks the learner to read out, repeat back, tell or reply \
 with a code, password or PIN; it may read one out or say where to type it.
-- Every line is finished: no placeholders, no relative time as a labelled line's value, \
-no mention of text, a link or an attachment that is not there.
+- Every line is finished: no placeholders, no relative time as the value of a date \
+field, no mention of text, a link or an attachment that is not there.
+- List in requests every request the message makes of the learner, each with what they \
+are asked to do, what they give, and its words quoted exactly. A warning not to do \
+something is not a request. A message that asks nothing has no requests.
 - The ask, what the message wants the learner to do, is the main warning sign of a \
-phishing scenario. List it in redFlags with its request category.
-- List each red flag category once, with evidence that shows that sign.
+phishing scenario. List it in redFlags with its request category, quoting the words of \
+that request.
+- List each red flag category once, with evidence that shows that sign, and in why one \
+sentence on how the quote shows it.
 - Caller ID, a padlock or https, a real logo and a professional look prove nothing \
 either way. Never present them as a warning sign or as reassurance.
 - Each red flag's evidence is copied exactly, character for character, from one \
 content field: the shortest phrase that shows the warning sign. Quote, never \
 describe or summarize, and do not shorten with an ellipsis.
-- The explanation teaches the learner in two to four plain sentences why the \
-scenario is phishing or legitimate, starting from what it asks them to do, and what to \
-check next time. A company's domains are the company's, never the learner's.
+- The explanation teaches the learner in two to four plain sentences why, starting \
+from what the message asks them to do, and what to check next time. PhishAI states the \
+verdict before it ("This email is phishing."), so it never says whether the scenario is \
+phishing or genuine. A company's domains are the company's, never the learner's.
 - Voice transcripts are what the caller says, under {MAX_TRANSCRIPT_CHARS - 300} characters.
 Reply with JSON that matches the provided schema and nothing else."""
 
@@ -723,6 +734,23 @@ def _voice_lines(plan: GenerationPlan) -> list[str]:
     ]
 
 
+def planned_register(plan: GenerationPlan) -> Register | None:
+    """Who speaks or signs, as the plan fixes it from the entry (pretexts.automated_sender,
+    hands_off_to_person) and the drawn identities: a person, the plan's agent; or a system,
+    with no name, which on a call may hand the learner to the agent. None for a page, which
+    no one signs. The generation schema of the plan asks only for the fields this allows."""
+    agent = plan.identities.agent_name or None
+    match plan.scenario_type:
+        case ScenarioType.WEB:
+            return None
+        case ScenarioType.VOICE if hands_off_to_person(plan.pretext):
+            return Register(kind=RegisterKind.AUTOMATED, hands_off_to=agent)
+        case _ if automated_sender(plan.pretext):
+            return Register(kind=RegisterKind.AUTOMATED)
+        case _:
+            return Register(kind=RegisterKind.PERSON, name=agent)
+
+
 def _web_lines(plan: GenerationPlan) -> list[str]:
     org, attacker, ask = plan.organization, plan.lookalike, plan.pretext.ask
     if attacker:
@@ -753,6 +781,8 @@ def _web_lines(plan: GenerationPlan) -> list[str]:
             "no current password (the learner is signed in already, or signs in on their "
             "own; a reset form sets a new one), and may have no fields at all."
         )
+    if ask not in FORMLESS_ASKS:
+        fields += " A request to type into this page quotes the label of its field."
     return [
         f"brandName is {org.name}. The address bar URL {where}.",
         fields,
@@ -786,8 +816,8 @@ _CALENDAR_DATE = re.compile(
 )
 
 
-def _check_no_calendar_dates(generated: GeneratedScenario) -> None:
-    text = "\n".join([_checked_text(generated.content), generated.explanation])
+def _check_no_calendar_dates(content: Content, explanation: str) -> None:
+    text = "\n".join([_checked_text(content), explanation])
     if _CALENDAR_DATE.search(text):
         raise GenerationRejectedError(
             "calendar_date", "write no calendar dates, weekdays, month names or years"
@@ -996,8 +1026,59 @@ def _content_schema(scenario_type: ScenarioType) -> dict[str, Any]:
             )
 
 
-def generation_schema(scenario_type: ScenarioType) -> dict[str, Any]:
-    """JSON schema for Bedrock structured output. Closed objects, few optional fields."""
+# Keys a call's keypad menu may name.
+KEYPAD_KEYS = ("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "#")
+# What the speaker field holds for an automated notice or a recording.
+AUTOMATED = "automated"
+
+
+def _register_schema(register: Register | None, channel: ScenarioType) -> dict[str, Any]:
+    """The fields of the plan's register, and only those: an automated plan has no name
+    field, a person's call no keypad menu (Register)."""
+    if register is None:
+        return {}
+    if register.kind is RegisterKind.PERSON:
+        name = register.name or "the person the request names"
+        return {
+            "speaker": {
+                "type": "string",
+                "enum": [name],
+                "description": "The person who writes or speaks, as the request names them.",
+            }
+        }
+    fields: dict[str, Any] = {
+        "speaker": {
+            "type": "string",
+            "enum": [AUTOMATED],
+            "description": "No person writes or speaks: an automated notice or recording.",
+        }
+    }
+    if channel is not ScenarioType.VOICE:
+        return fields
+    if register.hands_off_to is not None:
+        fields["handsOffTo"] = {
+            "type": "string",
+            "enum": [register.hands_off_to],
+            "description": "The person the recording connects the learner to.",
+        }
+    fields["keypadOptions"] = {
+        "type": "array",
+        "description": "The keypad menu the recording offers, if any.",
+        "items": _object(
+            {
+                "key": {"type": "string", "enum": list(KEYPAD_KEYS)},
+                "does": text("What pressing it does."),
+            }
+        ),
+    }
+    return fields
+
+
+def generation_schema(
+    scenario_type: ScenarioType, register: Register | None = None
+) -> dict[str, Any]:
+    """JSON schema for Bedrock structured output. Closed objects, few optional fields. The
+    register's fields are those of the plan's (planned_register)."""
     red_flag = _object(
         {
             "category": {"type": "string", "enum": [c.value for c in EMITTED_CATEGORIES]},
@@ -1005,23 +1086,92 @@ def generation_schema(scenario_type: ScenarioType) -> dict[str, Any]:
                 "Text copied exactly from one content field "
                 f"({EVIDENCE_FIELDS[scenario_type]}). A quote, never a description."
             ),
+            "why": text("One sentence: how this quote shows the category."),
+        }
+    )
+    request = _object(
+        {
+            "action": {"type": "string", "enum": [a.value for a in RequestAction]},
+            "target": {"type": "string", "enum": [t.value for t in RequestTarget]},
+            "evidence": text(
+                "The words that make the request, copied exactly from one content field."
+            ),
         }
     )
     return _object(
         {
             "content": _content_schema(scenario_type),
+            "requests": {"type": "array", "items": request},
             "redFlags": {"type": "array", "items": red_flag},
-            "explanation": text(),
+            "explanation": text(
+                "The reasons, after the verdict PhishAI states: never the verdict itself."
+            ),
+            **_register_schema(register, scenario_type),
         }
     )
 
 
+class GeneratedFlag(DomainModel):
+    """A red flag as the model writes it: its category, its quote and why the quote shows
+    the category (stored as a flag note, ScenarioStructure.flag_notes)."""
+
+    category: IndicatorCategory
+    evidence: Text
+    why: Text
+
+
+class KeypadOption(DomainModel):
+    key: Text
+    does: Text
+
+
 class GeneratedScenario(DomainModel):
-    """What the model returns. The answer and difficulty come from the plan, not the model."""
+    """What the model returns. The answer and difficulty come from the plan, not the model,
+    and so does the explanation's first sentence (content_quality.verdict_sentence): the
+    model writes only the reasons that follow it."""
 
     content: Content
-    red_flags: tuple[RedFlag, ...]
+    requests: tuple[MessageRequest, ...]
+    red_flags: tuple[GeneratedFlag, ...]
     explanation: Text
+    # The register's fields (_register_schema): the plan's person, or a recording.
+    speaker: Text | None = None
+    hands_off_to: Text | None = None
+    keypad_options: tuple[KeypadOption, ...] | None = None
+
+    def flags(self) -> tuple[RedFlag, ...]:
+        return tuple(RedFlag(category=f.category, evidence=f.evidence) for f in self.red_flags)
+
+    def declared_register(self) -> Register | None:
+        """The register the output declares, or None when it declares none (a page)."""
+        if self.speaker is None:
+            return None
+        if self.speaker == AUTOMATED:
+            return Register(
+                kind=RegisterKind.AUTOMATED,
+                hands_off_to=self.hands_off_to,
+                keypad_keys=tuple(o.key for o in self.keypad_options or ()),
+            )
+        return Register(
+            kind=RegisterKind.PERSON,
+            name=self.speaker,
+            keypad_keys=tuple(o.key for o in self.keypad_options or ()),
+        )
+
+    def candidate(self, plan: GenerationPlan) -> Candidate:
+        """The scenario this output makes for the plan, before validation: the red flags
+        as the contract has them, the explanation the verdict sentence and the reasons, and
+        what the output committed to as its structure."""
+        return Candidate(
+            content=self.content,
+            red_flags=self.flags(),
+            explanation=explanation_of(plan.scenario_type, plan.verdict, self.explanation),
+            structure=ScenarioStructure(
+                requests=self.requests,
+                flag_notes=tuple(f.why for f in self.red_flags),
+                sender=self.declared_register(),
+            ),
+        )
 
     @model_validator(mode="before")
     @classmethod
@@ -1044,6 +1194,19 @@ class GeneratedScenario(DomainModel):
 
 
 OPTIONAL_CONTENT_FIELDS = frozenset({"linkText", "linkUrl", "notice"})
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    """A scenario to validate against its plan: a generated one (GeneratedScenario.candidate)
+    or a stored one judged again (check_stored_scenario), which may carry no structure (it
+    was generated before structure was asked for) and may carry its publish review."""
+
+    content: Content
+    red_flags: tuple[RedFlag, ...]
+    explanation: str
+    structure: ScenarioStructure | None = None
+    review: ScenarioReview | None = None
 
 
 class GenerationRejectedError(ValueError):
@@ -1471,18 +1634,17 @@ def check_red_flags(
 def check_flag_evidence(
     red_flags: Sequence[RedFlag], org: Organization, hosts: Sequence[NamedHost], content: Content
 ) -> None:
-    """Each red flag category is listed once and each flag's evidence shows its category,
-    for any scenario, generated or demo (content_quality.red_flag_problem: a lookalike flag
-    quotes the host that imitates the company, an urgency flag a deadline or a consequence).
-    Judged after the planned ask, so a scenario that flags the wrong ask is told that."""
+    """Each red flag category is listed once and each domain flag quotes its host, for any
+    scenario, generated or demo (content_quality.flag_problem: a lookalike flag quotes the
+    host that imitates the company, a sender flag the sender's domain). Whether the words of
+    another category show it is the publish review's question (phishai.domain.review)."""
     links = [h for h in hosts if not h.in_address]
     sender = None
     if isinstance(content, EmailContent):
         sender = parse_url(_fold(content.from_address.rpartition("@")[2])).host
     _raise(
-        red_flag_problem(
+        flag_problem(
             red_flags,
-            org.names,
             links=_written(links),
             imitations=_written(h for h in hosts if _imitates(h, org)),
             sender_domain=sender,
@@ -1503,18 +1665,26 @@ def _raise(problem: Problem | None) -> None:
         raise GenerationRejectedError(*problem)
 
 
-def check_content_quality(content: Content, verdict: Verdict, explanation: str) -> None:
-    """The rules that a scenario reads as a finished, coherent message, for any scenario,
-    generated, stored or demo (phishai.domain.content_quality): a genuine one never asks
-    for a code or password back, nothing is left unfilled or points at what is not there,
-    and the explanation is right about ownership and agrees with the answer."""
-    for problem in (
-        genuine_secret_ask(content, verdict),
-        unfilled_content(content),
-        dangling_reference(content, verdict),
-        explanation_problem(explanation, verdict),
-    ):
-        _raise(problem)
+def check_content_quality(content: Content) -> None:
+    """The structural rules of a finished message, for any scenario, generated, stored or
+    demo (content_quality.unfilled_content): no template leftovers, and no date field
+    holding only a relative offset."""
+    _raise(unfilled_content(content))
+
+
+def check_requests(
+    structure: ScenarioStructure | None,
+    content: Content,
+    verdict: Verdict,
+    red_flags: Sequence[RedFlag],
+) -> None:
+    """The exact rules over the requests a scenario declared (content_quality.request_problem):
+    each quotes the message, a genuine one asks for no secret to be given to the sender, and
+    each request flag points at a request of its kind. A scenario with no structure (stored
+    before structure was asked for, or curated) declares none; its requests are the publish
+    review's reading (review.stored_review_problem)."""
+    if structure is not None:
+        _raise(request_problem(structure.requests, content, verdict, red_flags))
 
 
 def _imitates(host: NamedHost, org: Organization) -> bool:
@@ -1627,10 +1797,10 @@ def _plain(text: str) -> str:
     return " ".join(_fold(text).replace("\u2019", "'").casefold().split())
 
 
-def _check_teaching_point(generated: GeneratedScenario, plan: GenerationPlan) -> None:
+def _check_teaching_point(candidate: Candidate, plan: GenerationPlan) -> None:
     """The explanation of a call the company says it never makes quotes its words."""
     point = plan.teaching_point
-    if point is not None and _plain(point.quote) not in _plain(generated.explanation):
+    if point is not None and _plain(point.quote) not in _plain(candidate.explanation):
         raise GenerationRejectedError(
             "teaching_point_missing",
             f"the explanation must quote {plan.organization.name}'s own words exactly: "
@@ -1638,14 +1808,14 @@ def _check_teaching_point(generated: GeneratedScenario, plan: GenerationPlan) ->
         )
 
 
-def _check_planned_ask(generated: GeneratedScenario, plan: GenerationPlan) -> None:
+def _check_planned_ask(candidate: Candidate, plan: GenerationPlan) -> None:
     """A generated phishing scenario flags its premise's own ask with that ask's category.
     Any other request category would teach the wrong sign for the words quoted (a call back
     number listed as a credential request), even though the words are in the message."""
     if plan.verdict is Verdict.LEGITIMATE:
         return
     ask = ASK_CATEGORY[plan.pretext.ask]
-    if ask not in {flag.category for flag in generated.red_flags}:
+    if ask not in {flag.category for flag in candidate.red_flags}:
         raise GenerationRejectedError(
             "ask_not_flagged",
             f"the message {ASK_TEXT[plan.pretext.ask]}: list that as a red flag with the "
@@ -1653,9 +1823,9 @@ def _check_planned_ask(generated: GeneratedScenario, plan: GenerationPlan) -> No
         )
 
 
-def _check_evidence(generated: GeneratedScenario) -> None:
-    for flag in generated.red_flags:
-        if not evidence_in_content(flag.evidence, generated.content):
+def _check_evidence(candidate: Candidate) -> None:
+    for flag in candidate.red_flags:
+        if not evidence_in_content(flag.evidence, candidate.content):
             raise GenerationRejectedError(
                 "evidence_not_quoted",
                 f"the {flag.category.value} evidence {flag.evidence!r} does not appear in the "
@@ -1663,100 +1833,45 @@ def _check_evidence(generated: GeneratedScenario) -> None:
             )
 
 
-# The sender's register: who is speaking or signing. The plan's people are drawn from
-# these names (phishai.domain.pretexts.draw_identities), so a named person is one of them.
-def _alternatives(names: Iterable[str]) -> str:
-    return "|".join(sorted({re.escape(n) for n in names if n}, key=len, reverse=True))
-
-
-_KEYPAD = re.compile(
-    r"\bpress(?:ing)?\s+(?:\d|one|two|three|four|five|six|seven|eight|nine|zero|"
-    r"the (?:pound|star|hash) key)\b",
-    re.IGNORECASE,
-)
-# A message that says it was written by no one.
-# ("Please do not reply to this email" is not this: a support reply sent through a ticket
-# system says it and is still signed by the agent who wrote it.)
-_SAYS_AUTOMATED = re.compile(
-    r"\bautomated (?:message|email|notice|notification|call)\b|\bautomatically "
-    r"(?:generated|sent)\b",
-    re.IGNORECASE,
-)
-_CLOSING_LINE = re.compile(
-    r"^(?:thanks|thank you|best|regards|sincerely|cheers|warmly|warm regards|best regards|"
-    r"kind regards|all the best|happy \w+|with thanks)\b",
-    re.IGNORECASE,
-)
-_SIGNATURE_LINES = 4
-
-
-def _given_names(plan: GenerationPlan) -> list[str]:
-    return [*GIVEN_NAMES, *plan.identities.agent_name.split()[:1]]
-
-
-def _introduces_person(transcript: str, plan: GenerationPlan) -> str | None:
-    """The name a caller gives for themselves ("This is Mateo Brooks"), or None."""
-    pattern = re.compile(
-        r"\b(?i:this is|my name is|i'm|i am|it's|you're speaking (?:with|to))\s+"
-        rf"((?:{_alternatives(_given_names(plan))})(?:\s+(?:{_alternatives(FAMILY_NAMES)}))?)\b"
-    )
-    found = pattern.search(_fold(transcript))
-    return found.group(1) if found else None
-
-
-def _signed_by_person(body: str, plan: GenerationPlan) -> str | None:
-    """The person's name an email is signed with, or None: a line of the sign-off (after
-    the closing line, or among the last lines) that is a given name, with or without a
-    family name."""
-    lines = [line.strip() for line in _fold(body).splitlines() if line.strip()]
-    closing = [i for i, line in enumerate(lines) if _CLOSING_LINE.match(line)]
-    tail = lines[closing[-1] + 1 :] if closing else lines[1:][-_SIGNATURE_LINES:]
-    pattern = re.compile(
-        rf"^-?\s*((?:{_alternatives(_given_names(plan))})(?:\s+[A-Z][\w'-]+)*)\s*,?$"
-    )
-    for line in tail:
-        found = pattern.match(line)
-        if found:
-            return found.group(1)
-    return None
-
-
-def _check_register(content: Content, plan: GenerationPlan) -> None:
-    """A genuine message speaks in one register. An automated notice (its entry's sender is
-    a system, or it says it is automated) is signed by the company or a team, never by a
-    named person; an automated call names no person unless its premise hands the learner
-    to one; and a named person on a call offers no keypad menu, which is a recording's."""
-    if plan.verdict is not Verdict.LEGITIMATE:
+def _check_register(candidate: Candidate, plan: GenerationPlan) -> None:
+    """The register the output declares is the plan's (planned_register): a person, the
+    plan's agent, with no keypad menu; or an automated sender with no name, which on a call
+    hands the learner to the agent exactly when its entry says so. Read from the declared
+    fields, never from the prose: a signature, a greeting or "press 1 to stay on the line"
+    says nothing exact about who is speaking. A stored scenario's plan has no agent drawn,
+    so there the person's name is not compared, and a stored structure may declare no
+    register (the curated demo declares its requests only)."""
+    if candidate.structure is None:
         return
-    pretext = plan.pretext
-    match content:
-        case EmailContent():
-            automated = automated_sender(pretext) or _SAYS_AUTOMATED.search(content.body)
-            signer = _signed_by_person(content.body, plan) if automated else None
-            if signer is not None:
-                raise GenerationRejectedError(
-                    "register_mismatch",
-                    "an automated notice is signed by the company or a team, never by a "
-                    f"person, but this one is signed {signer!r}",
-                )
-        case VoiceContent():
-            person = _introduces_person(content.transcript, plan)
-            if person is None or hands_off_to_person(pretext):
-                return
-            if automated_sender(pretext):
-                raise GenerationRejectedError(
-                    "register_mismatch",
-                    "this is a recorded, automated call, so no person speaks, but the caller "
-                    f"says they are {person}",
-                )
-            if _KEYPAD.search(content.transcript):
-                raise GenerationRejectedError(
-                    "register_mismatch",
-                    f"{person} is a person on the line, who offers no keypad menu; only a "
-                    "recording says press 1",
-                )
-        case _:
-            pass
+    planned, declared = planned_register(plan), candidate.structure.sender
+    stored = not plan.identities.agent_name
+    if stored and declared is None:
+        return  # a stored structure that declares no register: the curated demo's
+    if planned is None or declared is None:
+        wrong = planned != declared
+    elif declared.kind is not planned.kind:
+        wrong = True
+    elif declared.kind is RegisterKind.PERSON:
+        wrong = (
+            bool(declared.keypad_keys)
+            or declared.name is None
+            or declared.hands_off_to is not None
+            or (not stored and declared.name != planned.name)
+        )
+    else:
+        hands_off = plan.scenario_type is ScenarioType.VOICE and hands_off_to_person(plan.pretext)
+        wrong = (
+            declared.name is not None
+            or (declared.hands_off_to is not None) != hands_off
+            or (hands_off and not stored and declared.hands_off_to != planned.hands_off_to)
+        )
+    if wrong:
+        expected = "no one" if planned is None else planned.name or planned.kind.value
+        raise GenerationRejectedError(
+            "register_mismatch",
+            f"the speaker must be {expected}, as the request says, with only the fields "
+            "the schema gives for it",
+        )
 
 
 def _check_sender_fits(content: Content, plan: GenerationPlan) -> None:
@@ -1782,44 +1897,68 @@ def build_scenario(
     generated: GeneratedScenario, plan: GenerationPlan, scenario_id: str
 ) -> Scenario:
     """Combine model output with the plan. Raises GenerationRejectedError if it is unusable."""
-    hosts = check_safe_content(generated.content)
-    if isinstance(generated.content, VoiceContent) and generated.content.audio_url is not None:
+    return validated(generated.candidate(plan), plan, scenario_id)
+
+
+def validated(candidate: Candidate, plan: GenerationPlan, scenario_id: str) -> Scenario:
+    """The scenario a candidate makes under its plan, held to every rule; raises
+    GenerationRejectedError (its code says which rule) when it breaks one."""
+    content = candidate.content
+    hosts = check_safe_content(content)
+    if isinstance(content, VoiceContent) and content.audio_url is not None:
         raise GenerationRejectedError("voice_audio", "generated voice content may not carry audio")
-    if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
-        _check_organization(generated.content, plan, hosts)
-        _check_link_presence(generated.content, plan, hosts)
-        _check_no_sign_in(generated.content, plan)
-    if plan.verdict is Verdict.LEGITIMATE and generated.red_flags:
+    planned_shape = isinstance(content, CONTENT_MODELS[plan.scenario_type])
+    if planned_shape:
+        _check_organization(content, plan, hosts)
+        _check_link_presence(content, plan, hosts)
+        _check_no_sign_in(content, plan)
+    if plan.verdict is Verdict.LEGITIMATE and candidate.red_flags:
         raise GenerationRejectedError(
             "red_flags_on_legitimate", "a legitimate scenario has no red flags; redFlags is []"
         )
-    if plan.verdict is Verdict.PHISHING and not generated.red_flags:
+    if plan.verdict is Verdict.PHISHING and not candidate.red_flags:
         raise GenerationRejectedError(
             "no_red_flags", "a phishing scenario lists every warning sign in redFlags"
         )
-    _check_evidence(generated)
-    check_red_flags(generated.red_flags, plan.organization, plan.verdict, hosts)
-    if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
-        _check_planned_ask(generated, plan)
-    check_flag_evidence(generated.red_flags, plan.organization, hosts, generated.content)
-    check_content_quality(generated.content, plan.verdict, generated.explanation)
-    if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
-        _check_register(generated.content, plan)
-        _check_sender_fits(generated.content, plan)
-    _check_teaching_point(generated, plan)
+    _check_evidence(candidate)
+    check_red_flags(candidate.red_flags, plan.organization, plan.verdict, hosts)
+    if planned_shape:
+        _check_planned_ask(candidate, plan)
+    check_flag_evidence(candidate.red_flags, plan.organization, hosts, content)
+    check_requests(candidate.structure, content, plan.verdict, candidate.red_flags)
+    if candidate.review is not None:
+        # The requests the publish review read, held to the same exact rules; a request
+        # flag of a scenario with no structure points at one of them.
+        _raise(
+            request_problem(
+                candidate.review.requests,
+                content,
+                plan.verdict,
+                candidate.red_flags if candidate.structure is None else (),
+                reader="the review's requests",
+                linked=False,
+            )
+        )
+    check_content_quality(content)
+    if planned_shape:
+        _check_register(candidate, plan)
+        _check_sender_fits(content, plan)
+    _check_teaching_point(candidate, plan)
     if plan.today is None:
-        _check_no_calendar_dates(generated)
+        _check_no_calendar_dates(content, candidate.explanation)
     try:
         return Scenario.model_validate(
             {
                 "id": scenario_id,
                 "type": plan.scenario_type,
                 "difficulty": plan.difficulty,
-                "content": generated.content,
+                "content": content,
                 "answer": plan.verdict,
-                "red_flags": generated.red_flags,
-                "explanation": generated.explanation,
+                "red_flags": candidate.red_flags,
+                "explanation": candidate.explanation,
                 "organization": ScenarioOrganization.of(plan.organization),
+                "structure": candidate.structure,
+                "review": candidate.review,
             }
         )
     except ValidationError as error:
@@ -1843,8 +1982,9 @@ def check_stored_scenario(scenario: Scenario, pretext: Pretext) -> None:
     pool item names none), today's teaching point for the company and entry, and for
     phishing the attacker hosts and mailbox it names, which must be ones draw_lookalike can
     give that company and that the registered-domain check still allows. Then the scenario
-    goes through build_scenario as model output would, so planned and service hosts, the
-    link rules, the planned ask, the teaching point, sign-in rules and dates all apply.
+    goes through the checks model output does (validated), so planned and service hosts, the
+    link rules, the planned ask, the teaching point, sign-in rules, dates, its declared
+    requests and register, and the requests its publish review read all apply.
     Raises GenerationRejectedError (its code says which rule) when it fails."""
     reference = scenario.organization
     organization = ORGANIZATIONS_BY_ID.get(reference.id) if reference is not None else None
@@ -1877,10 +2017,14 @@ def check_stored_scenario(scenario: Scenario, pretext: Pretext) -> None:
         today=None,
         teaching_point=_teaching_point(organization, pretext, scenario.answer),
     )
-    generated = GeneratedScenario(
-        content=content, red_flags=scenario.red_flags, explanation=scenario.explanation
+    candidate = Candidate(
+        content=content,
+        red_flags=scenario.red_flags,
+        explanation=scenario.explanation,
+        structure=scenario.structure,
+        review=scenario.review,
     )
-    build_scenario(generated, plan, scenario.id)
+    validated(candidate, plan, scenario.id)
 
 
 def _stored_attacker(content: Content, organization: Organization) -> Lookalike:

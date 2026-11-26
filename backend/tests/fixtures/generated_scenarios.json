@@ -30,7 +30,7 @@
         "evidence": "fixture-only@paypal-secure-login.test"
       }
     ],
-    "explanation": "The link goes to paypal-secure-login.test, not paypal.com.",
+    "explanation": "This email is phishing. The link goes to paypal-secure-login.test, not paypal.com.",
     "organization": {
       "id": "paypal",
       "slug": "paypal"
@@ -56,7 +56,7 @@
         "evidence": "we can’t stop the transfer"
       }
     ],
-    "explanation": "Banks never ask you to read back a one-time code.",
+    "explanation": "This call is phishing. Banks never ask you to read back a one-time code.",
     "organization": {
       "id": "chase",
       "slug": "chase"
@@ -93,7 +93,7 @@
         "evidence": "membership is on hold"
       }
     ],
-    "explanation": "Netflix pages live on netflix.com.",
+    "explanation": "This page is phishing. Netflix pages live on netflix.com.",
     "organization": {
       "id": "netflix",
       "slug": "netflix"

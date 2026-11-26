@@ -59,6 +59,7 @@ from phishai.domain.progression.standing import (
     new_to_learner,
     template_companies,
 )
+from phishai.domain.review import REVIEW_RUBRIC
 
 # Midnight and a half: a same-day learner's rounds, 35 minutes apart, all fit in the day.
 START = datetime(2026, 12, 1, 0, 30, tzinfo=UTC)
@@ -78,8 +79,9 @@ class Way(StrEnum):
 
 def library_pool(rng: Random) -> tuple[PoolItem, ...]:
     """One item per template, at a tier one of its cells reaches, as the seed publishes:
-    about a company its entry admits, judged under the content rules in force and written
-    from the entry as it is now, so every item is servable."""
+    about a company its entry admits, judged under the content rules in force, reviewed
+    under the rubric in force and written from the entry as it is now, so every item is
+    servable."""
     items = []
     for verdict in Verdict:
         for channel in ScenarioType:
@@ -98,6 +100,7 @@ def library_pool(rng: Random) -> tuple[PoolItem, ...]:
                         organization=min(companies[template_id]),
                         checked=CONTENT_RULES,
                         premise=current_premise(template_id),
+                        reviewed=REVIEW_RUBRIC,
                     )
                 )
     return tuple(items)

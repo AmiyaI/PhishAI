@@ -607,6 +607,34 @@ ceiling 17.72 for 211 calls). Content revalidation can only withdraw more, up
 to all 145, so the worst case is the full seed: 235 fills and 65 clips, 11.34
 US dollars (hard ceiling 25.20 for 300 calls).
 
+After a change of the content rules or of the publish review's rubric (the
+release that adds the publish review is one), the pool migrates without ever
+serving a channel with one answer (`docs/progression.md`, Releases, and the
+migration). Every step but the paid one is free; do them in this order:
+
+1. Merge and deploy. From then on every item is unverified (none is served,
+   practice reads as being prepared, the alarm fires), and fills are held.
+2. `--audit` (read only): every item the rules now withdraw, with its rule,
+   and the counts and costs below. Keep its output with the approval.
+3. `--replace --dry-run`: the reviews and replacements, the estimate and the
+   hard ceiling.
+4. `--replace --max-calls <REVIEWS + REPLACEMENTS FROM THE DRY RUN>
+   --confirm-cost`: paid, owner-approved. Rerun with the same cap until its
+   last line says nothing is left (a refused review adds a replacement; a
+   failed replacement is retried by the next run).
+5. `--backfill`: releases the reviewed items and the replacements, and
+   withdraws what they replace, in one commit. It refuses to commit when a
+   channel would serve one answer; finish step 4 first.
+6. `--dry-run`, then `--all-templates --max-calls <CLIPS FROM THE DRY RUN>
+   --confirm-cost` for the replacements' clips.
+
+```sh
+uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --audit
+uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --replace --dry-run
+uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --replace --max-calls <REVIEWS + REPLACEMENTS FROM THE DRY RUN> --confirm-cost
+uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --backfill
+```
+
 Filler. `scheduler.tf` creates an EventBridge rule
 (`<project>-<environment>-pool-filler`) that invokes the API function every
 `pool_filler_schedule` with the fixed input

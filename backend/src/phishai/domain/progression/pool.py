@@ -106,10 +106,12 @@ from phishai.domain.progression.standing import (
     ItemState,
     current_premise,
     item_state,
+    library_entry,
     new_to_learner,
     template_id,
     withdrawn,
 )
+from phishai.domain.review import REVIEW_RUBRIC, passed_review
 
 if TYPE_CHECKING:
     from phishai.domain.progression.views import PracticeView
@@ -204,10 +206,15 @@ def template_catalog(verdict: Verdict, channel: ScenarioType) -> Mapping[str, Pr
     )
 
 
-def pool_item(scenario: Scenario, template: str, use: ItemUse, generation: int = 0) -> PoolItem:
+def pool_item(
+    scenario: Scenario, template: str, use: ItemUse, generation: int = 0, *, held: bool = False
+) -> PoolItem:
     """The descriptor of a scenario just generated, which build_scenario accepted under the
-    content rules in force, as rounds and forms choose by it. `generation` is
-    claim_generation of its template in the pool it was planned from."""
+    content rules in force, as rounds and forms choose by it, with the rubric its publish
+    review passed under (none when it has no passing review). `generation` is
+    claim_generation of its template in the pool it was planned from. A `held` item is
+    published unverified (checked None): it is served only once the owner's revalidation,
+    which releases the pool in one step, judges it (mid_migration)."""
     categories = (
         tuple(c for c in IndicatorCategory if c in {f.category for f in scenario.red_flags})
         if scenario.answer is Verdict.PHISHING
@@ -223,9 +230,19 @@ def pool_item(scenario: Scenario, template: str, use: ItemUse, generation: int =
         use=use,
         organization=scenario.organization.id if scenario.organization else None,
         generation=generation,
-        checked=CONTENT_RULES,  # it passed build_scenario under these rules
+        checked=None if held else CONTENT_RULES,  # it passed build_scenario under these
         premise=current_premise(template),  # the entry it was planned from, as it is now
+        reviewed=REVIEW_RUBRIC if passed_review(scenario) else None,
     )
+
+
+def mid_migration(pool: Sequence[PoolItem]) -> bool:
+    """Some item of the pool awaits a judgement under the rules or rubric in force (it is
+    unverified). Until the owner's revalidation releases them all in one step, a new fill
+    is held too, so the servable pool never changes piecemeal while most of it is out: a
+    replacement made live alone could leave a channel with items of one answer only, which
+    the channel would then give away (docs/progression.md, Withdrawn items)."""
+    return any(item_state(i) is ItemState.UNVERIFIED for i in pool)
 
 
 def claim_generation(pool: Sequence[PoolItem], template: str) -> int:
@@ -569,3 +586,36 @@ def plan_fill(
         today=today,
         among=frozenset(catalog[t].id for t in options),
     )
+
+
+def replacement_plan(template: str, rng: Random) -> tuple[FillTarget, GenerationPlan]:
+    """A plan for one catalog template, wherever the pool stands: for the owner's
+    replacement of a template whose item failed (seed_practice_pool.py --replace), drawn
+    as plan_fill draws (make_plan restricted to the entry, a tier the template reaches and
+    a difficulty of it, today None). Raises OutOfPracticeError for a template not in the
+    catalog (retired, an alias, or about no company that plays its channel)."""
+    entry = library_entry(template)
+    if entry is None or entry.scenario_type is None:
+        raise OutOfPracticeError
+    verdict, channel = entry.verdict, entry.scenario_type
+    if template not in template_catalog(verdict, channel):
+        raise OutOfPracticeError
+    tier = rng.choice([t for t in TIERS if template in cell_templates(verdict, channel, t)])
+    difficulties = [
+        d for d in TIER_DIFFICULTIES[tier] if template in _window_ids(verdict, channel, d)
+    ]
+    plan = make_plan(
+        channel, rng.choice(difficulties), verdict, (), rng, today=None, among=frozenset({entry.id})
+    )
+    return FillTarget(verdict=verdict, channel=channel, tier=tier), plan
+
+
+def one_sided_channels(pool: Sequence[PoolItem]) -> list[ScenarioType]:
+    """The channels whose servable practice items all have one answer. Such a channel gives
+    the answer away to anyone who notices, so the owner's revalidation never commits a pool
+    that has one (seed_practice_pool.py --backfill)."""
+    answers: dict[ScenarioType, set[Verdict]] = {}
+    for i in pool:
+        if i.use is ItemUse.PRACTICE and not withdrawn(i):
+            answers.setdefault(i.channel, set()).add(i.answer)
+    return [c for c in ScenarioType if len(answers.get(c, set())) == 1]

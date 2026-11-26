@@ -28,6 +28,7 @@ from phishai.domain.analysis import (
     RAISED_ACTIONS,
 )
 from phishai.domain.analyzer import checks as analyzer_checks
+from phishai.domain.content_quality import explanation_of
 from phishai.domain.errors import BUSY_RETRY_AFTER_SECONDS
 from phishai.domain.generation import SCENARIO_RETENTION, make_plan
 from phishai.domain.models import REQUEST_CATEGORIES, IndicatorCategory, ScenarioType, Verdict
@@ -53,12 +54,12 @@ from tests.bedrock_stubs import converse_response, text_response
 from tests.conftest import TABLE
 from tests.contract.openapi import operations, validate_problem
 from tests.contract.test_contract import LAMBDA_STATUSES
-from tests.plans import pretext
+from tests.plans import model_reply, pretext
 
 THIRD_USER = "6f1c2d3e-4b5a-4c7d-8e9f-111111111111"
 # The harness plans whichever entry comes first, and validation requires the planned ask's
 # own category, so the outputs make every request and flag each under its own category,
-# quoting words that show it (each category once: content_quality.red_flag_problem).
+# quoting words that show it (each category once: content_quality.flag_problem).
 EVERY_ASK = {
     "credential_request": "Confirm your bank login",
     "code_request": "Read me the code we just texted you",
@@ -73,18 +74,28 @@ EVERY_ASK = {
 assert set(EVERY_ASK) == {c.value for c in REQUEST_CATEGORIES}
 EVERY_ASK_TEXT = ". ".join(EVERY_ASK.values()) + "."
 EVERY_ASK_FLAGS = [{"category": c, "evidence": e} for c, e in EVERY_ASK.items()]
-VOICE_OUTPUT = {
-    "content": {
-        "callerId": "(312) 555-0148",
-        "claimedIdentity": "Chase fraud team",  # the harness always plans the first company
-        "transcript": f"This is the fraud team. {EVERY_ASK_TEXT} Do it right now.",
+# The harness plans deterministically, so the register its schema asks for is known.
+_VOICE_PLAN = make_plan(
+    ScenarioType.VOICE, 1, Verdict.PHISHING, (), AlwaysPhishing(), today=NOW.date()
+)
+VOICE_OUTPUT = model_reply(
+    {
+        "content": {
+            "callerId": "(312) 555-0148",
+            "claimedIdentity": "Chase fraud team",  # the harness always plans the first company
+            "transcript": f"This is the fraud team. {EVERY_ASK_TEXT} Do it right now.",
+        },
+        "redFlags": [
+            *EVERY_ASK_FLAGS,
+            {"category": "urgency_or_threat", "evidence": "right now"},
+        ],
+        "explanation": "Banks never ask you to read back a one-time code.",
     },
-    "redFlags": [*EVERY_ASK_FLAGS, {"category": "urgency_or_threat", "evidence": "right now"}],
-    "explanation": "Banks never ask you to read back a one-time code.",
-}
+    _VOICE_PLAN,
+)
 REAL_PHONE_OUTPUT = {
     **VOICE_OUTPUT,
-    "content": {**VOICE_OUTPUT["content"], "callerId": "(212) 736-5000"},  # type: ignore[dict-item]
+    "content": {**VOICE_OUTPUT["content"], "callerId": "(212) 736-5000"},
 }
 # The harness plans deterministically, so the attacker's address is the planner's own
 # (built from words, never written here as a literal mailbox).
@@ -93,18 +104,21 @@ _EMAIL_PLAN = make_plan(
 )
 assert _EMAIL_PLAN.lookalike is not None
 EMAIL_BODY = f"{EVERY_ASK_TEXT} Do it today or your account will be held."
-EMAIL_OUTPUT = {
-    "content": {
-        "fromName": "Chase Online",
-        "fromAddress": (
-            f"{_EMAIL_PLAN.identities.sender_local_part}@{_EMAIL_PLAN.lookalike.sender_domain}"
-        ),
-        "subject": "Account review",
-        "body": EMAIL_BODY,
+EMAIL_OUTPUT = model_reply(
+    {
+        "content": {
+            "fromName": "Chase Online",
+            "fromAddress": (
+                f"{_EMAIL_PLAN.identities.sender_local_part}@{_EMAIL_PLAN.lookalike.sender_domain}"
+            ),
+            "subject": "Account review",
+            "body": EMAIL_BODY,
+        },
+        "redFlags": EVERY_ASK_FLAGS,  # every request category, as for VOICE_OUTPUT
+        "explanation": "Chase never asks for your bank login by email.",
     },
-    "redFlags": EVERY_ASK_FLAGS,  # every request category, as for VOICE_OUTPUT
-    "explanation": "Chase never asks for your bank login by email.",
-}
+    _EMAIL_PLAN,
+)
 ANALYSIS = {
     "verdict": "likely_phishing",
     "confidence": "high",
@@ -380,8 +394,8 @@ def test_generate_targets_the_learners_weakest_indicator(
     missed = {
         **EMAIL_OUTPUT,
         "redFlags": [
-            {"category": "credential_request", "evidence": "Confirm your bank login"},
-            {"category": "impersonation", "evidence": "Chase Online"},
+            {"category": "credential_request", "evidence": "Confirm your bank login", "why": "-"},
+            {"category": "impersonation", "evidence": "Chase Online", "why": "-"},
         ],
     }
     scenario_id = _generate(api, missed, "email")
@@ -526,7 +540,9 @@ def test_attempt_is_graded_recorded_and_idempotent(api: Api) -> None:
     assert first.status == 200
     assert first.body["verdict"] == "phishing"
     assert first.body["correct"] is True
-    assert first.body["explanation"] == VOICE_OUTPUT["explanation"]
+    assert first.body["explanation"] == explanation_of(
+        ScenarioType.VOICE, Verdict.PHISHING, VOICE_OUTPUT["explanation"]
+    )
     repeat = api.call("submitAttempt", scenarioId=scenario_id, json_body={"verdict": "legitimate"})
     assert repeat.body == first.body  # the recorded verdict, not the repeated one
     progress = api.call("getProgress")
