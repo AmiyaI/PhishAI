@@ -494,7 +494,10 @@ def fill_target(
                 options.append((left, -gain, verdict, channel))
         if options:
             first = min(o[:2] for o in options)
-            verdict, channel = rng.choice(sorted(o[2:] for o in options if o[:2] == first))
+            # In the enums' own order (phishing first, then email, calls, pages), so the
+            # same draw picks the same fill.
+            picks = [(v, c) for v in Verdict for c in ScenarioType if (*first, v, c) in options]
+            verdict, channel = rng.choice(picks)
             tier = (
                 tiers[channel]
                 if at is not None
