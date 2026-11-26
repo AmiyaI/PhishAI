@@ -137,7 +137,9 @@ _ROLE_FITS: Mapping[MailboxRole, re.Pattern[str]] = MappingProxyType(
             re.I,
         ),
         MailboxRole.SUPPORT: re.compile(
-            r"support|ticket|\bcase\b|repair|\bhelp\b|question|complaint|\bIT\b|\border", re.I
+            # "IT" (an IT team) in capitals only: the word "it" is in most stories.
+            r"support|ticket|\bcase\b|repair|\bhelp\b|question|complaint|(?-i:\bIT\b)|\border",
+            re.I,
         ),
         MailboxRole.CAREERS: re.compile(r"\bjob|career|recruit|interview|applica", re.I),
     }

@@ -42,7 +42,9 @@ from phishai.domain.organizations import ORGANIZATIONS_BY_ID
 from phishai.domain.pretexts import (
     LEGITIMATE_LOCAL_PARTS,
     PRETEXTS,
+    MailboxRole,
     automated_sender,
+    fitting_roles,
     mailbox_fits,
     mailbox_roles,
 )
@@ -371,6 +373,18 @@ def test_the_company_name_is_not_read_for_a_role() -> None:
     assert not mailbox_roles("no-reply")
 
 
+def test_the_word_it_in_a_story_is_not_an_it_team() -> None:
+    """Self-review finding: the support role fitted any story containing "it" ("the code
+    the learner asked for, ... enter it"), so support@ passed for sign-in codes. Only "IT"
+    in capitals names an IT team."""
+    code = pretext("email-code-you-requested")
+    assert " it " in f" {code.story} "
+    assert MailboxRole.SUPPORT not in fitting_roles(code)
+    assert not mailbox_fits("support", code)
+    helpdesk = next(p for p in PRETEXTS if "IT" in p.sender_role.split())
+    assert MailboxRole.SUPPORT in fitting_roles(helpdesk)
+
+
 def test_every_plan_draws_a_mailbox_that_fits_its_entry() -> None:
     rng = Random(31)
     for _ in range(600):
@@ -482,7 +496,8 @@ def test_the_prompt_asks_for_the_entrys_register() -> None:
     voiced = build_generation_prompt(
         plan(ScenarioType.VOICE, robocall.verdict, "amazon", 3, (), pretext_id=robocall.id)
     )
-    assert "an automated recording that names no person" in voiced
+    assert "an automated recording for" in voiced
+    assert "that names no person, unless it connects them to one" in voiced
     assert "The caller is" not in voiced
 
 

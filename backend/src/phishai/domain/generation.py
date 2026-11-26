@@ -698,16 +698,12 @@ def _voice_lines(plan: GenerationPlan) -> list[str]:
             "as text (name.com), never spelled out."
         )
     caller = (
-        "It is an automated recording that names no person, unless it connects the learner "
-        f"to one, {ids.agent_name}."
+        f"It is an automated recording for {ids.learner_name} that names no person, unless "
+        f"it connects them to one, {ids.agent_name}."
         if automated_sender(plan.pretext)
-        else f"The caller is {ids.agent_name}."
+        else f"The caller is {ids.agent_name} and speaks to {ids.learner_name}."
     )
-    return [
-        f"callerId is {ids.caller_id}. claimedIdentity names {org.name}. {caller} It speaks "
-        f"to {ids.learner_name}.",
-        site,
-    ]
+    return [f"callerId is {ids.caller_id}. claimedIdentity names {org.name}. {caller}", site]
 
 
 def _web_lines(plan: GenerationPlan) -> list[str]:

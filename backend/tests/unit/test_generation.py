@@ -656,7 +656,9 @@ def test_legitimate_scenarios_use_only_the_true_domains(content: dict[str, str])
 def test_legitimate_scenarios_may_use_subdomains_and_any_true_domain() -> None:
     output = generated(
         LEGITIMATE_EMAIL,
-        fromName="Steam Support",
+        # The plan is an automated security notice: a "Support" name would not fit it
+        # (generation._check_sender_fits); this test is about the domains.
+        fromName="Steam",
         fromAddress="fixture-only@steampowered.com",
         body="Your purchase receipt. Manage it at https://store.steampowered.com/account "
         "or in help.steamcommunity.com. See receipt.pdf and v2.0 notes, e.g. from 9 a.m.",
