@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { Scenario, ScenarioAudio } from '../api/types.ts'
 import { claimFocus, handOffFocus, type FocusClaim } from '../components/focusHandoff.ts'
 import { useScopedMutation } from '../api/useScopedMutation.ts'
@@ -67,7 +67,7 @@ export function useCallAudio(scenario: Scenario | undefined, fetchAudio: (scenar
   const liveUrl = live?.url
   /** The link the announcement is about, so it never outlives its recording or its scenario. */
   const [announcedFor, setAnnouncedFor] = useState<string | null>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (liveUrl && asked.current !== undefined) {
       const claim = asked.current
       asked.current = undefined

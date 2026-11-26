@@ -28,6 +28,23 @@ describe('focus on a route change in the app', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Review' })).toHaveFocus()
   })
 
+  it('has focus on the new heading in the same moment the heading is put in the page, so nothing can see focus left behind', async () => {
+    openApp('/app/progress')
+    await screen.findByRole('heading', { level: 1, name: 'Progress' })
+    // Where focus is when the heading first appears, seen before any later task runs (as a slow machine's test or a screen reader may).
+    let seen: Element | null | undefined
+    const watch = new MutationObserver(() => {
+      if (seen !== undefined) return
+      const heading = document.querySelector('main h1')
+      if (heading?.textContent === 'Review') seen = document.activeElement
+    })
+    watch.observe(document.body, { childList: true, subtree: true })
+    await userEvent.click(first(screen.getAllByRole('link', { name: 'Review' })))
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Review' })
+    watch.disconnect()
+    expect(seen).toBe(heading)
+  })
+
   it('moves to the main region while the new page is still loading, never to the page', async () => {
     const { router } = openApp('/app/review')
     await screen.findByRole('heading', { level: 1, name: 'Review' })
@@ -133,6 +150,33 @@ describe('focus on a route change in the app', () => {
     await waitFor(() => {
       expect(screen.getAllByRole('status').some((element) => element.textContent === 'Level 3 · Observer')).toBe(true)
     })
+  })
+
+  it('says a late heading once, for its own navigation: a later visit to the same page does not replay it', async () => {
+    const gate = deferred()
+    server.use(
+      http.get(`${API_URL}/v1/me/progression`, async () => {
+        await gate.promise
+        return HttpResponse.json(regularLearner)
+      }),
+    )
+    const { router } = openApp('/app/review')
+    await screen.findByRole('heading', { level: 1, name: 'Review' })
+    await act(() => router.navigate('/app'))
+    act(() => {
+      first(screen.getAllByRole('button', { name: /^Switch to .* theme$/ })).click()
+    })
+    gate.release()
+    await screen.findByRole('heading', { level: 1, name: 'Level 3 · Observer' })
+    const said = () => screen.getAllByRole('status').filter((element) => element.textContent === 'Level 3 · Observer')
+    await waitFor(() => {
+      expect(said()).toHaveLength(1)
+    })
+    await act(() => router.navigate('/app/review'))
+    await screen.findByRole('heading', { level: 1, name: 'Review' })
+    await act(() => router.navigate('/app'))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Level 3 · Observer' })).toHaveFocus()
+    expect(said()).toHaveLength(0)
   })
 
   it('leaves focus on the main region when the learner went there with Skip to content while the page loaded', async () => {

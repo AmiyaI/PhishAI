@@ -1,6 +1,6 @@
 import { ArrowRightIcon, TimerIcon } from '@phosphor-icons/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { ApiError } from '../../api/client.ts'
 import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
@@ -64,7 +64,7 @@ function RoundSkeleton({ label, claim }: { label: string; claim: FocusClaim }) {
   const handOff = useEffectEvent(() => {
     handOffFocus(stage.current, claim)
   })
-  useEffect(() => {
+  useLayoutEffect(() => {
     handOff()
   }, [])
   return (
@@ -91,14 +91,14 @@ function RoundStage({ failure, claim, children }: { failure: ReactNode; claim: F
   const notice = useRef<HTMLDivElement>(null)
   const failed = failure !== null
   const wasFailed = useRef(failed)
-  /** The message's heading, when it could not take focus back after the retry. */
-  const [back, setBack] = useState('')
+  /** The message's heading, when it could not take focus back after the retry; said for that retry's claim only, never again after the next press. */
+  const [back, setBack] = useState<{ claim: FocusClaim; heading: string } | null>(null)
   // After the retry (its press is `claim`), back to the message's heading; the player itself focuses it when it first shows.
   const handBack = useEffectEvent((region: HTMLElement) => {
     const heading = region.querySelector<HTMLElement>('h1')
-    setBack(document.activeElement === heading || handOffFocus(heading, claim) ? '' : (heading?.textContent ?? ''))
+    setBack(document.activeElement === heading || handOffFocus(heading, claim) ? null : { claim, heading: heading?.textContent ?? '' })
   })
-  useEffect(() => {
+  useLayoutEffect(() => {
     const region = stage.current
     const recovered = wasFailed.current && !failed
     wasFailed.current = failed
@@ -114,7 +114,7 @@ function RoundStage({ failure, claim, children }: { failure: ReactNode; claim: F
   return (
     <>
       <p className="sr-only" role="status" aria-live="polite">
-        {failed ? '' : back}
+        {!failed && back?.claim === claim ? back.heading : ''}
       </p>
       {failed && <div ref={notice}>{failure}</div>}
       <div ref={stage} hidden={failed} inert={failed}>

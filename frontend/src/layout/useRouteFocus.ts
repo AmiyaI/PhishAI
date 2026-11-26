@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useLocation } from 'react-router'
 import { claimArrival, handOffFocus, placeFocus } from '../components/focusHandoff.ts'
 
@@ -16,8 +16,10 @@ import { claimArrival, handOffFocus, placeFocus } from '../components/focusHando
 export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
   const { pathname } = useLocation()
   const previous = useRef(pathname)
-  const [late, setLate] = useState<{ pathname: string; heading: string } | null>(null)
-  useEffect(() => {
+  /** The late heading this navigation could not focus, said for it only: cleared once another navigation supersedes it. */
+  const [late, setLate] = useState<string>('')
+  // In the commit that shows the new page, so nothing (a screen reader, a test) sees focus left behind on the old one.
+  useLayoutEffect(() => {
     if (previous.current === pathname) return
     previous.current = pathname
     const region = main.current
@@ -48,7 +50,7 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
       // A screen that hands focus to its own heading for the action that led to it (useFocusHandoff) decides, and announces, itself.
       if (heading.hasAttribute('data-focus-handoff')) return
       if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1
-      if (document.activeElement !== heading && !handOffFocus(heading, claim)) setLate({ pathname, heading: heading.textContent })
+      if (document.activeElement !== heading && !handOffFocus(heading, claim)) setLate(heading.textContent)
     })
     watch.observe(region, { childList: true, subtree: true })
     const stop = setTimeout(() => {
@@ -57,7 +59,9 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
     return () => {
       clearTimeout(stop)
       watch.disconnect()
+      // The next navigation supersedes this one: what it had to say goes with it.
+      setLate('')
     }
   }, [pathname, main])
-  return late?.pathname === pathname ? late.heading : ''
+  return late
 }

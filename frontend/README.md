@@ -252,7 +252,10 @@ e2e/            Playwright specs and API mocks
   status instead, and only then: the screen's heading (`useFocusHandoff`, for
   the round, the summary, preparing and the round's panels; the layout's
   status for a page that loaded late), the outcome or the ready recording
-  (`ResultPanel`, `CallAudioButton`). When the pool is short (`pool_exhausted`) the round is prepared with
+  (`ResultPanel`, `CallAudioButton`). Each announcement belongs to the screen
+  or navigation that made it and is cleared when the next one supersedes it,
+  so a later visit never replays it. Every handoff runs in a layout effect, in
+  the commit that shows its target, so nothing sees focus left behind. When the pool is short (`pool_exhausted`) the round is prepared with
   one `addPracticePoolItem` at a time, within the fills today's limits allowed,
   waiting out a busy answer for its `Retry-After` and stopping after three, on a
   quota refusal or on `out_of_practice` (`features/round/poolFill.ts`), so it

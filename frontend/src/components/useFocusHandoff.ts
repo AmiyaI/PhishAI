@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
+import { useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { handOffFocus, type FocusClaim } from './focusHandoff.ts'
 
 /**
@@ -14,7 +14,8 @@ export function useFocusHandoff<T extends HTMLElement>(claim: FocusClaim, announ
   const target = useRef<T>(null)
   const [declined, setDeclined] = useState<string | null>(null)
   const latestClaim = useEffectEvent(() => claim)
-  useEffect(() => {
+  // In the commit that shows the screen, so nothing (a screen reader, a test) sees focus left behind on what it replaced.
+  useLayoutEffect(() => {
     const element = target.current
     setDeclined(document.activeElement === element || handOffFocus(element, latestClaim()) ? null : key)
   }, [key])

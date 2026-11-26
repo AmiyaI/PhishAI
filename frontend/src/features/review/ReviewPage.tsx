@@ -1,5 +1,5 @@
 import { ArrowUpIcon } from '@phosphor-icons/react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { ApiError } from '../../api/client.ts'
 import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
@@ -58,7 +58,7 @@ export function ReviewPage() {
   const [handoffs, setHandoffs] = useState(0)
   /** When the learner did what leads to the handoff (an answer, Next): any focus change of theirs since keeps focus where they put it. */
   const handoffFrom = useRef<FocusClaim | null>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Also after a refused answer came back, for that answer's press: only if focus is still where the learner left it (focusHandoff.ts).
     const claim = handoffFrom.current
     if (handoffs > 0 && claim) handOffFocus(heading.current, claim)

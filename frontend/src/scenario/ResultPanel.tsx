@@ -1,5 +1,5 @@
 import { ArrowRightIcon, CheckCircleIcon, XCircleIcon } from '@phosphor-icons/react'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { GradedAnswer, ScenarioType, Verdict } from '../api/types.ts'
 import { handOffFocus, type FocusClaim } from '../components/focusHandoff.ts'
 import { FlagList } from './FlagList.tsx'
@@ -47,7 +47,7 @@ export function ResultPanel({ result, channel, submitted, nextLabel, onNext, awa
   // (focusHandoff.ts), and hears the outcome from the polite status below instead.
   const outcome = `${result.correct ? 'Correct' : 'Not quite'}. ${result.answer === 'phishing' ? 'This was phishing.' : 'This one was legitimate.'}`
   const [announced, setAnnounced] = useState('')
-  useEffect(() => {
+  useLayoutEffect(() => {
     const heading = headingRef.current
     // Already on the outcome (a refreshed result for the same answer): nothing to move or to say again.
     setAnnounced(document.activeElement === heading || handOffFocus(heading, focusClaim) ? '' : outcome)
