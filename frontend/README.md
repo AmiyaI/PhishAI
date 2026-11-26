@@ -167,8 +167,15 @@ landing chunk and the hero pictures, on `/` only; `vite.config.ts`,
 `scripts/route-preload.ts`), so the landing page's downloads start with the
 bundle's at no cost of a request of their own. The signed in layout
 (`src/layout/AppLayout.tsx`, with its header, footer and the sound and
-vibration provider) is a chunk of its own that arrives with the signed in
-pages, so the landing page's bundle never carries it. Everything after the hero
+vibration provider) is a chunk of its own that downloads beside the signed in
+page's, so the landing page's bundle never carries it; until both arrive a
+first visit shows the page shaped placeholder (`PageLoading.tsx`), in the
+layout's own column, so nothing moves when they do. The shared test helper
+(`src/test/render.tsx`) has every lazily loaded route loaded already, as a
+returning browser does, so no test's wait includes a chunk's first import;
+the first visit itself, held and failing, is tested without it
+(`src/app/firstVisit.test.tsx`, `src/app/layoutChunkFailure.test.tsx`,
+`e2e/resilience.spec.ts`). Everything after the hero
 (why this matters, the demo and the sections below it) is a second chunk,
 with its own stylesheet (`src/styles/sections.css`), fetched once the hero
 has painted and the page has loaded, or sooner when the visitor scrolls
