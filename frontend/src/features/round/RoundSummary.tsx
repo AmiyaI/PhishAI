@@ -52,7 +52,7 @@ function RevealCard({ reveal }: { reveal: Reveal }) {
       </span>
     )
   return (
-    <div className="moment-reveal relative isolate flex items-center gap-3 overflow-hidden rounded-2xl bg-surface-2 px-3 py-3 sm:px-4" data-kind={reveal.kind} role="note" aria-label={reveal.kind === 'title' ? 'New title' : 'Achievement earned'}>
+    <div className="moment-reveal relative isolate flex items-center gap-3 overflow-hidden rounded-2xl border border-line bg-surface-2 px-3 py-3 sm:px-4" data-kind={reveal.kind} role="note" aria-label={reveal.kind === 'title' ? 'New title' : 'Achievement earned'}>
       <div aria-hidden className="moment-reveal-edge" />
       <div aria-hidden className="moment-reveal-band" />
       {icon}
