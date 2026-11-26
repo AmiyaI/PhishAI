@@ -808,6 +808,9 @@ dev = [
     { name = "types-jsonschema" },
     { name = "types-pyyaml" },
 ]
+probe = [
+    { name = "moto", extra = ["dynamodb"] },
+]
 
 [package.metadata]
 requires-dist = [
@@ -833,6 +836,7 @@ dev = [
     { name = "types-jsonschema", specifier = "==4.26.0.20261006" },
     { name = "types-pyyaml", specifier = "==6.0.12.20261122" },
 ]
+probe = [{ name = "moto", extras = ["dynamodb"], specifier = "==5.2.6" }]
 
 [[package]]
 name = "pluggy"

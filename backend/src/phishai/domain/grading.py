@@ -2,10 +2,11 @@
 
 from pydantic import AwareDatetime
 
-from phishai.domain.models import AttemptResult, DomainModel, Scenario, ScenarioType, Verdict
+from phishai.domain.models import AttemptResult, Scenario, ScenarioType, Verdict
+from phishai.domain.stored import StoredModel
 
 
-class Attempt(DomainModel):
+class Attempt(StoredModel):
     """The first verdict a learner submitted for one of their scenarios."""
 
     scenario_id: str

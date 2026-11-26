@@ -1,14 +1,16 @@
 {
-  "description": "Contract versions held back from a branch until a precondition is met. .github/scripts/release_gates.py fails every change headed to the branch at fromContract or later until metBy records the release that meets it: {\"contract\": its version, \"commit\": its full commit id on that branch}. The recorded commit must be on the branch, carry exactly compatibilityContract, and pass the probe: its own backend must read every stored record in the probe file and write it back whole. infra/README.md, Release gates.",
+  "description": "Contract versions held back from a branch until a precondition is met. .github/scripts/release_gates.py fails every change headed to the branch at fromContract or later until it holds. A gate with a probe is checked against the release a rollback returns to: the branch's commit before the change, and metBy when the owner records one ({\"contract\": its version, \"commit\": its full commit id on the branch}: the release prod serves, when that is not the branch's previous commit). Against each, three checks. The stored-schema snapshot (schema) must be identical to the one committed at that release, or the difference acknowledged in schemaChanges by an entry for exactly that pair of fingerprints ({\"from\": the release's fingerprint, \"to\": the change's, \"changed\": exactly the definitions the difference changes, \"rollbackSafe\": the reviewed statement of why a rollback across it is safe, \"decidedBy\": who decided, the owner}; the gate prints the entry to fill in). That release's own backend must read every records file in the probe as each expects (known: every field and value known and written back unchanged; kept: fields it does not know written back whole). And that release's own raw-items reader (backend/tests/stored_items.py) must read, view and rewrite every raw item the change's journey stored (items), leaving each unchanged but for what the rewrite changes, and return from them what the change's own read paths and conditional writes return (its expected), but for the differences an entry lists in probeDifferences. An entry's readsOnly (a limit widened for reading only, with the release's bound) and independentRoots (new item types in key spaces the release never reads) open the other one-release paths. Before any release of the backend is on the branch, the change's own backend must pass the records. infra/README.md, Release gates.",
   "gates": [
     {
-      "id": "compatibility-release-before-1.7.0",
+      "id": "tolerant-readers-before-new-stored-fields",
       "branch": "main",
       "fromContract": "1.7.0",
-      "compatibilityContract": "1.6.1",
-      "probe": "api/compatibility/progression-1.7.0.json",
-      "requires": "the 1.6.1 compatibility release is on main and serving prod: its stored progression models (LearnerState, OpenRound, RecordedAnswer, ClosedRecord) accept and write back fields they do not know, so rolling 1.7.0 back keeps every learner's module state and log counts (docs/architecture.md, Deploys and versions).",
-      "metBy": null
+      "probe": "api/compatibility/",
+      "schema": "api/compatibility/stored-schema.json",
+      "items": "api/compatibility/stored-items.json",
+      "requires": "what the change can store is what the release a rollback returns to (main's commit before the change, and the recorded metBy, the release prod serves, when that differs) can read and write back: its stored-schema snapshot is identical to that release's, or the owner has acknowledged exactly that difference in schemaChanges with the reason a rollback across it is safe; that release reads every record in api/compatibility/ and writes it back whole (progression-1.7.0.json known, future-records.json kept); and that release's own adapter and services read every raw item the change's journey stores (stored-items.json), compute its views and rewrite each document leaving the items unchanged but for what the rewrite changes, and its read paths and conditional writes return from those items what the change's own do. A change an older release would mishandle ships in two releases, the reading one first. Before any release of the backend is on main, the change's own backend must pass the records, so that it can be rolled back to (docs/architecture.md, Stored records).",
+      "metBy": null,
+      "schemaChanges": []
     }
   ]
 }

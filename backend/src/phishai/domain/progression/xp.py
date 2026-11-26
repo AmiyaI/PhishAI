@@ -38,6 +38,7 @@ from phishai.domain.progression.rounds import (
     RoundRules,
     RoundStatus,
 )
+from phishai.domain.stored import StoredModel
 
 
 def _default_multipliers() -> Mapping[int, Fraction]:
@@ -94,7 +95,7 @@ def answer_xp(answered: AnsweredItem, rules: XpRules = DEFAULT_XP_RULES) -> int:
     return item_value(answered.item.tier, rules) if answered.fresh and answered.correct else 0
 
 
-class DayLedger(DomainModel):
+class DayLedger(StoredModel):
     """What the learner has used of their current day's bonuses and limits."""
 
     day: DayMark | None = None

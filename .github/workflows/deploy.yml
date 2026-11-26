@@ -43,12 +43,40 @@ env:
   DEPLOY_GUARDS: .github/scripts/deploy_guards.py
 
 jobs:
+  # Before anything deploys: a contract version held back from this branch
+  # (api/release-gates.json) fails here, as it fails CI's ci-ok gate, so a
+  # push that bypassed a pull request deploys nothing either. Its own job,
+  # apart from the deploy roles: it reads the repository only, and installs
+  # the probed release's locked dependencies from PyPI, hash checked and as
+  # binary wheels only (.github/scripts/release_gates.py).
+  release-gates:
+    name: Release gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15  # release_gates.py: GATE_SECONDS, plus checkout and uv
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The release gates look up the release before this one in the
+          # branch's history.
+          fetch-depth: 0
+          persist-credentials: false
+      # No cache: nothing restored reaches a deploy job.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Release gates
+        run: python3 .github/scripts/release_gates.py --branch "$GITHUB_REF_NAME" --base "$GITHUB_SHA"
+
   # The environment of the pushed branch, from infra/environments.json, and
   # its deploy roles (repository variables AWS_PLAN_ROLE_ARN_<ENV> and
   # AWS_APPLY_ROLE_ARN_<ENV>, from bootstrap's github_repository_variables
   # output). Any other branch fails here, so nothing else runs.
   config:
     name: Select environment
+    needs: [release-gates]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -61,20 +89,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The release gates look up a recorded release in the branch's history.
-          fetch-depth: 0
           persist-credentials: false
-      # A recorded release is probed with its own locked backend (uv run
-      # --frozen). No cache: nothing restored reaches a deploy job.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: false
-      # Before anything deploys: a contract version held back from this branch
-      # (api/release-gates.json) fails here, as it fails CI's ci-ok gate, so a
-      # push that bypassed a pull request deploys nothing either.
-      - name: Release gates
-        run: python3 .github/scripts/release_gates.py --branch "$GITHUB_REF_NAME" --base "$GITHUB_SHA"
       - name: Select the environment of this branch
         id: select
         env:

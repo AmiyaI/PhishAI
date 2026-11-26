@@ -59,6 +59,7 @@ from pydantic import Field
 from phishai.domain.models import DomainModel, ScenarioType, Text, Verdict
 from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import Count, PoolItem, Tier
+from phishai.domain.stored import StoredModel, revised
 
 RULES_VERSION = 1  # stored with every answer and module event; raise it when a rule changes
 RECORD_SIZE = 8
@@ -129,14 +130,14 @@ class CapReason(StrEnum):
     ANSWERS_PENDING = "answers_pending"  # the open round still holds items of the module
 
 
-class RecordAnswer(DomainModel):
+class RecordAnswer(StoredModel):
     item_id: Text
     tier: Tier
     correct: bool
     at: Instant
 
 
-class History(DomainModel):
+class History(StoredModel):
     answered: Count = 0
     correct: Count = 0
     harder_correct: Count = 0  # right answers of tier `harder_tier` or above
@@ -145,7 +146,7 @@ class History(DomainModel):
 type Window = Annotated[tuple[RecordAnswer, ...], Field(max_length=RECORD_SIZE)]
 
 
-class ModuleRecord(DomainModel):
+class ModuleRecord(StoredModel):
     """One module of one learner, as stored."""
 
     phishing: Window = ()  # oldest first
@@ -175,7 +176,8 @@ def record_answer(
     return record.model_copy(
         update={
             prefix: (*window, entry)[-rules.record_size :],
-            f"{prefix}_history": History(
+            f"{prefix}_history": revised(
+                history,
                 answered=history.answered + 1,
                 correct=history.correct + int(correct),
                 harder_correct=history.harder_correct

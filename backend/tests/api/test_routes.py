@@ -852,7 +852,7 @@ def test_contended_audio_quota_is_a_503_and_nothing_is_synthesized(api: Api) -> 
     scenario = _stored(api, f"SCENARIO#{scenario_id}")
     with Stubber(api.dynamodb) as stub:
         stub.add_response("get_item", {"Item": scenario})
-        stub.add_response("put_item", {})  # the claim, taken before the quota is counted
+        stub.add_response("update_item", {})  # the claim, taken before the quota is counted
         for _ in range(QUOTA_CONFLICT_RETRIES):
             stub.add_client_error("transact_write_items", **_contended())
         stub.add_response("update_item", {})  # and released again
