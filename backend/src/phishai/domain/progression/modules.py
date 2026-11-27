@@ -127,6 +127,9 @@ class CapReason(StrEnum):
     RECORD_NOT_FULL = "record_not_full"
     RECENT_MISTAKES = "recent_mistakes"
     HARDER_ITEMS_NEEDED = "harder_items_needed"
+    # 100 also needs the last 8 new first answers of each kind right (History.new_run): set
+    # only once spaced revisits have entered the record.
+    NEW_ANSWERS_NEEDED = "new_answers_needed"
     OPEN_FIX_ITS = "open_fix_its"
     HISTORY_BELOW_BAR = "history_below_bar"
     ANSWERS_PENDING = "answers_pending"  # the open round still holds items of the module
@@ -328,6 +331,7 @@ def assess(
         (CapReason.RECORD_NOT_FULL, missing.phishing_answers + missing.genuine_answers > 0),
         (CapReason.RECENT_MISTAKES, missing.phishing_mistakes + missing.genuine_mistakes > 0),
         (CapReason.HARDER_ITEMS_NEEDED, harder),
+        (CapReason.NEW_ANSWERS_NEEDED, unproved),
         (CapReason.OPEN_FIX_ITS, open_fix_its > 0),
         (CapReason.HISTORY_BELOW_BAR, not bar),
         (CapReason.ANSWERS_PENDING, pending > 0),

@@ -154,6 +154,7 @@ def test_100_needs_the_last_eight_new_answers_of_each_kind_right() -> None:
     clean = md.assess(_full(), 0)
     assert clean.score == 100
     assert not clean.capped
+    assert md.CapReason.NEW_ANSWERS_NEEDED not in clean.cap_reasons
     # Revisits that leave a run of eight new right answers behind them change nothing.
     assert md.assess(_full(revisits=8), 0).score == 100
     # Right revisits fill a clean record while the last new run is seven: not 100.
@@ -162,6 +163,9 @@ def test_100_needs_the_last_eight_new_answers_of_each_kind_right() -> None:
     capped = md.assess(short, 0)
     assert capped.score == md.DEFAULT_MODULE_RULES.capped_score
     assert capped.capped
+    assert md.CapReason.NEW_ANSWERS_NEEDED in capped.cap_reasons
+    assert capped.missing.new_phishing == 1
+    assert capped.missing.new_genuine == 1
     assert capped.raw_score == 100
     # One more new answer of each kind right, and it is proved.
     record = short
