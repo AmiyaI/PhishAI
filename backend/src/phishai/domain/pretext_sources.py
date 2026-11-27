@@ -285,9 +285,6 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         # Apple Support, phone support by country ("Connect with live support"), undated (read
         # 2026-11-27).
         "V51": "https://support.apple.com/en-us/106932",
-        # Netflix Help Center, contact page (call from the Netflix app), undated (read
-        # 2026-11-27).
-        "V52": "https://help.netflix.com/en/node/33335",
         # Target Help, sign-in help (a locked account, passkeys), undated (read 2026-11-27).
         "V53": "https://www.target.com/help/article/000062263",
         # DoorDash Help, how to contact DoorDash support, undated (read 2026-11-27).

@@ -104,12 +104,12 @@ class Capability(StrEnum):
     # One behaviour each, from the page that says it (read 2026-11-27).
     ADMIN_INVITATION_EMAIL = "admin_invitation_email"  # an administrator's invitation email
     STORAGE_PLAN_PAGE = "storage_plan_page"  # a signed-in page to see storage and get more
-    SHARING_ACCESS_PAGE = "sharing_access_page"  # a signed-in page listing who has access
+    # a page listing who has access to a file, where the owner can remove access
+    SHARING_ACCESS_PAGE = "sharing_access_page"
     # a signed-in screen showing a filed return as pending, accepted or rejected, with
     # emails when the status changes
     EFILE_STATUS_PAGE = "efile_status_page"
     TECH_SUPPORT_LINE = "tech_support_line"  # a phone line for its website or forms not working
-    IN_APP_CALL = "in_app_call"  # a support call started from the Help screen of its app
     LOCKED_ACCOUNT_CALL = "locked_account_call"  # a locked account is reset by calling
     ABROAD_CARD_NUMBER = "abroad_card_number"  # a number for calls from abroad, on the card
     CALLS_RECORDED = "calls_recorded"  # support calls are recorded, with no opt out
@@ -333,8 +333,6 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.RESET_LINK_EMAIL: "https://help.netflix.com/en/node/365",
             _K.SAVED_CARD: "https://help.netflix.com/en/node/41049",
             _K.SUBSCRIPTION: OWN_BUSINESS,
-            # read 2026-11-27: sign in to the app, tap Help, then Call.
-            _K.IN_APP_CALL: "https://help.netflix.com/en/node/33335",
         },
         "spotify": {
             _K.FREE_TRIAL: "https://www.spotify.com/us/premium/",
@@ -511,7 +509,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.PASSWORD_SIGNIN: (
                 "https://support.box.com/hc/en-us/articles/360043695174-Logging-in-to-Box"
             ),
-            _K.STATUS_PAGE: "https://support.box.com/hc/en-us/articles/24153084493715-Box-Status",
+            _K.STATUS_PAGE: "https://status.box.com",
             _K.SUBSCRIPTION: "https://www.box.com/pricing",
             _K.TWO_STEP: "https://support.box.com/hc/en-us/articles/360043697154",
             _K.WORK_ACCOUNTS: "https://www.box.com/pricing",

@@ -1134,22 +1134,19 @@ PRETEXTS: tuple[Pretext, ...] = (
         "email-workspace-invitation-from-admin",
         _C.EMAIL,
         _F.ACCOUNT_SECURITY,
-        _A.USE_OFFICIAL_APP,
+        _A.NOTHING,
         "an automated message from the company",
         (
             "a message that an administrator of the learner's own organization invited them "
-            "to its workspace, which the learner had asked their administrator for, with one "
-            "link to accept that opens a page on the company's own domain and asks for "
-            "nothing in the message itself"
+            "to its workspace, which the learner had asked their administrator for"
         ),
         {_S.ONLINE_ACCOUNT},
         (2, 4),
         (
             "the learner asked their administrator for access beforehand",
             "names the organization the learner works with",
-            "its one link opens a page on the company's own domain",
         ),
-        link=True,
+        link=False,
         basis=(
             'GitHub Docs ("When you invite someone to become a member of your organization, '
             'the person receives an email with an invitation link"; the invitee clicks the '
@@ -4195,32 +4192,6 @@ PRETEXTS: tuple[Pretext, ...] = (
     # takes calls), for companies that had mostly phishing calls, and one phishing call for
     # a bank that had mostly genuine ones.
     _legit(
-        "voice-learner-calls-app-number-missing-item",
-        _C.VOICE,
-        _F.ORDER_PROBLEM,
-        _A.NOTHING,
-        "the delivery app's support line",
-        (
-            "a call the learner placed to the support number listed on the delivery app's help "
-            "page because the app shows a meal as delivered when it never reached them"
-        ),
-        {_S.TRAVEL_AND_DELIVERY_APPS},
-        (1, 3),
-        (
-            "the learner placed the call to the number on the company's own help page",
-            "the learner started the call, nobody called them first",
-        ),
-        link=False,
-        basis=(
-            "DoorDash Help (the support number and 24/7 chat and call support); FTC consumer "
-            "alert on customer service imposters (find support through the company's own "
-            "site)"
-        ),
-        sources=("V54", "V48"),
-        needs=(_K.PHONE_SUPPORT, _K.LOCAL_DELIVERY),
-        placed_by_learner=True,
-    ),
-    _legit(
         "voice-learner-calls-app-number-order-status",
         _C.VOICE,
         _F.ORDER_PROBLEM,
@@ -4249,55 +4220,28 @@ PRETEXTS: tuple[Pretext, ...] = (
         placed_by_learner=True,
     ),
     _legit(
-        "voice-learner-calls-locked-account-add-passkey",
+        "voice-learner-calls-locked-account-guest-services",
         _C.VOICE,
         _F.ACCOUNT_RECOVERY,
-        _A.USE_OFFICIAL_APP,
+        _A.NOTHING,
         "the company's guest services line",
         (
             "a call the learner placed to the Guest Services number on the company's sign-in "
-            "help page because their account is locked, after which the learner adds a "
-            "passkey in their own account"
+            "help page because their account is locked"
         ),
         {_S.RETAIL},
         (2, 4),
         (
             "the learner placed the call to the number on the company's own help page",
-            "the passkey is added by the learner in their own account",
+            "the learner started the call, nobody called them first",
         ),
         link=False,
         basis=(
-            "Target Help (if an account is locked, call Guest Services to reset; add a "
-            "passkey to sign in with a fingerprint, face or PIN); FTC phishing guidance "
-            "(contact the company through a number you know is real)"
+            "Target Help (if an account is locked, call Guest Services to reset); FTC "
+            "phishing guidance (contact the company through a number you know is real)"
         ),
         sources=("V53", "V6"),
-        needs=(_K.PHONE_SUPPORT, _K.LOCKED_ACCOUNT_CALL, _K.PASSKEYS),
-        placed_by_learner=True,
-    ),
-    _legit(
-        "voice-learner-calls-in-app-help-call",
-        _C.VOICE,
-        _F.CUSTOMER_SUPPORT,
-        _A.NOTHING,
-        "the company's member support line",
-        (
-            "a call the learner started from the Help screen of the company's own app, with "
-            "a question for support"
-        ),
-        {_S.STREAMING},
-        (1, 3),
-        (
-            "the learner started the call from inside the company's own app",
-            "the call needs no number from a message, an ad or a pop-up",
-        ),
-        link=False,
-        basis=(
-            "Netflix Help Center (a member signs in to the app, opens Help and taps Call; the "
-            "call is free over Wi-Fi or cellular data)"
-        ),
-        sources=("V52",),
-        needs=(_K.PHONE_SUPPORT, _K.IN_APP_CALL),
+        needs=(_K.PHONE_SUPPORT, _K.LOCKED_ACCOUNT_CALL),
         placed_by_learner=True,
     ),
     _legit(
@@ -4356,7 +4300,7 @@ PRETEXTS: tuple[Pretext, ...] = (
     _legit(
         "voice-learner-calls-card-number-abroad",
         _C.VOICE,
-        _F.BANK_FRAUD_ALERT,
+        _F.CUSTOMER_SUPPORT,
         _A.CALL_OFFICIAL_NUMBER,
         "the card issuer's customer service line",
         (
@@ -4383,7 +4327,7 @@ PRETEXTS: tuple[Pretext, ...] = (
     _legit(
         "voice-learner-calls-card-number-recorded-notice",
         _C.VOICE,
-        _F.INVOICE_OR_RENEWAL,
+        _F.STATEMENT_OR_NOTICE,
         _A.CALL_OFFICIAL_NUMBER,
         "the card issuer's customer service line",
         (
@@ -4449,9 +4393,10 @@ PRETEXTS: tuple[Pretext, ...] = (
         {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
         link=False,
         basis=(
-            "FTC Data Spotlight on false alarms (callers pose as your bank about suspicious "
-            "activity; hang up and contact the organization using a number you already know "
-            "is real)"
+            "Adapted from FTC Data Spotlight on false alarms (callers pose as your bank about "
+            "suspicious activity; hang up and contact the organization using a number you "
+            "already know is real); the recorded message and the deadline are this entry's "
+            "own details"
         ),
         sources=("V2",),
         needs=(_K.FRAUD_ALERT_CALLS,),
@@ -4465,7 +4410,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         (
             "a call about unusual activity on the learner's account that says the only way to "
             "protect their money is to withdraw cash and deposit it at a bitcoin machine "
-            "using a code the caller texts"
+            "using a QR code the caller texts"
         ),
         {_S.PAYMENT},
         (1, 3),
@@ -5253,7 +5198,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "with your payment information is a common tactic)"
         ),
         sources=("E62", "V6"),
-        needs=(_K.SAVED_CARD,),
+        needs=(_K.SAVED_CARD, _K.SUBSCRIPTION),
     ),
     _phish(
         "web-bank-fraud-alert-popup-call-number",
@@ -5270,8 +5215,9 @@ PRETEXTS: tuple[Pretext, ...] = (
         {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
         link=True,
         basis=(
-            "FTC Data Spotlight on false alarms (fake security alerts that give a number to "
-            "call); FTC tech support scams (a real warning never asks you to call a number)"
+            "Adapted from FTC Data Spotlight on false alarms (fake security alerts that give a "
+            "number to call) and FTC tech support scams (a real warning never asks you to "
+            "call a number); the bank-branded banner is this entry's own combination"
         ),
         sources=("V2", "V38"),
         needs=(_K.FRAUD_ALERT_CALLS,),
@@ -6165,8 +6111,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's devices page",
         (
             "the devices page in the learner's own account settings, opened by the learner to "
-            "see the devices signed in to their account and to remove or sign out one they "
-            "no longer use, with nothing to enter beyond that choice"
+            "see the devices listed for their account and to remove or sign out one they no "
+            "longer use, with nothing to enter beyond that choice"
         ),
         {_S.ONLINE_ACCOUNT, _S.STREAMING},
         (2, 4),
@@ -6194,15 +6140,14 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's service status page",
         (
             "the company's public status page, which the learner opened by typing its address "
-            "after the service seemed slow, showing whether the company has any ongoing "
-            "incident and its recent incidents with their updates, and nothing to sign in to "
-            "or enter"
+            "after the service seemed slow, showing the status of its service, and nothing "
+            "to sign in to or enter"
         ),
         {_S.ONLINE_ACCOUNT},
         (1, 2),
         (
             "the learner opened it on their own, by a typed or saved address",
-            "shows incidents and their updates only",
+            "shows the status of the service only",
             "asks for no password, code or payment, and no sign in",
         ),
         link=True,
@@ -6252,22 +6197,19 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.NOTHING,
         "the company's sharing settings",
         (
-            "the sharing settings of a file in the learner's own signed-in account, opened by "
-            "the learner to see who has access and to remove one person, with nothing to "
-            "enter but their own choice"
+            "the sharing settings of a file in the learner's own account, opened by the "
+            "learner to see who has access and to remove one person, with nothing to enter "
+            "but their own choice"
         ),
         {_S.ONLINE_ACCOUNT},
         (1, 2),
         (
-            "reached after the learner signed in on their own",
+            "reached by the learner on their own, from their own file",
             "the learner chose to review who has access",
             "no password, code or payment asked",
         ),
         link=True,
-        basis=(
-            "Google Drive Help (a signed-in user finds who has access under Manage access and "
-            "can remove access)"
-        ),
+        basis=("Google Drive Help (find who has access under Manage access, and remove access)"),
         sources=("P57",),
         needs=(_K.SHARING_ACCESS_PAGE,),
     ),
