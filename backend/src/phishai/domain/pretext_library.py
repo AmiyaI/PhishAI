@@ -1135,12 +1135,12 @@ PRETEXTS: tuple[Pretext, ...] = (
         _C.EMAIL,
         _F.ACCOUNT_SECURITY,
         _A.USE_OFFICIAL_APP,
-        "an automated invitation from the company",
+        "an automated message from the company",
         (
-            "a message that an administrator of the learner's own organization invited them "
-            "to its workspace, which the learner had asked their administrator for, with one "
-            "link to accept that opens a page on the company's own domain and asks for "
-            "nothing in the message itself"
+            "a message that an administrator of the learner's own organization set them up "
+            "on the company's workspace, which the learner had asked their administrator "
+            "for, with one link to accept or activate that opens a page on the company's own "
+            "domain and asks for nothing in the message itself"
         ),
         {_S.ONLINE_ACCOUNT},
         (2, 4),
@@ -1148,16 +1148,15 @@ PRETEXTS: tuple[Pretext, ...] = (
             "the learner asked their administrator for access beforehand",
             "names the organization the learner works with",
             "its one link opens a page on the company's own domain",
-            "asks for no password, code or payment in the message",
         ),
         link=True,
         basis=(
             "GitHub Docs (an invited person receives an email with an invitation link, and the "
-            "invitation expires if it is not accepted); Okta Help (a new user can be sent an "
-            "activation email by the administrator)"
+            "invitation expires if it is not accepted); Okta Help (an administrator can send a "
+            "new user an activation email)"
         ),
         sources=("E63", "E64"),
-        needs=(_K.WORK_ACCOUNTS,),
+        needs=(_K.ADMIN_INVITATION_EMAIL,),
     ),
     _legit(
         "email-password-reset-requested",
@@ -4203,16 +4202,13 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the delivery app's support line",
         (
             "a call the learner placed to the support number listed on the delivery app's help "
-            "page because the app shows a meal as delivered when it never reached them, where "
-            "the agent looks at the delivery in the learner's account and explains how to "
-            "report it there"
+            "page because the app shows a meal as delivered when it never reached them"
         ),
         {_S.TRAVEL_AND_DELIVERY_APPS},
         (1, 3),
         (
             "the learner placed the call to the number on the company's own help page",
-            "refers to the delivery in the learner's own account",
-            "asks for no card number, password or one-time code",
+            "the learner started the call, nobody called them first",
         ),
         link=False,
         basis=(
@@ -4233,24 +4229,23 @@ PRETEXTS: tuple[Pretext, ...] = (
         (
             "a call the learner placed to the customer service number the company lists on "
             "its help pages to ask whether the delivery address of a recent order can still "
-            "be changed, where the agent finds the order in their account and says where in "
-            "the account the learner can see whether the address can be edited"
+            "be changed"
         ),
         {_S.RETAIL, _S.TRAVEL_AND_DELIVERY_APPS},
         (1, 3),
         (
             "the learner placed the call to the number on the company's own help pages",
             "refers to the order in the learner's own account",
-            "asks for no card number, password or one-time code",
         ),
         link=False,
         basis=(
-            "Amazon's own page on contacting customer service (chat or a phone call, around the "
-            "clock); Target Help (a number for Guest Services); FTC consumer alert on customer "
-            "service imposters (find support through the company's own site)"
+            "Target Help and DoorDash Help (each lists a phone number for customer support); "
+            "FTC consumer alert on customer service imposters (find support through the "
+            "company's own site)"
         ),
-        sources=("V57", "V53", "V48"),
+        sources=("V53", "V54", "V48"),
         needs=(_K.PHONE_SUPPORT, _K.ORDERS),
+        forbids=(_K.MARKETPLACE_SALES,),
         placed_by_learner=True,
     ),
     _legit(
@@ -4260,53 +4255,49 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.USE_OFFICIAL_APP,
         "the company's guest services line",
         (
-            "a call the learner placed to the number on the company's sign-in help page "
-            "because their account is locked, where the agent has the reset sent to the "
-            "learner's own email and suggests adding a passkey in their account afterwards"
+            "a call the learner placed to the Guest Services number on the company's sign-in "
+            "help page because their account is locked, after which the learner adds a "
+            "passkey in their own account"
         ),
         {_S.RETAIL},
         (2, 4),
         (
             "the learner placed the call to the number on the company's own help page",
-            "asks for no password or one-time code",
-            "the learner finishes the reset themselves, from the company's email to them",
+            "the passkey is added by the learner in their own account",
         ),
         link=False,
         basis=(
-            "Target Help (a locked account is reset through a call to Guest Services; add a "
+            "Target Help (if an account is locked, call Guest Services to reset; add a "
             "passkey to sign in with a fingerprint, face or PIN); FTC phishing guidance "
             "(contact the company through a number you know is real)"
         ),
         sources=("V53", "V6"),
-        needs=(_K.PHONE_SUPPORT, _K.PASSKEYS),
+        needs=(_K.PHONE_SUPPORT, _K.LOCKED_ACCOUNT_CALL, _K.PASSKEYS),
         placed_by_learner=True,
     ),
     _legit(
-        "voice-learner-calls-in-app-help-card-on-file",
+        "voice-learner-calls-in-app-help-billing-question",
         _C.VOICE,
-        _F.PAYMENT_METHOD,
-        _A.USE_OFFICIAL_APP,
+        _F.INVOICE_OR_RENEWAL,
+        _A.NOTHING,
         "the company's member support line",
         (
-            "a call the learner started from the Help screen of the company's own app about "
-            "changing the card on their plan, where the agent says to change it in account "
-            "settings and takes no card number over the phone"
+            "a call the learner started from the Help screen of the company's own app, about "
+            "a question on their plan"
         ),
-        {_S.STREAMING, _S.ONLINE_ACCOUNT},
+        {_S.STREAMING},
         (1, 3),
         (
             "the learner started the call from inside the company's own app",
-            "the card is changed by the learner in account settings",
-            "asks for no card number, password or one-time code",
+            "the call needs no number from a message, an ad or a pop-up",
         ),
         link=False,
         basis=(
-            "Netflix Help Center (members call from the Help screen of the Netflix app); "
-            "Netflix's page on messages that ask for payment details (never through a third "
-            "party)"
+            "Netflix Help Center (a member signs in to the app, opens Help and taps Call; the "
+            "call is free over Wi-Fi or cellular data)"
         ),
-        sources=("V52", "E62"),
-        needs=(_K.PHONE_SUPPORT, _K.SAVED_CARD),
+        sources=("V52",),
+        needs=(_K.PHONE_SUPPORT, _K.IN_APP_CALL, _K.SUBSCRIPTION),
         placed_by_learner=True,
     ),
     _legit(
@@ -4316,22 +4307,20 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.NOTHING,
         "the device maker's support line",
         (
-            "a call the learner placed to the phone support number on the company's own "
-            "support page about a device that will not finish updating, where the agent talks "
-            "them through the settings on their own device and asks for no remote access, "
-            "payment or one-time code"
+            "a call the learner placed to the phone support number for their country, taken "
+            "from the company's own support page, about a device that will not finish "
+            "updating"
         ),
         {_S.ONLINE_ACCOUNT},
         (1, 3),
         (
             "the learner placed the call to the number on the company's own support page",
-            "the steps are taken by the learner on their own device",
-            "asks for no remote access, payment or one-time code",
+            "the learner started the call, nobody called them first",
         ),
         link=False,
         basis=(
-            "Apple Support (phone support by country, chosen from its own support page); FTC "
-            "on tech support scams (real companies do not start the call, and many offer "
+            "Apple Support (get phone support by choosing your country or region); FTC on "
+            "tech support scams (real tech companies do not contact you first, and many offer "
             "support online or by phone)"
         ),
         sources=("V51", "V38"),
@@ -4346,111 +4335,76 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the carrier's technical support line",
         (
             "a call the learner placed to the technical support number on the carrier's "
-            "contact page because its online shipping page would not load, where the agent "
-            "explains the steps in the learner's own account and takes no payment"
+            "contact page because a form on its website would not work"
         ),
         {_S.DELIVERY},
         (1, 3),
         (
             "the learner placed the call to the number on the carrier's own contact page",
-            "the steps are taken by the learner in their own account",
-            "takes no payment and asks for no password or one-time code",
+            "the learner started the call, nobody called them first",
         ),
         link=False,
         basis=(
-            "USPS Contact Us (a technical support line for its websites, accounts and forms); "
-            "FTC consumer alert on customer service imposters (find support through the "
-            "company's own site)"
+            "USPS Contact Us (a technical support line for when a website application or form "
+            "does not work properly); FTC consumer alert on customer service imposters (find "
+            "support through the company's own site)"
         ),
         sources=("V55", "V48"),
-        needs=(_K.PHONE_SUPPORT, _K.SHIPS_PARCELS, _K.TWO_STEP),
+        needs=(_K.PHONE_SUPPORT, _K.TECH_SUPPORT_LINE),
         placed_by_learner=True,
     ),
     _legit(
         "voice-learner-calls-card-number-abroad",
         _C.VOICE,
-        _F.BANK_FRAUD_ALERT,
+        _F.CUSTOMER_SUPPORT,
         _A.CALL_OFFICIAL_NUMBER,
         "the card issuer's customer service line",
         (
-            "a call the learner placed to the number printed on the back of their card, "
-            "from abroad, to ask a question about using the card there, where the agent "
-            "answers from the account and asks for no PIN, password or one-time code"
+            "a call the learner placed from abroad to the number for calls from outside the "
+            "country, which is also printed on the back of their card, to ask a question "
+            "about using the card there"
         ),
         {_S.BANK},
         (1, 3),
         (
             "the learner placed the call to the number printed on their own card",
-            "answers from the learner's account, with no sensitive detail asked",
-            "asks for no PIN, password or one-time code",
+            "the learner started the call, nobody called them first",
         ),
         link=False,
         basis=(
-            "Discover Help Center (live agents around the clock; the number for calls from "
-            "abroad also appears on the back of the card); FTC phishing guidance (contact the "
-            "company through a number you know is real)"
+            "Discover Help Center (from outside the U.S. call the number that also appears on "
+            "the back of the card); FTC phishing guidance (contact the company through a "
+            "number you know is real)"
         ),
         sources=("V56", "V6"),
-        needs=(_K.PHONE_SUPPORT,),
-        forbids=(_K.FRAUD_ALERT_CALLS,),
+        needs=(_K.PHONE_SUPPORT, _K.ABROAD_CARD_NUMBER),
         placed_by_learner=True,
     ),
     _legit(
-        "voice-learner-calls-card-number-autopay-setup",
+        "voice-learner-calls-card-number-recorded-notice",
         _C.VOICE,
         _F.INVOICE_OR_RENEWAL,
         _A.CALL_OFFICIAL_NUMBER,
         "the card issuer's customer service line",
         (
-            "a call the learner placed to the number printed on their card to ask how to set "
-            "up automatic payments, where the agent explains the steps in the learner's own "
-            "online account and takes no payment or account number over the phone"
+            "a call the learner placed to the number on the back of their card with a "
+            "question about their statement, which begins with a notice that the call is "
+            "recorded"
         ),
         {_S.BANK},
         (1, 3),
         (
             "the learner placed the call to the number printed on their own card",
-            "the steps are taken by the learner in their own online account",
-            "takes no payment and asks for no PIN, password or one-time code",
+            "a recording notice at the start of a call the learner placed is not a warning sign",
         ),
         link=False,
         basis=(
-            "Discover Help Center (live agents around the clock; the number also appears on "
-            "the back of the card); FTC phishing guidance (contact the company through a "
-            "number you know is real)"
+            "Discover Help Center (live agents around the clock; calls are recorded with no "
+            "option to opt out); FTC phishing guidance (contact the company through a number "
+            "you know is real)"
         ),
         sources=("V56", "V6"),
-        needs=(_K.PHONE_SUPPORT,),
-        forbids=(_K.FRAUD_ALERT_CALLS,),
-        placed_by_learner=True,
-    ),
-    _legit(
-        "voice-learner-calls-security-software-device-count",
-        _C.VOICE,
-        _F.SUBSCRIPTION,
-        _A.NOTHING,
-        "the security software's member support line",
-        (
-            "a call the learner placed to the company's member support number to ask how many "
-            "devices their plan covers, where the agent points to the device list on the "
-            "learner's own account page and asks for no remote access, payment or one-time "
-            "code"
-        ),
-        {_S.SECURITY_SOFTWARE},
-        (1, 3),
-        (
-            "the learner placed the call to the company's own member support number",
-            "the device list is opened by the learner from their own account page",
-            "asks for no remote access, payment or one-time code",
-        ),
-        link=False,
-        basis=(
-            "Norton Support (Member Service and Support agents answer by phone); FTC on tech "
-            "support scams (real companies do not start the call, and many offer support online "
-            "or by phone)"
-        ),
-        sources=("V58", "V38"),
-        needs=(_K.PHONE_SUPPORT,),
+        needs=(_K.PHONE_SUPPORT, _K.CALLS_RECORDED, _K.STATEMENTS),
         placed_by_learner=True,
     ),
     _phish(
@@ -6193,12 +6147,12 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         link=True,
         basis=(
-            "Google Drive Help (storage is checked and more is bought from the signed-in "
-            "account's storage page); Apple Support (upgrade iCloud+ from the device); FTC "
-            "consumer alert on cloud storage scam messages (check the account itself)"
+            "Google Drive Help (sign in to see your storage; a link to get more storage with "
+            "Google One); FTC consumer alert on cloud storage scam messages (check the account "
+            "itself)"
         ),
-        sources=("P56", "P55", "E56"),
-        needs=(_K.CLOUD_STORAGE,),
+        sources=("P56", "E56"),
+        needs=(_K.STORAGE_PLAN_PAGE,),
     ),
     _legit(
         "web-devices-page-sign-out-in-settings",
@@ -6211,7 +6165,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "see which devices were recently active and to sign out of one they no longer use, "
             "with nothing to enter beyond that choice"
         ),
-        {_S.ONLINE_ACCOUNT, _S.STREAMING, _S.SOCIAL},
+        {_S.ONLINE_ACCOUNT, _S.STREAMING},
         (2, 4),
         (
             "reached after the learner signed in on their own",
@@ -6222,9 +6176,11 @@ PRETEXTS: tuple[Pretext, ...] = (
         basis=(
             "Google Account Help (Manage all devices lists where the account was signed in and "
             "lets the user sign a device out); Netflix Help Center (a Manage Access and Devices "
-            "page lists recent devices and signs one or all out)"
+            "page lists recent devices and signs one or all out); Apple, Dropbox, GitHub and "
+            "Zoom help pages (each lists the devices or sessions signed in and lets the user "
+            "remove or sign one out)"
         ),
-        sources=("P59", "P60"),
+        sources=("P59", "P60", "P65", "P66", "P67", "P68"),
         needs=(_K.DEVICE_LIST,),
     ),
     _legit(
@@ -6249,10 +6205,12 @@ PRETEXTS: tuple[Pretext, ...] = (
         basis=(
             "Dropbox status page (component statuses, incident updates and optional "
             "subscriptions by email, text or Slack); Okta status page (incident records with "
-            "status and audience)"
+            "status and audience); Box Support (a status page for ongoing issues); Google "
+            "Workspace Status Dashboard (a status for each service and an incident history)"
         ),
-        sources=("P61", "P62"),
+        sources=("P61", "P62", "P63", "P64"),
         needs=(_K.STATUS_PAGE,),
+        forbids=(_K.DEVICE_MAKER,),
     ),
     _legit(
         "web-tax-software-return-pending-status",
@@ -6276,7 +6234,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         basis=(
             "TurboTax Support (after e-filing a return is pending until the IRS accepts or "
             "rejects it; the status is on the Tax Home screen and emails follow status "
-            "changes); IRS Security Summit warning on refund and e-return reminder emails"
+            "changes). The IRS's own warning (E50) is about emails that claim to be from the "
+            "IRS, not about the tax software's"
         ),
         sources=("P58", "E50"),
         needs=(_K.TAX_SOFTWARE,),
@@ -6305,7 +6264,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "can remove access)"
         ),
         sources=("P57",),
-        needs=(_K.FILE_SHARING,),
+        needs=(_K.SHARING_ACCESS_PAGE,),
     ),
     _legit(
         "web-booking-checkout-pays-inside-platform",
@@ -6331,32 +6290,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "to pay outside it may be fraudulent)"
         ),
         sources=("P53",),
-        needs=(_K.BOOKINGS,),
-    ),
-    _legit(
-        "web-delivery-manager-hold-signed-in",
-        _C.WEB,
-        _F.PARCEL_DELIVERY,
-        _A.USE_OFFICIAL_APP,
-        "the carrier's delivery manager",
-        (
-            "the delivery manager in the learner's own signed-in account, where they chose to "
-            "hold their deliveries while away, with no fee, card or code asked for the hold"
-        ),
-        {_S.DELIVERY},
-        (1, 3),
-        (
-            "reached after the learner signed in on their own",
-            "the learner chose the hold themselves",
-            "asks for no fee, card number or one-time code for the hold",
-        ),
-        link=True,
-        basis=(
-            "FedEx Delivery Manager (a free account lets a recipient hold deliveries for up to "
-            "two weeks at no extra charge)"
-        ),
-        sources=("P54",),
-        needs=(_K.SHIPS_PARCELS, _K.DELIVERY_PHOTO),
+        needs=(_K.PAYMENTS_ON_PLATFORM, _K.BOOKINGS),
     ),
     # SMS, phishing
     _phish(

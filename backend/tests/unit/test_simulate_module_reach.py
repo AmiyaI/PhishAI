@@ -39,7 +39,7 @@ def _run(learner: int, accuracy: float, **changes: Any) -> Any:
 def test_the_pool_is_the_one_the_filler_builds() -> None:
     """Every catalog template once, each about a company and at a tier its entry admits."""
     pool = SIM.filler_pool("1:0")
-    assert len({i.template_id for i in pool}) == len(pool) == 259
+    assert len({i.template_id for i in pool}) == len(pool) == 257
     assert SIM.filler_pool("1:0") is pool  # built once per seed
 
 
@@ -121,7 +121,7 @@ def test_in_simulated_play_channels_and_positions_say_nothing() -> None:
     # A call about a company that says it never phones is phishing: the lesson, not a leak.
     assert found.company_never_calls > 0.99
     # Every other item: the library's known limit (docs/progression.md, Known limits),
-    # 54.8 percent from the company alone with the library's frequencies, pinned a point
+    # 55.9 percent from the company alone with the library's frequencies, pinned a point
     # above so no library change raises it unnoticed.
     assert found.company_rest <= COMPANY_REST_PIN, found.company_rest
 
@@ -129,8 +129,8 @@ def test_in_simulated_play_channels_and_positions_say_nothing() -> None:
 # The company's advantage outside the never-calls lane, measured on this branch's library
 # and pinned a point above (docs/progression.md, Known limits: the work list that lowers
 # it is the library's). Lower them when a library change lowers the measure.
-COMPANY_REST_PIN = 0.558
-COMPANY_BY_CHANNEL_PIN = {"email": 0.522, "voice": 0.582, "web": 0.572}
+COMPANY_REST_PIN = 0.569
+COMPANY_BY_CHANNEL_PIN = {"email": 0.518, "voice": 0.583, "web": 0.571}
 
 
 def test_the_company_tells_no_more_than_the_known_limit_in_any_channel() -> None:

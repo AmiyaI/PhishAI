@@ -159,14 +159,14 @@ def test_an_empty_pool_refuses_honestly_with_the_items_needed(api: Api) -> None:
     assert response.status == 409
     assert response.body["code"] == "pool_exhausted"
     # Six places to start, each in a cell holding one item of each kind (12); the learner's
-    # 3 of the global 4 fills are left today; and the library could put 129 pairs of kinds
-    # in common cells (the scarcer kind of each channel: 50 emails, 39 calls, 40 sign-in
-    # pages), 258 items, 32 rounds of 8.
+    # 3 of the global 4 fills are left today; and the library could put 127 pairs of kinds
+    # in common cells (the scarcer kind of each channel: 50 emails, 38 calls, 39 sign-in
+    # pages), 254 items, 31 rounds of 8.
     assert response.body["practice"] == {
         "status": "preparing",
         "itemsNeeded": 12,
         "fillsAvailable": 3,
-        "freshRoundsLeft": 32,
+        "freshRoundsLeft": 31,
         "fixItChecksReady": 0,
     }
     assert api.call("getCurrentRound").status == 404

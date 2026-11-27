@@ -249,9 +249,6 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         # Google Drive Help, "Share and manage access to files and folders in Google Drive"
         # (Manage access, Remove access), undated (read 2026-11-27).
         "P57": "https://support.google.com/drive/answer/2494822",
-        # Norton Support, page on the verbal passcode for calls to Norton Member Service &
-        # Support (agents answer by phone), undated (read 2026-11-27).
-        "V58": "https://support.norton.com/sp/en/us/home/current/solutions/v126243196",
         # Google Account Help, "See devices with account access" (Manage all devices, sign out),
         # undated (read 2026-11-27).
         "P59": "https://support.google.com/accounts/answer/3067630",
@@ -262,15 +259,29 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         "P61": "https://status.dropbox.com",
         # Okta status page (incident records and uptime history), read 2026-11-27.
         "P62": "https://status.okta.com",
+        # Box Support, "Box Status" (a status page for ongoing issues at status.box.com),
+        # undated (read 2026-11-27).
+        "P63": "https://support.box.com/hc/en-us/articles/24153084493715-Box-Status",
+        # Google Workspace Status Dashboard (a status for each of 35 services, an incident
+        # history), read 2026-11-27.
+        "P64": "https://www.google.com/appsstatus/dashboard/",
+        # Apple Support, the Apple Account device list ("you can remove it from the list"),
+        # undated (read 2026-11-27).
+        "P65": "https://support.apple.com/en-us/102649",
+        # Dropbox Help, the device list and remote sign-out ("Your devices are listed under
+        # Devices"), undated (read 2026-11-27).
+        "P66": "https://help.dropbox.com/security/device-list-remote-sign-out",
+        # GitHub Docs, "Viewing and managing your sessions" ("view and revoke your active
+        # sessions"), undated (read 2026-11-27).
+        "P67": (
+            "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/viewing-and-managing-your-sessions"
+        ),
+        # Zoom Support, the devices and sessions where an account is signed in ("sign out
+        # from individual or multiple devices"), undated (read 2026-11-27).
+        "P68": "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0077145",
         # Airbnb Help Center, "Pricing and payment transparency" (payments stay on the
         # platform; a request to pay outside it may be fraudulent), undated (read 2026-11-27).
         "P53": "https://www.airbnb.com/help/article/2799",
-        # FedEx, Delivery Manager (reschedule, hold and vacation-hold deliveries with a free
-        # account), undated (read 2026-11-27).
-        "P54": "https://www.fedex.com/en-us/delivery-manager.html",
-        # Apple Support, page on upgrading to iCloud+ (from an iPhone, iPad, Mac or
-        # PC), undated (read 2026-11-27).
-        "P55": "https://support.apple.com/en-us/108047",
         # Google Drive Help, checking and getting more storage (the signed-in account's
         # storage page and Google One), undated (read 2026-11-27).
         "P56": "https://support.google.com/drive/answer/6374270",
@@ -290,9 +301,6 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         # Discover, help center (live agents, the number on the back of the card), undated
         # (read 2026-11-27).
         "V56": "https://www.discover.com/credit-cards/help-center/",
-        # About Amazon, page on contacting customer service (chat or phone call, 24/7), undated
-        # (read 2026-11-27).
-        "V57": "https://www.aboutamazon.com/news/company-news/contact-amazon-customer-service",
         # Netflix Help Center, the page on messages that ask for personal information
         # (Netflix never asks for payment through a third party), undated (read 2026-11-27).
         "E62": "https://help.netflix.com/en/node/65674",

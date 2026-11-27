@@ -101,6 +101,16 @@ class Capability(StrEnum):
     DEVICE_CODE_SIGNIN = "device_code_signin"  # a TV or CLI shows a code typed on its site
     ACCOUNT_RECOVERY = "account_recovery"  # a recovery process that emails about requests
     ACCOUNT_STATUS = "account_status"  # removed posts and reviews on an account status page
+    # One behaviour each, from the page that says it (read 2026-11-27).
+    ADMIN_INVITATION_EMAIL = "admin_invitation_email"  # an administrator's invite or activation
+    STORAGE_PLAN_PAGE = "storage_plan_page"  # a signed-in page to see storage and get more
+    SHARING_ACCESS_PAGE = "sharing_access_page"  # a signed-in page listing who has access
+    PAYMENTS_ON_PLATFORM = "payments_on_platform"  # bookings are paid for on its own platform
+    TECH_SUPPORT_LINE = "tech_support_line"  # a phone line for its website or forms not working
+    IN_APP_CALL = "in_app_call"  # a support call started from the Help screen of its app
+    LOCKED_ACCOUNT_CALL = "locked_account_call"  # a locked account is reset by calling
+    ABROAD_CARD_NUMBER = "abroad_card_number"  # a number for calls from abroad, on the card
+    CALLS_RECORDED = "calls_recorded"  # support calls are recorded, with no opt out
 
 
 _K = Capability
@@ -203,6 +213,12 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
             _K.PHONE_SUPPORT: OWN_BUSINESS,
             _K.STATEMENTS: OWN_BUSINESS,
+            # read 2026-11-27: the number for calls from outside the U.S. "also appears on the
+            # back of your Discover Card".
+            _K.ABROAD_CARD_NUMBER: "https://www.discover.com/credit-cards/help-center/",
+            # read 2026-11-27: "We do not offer the option to opt out of the call being
+            # recorded."
+            _K.CALLS_RECORDED: "https://www.discover.com/credit-cards/help-center/",
         },
         "paypal": {
             _K.MERCHANT_PAYMENTS: OWN_BUSINESS,
@@ -297,6 +313,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
             _K.PHONE_SUPPORT: "https://www.usps.com/help/contact-us.htm",
             _K.TWO_STEP: "https://faq.usps.com/articles/Knowledge/Multifactor-Authentication-MFA",
+            # read 2026-11-27: Technical Support, for when "a website application or form
+            # doesn't work properly".
+            _K.TECH_SUPPORT_LINE: "https://www.usps.com/help/contact-us.htm",
         },
         "netflix": {
             # read 2026-11-25: 'Reset your password' and 'Password updated' emails.
@@ -312,6 +331,8 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.RESET_LINK_EMAIL: "https://help.netflix.com/en/node/365",
             _K.SAVED_CARD: "https://help.netflix.com/en/node/41049",
             _K.SUBSCRIPTION: OWN_BUSINESS,
+            # read 2026-11-27: sign in to the app, tap Help, then Call.
+            _K.IN_APP_CALL: "https://help.netflix.com/en/node/33335",
         },
         "spotify": {
             _K.FREE_TRIAL: "https://www.spotify.com/us/premium/",
@@ -414,6 +435,10 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.WORK_ACCOUNTS: (
                 "https://knowledge.workspace.google.com/admin/support/contact-google-workspace-support"
             ),
+            # read 2026-11-27: sign in to see storage; "Get more storage with Google One".
+            _K.STORAGE_PLAN_PAGE: "https://support.google.com/drive/answer/6374270",
+            # read 2026-11-27: "click Manage access"; "Remove access".
+            _K.SHARING_ACCESS_PAGE: "https://support.google.com/drive/answer/2494822",
         },
         "apple": {
             _K.ACCOUNT_RECOVERY: "https://support.apple.com/en-us/118574",
@@ -555,6 +580,10 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.WORK_ACCOUNTS: (
                 "https://help.okta.com/en-us/content/topics/security/mfa/mfa-factors.htm"
             ),
+            # read 2026-11-27: an administrator can "send a user activation email".
+            _K.ADMIN_INVITATION_EMAIL: (
+                "https://help.okta.com/en-us/content/topics/users-groups-profiles/usgp-add-users.htm"
+            ),
         },
         "github": {
             _K.AI_PLAN: "https://docs.github.com/en/copilot/concepts/billing/individual-plans",
@@ -588,6 +617,10 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
             _K.WORK_ACCOUNTS: (
                 "https://docs.github.com/en/enterprise-cloud@latest/admin/managing-iam/understanding-iam-for-enterprises/about-enterprise-managed-users"
+            ),
+            # read 2026-11-27: "the person receives an email with an invitation link".
+            _K.ADMIN_INVITATION_EMAIL: (
+                "https://docs.github.com/en/organizations/managing-membership-in-your-organization/inviting-users-to-join-your-organization"
             ),
         },
         "facebook": {
@@ -727,6 +760,8 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
                 "https://www.target.com/help/articles/target-account/reset-password"
             ),
             _K.SUBSCRIPTION: "https://www.target.com/help/article/000200047",
+            # read 2026-11-27: "If your account is locked, call Target.com Guest Services".
+            _K.LOCKED_ACCOUNT_CALL: "https://www.target.com/help/article/000062263",
         },
         "ebay": {
             _K.AUTHENTICATOR_APP: (
@@ -914,6 +949,8 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.PASSWORD_SIGNIN: "https://www.airbnb.com/help/article/3530",
             _K.PHONE_SUPPORT: "https://www.airbnb.com/help/article/4237",
             _K.TWO_STEP: "https://www.airbnb.com/help/article/2842",
+            # read 2026-11-27: payments for bookings "must" stay "on the Airbnb platform".
+            _K.PAYMENTS_ON_PLATFORM: "https://www.airbnb.com/help/article/2799",
         },
         "doordash": {
             _K.EMAIL_VERIFICATION_CODES: (
