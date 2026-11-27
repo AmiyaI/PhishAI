@@ -8,6 +8,7 @@ import { createQueryClient } from '../app/queryClient.ts'
 import { routes } from '../app/routes.tsx'
 import type { AppConfig } from '../config/env.ts'
 import type { AuthService } from '../auth/service.ts'
+import { knownStyles } from '../site/styleClass.ts'
 
 /**
  * Stands in for the sign in service: every call waits forever, so the pages show what a
@@ -30,6 +31,11 @@ function pendingAuth(): AuthService {
 }
 
 const handler = createStaticHandler(routes)
+
+/** The per element styles the render asked for (src/site/styleClass.ts), which the build writes as a stylesheet. */
+export function renderedStyles(): ReadonlyMap<string, string> {
+  return knownStyles
+}
 
 async function readAll(stream: ReadableStream<Uint8Array>): Promise<string> {
   const decoder = new TextDecoder()

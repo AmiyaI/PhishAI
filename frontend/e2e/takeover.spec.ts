@@ -180,3 +180,114 @@ test('the theme control is named for what it does only once it can do it', async
   release()
   await expect(page.getByRole('button', { name: /^Switch to (light|dark) theme$/ })).toBeVisible()
 })
+
+test('with the app slow or never arriving, every section of the static page is visible', async ({ page }) => {
+  await holdMainBundle(page)
+  await page.goto('/', { waitUntil: 'commit' })
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await page.waitForTimeout(500)
+  const hidden = await page.locator('.reveal').evaluateAll((elements) => elements.filter((element) => getComputedStyle(element).opacity !== '1').length)
+  expect(hidden).toBe(0)
+  await expect(page.getByRole('heading', { name: 'What is PhishAI?' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Questions, answered' })).toBeVisible()
+})
+
+test('once the app has looked, sections below the screen wait for their turn and those on screen stay', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.locator('.reveal[data-revealed="false"]').first()).toBeAttached()
+  await page.waitForTimeout(1000)
+  const onScreenHidden = await page.locator('.reveal').evaluateAll(
+    (elements) =>
+      elements.filter((element) => {
+        const box = element.getBoundingClientRect()
+        return box.top < window.innerHeight && box.bottom > 0 && getComputedStyle(element).opacity !== '1'
+      }).length,
+  )
+  expect(onScreenHidden).toBe(0)
+})
+
+test('a scroll made on the static page wins over the fragment in the address', async ({ page }) => {
+  const release = await holdMainBundle(page)
+  await page.goto('/privacy#main', { waitUntil: 'commit' })
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible()
+  await page.evaluate(() => {
+    window.scrollTo({ top: 700, behavior: 'instant' })
+  })
+  release()
+  await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible()
+  await page.waitForTimeout(800)
+  expect(await page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(500)
+})
+
+test('a page rendered from scratch keeps the static page, and its title, until the replacement is ready', async ({ page }) => {
+  // Route state a redirect left makes the app render from scratch; the landing code arrives late.
+  await page.goto('/')
+  await page.evaluate(() => {
+    window.history.replaceState({ usr: {}, key: 'k', idx: 0 }, '')
+  })
+  await page.route(/\/assets\/LandingPage-[\w-]+\.js$/, async (route: Route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+    await route.fallback()
+  })
+  await page.reload({ waitUntil: 'commit' })
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await page.waitForTimeout(1500)
+  // Still the readable static page, with its title, while the code loads.
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  expect(await page.title()).not.toBe('')
+  await expect(page.getByRole('region', { name: 'Phishing or legitimate?' })).toBeVisible({ timeout: 15_000 })
+})
+
+test('a page has one address: the other spellings are not found, in the router and in the metadata', async ({ page }) => {
+  for (const path of ['/privacy/', '/PRIVACY']) {
+    const response = await page.goto(path)
+    expect(response?.status(), path).toBe(404)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link leads nowhere')
+    await expect(page.locator('meta[name="robots"]')).toHaveCount(1)
+    await expect(page.locator('link[rel="canonical"]')).toHaveCount(0)
+    await expect(page).toHaveTitle('Page not found · PhishAI')
+  }
+})
+
+test('signing out removes the stored session, and so the header hint', async ({ page }, testInfo) => {
+  await signIn(page)
+  await page.goto('/app')
+  if (testInfo.project.name.startsWith('phone')) {
+    await page.getByRole('button', { name: 'Open menu' }).click()
+    await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Sign out' }).click()
+  } else {
+    await page.getByRole('navigation', { name: 'App' }).getByRole('button', { name: 'Sign out' }).click()
+  }
+  await expect(page).toHaveURL(/\/$/)
+  const keys = await page.evaluate(() => Object.keys(window.localStorage).filter((key) => key.endsWith('.LastAuthUser')))
+  expect(keys).toEqual([])
+  await expect(page.locator('html')).not.toHaveAttribute('data-session', /.*/)
+})
+
+test('a stored key of another client is not a session hint', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem('CognitoIdentityServiceProvider.someoneelse.LastAuthUser', 'x')
+  })
+  const release = await holdMainBundle(page)
+  await page.goto('/', { waitUntil: 'commit' })
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.locator('html')).not.toHaveAttribute('data-session', /.*/)
+  release()
+})
+
+test('a signed in visitor causes no layout shift on the landing page', async ({ page }) => {
+  await signIn(page)
+  await page.addInitScript(() => {
+    const holder = { value: 0 }
+    Object.assign(window, { __shift: holder })
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean })[]) if (!entry.hadRecentInput) holder.value += entry.value
+    }).observe({ type: 'layout-shift', buffered: true })
+  })
+  await page.goto('/', { waitUntil: 'networkidle' })
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await page.waitForTimeout(1500)
+  const shift = await page.evaluate(() => (window as unknown as { __shift: { value: number } }).__shift.value)
+  expect(shift).toBeLessThan(0.01)
+})

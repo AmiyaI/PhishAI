@@ -68,9 +68,14 @@ const THEME_INIT = '/theme-init.js'
  */
 function routePreload(): Plugin {
   let fileName: string | null = null
+  let clientId = ''
   return {
     name: 'phishai:route-preload',
     apply: 'build',
+    configResolved(config) {
+      const env = config.env as Record<string, string | undefined>
+      clientId = (env.VITE_COGNITO_CLIENT_ID ?? '').trim()
+    },
     generateBundle: {
       // Before the HTML is written, so the shell can name the script.
       order: 'pre',
@@ -96,7 +101,8 @@ function routePreload(): Plugin {
           chunk.imports.forEach(visit)
         }
         visit(landing.fileName)
-        const bootstrap = readFileSync(new URL(`./public${THEME_INIT}`, import.meta.url), 'utf8')
+        // The configured sign in client's id, so the stored session hint is that client's key (theme-init.js).
+        const bootstrap = readFileSync(new URL(`./public${THEME_INIT}`, import.meta.url), 'utf8').replace('__COGNITO_CLIENT_ID__', clientId)
         const source = `${bootstrap}\n${routePreloadSource(
           HERO_ROUTE,
           [...modules].map((name) => `/${name}`),

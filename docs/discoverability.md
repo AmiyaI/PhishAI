@@ -71,24 +71,64 @@ clock.
 
 What the build cannot know is defaulted on the hydrating render and read right
 after (`frontend/src/site/hydration.ts`): the saved theme, the motion setting,
-the stored session and the year. Tests cover each of these cases
-(`frontend/e2e/takeover.spec.ts`). What a visitor can notice, and what is done
-about it:
+the stored session and the year. The claims below are the ones a test proves:
 
-- Scrolling the static page before the app starts is kept.
-- The header's account link is right from the first paint: both links are in the
-  HTML and `public/theme-init.js` (an existing same origin script, no CSP change)
-  sets `data-session` on the page from the stored session before it paints; the
-  stylesheet shows the matching one and nothing moves when the app starts.
-- The theme control is named "Switch theme" until it can act, then "Switch to
-  dark theme" or "Switch to light theme". The footer's animation control keeps
-  the label it was built with until the app starts, then corrects it (a
-  visitor who paused animations reads "Pause animations" for that moment).
-- The prerendered pages carry no inline style: each distinct style attribute
-  (about 30, all staggered delays and custom properties) is a class in one
-  stylesheet the build writes (`assets/prerender-<hash>.css`), because
-  `style-src 'self'` blocks a style attribute parsed from HTML. No script is
-  needed, and the page is styled with scripts off.
+- **Hydration matches the markup the build wrote, attributes included.**
+  A production build of React does not report an attribute that differs (and
+  does not repair it), so the same pages are hydrated against the development
+  build of React, which reports every difference as an error: in a real browser
+  for all five prerendered pages (`frontend/e2e/hydration-dev.spec.ts`, its own
+  build on its own port) and in jsdom for the four light ones
+  (`frontend/src/prerender/hydration.test.tsx`). The landing page's sections
+  render a second router context that a server and a client renderer cannot
+  share in one jsdom process, which is why the landing page is checked in the
+  browser only.
+- **Scrolling the static page before the app starts is kept**, with or without a
+  fragment in the address (a visitor's own scroll wins over the fragment's):
+  `frontend/e2e/takeover.spec.ts`.
+- **The header's account link is right from the first paint, and nothing in the
+  header moves** (and a signed in visitor causes no layout shift on the landing
+  page): both links are in the HTML and `public/theme-init.js` (an existing same
+  origin script, no CSP change) sets `data-session` from the stored session
+  before it paints. The hint is the configured sign in client's own key, the same
+  key `hasStoredSession` reads; another client's key is not a hint and signing
+  out removes it. Tested in `takeover.spec.ts`.
+- **The prerendered pages are styled and visible with scripts off.** The sections
+  after the first screen have their own stylesheet (a lazily loaded chunk); the
+  static document links it (the build reads which stylesheets those chunks need
+  from its manifest, `LAZY_MODULES` in `frontend/scripts/prerender.ts`), at the
+  cost of that one stylesheet being render blocking on the home page. Content is
+  visible by default: the app hides only the sections that are below the screen
+  when it first looks and reveals them as they come near, so with the app slow or
+  failing nothing is hidden. `frontend/e2e/seo.spec.ts` (JavaScript off) and
+  `takeover.spec.ts` (app held) check computed layout and opacity of one element
+  per section, not response text.
+- **No inline style or script.** A style attribute parsed from HTML is blocked by
+  `style-src 'self'`, and React does not repair an attribute that differs on
+  hydration, so a per element value (a stagger delay, an index, a brand colour)
+  is asked for as a class: `styleClass(style)` in `frontend/src/site/styleClass.ts`
+  names the declarations `s-<hash>`, the same name on the server and in the
+  browser. The build writes what the render asked for as one stylesheet
+  (`assets/prerender-<hash>.css`, linked by each page) and fails if any style
+  attribute remains in the HTML; the browser adds the rule for the styles it
+  renders through the stylesheet object model, which the policy allows (it
+  governs markup and style elements, not rules a page's own script adds).
+- **The theme control is named "Switch theme" until it can act**, then "Switch to
+  dark theme" or "Switch to light theme". Not addressed: the footer's animation
+  control keeps the label the build wrote until the app starts (a visitor who
+  paused animations reads "Pause animations" for that moment), and text typed
+  into a form before the app starts is not carried over.
+- **A page has one address**: lower case, no trailing slash. Any other spelling is
+  not found, consistently in three layers: the hosting (a file per page and no
+  other, so `/privacy/` and `/PRIVACY` answer 404 with the 404 page), the router
+  (case sensitive routes, and the public layout shows the not found page for a
+  trailing slash) and the metadata (`findPage` matches the one spelling, the not
+  found page says noindex and has no canonical). Tests per layer:
+  `frontend/scripts/spa-rewrite.test.ts`, `frontend/src/site/seo/routes.test.ts`,
+  `frontend/scripts/seo.test.ts`, `frontend/e2e/takeover.spec.ts`.
+- **A page rendered from scratch keeps the static page until the replacement can
+  be committed** (the matched routes' code is loaded first), so the visitor never
+  sees an empty page where the readable one was.
 
 Hosting: Amplify serves `/privacy` from `privacy.html` with no redirect
 (its documented clean URL rule), `/app` and the addresses under it without a file extension from `app.html` with a 200 (a missing file under `/app` is a 404, not the shell), and

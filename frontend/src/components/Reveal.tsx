@@ -1,5 +1,6 @@
 import { useRef, type ElementType, type ReactNode } from 'react'
 import { useSeenOnce } from '../motion/inView.ts'
+import { styleClass } from '../site/styleClass.ts'
 
 type Props = {
   children: ReactNode
@@ -22,9 +23,8 @@ export function Reveal({ children, as: Tag = 'div', className = '', delay = 0, .
     <Tag
       {...data}
       ref={ref}
-      className={`reveal ${className}`}
+      className={`reveal ${className}${delay ? ` ${styleClass({ transitionDelay: `${String(delay)}ms` })}` : ''}`}
       data-revealed={revealed}
-      style={delay ? { transitionDelay: `${delay}ms` } : undefined}
     >
       {children}
     </Tag>

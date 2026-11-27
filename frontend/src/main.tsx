@@ -62,14 +62,19 @@ if (config) {
   // render: the first session read fetches it (lazyAuth.ts), while public pages paint.
   const authConfig = config.auth
   const auth = authConfig ? lazyAuthService(async () => (await import('./auth/amplify.ts')).createAmplifyAuth(authConfig)) : null
-  if (hydrate) {
-    startHydration()
+  // The static page stays until the tree that replaces it can be committed: the matched routes'
+  // code is loaded first on either path, so the router is ready and the first commit is the page,
+  // not an empty loading state in the place of the one the visitor is reading.
+  const staticPage = container.hasChildNodes()
+  if (hydrate) startHydration()
+  if (hydrate || staticPage) {
     try {
       await loadMatchedRoutes(routes)
     } catch (error) {
+      // A chunk that cannot load is not fatal here: the router meets the same failure when it renders and shows the recovery screen.
       console.error(error)
+      if (hydrate) endHydration()
       hydrate = false
-      endHydration()
     }
   }
   if (!hydrate) removePrerenderedHead(document)

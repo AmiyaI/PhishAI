@@ -207,6 +207,10 @@ before. Values only the browser knows (saved theme, motion choice, stored
 session) start from the build's default on the hydrating render and are read
 right after (`src/site/hydration.ts`).
 
+- Per element styles on a prerendered page are classes, not style attributes
+  (`src/site/styleClass.ts`; the policy blocks an attribute parsed from HTML): ask
+  for `styleClass({ ... })` where a component needs a delay, an index or a colour.
+  The build writes them as a stylesheet and fails if a style attribute remains.
 - `src/site/seo/pages.ts` is the one list of public pages (title, description,
   whether it may be listed). `scripts/seo.test.ts` fails if it and the router
   disagree. A new public route needs an entry there.

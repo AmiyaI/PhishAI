@@ -91,9 +91,14 @@ export function pageFile(path: string): string {
   return path === '/' ? 'index.html' : `${path.slice(1)}.html`
 }
 
+/**
+ * The page at an address, by its one spelling: lower case, no trailing slash. Any other spelling
+ * is not a page, in this list, in the router (routes.tsx: case sensitive, and SiteLayout shows the
+ * not found page for a trailing slash) and in the hosting (a file per page and no other, so any
+ * other spelling answers 404), so no page has a second address.
+ */
 export function findPage(path: string): PublicPage | undefined {
-  const normal = path.length > 1 ? path.replace(/\/+$/, '') : path
-  return PUBLIC_PAGES.find((page) => page.path === normal)
+  return PUBLIC_PAGES.find((page) => page.path === path)
 }
 
 /** What the build is: production or a preview, how it takes accounts, and whether sign in is configured at all. */

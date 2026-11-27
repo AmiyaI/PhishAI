@@ -5,6 +5,8 @@ import { parseShard } from './e2e/shard.ts'
 const AUTH_PORT = 4173
 const PUBLIC_PORT = 4174
 const WAITLIST_PORT = 4175
+/** The same site built with the development build of React, which reports every hydration mismatch. */
+const DEV_REACT_PORT = 4176
 
 /** Builds the app with the given environment into its own folder and serves it with vite preview. */
 function server(port: number, outDir: string, env: Record<string, string>) {
@@ -47,7 +49,7 @@ export default defineConfig({
     // The site as deployed with accounts enabled.
     ...looks.map((look) => ({
       ...look,
-      testIgnore: /public-only(-seo)?\.spec\.ts|scroll-fallback\.spec\.ts|waitlist(-seo|-screenshots)?\.spec\.ts/,
+      testIgnore: /public-only(-seo)?\.spec\.ts|scroll-fallback\.spec\.ts|waitlist(-seo|-screenshots)?\.spec\.ts|hydration-dev\.spec\.ts/,
       use: { ...look.use, baseURL: `http://localhost:${AUTH_PORT}` },
     })),
     // A real browser without scroll driven animations (Firefox with them switched off), for the
@@ -62,6 +64,12 @@ export default defineConfig({
         baseURL: `http://localhost:${AUTH_PORT}`,
         launchOptions: { firefoxUserPrefs: { 'layout.css.scroll-driven-animations.enabled': false } },
       },
+    },
+    // The site built with the development build of React: every hydration mismatch is reported as an error.
+    {
+      name: 'dev-react',
+      testMatch: /hydration-dev\.spec\.ts/,
+      use: { ...desktop, colorScheme: 'light' as const, baseURL: `http://localhost:${String(DEV_REACT_PORT)}` },
     },
     // The same site built without Cognito: the demo must work and sign in must say it is unavailable.
     ...looks.map((look) => ({
@@ -86,6 +94,12 @@ export default defineConfig({
       VITE_AWS_REGION: E2E_COGNITO.region,
     }),
     server(PUBLIC_PORT, '.e2e/public', {}),
+    server(DEV_REACT_PORT, '.e2e/dev-react', {
+      NODE_ENV: 'development',
+      VITE_COGNITO_USER_POOL_ID: E2E_COGNITO.userPoolId,
+      VITE_COGNITO_CLIENT_ID: E2E_COGNITO.clientId,
+      VITE_AWS_REGION: E2E_COGNITO.region,
+    }),
     server(WAITLIST_PORT, '.e2e/waitlist', {
       VITE_COGNITO_USER_POOL_ID: E2E_COGNITO.userPoolId,
       VITE_COGNITO_CLIENT_ID: E2E_COGNITO.clientId,

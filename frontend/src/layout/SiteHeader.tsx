@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router'
 import { lockScroll } from '../components/scrollLock.ts'
+import { styleClass } from '../site/styleClass.ts'
 import { useFocusTrap } from '../components/useFocusTrap.ts'
 import { ThemeToggle } from '../theme/theme.tsx'
 import { EnvironmentBadge } from './EnvironmentBadge.tsx'
@@ -133,14 +134,13 @@ export function SiteHeader({ label, items, actions, onMenuChange }: Props) {
       >
         <ul className="flex flex-col gap-2">
           {items.map((item, index) => (
-            <li key={item.to} className="menu-item" style={{ transitionDelay: open ? `${Math.min(index * 60, 400)}ms` : '0ms' }}>
+            <li key={item.to} className={`menu-item ${styleClass({ transitionDelay: open ? `${String(Math.min(index * 60, 400))}ms` : '0ms' })}`}>
               <ItemLink item={item} onClick={close} className={menuLinkClass} />
             </li>
           ))}
         </ul>
         <div
-          className="menu-item mt-8 flex flex-col gap-3"
-          style={{ transitionDelay: open ? `${Math.min(items.length * 60, 400)}ms` : '0ms' }}
+          className={`menu-item mt-8 flex flex-col gap-3 ${styleClass({ transitionDelay: open ? `${String(Math.min(items.length * 60, 400))}ms` : '0ms' })}`}
         >
           {actions(close, 'menu')}
         </div>

@@ -14,7 +14,7 @@
 // scripts/spa-rewrite.test.ts holds them to this list. Why this approach:
 // docs/discoverability.md.
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import react from '@vitejs/plugin-react'
@@ -22,6 +22,7 @@ import { build, type Plugin, type ResolvedConfig } from 'vite'
 import { parseEnv, type AppConfig } from '../src/config/env.ts'
 import { APP_INPUT, NOT_FOUND_INPUT, headInput, headTags, tagHtml, type HeadInput } from '../src/site/seo/head.ts'
 import { llmsTxt, robotsTxt, sitemapXml } from '../src/site/seo/files.ts'
+import { ruleOf } from '../src/site/styleClass.ts'
 import { PUBLIC_PAGES, isIndexable, pageFile, unusedSignupPath } from '../src/site/seo/pages.ts'
 
 /** The tags the shell carries for the landing page; each page's own replace them. */
@@ -43,32 +44,52 @@ export function withoutHoistedTags(html: string): string {
 }
 
 /**
- * The policy (style-src 'self') blocks a style attribute the browser parses from HTML, and the
- * pages need no script to look right, so each distinct style becomes a class in one stylesheet
- * the build writes (a file, which the policy allows) and the element carries that class. The
- * class is doubled (.s-x.s-x) so it wins over single class rules as an inline style would.
- * React renders such styles through the DOM, which the policy allows, so the running app is
- * unchanged; it never touches the class (no element that carries one changes its className).
+ * The pages carry no style attribute (the policy blocks one parsed from HTML): components ask for a
+ * class instead (src/site/styleClass.ts) and the build writes what was asked for as one stylesheet.
+ * A style attribute in the rendered HTML is a component that bypassed that, and fails the build.
  */
-export function stylesToClasses(html: string): { html: string; rules: Map<string, string> } {
-  const rules = new Map<string, string>()
-  const decode = (text: string) => text.replaceAll('&quot;', '"').replaceAll('&#x27;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
-  const rewritten = html.replace(/<([a-zA-Z][\w-]*)((?:\s+[^\s=>"']+(?:="[^"]*")?)*)\s*(\/?)>/g, (tag, name: string, attrs: string, close: string) => {
-    const style = / style="([^"]*)"/.exec(attrs)
-    if (!style) return tag
-    const declarations = decode(style[1] ?? '')
-    const className = `s-${createHash('sha256').update(declarations).digest('hex').slice(0, 8)}`
-    rules.set(className, declarations)
-    let rest = attrs.replace(style[0], '')
-    rest = / class="[^"]*"/.test(rest) ? rest.replace(/ class="([^"]*)"/, (_whole, existing: string) => ` class="${existing} ${className}"`) : `${rest} class="${className}"`
-    return `<${name}${rest}${close}>`
-  })
-  return { html: rewritten, rules }
+export function assertNoStyleAttributes(html: string, path: string): void {
+  if (/<[a-zA-Z][^>]* style="/.test(html)) throw new Error(`The prerendered ${path} has a style attribute; use styleClass (src/site/styleClass.ts).`)
 }
 
-/** The stylesheet for the collected styles, in a stable order. */
-export function stylesheetOf(rules: ReadonlyMap<string, string>): string {
-  return [...rules].sort(([a], [b]) => a.localeCompare(b)).map(([name, declarations]) => `.${name}.${name}{${declarations}}`).join('\n') + '\n'
+/** The stylesheet for the styles the build's render asked for, in a stable order. */
+export function stylesheetOf(styles: ReadonlyMap<string, string>): string {
+  return [...styles].sort(([a], [b]) => a.localeCompare(b)).map(([name, declarations]) => ruleOf(name, declarations)).join('\n') + '\n'
+}
+
+/** Which lazily loaded modules each prerendered page renders, whose styles its document must link. */
+export const LAZY_MODULES: Readonly<Record<string, readonly string[]>> = {
+  '/': ['src/features/landing/LandingPage.tsx', 'src/features/landing/BelowTheFold.tsx'],
+}
+
+type ManifestChunk = { src?: string; file: string; css?: string[]; imports?: string[] }
+
+/** The stylesheets of the lazy modules each page renders (and of what those import), from the client build's manifest. */
+export function lazyStylesheetsOf(out: string): Map<string, string[]> {
+  const manifestPath = join(out, '.vite', 'manifest.json')
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, ManifestChunk>
+  // The manifest is the build's own bookkeeping, not part of the site.
+  rmSync(join(out, '.vite'), { recursive: true, force: true })
+  const result = new Map<string, string[]>()
+  for (const [path, sources] of Object.entries(LAZY_MODULES)) {
+    const hrefs = new Set<string>()
+    const seen = new Set<string>()
+    const visit = (key: string) => {
+      if (seen.has(key)) return
+      seen.add(key)
+      const chunk = manifest[key]
+      if (!chunk) return
+      for (const css of chunk.css ?? []) hrefs.add(`/${css}`)
+      for (const imported of chunk.imports ?? []) visit(imported)
+    }
+    for (const source of sources) {
+      const key = Object.keys(manifest).find((candidate) => manifest[candidate]?.src === source)
+      if (!key) throw new Error(`The build manifest has no chunk for ${source}; scripts/prerender.ts LAZY_MODULES is out of date.`)
+      visit(key)
+    }
+    result.set(path, [...hrefs])
+  }
+  return result
 }
 
 export function renderDocument(
@@ -76,7 +97,7 @@ export function renderDocument(
   input: HeadInput,
   siteUrl: string,
   body: { html: string; path: string } | null,
-  stylesheet: string | null = null,
+  stylesheets: readonly string[] = [],
 ): string {
   let document = shell
   for (const pattern of PAGE_TAGS) document = document.replace(pattern, '')
@@ -84,13 +105,13 @@ export function renderDocument(
   // These tags are for readers that run no script. When the app starts it adopts them (a hydrated page)
   // or removes them all (any other start, src/main.tsx), and from then on <Seo> owns every one.
   const tags = headTags(input, siteUrl).map((tag) => tagHtml(tag))
-  if (body && stylesheet) tags.push(`<link rel="stylesheet" href="${stylesheet}" />`)
+  if (body) for (const href of stylesheets) tags.push(`<link rel="stylesheet" href="${href}" />`)
   document = document.replace('</head>', `    ${tags.join('\n    ')}\n  </head>`)
   const root = body ? `<div id="root" data-prerendered="${body.path}">${body.html}</div>` : EMPTY_ROOT
   return document.replace(EMPTY_ROOT, () => root)
 }
 
-async function renderPages(config: ResolvedConfig, app: AppConfig): Promise<Map<string, string>> {
+async function renderPages(config: ResolvedConfig, app: AppConfig): Promise<{ pages: Map<string, string>; styles: ReadonlyMap<string, string> }> {
   const outDir = resolve(config.root, 'node_modules/.cache/phishai-prerender')
   await build({
     configFile: false,
@@ -112,14 +133,14 @@ async function renderPages(config: ResolvedConfig, app: AppConfig): Promise<Map<
       rolldownOptions: { output: { entryFileNames: 'entry.mjs' } },
     },
   })
-  const entry = (await import(pathToFileURL(join(outDir, 'entry.mjs')).href)) as { renderPage: (path: string, config: AppConfig) => Promise<string> }
+  const entry = (await import(pathToFileURL(join(outDir, 'entry.mjs')).href)) as { renderPage: (path: string, config: AppConfig) => Promise<string>; renderedStyles: () => ReadonlyMap<string, string> }
   const pages = new Map<string, string>()
   for (const page of PUBLIC_PAGES) {
     // These only send visitors to the other sign up page (a client side redirect), so there is nothing to render.
     if (page.path === unusedSignupPath(app.signupMode)) continue
     pages.set(page.path, await entry.renderPage(page.path, app))
   }
-  return pages
+  return { pages, styles: entry.renderedStyles() }
 }
 
 export function prerenderSite(): Plugin {
@@ -127,6 +148,8 @@ export function prerenderSite(): Plugin {
   return {
     name: 'phishai:prerender',
     apply: 'build',
+    // The manifest tells which stylesheets belong to which lazily loaded chunk.
+    config: () => ({ build: { manifest: true } }),
     configResolved(resolved) {
       config = resolved
     },
@@ -139,30 +162,31 @@ export function prerenderSite(): Plugin {
         const out = resolve(config.root, config.build.outDir)
         const shell = readFileSync(join(out, 'index.html'), 'utf8')
         const site = { production: app.environment.production, signupMode: app.signupMode, accounts: app.auth !== null, siteUrl: app.siteUrl }
-        const pages = await renderPages(config, app)
+        const { pages, styles } = await renderPages(config, app)
         const write = (name: string, content: string) => {
           mkdirSync(join(out, name, '..'), { recursive: true })
           writeFileSync(join(out, name), content)
         }
         const documents: { page: (typeof PUBLIC_PAGES)[number]; body: { html: string; path: string } | null }[] = []
-        const rules = new Map<string, string>()
         for (const page of PUBLIC_PAGES) {
           const html = pages.get(page.path) ?? ''
           const indexable = isIndexable(page, site)
           // A page that only sends visitors elsewhere (sign up in waitlist mode, waitlist in open mode) renders nothing, and is never listed.
           const renders = html.includes('<h1')
           if (indexable && !renders) throw new Error(`The prerendered ${page.path} has no heading; it did not render.`)
-          const styled = stylesToClasses(withoutHoistedTags(html))
-          for (const [name, declarations] of styled.rules) rules.set(name, declarations)
-          documents.push({ page, body: renders ? { html: styled.html, path: page.path } : null })
+          const body = withoutHoistedTags(html)
+          assertNoStyleAttributes(body, page.path)
+          documents.push({ page, body: renders ? { html: body, path: page.path } : null })
         }
+        // What the page's lazily loaded sections need, which the shell does not link: the document links it so the sections are styled before (and without) their chunk.
+        const lazyStylesheets = lazyStylesheetsOf(out)
         let stylesheet: string | null = null
-        if (rules.size > 0) {
-          const css = stylesheetOf(rules)
+        if (styles.size > 0) {
+          const css = stylesheetOf(styles)
           stylesheet = `/assets/prerender-${createHash('sha256').update(css).digest('hex').slice(0, 8)}.css`
           write(stylesheet.slice(1), css)
         }
-        for (const { page, body } of documents) write(pageFile(page.path), renderDocument(shell, headInput(page, site), site.siteUrl, body, stylesheet))
+        for (const { page, body } of documents) write(pageFile(page.path), renderDocument(shell, headInput(page, site), site.siteUrl, body, [...(stylesheet ? [stylesheet] : []), ...(lazyStylesheets.get(page.path) ?? [])]))
         write('app.html', renderDocument(shell, APP_INPUT, site.siteUrl, null))
         write('404.html', renderDocument(shell, NOT_FOUND_INPUT, site.siteUrl, null))
         write('robots.txt', robotsTxt(site))

@@ -61,7 +61,7 @@ describe('hosting rewrites in infra/hosting.tf', () => {
     expect(served.file).toBe('/app.html')
   })
 
-  it.each(['/a-link-that-does-not-exist', '/privacy/extra', '/sign-ins', '/application', '/appendix', '/assets/missing-AbCd1234.js', '/.env'])(
+  it.each(['/a-link-that-does-not-exist', '/privacy/', '/PRIVACY', '/Privacy', '/sign-in/', '/privacy/extra', '/sign-ins', '/application', '/appendix', '/assets/missing-AbCd1234.js', '/.env'])(
     'answers %s with the 404 page and status 404',
     (path) => {
       expect(serve(rules, shipped, path)).toEqual({ file: '/404.html', status: 404 })

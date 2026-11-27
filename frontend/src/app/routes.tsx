@@ -34,15 +34,15 @@ export const routes: RouteObject[] = [
           // The landing page is its own chunk, so no other route downloads it; on the landing
           // route the shell's preload script fetches it alongside the app's bundle (vite.config.ts).
           { index: true, lazy: async () => ({ Component: (await import('../features/landing/LandingPage.tsx')).LandingPage }) },
-          { path: 'sign-in', element: <SignInPage /> },
+          { path: 'sign-in', caseSensitive: true, element: <SignInPage /> },
           // In waitlist mode the sign up route sends visitors to the waitlist, and in open
           // mode the waitlist route sends them to sign up (src/site/signupMode.ts).
-          { path: 'sign-up', element: <SignUpPage /> },
-          { path: 'waitlist', element: <WaitlistPage /> },
-          { path: 'confirm', element: <ConfirmPage /> },
-          { path: 'forgot-password', element: <ForgotPasswordPage /> },
-          { path: 'privacy', element: <LegalPage document={privacy} /> },
-          { path: 'terms', element: <LegalPage document={terms} /> },
+          { path: 'sign-up', caseSensitive: true, element: <SignUpPage /> },
+          { path: 'waitlist', caseSensitive: true, element: <WaitlistPage /> },
+          { path: 'confirm', caseSensitive: true, element: <ConfirmPage /> },
+          { path: 'forgot-password', caseSensitive: true, element: <ForgotPasswordPage /> },
+          { path: 'privacy', caseSensitive: true, element: <LegalPage document={privacy} /> },
+          { path: 'terms', caseSensitive: true, element: <LegalPage document={terms} /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },

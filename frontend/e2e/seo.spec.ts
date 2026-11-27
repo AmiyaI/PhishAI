@@ -66,6 +66,23 @@ test.describe('without JavaScript', () => {
     for (const item of keyFeatures.items) expect(text).toContain(item.title)
   })
 
+  test('every section is laid out and visible, not just present: its stylesheet is linked, nothing is hidden for a script', async ({ page, baseURL }) => {
+    await page.goto(`${baseURL}/`)
+    // One element per section that its own stylesheet (the sections' chunk) styles: the browser computes isolation for each.
+    for (const selector of ['.hero-stage', '.stakes-stage', '.benefit-card', '.prism-panel', '.cta-stage']) {
+      const styled = await page.locator(selector).first().evaluate((element) => getComputedStyle(element).isolation)
+      expect(styled, `${selector} is unstyled`).toBe('isolate')
+    }
+    // Content is visible by default: no .reveal is hidden while no script has run.
+    const hidden = await page.locator('.reveal').evaluateAll((elements) => elements.filter((element) => getComputedStyle(element).opacity !== '1').length)
+    expect(hidden).toBe(0)
+    // The per element styles (delays, indexes, the sample's brand colours) are classes of a linked stylesheet, applied.
+    const delayed = await page.locator('.reveal').first().evaluate((element) => getComputedStyle(element).transitionDelay)
+    expect(delayed).toMatch(/s$/)
+    const brand = await page.locator('[data-sim="email"]').first().evaluate((element) => getComputedStyle(element).getPropertyValue('--button-fill').trim())
+    expect(brand.toLowerCase()).toBe('#0067b8')
+  })
+
   test('the structured data is valid JSON and names only what the page shows', async ({ request, baseURL }) => {
     for (const page of indexablePages(PRODUCTION)) {
       const html = await (await request.get(`${baseURL}${page.path}`)).text()

@@ -31,9 +31,15 @@
   // Whether this browser holds a sign in session, so the header shows the right account link from the first paint
   // (mirrors hasStoredSession in src/auth/storedSession.ts). A hint only: the app reads the real session.
   try {
-    var stored = Object.keys(window.localStorage).some(function (key) {
-      return key.indexOf('CognitoIdentityServiceProvider.') === 0 && key.slice(-13) === '.LastAuthUser'
-    })
+    // The build puts the configured client's id here; the key is that client's, as in hasStoredSession (src/auth/storedSession.ts).
+    var client = '__COGNITO_CLIENT_ID__'
+    var wanted = client === '' ? null : client.indexOf('__') === 0 ? undefined : 'CognitoIdentityServiceProvider.' + client + '.LastAuthUser'
+    var stored =
+      wanted === null
+        ? false
+        : Object.keys(window.localStorage).some(function (key) {
+            return wanted === undefined ? key.indexOf('CognitoIdentityServiceProvider.') === 0 && key.slice(-13) === '.LastAuthUser' : key === wanted
+          })
     if (stored) document.documentElement.dataset.session = ''
   } catch {
     // Storage can be blocked; nothing is stored then.

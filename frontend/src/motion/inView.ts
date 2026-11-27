@@ -4,7 +4,8 @@
 // on a wide, short window reaches far past the screen's height and an
 // element in plain view never counts as seen. These margins are pixels,
 // worked out from the window's height and worked out again when it resizes.
-import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { renderingPrerenderedContent } from '../site/hydration.ts'
 
 /** How far the watched area reaches past the top and bottom of the window, as shares of its height: negative pulls the edge in, positive pushes it out. */
 export type ViewMargin = { top?: number | undefined; bottom?: number | undefined }
@@ -48,24 +49,40 @@ export function observeInView(element: Element, margin: ViewMargin, onChange: (e
  */
 const subscribeNever = () => () => undefined
 
+/**
+ * Whether `element` has come into view (within `margin`), once: it stays true after.
+ *
+ * A prerendered page is visible by default: its elements start as seen (the build's render says
+ * so, and so does the hydrating render), and the app hides only those that are below the screen
+ * when it first looks, to reveal them as they come near. So content is never hidden by anything
+ * but this controller having run: with the app's code slow or failing, the page stays readable.
+ * Elsewhere (a render that is not a hydration) it starts unseen, as it always did.
+ */
 export function useSeenOnce(element: RefObject<Element | null>, margin: ViewMargin, skip = false): boolean {
-  // Read through useSyncExternalStore so the prerendered page (scripts/prerender.ts) and the first
-  // hydrating render both say "not seen"; the stylesheet shows the content without scripts.
   const unobservable = useSyncExternalStore(
     subscribeNever,
     () => typeof IntersectionObserver === 'undefined',
     () => false,
   )
-  const [watched, setSeen] = useState(false)
+  const [prerendered] = useState(renderingPrerenderedContent)
+  const [watched, setSeen] = useState(prerendered)
+  // False until the first look has decided whether a prerendered element is hidden.
+  const judged = useRef(!prerendered)
   const seen = watched || unobservable
   const { top, bottom } = margin
   useEffect(() => {
     const target = element.current
-    if (seen || skip || !target) return
-    const stop = observeInView(target, { top, bottom }, (entry) => {
-      if (entry.isIntersecting) setSeen(true)
+    if (seen && judged.current) return
+    if (skip || !target) return
+    return observeInView(target, { top, bottom }, (entry) => {
+      if (entry.isIntersecting) {
+        judged.current = true
+        setSeen(true)
+      } else if (!judged.current) {
+        judged.current = true
+        setSeen(false)
+      }
     })
-    return stop
   }, [element, seen, skip, top, bottom])
   return seen
 }

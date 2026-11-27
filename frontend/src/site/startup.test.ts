@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { PRERENDERED_HEAD, canHydratePrerendered, normalizedPath, removePrerenderedHead } from './startup.ts'
+import { PRERENDERED_HEAD, canHydratePrerendered, removePrerenderedHead } from './startup.ts'
 
 function container(prerendered?: string): HTMLElement {
   const element = document.createElement('div')
@@ -13,9 +13,9 @@ describe('canHydratePrerendered', () => {
     expect(canHydratePrerendered(container('/'), '/', { idx: 0, key: 'default' })).toBe(true)
   })
 
-  it('treats a trailing slash as the same address', () => {
-    expect(normalizedPath('/privacy/')).toBe('/privacy')
-    expect(canHydratePrerendered(container('/privacy'), '/privacy/', null)).toBe(true)
+  it('has one spelling per page: a trailing slash or another case is another address, never hydrated', () => {
+    expect(canHydratePrerendered(container('/privacy'), '/privacy/', null)).toBe(false)
+    expect(canHydratePrerendered(container('/privacy'), '/PRIVACY', null)).toBe(false)
   })
 
   it('renders from scratch where the page was written for another address, or none was written', () => {

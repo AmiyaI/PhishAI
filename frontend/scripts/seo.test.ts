@@ -13,7 +13,8 @@ import { faq } from '../src/features/landing/content.ts'
 import { privacy } from '../src/features/legal/content.ts'
 import { CONTACT_EMAIL } from '../src/site/contact.ts'
 import { readSiteHeaders, siteAppRoot } from './hosting.ts'
-import { renderDocument, stylesToClasses, stylesheetOf, withoutHoistedTags } from './prerender.ts'
+import { assertNoStyleAttributes, renderDocument, stylesheetOf, withoutHoistedTags } from './prerender.ts'
+import { declarationsOf, knownStyles, styleClass } from '../src/site/styleClass.ts'
 
 const SITE = 'https://phishai.co'
 const fail = (message: string): never => {
@@ -58,9 +59,12 @@ describe.each(PUBLIC_PAGES)('$path metadata', (page) => {
     expect(hidden.some((tag) => tag.tag === 'meta' && tag.attrs.property?.startsWith('og:'))).toBe(false)
   })
 
-  it('is found by its own address, with or without a trailing slash', () => {
+  it('is found by its one spelling only: not with a trailing slash, not in another case', () => {
     expect(findPage(page.path)).toBe(page)
-    expect(findPage(`${page.path.replace(/\/$/, '')}/`)).toBe(page)
+    if (page.path !== '/') {
+      expect(findPage(`${page.path}/`)).toBeUndefined()
+      expect(findPage(page.path.toUpperCase())).toBeUndefined()
+    }
   })
 })
 
@@ -301,25 +305,28 @@ describe('the build variants', () => {
   })
 })
 
-describe('inline styles in the prerendered pages', () => {
-  it('become classes in one stylesheet, because the policy blocks a style attribute parsed from HTML', () => {
-    const { html, rules } = stylesToClasses('<div class="reveal x" style="transition-delay:80ms">a</div><span style="--i:3">b</span><p>c</p><li class="y" style="transition-delay:80ms"></li>')
-    expect(html).not.toContain('style=')
-    const names = [...rules.keys()]
-    expect(names).toHaveLength(2)
-    expect(html).toMatch(/<div class="reveal x s-[0-9a-f]{8}">a<\/div>/)
-    expect(html).toMatch(/<span class="s-[0-9a-f]{8}">b<\/span>/)
-    expect(html).toContain('<p>c</p>')
-    const sheet = stylesheetOf(rules)
-    expect(sheet).toContain('{transition-delay:80ms}')
-    expect(sheet).toContain('{--i:3}')
-    for (const name of names) expect(sheet).toContain(`.${name}.${name}{`)
+describe('per element styles in the prerendered pages', () => {
+  it('are classes the same on the server and in the browser, because the name is a function of the declarations', () => {
+    const first = styleClass({ transitionDelay: '80ms' })
+    expect(first).toMatch(/^s-[0-9a-f]{8}$/)
+    expect(styleClass({ transitionDelay: '80ms' })).toBe(first)
+    expect(styleClass({ transitionDelay: '90ms' })).not.toBe(first)
+    expect(knownStyles.get(first)).toBe('transition-delay:80ms')
+    expect(declarationsOf({ '--i': 3, aspectRatio: '1 / 2' } as never)).toBe('--i:3;aspect-ratio:1 / 2')
   })
 
-  it('decode what React escaped and leave no attribute behind', () => {
-    const { html, rules } = stylesToClasses('<div style="--font:&quot;Geist&quot;;--c:#fff&amp;"></div>')
-    expect(html).not.toContain('style')
-    expect([...rules.values()]).toEqual(['--font:"Geist";--c:#fff&'])
+  it('are written as one stylesheet of doubled rules', () => {
+    const name = styleClass({ '--glyph-step': '30ms' } as never)
+    expect(stylesheetOf(new Map([[name, '--glyph-step:30ms']]))).toBe(`.${name}.${name}{--glyph-step:30ms}\n`)
+  })
+
+  it('fail the build when a component bypasses them with a style attribute', () => {
+    expect(() => {
+      assertNoStyleAttributes('<div class="a" style="color:red">x</div>', '/')
+    }).toThrow(/style attribute/)
+    expect(() => {
+      assertNoStyleAttributes('<div class="a s-0123abcd">style="x" in text</div>', '/')
+    }).not.toThrow()
   })
 })
 

@@ -77,8 +77,9 @@ pnpm test:e2e
 
 `pnpm check` runs the last five in that order; CI runs `pnpm test:e2e` in
 shards (`frontend/README.md`). One test file:
-`pnpm test src/api/client.test.ts`. The end to end suite serves three builds
-on fixed ports 4173, 4174 and 4175 (accounts, no accounts, waitlist mode) and
+`pnpm test src/api/client.test.ts`. The end to end suite serves four builds
+on fixed ports 4173, 4174, 4175 and 4176 (accounts, no accounts, waitlist mode,
+and the development build of React that hydration is checked against) and
 fails if any is taken.
 
 Infrastructure, from `infra/` (Terraform 1.17, tflint, uv; no AWS credentials

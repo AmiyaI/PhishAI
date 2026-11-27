@@ -1,7 +1,9 @@
 // The public page list (pages.ts) and the router (src/app/routes.tsx) must name the same pages:
 // a route without an entry would ship without a title, description or canonical, and an entry
 // without a route would put an address in the sitemap that the app does not serve.
+import { screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { renderApp } from '../../test/render.tsx'
 import { routes } from '../../app/routes.tsx'
 import { PUBLIC_PAGES, pageFile } from './pages.ts'
 
@@ -34,5 +36,20 @@ describe('the public page list and the router', () => {
     const files = PUBLIC_PAGES.map((page) => pageFile(page.path))
     expect(new Set(files).size).toBe(files.length)
     for (const page of PUBLIC_PAGES) expect(page.path === '/' || !page.path.endsWith('/')).toBe(true)
+  })
+})
+
+describe('one address per page, in the router (the metadata and the hosting say the same)', () => {
+  it('shows the page at its one spelling', async () => {
+    renderApp('/privacy')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Privacy' })).toBeInTheDocument()
+    expect(document.head.querySelectorAll('link[rel="canonical"]')).toHaveLength(1)
+  })
+
+  it.each(['/privacy/', '/PRIVACY', '/Terms', '/sign-in/'])('shows the not found page at %s, with its noindex', async (path) => {
+    renderApp(path)
+    expect(await screen.findByRole('heading', { level: 1, name: 'This link leads nowhere' })).toBeInTheDocument()
+    expect(document.head.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow')
+    expect(document.head.querySelector('link[rel="canonical"]')).toBeNull()
   })
 })

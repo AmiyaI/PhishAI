@@ -4,6 +4,7 @@ import { Link, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { hasStoredSession } from '../auth/storedSession.ts'
 import { useAuth } from '../auth/useAuth.ts'
 import { hero } from '../features/landing/content.ts'
+import { NotFoundPage } from '../features/notfound/NotFoundPage.tsx'
 import { Seo } from '../site/seo/Seo.tsx'
 import { Footer } from './Footer.tsx'
 import { SiteHeader, type NavItem } from './SiteHeader.tsx'
@@ -29,7 +30,8 @@ function KeepScrollThroughHydration() {
   const { hash } = useLocation()
   const [scrolled] = useState(preservedScroll)
   useEffect(() => {
-    if (scrolled > 0 && hash === '') window.scrollTo({ top: scrolled, behavior: 'instant' })
+    // A visitor's own scrolling wins, with or without a fragment in the address; otherwise the router's decision stands.
+    if (scrolled.top > 0 && (hash === '' || scrolled.moved)) window.scrollTo({ top: scrolled.top, behavior: 'instant' })
     // Only the first render of a hydrated page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -80,7 +82,8 @@ export function SiteLayout() {
       />
       <div inert={menuOpen} className="flex min-h-dvh flex-col">
         <main id="main" tabIndex={-1} className="flex-1 focus:outline-none">
-          <Outlet />
+          {/* A page has one address, without a trailing slash (site/seo/pages.ts): the other spelling is not found. */}
+          {pathname.length > 1 && pathname.endsWith('/') ? <NotFoundPage /> : <Outlet />}
         </main>
         <Footer />
         {/* The landing page's sections hydrate after the layout; they end it themselves (BelowTheFold.tsx). */}

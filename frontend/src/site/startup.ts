@@ -6,11 +6,6 @@
 // state a redirect left behind) is not hydrated; what it can default (the visitor's saved theme,
 // motion choice, stored session, the year) is read right after (hydration.ts).
 
-/** The address without a trailing slash, as the build names its pages. */
-export function normalizedPath(pathname: string): string {
-  return pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-}
-
 /** React Router keeps a navigation's state under `usr` in the history entry; a reload keeps it. */
 function retainedRouteState(historyState: unknown): boolean {
   if (typeof historyState !== 'object' || historyState === null) return false
@@ -18,13 +13,13 @@ function retainedRouteState(historyState: unknown): boolean {
 }
 
 /**
- * Whether the page in `container` was written for this very visit: its recorded address is the
- * one requested, and the browser holds no route state for it (an expired session or a finished
+ * Whether the page in `container` was written for this very visit: its recorded address is exactly
+ * the one requested (a page has one spelling, pages.ts), and the browser holds no route state for it (an expired session or a finished
  * password reset leaves some, which the sign in page renders differently from the build's page).
  */
 export function canHydratePrerendered(container: HTMLElement, pathname: string, historyState: unknown): boolean {
   const written = container.dataset['prerendered']
-  return written !== undefined && written === normalizedPath(pathname) && !retainedRouteState(historyState)
+  return written !== undefined && written === pathname && !retainedRouteState(historyState)
 }
 
 /**
