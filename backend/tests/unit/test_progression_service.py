@@ -751,6 +751,23 @@ def test_a_parked_item_keeps_its_template_and_counts_toward_readiness(
     assert len(set(templates)) == len(templates) == 5
 
 
+def test_a_parked_fill_reports_what_the_next_read_reports(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """Second review: a parked item keeps its reservation in storage, and the read counted
+    both the parked item and its reservation, so the fill said N and the read N - 1 (then
+    N again once the reservation lapsed). One template is one unit of supply."""
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    store.busy_publishes = 1
+    filled = service.add_pool_item(USER).items_needed
+    assert len(store.parked[ItemUse.PRACTICE]) == 1
+    assert len(store.reserved[ItemUse.PRACTICE]) == 1  # the reservation outlives the parking
+    assert filled == service.practice(USER).items_needed == FIRST_ROUND - 1
+    clock.now += timedelta(minutes=10)  # the reservation lapses
+    assert service.practice(USER).items_needed == filled
+
+
 def test_an_item_that_cannot_be_saved_says_it_was_counted(
     store: FakeProgressionStore, clock: Clock
 ) -> None:

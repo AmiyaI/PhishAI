@@ -519,16 +519,17 @@ def test_a_fills_items_needed_is_what_the_next_read_reports() -> None:
         assert filled == seen[-1], seen
 
 
-@pytest.mark.parametrize("seed", range(12))
+@pytest.mark.parametrize("seed", range(150))
 def test_a_fill_always_reports_what_the_next_read_reports(seed: int) -> None:
     """Across random stock and random play, every fill's itemsNeeded is the practice
-    block's right after it: fills made while a round is open with unanswered items, and
+    block's right after it, parked outcomes included (the index contended, the reservation
+    kept, then lapsed): fills made while a round is open with unanswered items, and
     after wrong answers (fix-it holds), as well as after completed rounds. Only the
     expected refusals (nothing left to fill) are skipped, and fills must have happened."""
     rng = Random(seed)
     store, clock = FakeProgressionStore(), Clock()
     store.pool[ItemUse.PRACTICE] = []
-    spec = [(c, v, rng.choice((1, 2)), rng.randint(1, 4)) for c in ScenarioType for v in Verdict]
+    spec = [(c, v, rng.choice((1, 2)), rng.randint(0, 3)) for c in ScenarioType for v in Verdict]
     _stock(store, spec)
     service = _filling(store, clock, Quota(), Generator())
     fills = 0
@@ -536,17 +537,24 @@ def test_a_fill_always_reports_what_the_next_read_reports(seed: int) -> None:
     def fill(label: str) -> None:
         nonlocal fills
         for _ in range(rng.randint(1, 3)):
+            if rng.random() < 0.4:
+                store.busy_publishes = 1  # the index is contended: the item is parked
             try:
                 filled = service.add_pool_item(USER).items_needed
             except PoolAlreadySufficientError, OutOfPracticeError:
                 return  # the expected refusals: nothing left to pay for
             fills += 1
             assert filled == service.practice(USER).items_needed, (seed, label, fills)
+            if rng.random() < 0.3:  # a parked item's reservation lapses; the count stays
+                clock.now += timedelta(minutes=10)
+                assert filled == service.practice(USER).items_needed, (seed, label, "lapsed")
 
     def play(round_id: str, items: Sequence[str]) -> None:
         for item_id in items:
             answer = next(
-                e.item.answer for e in store.pool[ItemUse.PRACTICE] if e.item.id == item_id
+                e.item.answer
+                for e in [*store.pool[ItemUse.PRACTICE], *store.parked[ItemUse.PRACTICE]]
+                if e.item.id == item_id
             )
             wrong = rng.random() < 0.5
             verdict = (LEGITIMATE if answer is PHISHING else PHISHING) if wrong else answer

@@ -914,8 +914,12 @@ class ProgressionService:
         # The count the next read reports, from the same computation (_practice_of,
         # _items_needed) over what was already read and the item just published (a parked
         # one is part of the pool as read, as an indexed one is): it changes which pairs
-        # the fix-it checks hold. Nothing is read after the charge, so a response never
-        # fails on a paid, published fill (which a retry would pay for again).
+        # the fix-it checks hold. The fill's own reservation is left out: the pool holds
+        # its item now, and the read counts a reservation only for a template the pool
+        # does not hold (pool._to_come), so a parked item, which keeps its reservation
+        # until adopted, is one unit of supply either way. No response-building read
+        # follows a successful publication, so a failing store cannot turn a paid,
+        # published fill into an error that a retry would pay for again.
         kept = fill.outcome is not PoolAddOutcome.DUPLICATE
         after = self._practice_of(
             state,
