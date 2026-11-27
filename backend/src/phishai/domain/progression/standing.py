@@ -6,7 +6,9 @@ says which items the library no longer stands behind (docs/progression.md, Withd
 items), and canonical_seen says which templates a learner has met, an alias met standing
 for the entry it duplicates.
 
-new_to_learner is the one rule for what a learner may be served as new, and every path that
+new_to_learner is the one rule for what a learner may be served as new (and
+revisits_for_learner the one rule for what may come back as a spaced revisit, once no round of
+new items can be made: docs/progression.md, Spaced revisits), and every path that
 picks an item for a learner reads it: rounds (phishai.domain.progression.rounds), the items
 held for fix-it checks and their similar and contrast items
 (phishai.domain.progression.fixits), readiness and fills (phishai.domain.progression.pool)
@@ -21,6 +23,7 @@ import them.
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
 from functools import cache
 from itertools import product
@@ -29,10 +32,11 @@ from typing import NewType
 
 from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.generation import GenerationRejectedError, check_stored_scenario, plannable
-from phishai.domain.models import Scenario, ScenarioType, Verdict
+from phishai.domain.models import DomainModel, Scenario, ScenarioType, Verdict
 from phishai.domain.pretext_model import MAX_DIFFICULTY, premise_fingerprint
 from phishai.domain.pretexts import PRETEXTS, Pretext
-from phishai.domain.progression.items import ItemUse, PoolItem
+from phishai.domain.progression.days import utc
+from phishai.domain.progression.items import ItemUse, PoolItem, Revisit
 from phishai.domain.progression.seeded import SEEDED_PREMISES, UNKNOWN_PREMISE
 
 
@@ -227,11 +231,220 @@ def new_to_learner(
         tuple(
             i
             for i in pool
-            if i.use is ItemUse.PRACTICE
-            and i.id not in seen_ids
-            and i.template_id not in met
-            and not withdrawn(i)
+            if _servable_practice(i) and i.id not in seen_ids and i.template_id not in met
         )
+    )
+
+
+def _servable_practice(item: PoolItem) -> bool:
+    """A practice item the library stands behind now: the rule every item served to a
+    learner meets, new or revisited."""
+    return item.use is ItemUse.PRACTICE and not withdrawn(item)
+
+
+# Spaced revisits (docs/progression.md, Spaced revisits)
+
+
+@dataclass(frozen=True, slots=True)
+class RevisitRules:
+    """When a premise the learner met may come back, and how often (docs/progression.md,
+    Spaced revisits, has the simulation behind each number)."""
+
+    # Since the learner last met any item of the premise (in a round or a fix-it check).
+    # Three weeks: well past the days in which the item itself is remembered, so
+    # recognising the premise in a new guise is retrieval (spaced retrieval practice: the
+    # revisit is a real test), and short enough that a learner who has used up the library
+    # meets a premise again within a month. A duration, not a count of learner days, so no
+    # zone a client sends can shorten it (days.py).
+    after: timedelta = timedelta(days=21)
+    # Revisits of one premise, ever. Each is one more meeting (and so more memory of the
+    # premise's answer) and needs another pool item about another company.
+    per_premise: int = 2
+    # New answers of each kind a module's history must hold before its premises come back
+    # in rounds: two full records. Revisits refresh a record that new items earned; they
+    # never stand in for it, and a guesser who passes the history bar on a short history
+    # by luck (1 in 48 on 10 of each kind, 1 in 290 on 16) cannot then fill a record with
+    # right answers remembered from the feedback.
+    history_min: int = 16
+
+    def __post_init__(self) -> None:
+        if self.after <= timedelta(0):
+            raise ValueError("a revisit waits a positive time")
+        if self.per_premise < 0:
+            raise ValueError("a premise is revisited a non-negative number of times")
+        if self.history_min < 0:
+            raise ValueError("a module's history holds a non-negative number of answers")
+
+
+DEFAULT_REVISIT_RULES = RevisitRules()
+
+
+def canonical_template(template: str) -> str:
+    """The template a met template stands for: an alias's live entry, else itself."""
+    entry = _LIBRARY_TEMPLATES.get(template)
+    if entry is not None and entry.alias_of is not None:
+        return template_id(_ENTRIES[entry.alias_of])
+    return template
+
+
+@dataclass(frozen=True, slots=True)
+class PremiseSeen:
+    """What the learner has met of one premise (a template, an alias met counting as its
+    entry), from what the served pages already keep: the items served (ids), the companies
+    they were about (from their pool descriptors; None when one names no company, or the
+    pool holds no descriptor of an item met, so no company can be ruled out) and the last
+    UTC date any of them was served (templateDays; None when none is recorded)."""
+
+    items: frozenset[str]
+    companies: frozenset[str] | None
+    last_seen_on: date | None
+
+
+def premises_seen(
+    pool: Sequence[PoolItem],
+    seen_ids: Collection[str],
+    seen_templates: Collection[str],
+    served_days: Collection[tuple[str, date]],
+) -> Mapping[str, PremiseSeen]:
+    """Per premise the learner met (canonical_template), what they met of it: the input
+    revisits_for_learner reads. Built from what the served pages store (ids, templates and
+    templateDays) and the pool's descriptors; nothing new is stored. An item the learner
+    was served that the pool holds no descriptor of rules nothing out: the premise has no
+    known companies, and nothing comes back (fail closed)."""
+    by_id = {i.id: i for i in pool}
+    items: dict[str, set[str]] = {canonical_template(t): set() for t in seen_templates}
+    companies: dict[str, set[str]] = {}
+    unknown: set[str] = set()
+    for item_id in seen_ids:
+        item = by_id.get(item_id)
+        if item is None:
+            continue  # no descriptor to attribute it by (the pool never drops one)
+        key = canonical_template(item.template_id)
+        items.setdefault(key, set()).add(item.id)
+        if item.organization is None:
+            unknown.add(key)
+        else:
+            companies.setdefault(key, set()).add(item.organization)
+    last: dict[str, date] = {}
+    for template, day in served_days:
+        key = canonical_template(template)
+        last[key] = max(day, last.get(key, day))
+    return MappingProxyType(
+        {
+            t: PremiseSeen(
+                items=frozenset(ids),
+                companies=None if t in unknown or not ids else frozenset(companies.get(t, ())),
+                last_seen_on=last.get(t),
+            )
+            for t, ids in items.items()
+        }
+    )
+
+
+def revisit_due_at(last_seen_on: date, rules: RevisitRules = DEFAULT_REVISIT_RULES) -> datetime:
+    """When a premise last met on this UTC date may come back: `rules.after` after the end
+    of that date, so at least that long after the serve, whenever on the date it was."""
+    return datetime.combine(last_seen_on + timedelta(days=1), time(), UTC) + rules.after
+
+
+class RevisitCandidate(DomainModel):
+    item: PoolItem
+    revisit: Revisit
+
+
+# Items a learner may be served as revisits, as revisits_for_learner chose them. The round
+# composer takes only this type (beside NewItems), so every revisit was read through it.
+RevisitItems = NewType("RevisitItems", tuple[RevisitCandidate, ...])
+NO_REVISITS = RevisitItems(())
+
+
+def revisits_for_learner(
+    pool: Sequence[PoolItem],
+    seen_ids: Collection[str],
+    premises: Mapping[str, PremiseSeen],
+    *,
+    now: datetime,
+    modules: Collection[ScenarioType],
+    in_view: Collection[str],
+    rules: RevisitRules = DEFAULT_REVISIT_RULES,
+) -> RevisitItems:
+    """The items this learner may be served as spaced revisits now, each with what makes it
+    one: the one rule for what may come back, beside new_to_learner (both apply
+    _servable_practice). An item qualifies when it is servable as a new item is (a practice
+    item, not withdrawn or unverified, so never an alias's or a retired entry's), of a
+    module in `modules` (for a round: those whose history holds at least
+    `rules.history_min` new answers of each kind, learner.revisit_modules; for a fix-it
+    check with no new pair left, any), and:
+    - its premise was met (an alias met counting as its entry), and the item itself was
+      never served to them (another item, however they first met the premise: by any of its
+      items);
+    - it is about a company that no item of the premise they met was about (and when one
+      of those names no company, or the pool holds none of them, nothing can be ruled out,
+      so none qualifies);
+    - the premise was met at most `rules.per_premise` times so far (the first meeting
+      included, by any of its items, in rounds or fix-it checks), and last met at least
+      `rules.after` before `now`, counted from the end of that UTC date (revisit_due_at);
+      a premise with no served day recorded never comes back;
+    - it is not `in_view` (templates): a premise whose item is still on one of the
+      learner's lists (an open fix-it shows it with its answer; a pending review offers
+      it again and shows the answer) is not revisited.
+    Which of these a round may take, and when, is the composer's (rounds.compose_revisits:
+    channel, then a coin for the kind, then the item); this says only what may come back."""
+    at = utc(now)
+    shown = {canonical_template(t) for t in in_view}
+    chosen: list[RevisitCandidate] = []
+    for item in pool:
+        if not _servable_practice(item) or item.id in seen_ids or item.channel not in modules:
+            continue
+        seen = premises.get(item.template_id)
+        if seen is None or item.template_id in shown:
+            continue
+        if seen.companies is None or seen.last_seen_on is None or item.organization is None:
+            continue
+        if item.organization in seen.companies or len(seen.items) > rules.per_premise:
+            continue
+        if at < revisit_due_at(seen.last_seen_on, rules):
+            continue
+        revisit = Revisit(
+            last_seen_on=seen.last_seen_on, days_since_seen=(at.date() - seen.last_seen_on).days
+        )
+        chosen.append(RevisitCandidate(item=item, revisit=revisit))
+    return RevisitItems(tuple(chosen))
+
+
+def without_templates(revisits: RevisitItems, templates: Collection[str]) -> RevisitItems:
+    """The revisits whose premise is none of `templates` (the premises held for fix-it
+    checks, which rounds never serve)."""
+    return RevisitItems(tuple(c for c in revisits if c.item.template_id not in templates))
+
+
+# Later than any premise comes due.
+_END_OF_TIME = datetime(9000, 1, 1, tzinfo=UTC)
+
+
+def revisit_moments(
+    pool: Sequence[PoolItem],
+    seen_ids: Collection[str],
+    premises: Mapping[str, PremiseSeen],
+    *,
+    after: datetime,
+    modules: Collection[ScenarioType],
+    in_view: Collection[str],
+    rules: RevisitRules = DEFAULT_REVISIT_RULES,
+) -> list[datetime]:
+    """The instants after `after`, earliest first, at which more revisits come due (each
+    premise's due time that the rule would offer once everything is due), with the pool and
+    the learner's lists as they are now. Time is the rule's only condition that changes by
+    itself and it only ever admits more, so these are the only moments the answer to "can a
+    round of revisits be made" can change by time alone; the caller asks it at each (the
+    holds for fix-it checks, which also change with time, are the caller's:
+    progression_service._next_revisit_at)."""
+    everything = revisits_for_learner(
+        pool, seen_ids, premises, now=_END_OF_TIME, modules=modules, in_view=in_view, rules=rules
+    )
+    start = utc(after)
+    return sorted(
+        {d for c in everything if (d := revisit_due_at(c.revisit.last_seen_on, rules)) > start}
     )
 
 
@@ -282,6 +495,9 @@ class Counted:
     ids: frozenset[str]
     templates: frozenset[str]
     open_places: Places = NO_PLACES
+    # The (template, UTC date) of every serving still counted (templateDays): the day a
+    # spaced revisit's premise was last met is read from these (premises_seen).
+    days: frozenset[tuple[str, date]] = frozenset()
 
     @property
     def taken(self) -> Places:
@@ -302,17 +518,29 @@ def counted(
     served_ids: Collection[str],
     served_templates: Collection[str],
     unanswered: Collection[PoolItem] = (),
+    *,
+    served_days: Collection[tuple[str, date]] = (),
+    revisiting: Collection[str] = (),
+    served_on: date | None = None,
 ) -> Counted:
     """What the counts read, from what the learner has been served (every template as
     stored) and `unanswered`, the items of the round being read (open, or closed by the
     start being decided) whose kind was not told: their places counted by channel
-    alone, each alias met standing for its entry (canonical_seen)."""
+    alone, each alias met standing for its entry (canonical_seen).
+
+    An unanswered item is counted as it was before the round served it: as new (its
+    template not met), or, when it is a spaced revisit (`revisiting`, by id), as still due
+    to come back: its premise stays met by the earlier meeting, and the day this round
+    served it (`served_on`, in `served_days`) is not recorded, so the premise is as due as
+    it was and the counts of revisits never tell the kind of an item the round has not."""
     out_ids = {i.id for i in unanswered}
-    out_templates = {i.template_id for i in unanswered}
+    out_templates = {i.template_id for i in unanswered if i.id not in set(revisiting)}
+    out_days = {(i.template_id, served_on) for i in unanswered if served_on is not None}
     return Counted(
         ids=frozenset(served_ids) - out_ids,
         templates=canonical_seen(set(served_templates) - out_templates),
         open_places=MappingProxyType(dict(Counter(i.channel for i in unanswered))),
+        days=frozenset(served_days) - out_days,
     )
 
 

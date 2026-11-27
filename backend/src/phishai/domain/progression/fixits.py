@@ -66,19 +66,22 @@ every template).
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from enum import StrEnum
 from functools import cache, partial
+from types import MappingProxyType
 
 from phishai.domain.models import IndicatorCategory, ScenarioType, Text, Verdict
 from phishai.domain.pretext_model import ASK_CATEGORY, Ask, Family
 from phishai.domain.progression.days import DayMark, Instant, mark_day, utc
-from phishai.domain.progression.items import Count, PoolItem
+from phishai.domain.progression.items import Count, PoolItem, Revisit
 from phishai.domain.progression.standing import (
     NO_PLACES,
+    NO_REVISITS,
     NewItems,
     Places,
+    RevisitItems,
     library_entry,
     supply_of,
 )
@@ -262,15 +265,21 @@ def contrast_rank(fix_it: FixIt, item: PoolItem) -> int | None:
 
 @dataclass(frozen=True, slots=True)
 class CheckPair:
-    """The two new items a fix-it check serves: one similar to the mistake, one of the
-    other kind, both of the fix-it's module."""
+    """The two items a fix-it check serves: one similar to the mistake, one of the other
+    kind, both of the fix-it's module. New items, or, only when no new pair is left for
+    the fix-it, two spaced revisits (`revisits`, by item id: a returning pair)."""
 
     similar: PoolItem
     contrast: PoolItem
+    revisits: Mapping[str, Revisit] = field(default_factory=lambda: MappingProxyType({}))
 
     @property
     def items(self) -> tuple[PoolItem, PoolItem]:
         return (self.similar, self.contrast)
+
+    @property
+    def returning(self) -> bool:
+        return bool(self.revisits)
 
 
 def _nearest(
@@ -287,11 +296,28 @@ def _nearest(
     return min(ranked, key=lambda r: r[:3])[3] if ranked else None
 
 
+def _pair(
+    fix_it: FixIt,
+    candidates: Sequence[PoolItem],
+    tiers: Mapping[ScenarioType, int],
+    taken: set[str],
+) -> tuple[PoolItem, PoolItem] | None:
+    similar = _nearest(candidates, partial(similarity, fix_it), tiers, taken)
+    if similar is None:
+        return None
+    contrast = _nearest(
+        candidates, partial(contrast_rank, fix_it), tiers, taken | {similar.template_id}
+    )
+    return None if contrast is None else (similar, contrast)
+
+
 def holds(
     fix_its: Sequence[FixIt],
     candidates: NewItems,
     tiers: Mapping[ScenarioType, int],
     open_places: Places = NO_PLACES,
+    *,
+    returning: RevisitItems = NO_REVISITS,
 ) -> dict[str, CheckPair]:
     """The pair held for each open fix-it, seen or not (fix-it id to pair), oldest first,
     every item of its own template; a fix-it with no pair left has none. Held from the
@@ -307,25 +333,47 @@ def holds(
     (standing.Counted): each place takes one item of each kind first, so whether a fix-it
     holds a pair (shown as its state and in fixItChecksReady) never depends on a kind the
     round has not told. Only the counts are read then: a check is started after the open
-    round is closed, from the pairs held without it (progression_service.start_round)."""
+    round is closed, from the pairs held without it (progression_service.start_round).
+
+    A fix-it with no new pair left (the learner has used up its module's new items of a
+    kind) is held a returning pair instead, so no mistake leaves an obligation nothing can
+    clear: two of `returning` (standing.revisits_for_learner, any module: premises last
+    met at least the revisit wait ago, at companies not met for them, never on the
+    learner's lists, so never the premise that opened this or another fix-it), one similar
+    and one of the other kind, chosen by the same rules and counted in the same way (a
+    module holds as many returning pairs as the fewer of its two kinds, less what an open
+    round's places take). Rounds never serve a premise held here. Deterministic: the same
+    state, pool and time hold the same items."""
     room = supply_of(candidates, open_places=open_places)
+    back = {c.item.id: c.revisit for c in returning}
+    back_room = supply_of([c.item for c in returning], open_places=open_places)
     pairs: dict[ScenarioType, int] = {}
+    back_pairs: dict[ScenarioType, int] = {}
     held: dict[str, CheckPair] = {}
     taken: set[str] = set()
     for fix_it in sorted(fix_its, key=lambda f: (f.opened_at, f.id)):
-        if pairs.get(fix_it.module, 0) >= room.both(fix_it.module):
-            continue
-        similar = _nearest(candidates, partial(similarity, fix_it), tiers, taken)
-        if similar is None:
-            continue
-        contrast = _nearest(
-            candidates, partial(contrast_rank, fix_it), tiers, taken | {similar.template_id}
+        pair = (
+            _pair(fix_it, candidates, tiers, taken)
+            if pairs.get(fix_it.module, 0) < room.both(fix_it.module)
+            else None
         )
-        if contrast is None:
+        if pair is not None:
+            pairs[fix_it.module] = pairs.get(fix_it.module, 0) + 1
+            held[fix_it.id] = CheckPair(similar=pair[0], contrast=pair[1])
+        elif back_pairs.get(fix_it.module, 0) < back_room.both(fix_it.module):
+            others = [c.item for c in returning if c.item.template_id != fix_it.template_id]
+            pair = _pair(fix_it, others, tiers, taken)
+            if pair is None:
+                continue
+            back_pairs[fix_it.module] = back_pairs.get(fix_it.module, 0) + 1
+            held[fix_it.id] = CheckPair(
+                similar=pair[0],
+                contrast=pair[1],
+                revisits=MappingProxyType({i.id: back[i.id] for i in pair}),
+            )
+        else:
             continue
-        held[fix_it.id] = CheckPair(similar=similar, contrast=contrast)
-        pairs[fix_it.module] = pairs.get(fix_it.module, 0) + 1
-        taken |= {similar.template_id, contrast.template_id}
+        taken |= {pair[0].template_id, pair[1].template_id}
     return held
 
 

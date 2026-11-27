@@ -61,7 +61,9 @@ from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import Count, PoolItem, Tier, when_unset
 from phishai.domain.stored import StoredModel, revised
 
-RULES_VERSION = 1  # stored with every answer and module event; raise it when a rule changes
+# Stored with every answer and module event; raise it when a rule changes. 2: spaced
+# revisits enter the record as new items do, and never the history.
+RULES_VERSION = 2
 RECORD_SIZE = 8
 
 MODULE_NAMES: dict[ScenarioType, str] = {
@@ -246,6 +248,9 @@ class Missing(DomainModel):
     genuine_mistakes: Count
     harder_phishing: Count
     harder_genuine: Count
+    # Right new answers in a row still needed for 100 (new_answers_right).
+    new_phishing: Count = 0
+    new_genuine: Count = 0
 
 
 class Assessment(DomainModel):
@@ -309,6 +314,8 @@ def assess(
         genuine_mistakes=len(g) - sum(g),
         harder_phishing=max(0, rules.harder_needed - record.phishing_history.harder_correct),
         harder_genuine=max(0, rules.harder_needed - record.genuine_history.harder_correct),
+        new_phishing=rules.record_size - new_answers_right(record, Verdict.PHISHING, rules),
+        new_genuine=rules.record_size - new_answers_right(record, Verdict.LEGITIMATE, rules),
     )
     bar = history_bar_met(record, rules)
     harder = missing.harder_phishing + missing.harder_genuine > 0

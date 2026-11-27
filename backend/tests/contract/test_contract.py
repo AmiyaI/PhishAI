@@ -2,6 +2,7 @@
 
 import json
 import re
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -34,11 +35,13 @@ from phishai.domain.profile import MAX_RECENT, LearnerProfile
 from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import modules as md
 from phishai.domain.progression.achievements import ACHIEVEMENTS, AchievementId
+from phishai.domain.progression.items import Revisit
 from phishai.domain.progression.learner import RECENT_CALLS, REVIEW_PAGE, RoundKind
 from phishai.domain.progression.levels import MAX_LEVEL
 from phishai.domain.progression.records import AnswerPhase, ModuleEventKind
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, Bias, RoundStatus
 from phishai.domain.progression.streak import MILESTONES, StreakChange, StreakStatus
+from phishai.domain.progression.views import GradedView, PracticeStatus, PracticeView
 from phishai.domain.quota import QuotaKind, QuotaScope
 from phishai.domain.waitlist import (
     MAX_EMAIL_CHARS,
@@ -475,6 +478,44 @@ def test_practice_member_is_documented_for_the_practice_refusals() -> None:
     ]
     assert STATUS[ProblemCode.POOL_EXHAUSTED] == 409
     assert STATUS[ProblemCode.OUT_OF_PRACTICE] == 409
+
+
+def test_spaced_revisits_are_additive_and_the_shapes_the_backend_writes() -> None:
+    """1.10.0: a revisit is said on the graded result, the module record's answer, the
+    answer record and the practice status, each optional; never on an unanswered item."""
+    revisit = Revisit(last_seen_on=date(2026, 11, 2), days_since_seen=23)
+    validate_schema("/components/schemas/Revisit", revisit.model_dump(mode="json"))
+    assert SCHEMAS["Revisit"]["required"] == ["lastSeenOn", "daysSinceSeen"]
+    scenario = load_demo_pool()[0]
+    graded = GradedView.of(scenario, scenario.answer, 10, revisit=revisit)
+    validate_schema(
+        "/components/schemas/RoundAnswerResult", graded.model_dump(mode="json", exclude_none=True)
+    )
+    for schema, member in (
+        ("RoundAnswerResult", "revisit"),
+        ("AnswerRecord", "revisit"),
+        ("RecordAnswer", "revisit"),
+        ("Practice", "nextRevisitAt"),
+    ):
+        assert member in SCHEMAS[schema]["properties"], schema
+        assert member not in SCHEMAS[schema].get("required", []), schema
+    assert "revisit" not in SCHEMAS["RoundItem"]["properties"]  # only once graded
+    # 100 needs the last 8 new answers of each kind right: an open enum value and two
+    # optional counts.
+    assert "new_answers_needed" in SCHEMAS["CapReason"]["enum"]
+    missing = SCHEMAS["ModuleScore"]["properties"]["missing"]
+    assert {"newPhishing", "newGenuine"} <= set(missing["properties"])
+    assert not {"newPhishing", "newGenuine"} & set(missing["required"])
+    practice = PracticeView(
+        status=PracticeStatus.OUT_OF_PRACTICE,
+        items_needed=3,
+        fills_available=0,
+        fresh_rounds_left=0,
+        next_revisit_at=datetime(2026, 11, 24, tzinfo=UTC),
+    )
+    validate_schema(
+        "/components/schemas/Practice", practice.model_dump(mode="json", exclude_none=True)
+    )
 
 
 def _refs(node: object) -> list[str]:

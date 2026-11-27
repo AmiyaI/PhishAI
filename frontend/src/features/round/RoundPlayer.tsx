@@ -19,6 +19,7 @@ import { ScenarioView } from '../../scenario/ScenarioView.tsx'
 import { useCallAudio } from '../../scenario/useCallAudio.ts'
 import { VerdictButtons } from '../../scenario/VerdictButtons.tsx'
 import { AnswerLight, AnswerMoment, HardLine } from './AnswerMoment.tsx'
+import { revisitLine } from '../../progression/copy.ts'
 import { ANSWER_ERRORS, COMPLETE_ERRORS } from './copy.ts'
 import { RoundBar } from './RoundBar.tsx'
 import { answeredCount } from './roundState.ts'
@@ -140,6 +141,8 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
           // The outcome, the XP, the hard catch, the run and the count, once, through the round's one announcer.
           announce={{ key: `${round.id}:${String(index)}:result`, said: moment.said }}
         >
+          {/* Said only once graded (contract 1.10.0), so the label never helps answer. */}
+          {result.revisit && <p className="caption-2 text-ink-muted">{revisitLine(result.revisit)}</p>}
           {gained && (
             <p className="flex items-center gap-2 title-4">
               <ArrowUpIcon aria-hidden size={18} weight="bold" className="text-accent-ink" />

@@ -77,7 +77,13 @@ from phishai.domain.progression.items import (
     Seconds,
     when_unset,
 )
-from phishai.domain.progression.standing import NewItems, Supply, one_per_template, supply_of
+from phishai.domain.progression.standing import (
+    NewItems,
+    RevisitItems,
+    Supply,
+    one_per_template,
+    supply_of,
+)
 from phishai.domain.stored import StoredModel
 
 
@@ -116,6 +122,9 @@ DEFAULT_ROUND_RULES = RoundRules()
 
 class RoundPlan(DomainModel):
     items: tuple[PoolItem, ...]
+    # The items of `items` that are spaced revisits, by item id, with what makes each one
+    # (a round of revisits: every item of it).
+    revisits: Mapping[str, Revisit] = Field(default_factory=dict)
 
 
 def kinds_drawn(rng: Random, places: int) -> list[Verdict]:
@@ -194,11 +203,60 @@ def compose_round(
     never serves those). `weak_categories` is weakest first; `tiers` is the preferred tier
     per channel (phishai.domain.progression.skill.preferred_tiers). An empty plan when the
     new items offer fewer than min_size places."""
-    items = one_per_template(fresh)
+    return RoundPlan(
+        items=_compose(
+            one_per_template(fresh),
+            weak_categories=weak_categories,
+            tiers=tiers,
+            rng=rng,
+            rules=rules,
+        )
+    )
+
+
+def compose_revisits(
+    revisits: RevisitItems,
+    *,
+    weak_categories: Sequence[IndicatorCategory],
+    tiers: Mapping[ScenarioType, int],
+    rng: Random,
+    rules: RoundRules = DEFAULT_ROUND_RULES,
+) -> RoundPlan:
+    """A round of spaced revisits only, from `revisits`
+    (phishai.domain.progression.standing.revisits_for_learner, less the premises held for
+    fix-it checks), for a learner for whom no round of new items can be made, now or by a
+    fill (pool.next_round). Composed exactly as any round is (_compose: each place's channel
+    first, then its kind by a coin of its own, then the item), so nothing about a returning
+    item (its channel, how many of its kind are due there, where it stands in the round)
+    says its kind any more than for a new one, and every item of the round is a revisit, so
+    recognising a story says nothing about any one of them (docs/progression.md, Can a
+    revisit give the answer away?). An empty plan when the revisits offer fewer than
+    min_size places."""
+    marks = {c.item.id: c.revisit for c in revisits}
+    items = _compose(
+        one_per_template([c.item for c in revisits]),
+        weak_categories=weak_categories,
+        tiers=tiers,
+        rng=rng,
+        rules=rules,
+    )
+    return RoundPlan(items=items, revisits={i.id: marks[i.id] for i in items})
+
+
+def _compose(
+    items: NewItems,
+    *,
+    weak_categories: Sequence[IndicatorCategory],
+    tiers: Mapping[ScenarioType, int],
+    rng: Random,
+    rules: RoundRules,
+) -> tuple[PoolItem, ...]:
+    """The round's items from one item of each template (compose_round, compose_revisits):
+    the one composition, so a rule about what a round shows changes in one place."""
     supply = supply_of(items)
     places = min(rules.size, supply.capacity)
     if places < rules.min_size:
-        return RoundPlan(items=())
+        return ()
     order = list(items)
     rng.shuffle(order)  # among equals, the shuffled order decides
     channels = _channels(supply, places, rng)
@@ -210,7 +268,7 @@ def compose_round(
         chosen.append(slots[channel, kind][taken[channel]])  # its slot, of its own kind
         taken[channel] += 1
     rng.shuffle(chosen)
-    return RoundPlan(items=tuple(chosen))
+    return tuple(chosen)
 
 
 # Playing

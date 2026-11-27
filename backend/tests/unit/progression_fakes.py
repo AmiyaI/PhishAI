@@ -1,7 +1,7 @@
 """An in-memory ProgressionStore with the adapter's semantics, for service tests."""
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 
 from phishai.adapters.dynamodb import PoolRevalidation
 from phishai.domain.errors import ServiceBusyError
@@ -25,6 +25,7 @@ class FakeProgressionStore:
     def __init__(self) -> None:
         self.learners: dict[str, ln.LearnerState] = {}
         self.served: dict[str, tuple[set[str], set[str]]] = {}
+        self.served_days: dict[str, set[tuple[str, date]]] = {}
         self.closed: dict[tuple[str, str], ln.ClosedRecord] = {}
         self.answer_logs: dict[str, list[AnswerEntry]] = {}
         self.event_logs: dict[str, list[ModuleEvent]] = {}
@@ -49,7 +50,11 @@ class FakeProgressionStore:
 
     def get_served(self, user_id: str, served_count: int) -> ServedSets:
         ids, templates = self.served.get(user_id, (set(), set()))
-        return ServedSets(ids=frozenset(ids), templates=frozenset(templates))
+        return ServedSets(
+            ids=frozenset(ids),
+            templates=frozenset(templates),
+            days=frozenset(self.served_days.get(user_id, set())),
+        )
 
     def save_learner(self, user_id: str, write: LearnerWrite) -> None:
         if self.before_save:
@@ -71,6 +76,9 @@ class FakeProgressionStore:
         ids, templates = self.served.setdefault(user_id, (set(), set()))
         ids |= {i.id for i in write.served}
         templates |= {i.template_id for i in write.served}
+        if write.served_on is not None:  # as the adapter's templateDays
+            days = self.served_days.setdefault(user_id, set())
+            days |= {(i.template_id, write.served_on) for i in write.served}
         answers += write.answers
         events += write.events
         self.learners[user_id] = write.state

@@ -82,6 +82,7 @@ from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from copy import copy
 from datetime import date, datetime
+from enum import StrEnum
 from functools import cache
 from random import Random
 from types import MappingProxyType
@@ -94,6 +95,8 @@ from phishai.domain.generation import (
     TYPE_INDICATORS,
     GenerationPlan,
     make_plan,
+    organization_weights,
+    plan_for,
     plannable,
 )
 from phishai.domain.models import (
@@ -104,20 +107,24 @@ from phishai.domain.models import (
     Text,
     Verdict,
 )
-from phishai.domain.pretexts import PRETEXTS, Pretext
+from phishai.domain.pretexts import PRETEXTS, Pretext, pretext_weights
 from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import ItemUse, PoolItem, Tier, tier_for_difficulty
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundRules
 from phishai.domain.progression.standing import (
+    DEFAULT_REVISIT_RULES,
     NO_PLACES,
+    NO_REVISITS,
     ItemState,
     NewItems,
     Places,
+    RevisitItems,
     Supply,
     current_premise,
     item_state,
     new_to_learner,
     supply_of,
+    template_companies,
     template_id,
     withdrawn,
 )
@@ -253,11 +260,14 @@ def claim_generation(pool: Sequence[PoolItem], template: str) -> int:
 
 
 class FillTarget(DomainModel):
-    """A cell of the pool: what one fill generates."""
+    """A cell of the pool: what one fill generates. `template_id` is set for a revisit
+    variant (stock_target): another item of a template the pool holds, about a company none
+    of its items is about (plan_variant)."""
 
     verdict: Verdict
     channel: ScenarioType
     tier: Tier
+    template_id: Text | None = None
 
 
 class Reservation(StoredModel):
@@ -435,6 +445,46 @@ def practice_left(
     return supply.additions(rules.min_size) is not None
 
 
+class NextRound(StrEnum):
+    """What the learner's next ordinary round can be made of (next_round)."""
+
+    NEW = "new"  # a round of new items, now
+    FILL = "fill"  # a round of new items once fills (in progress or still possible) land
+    REVISITS = "revisits"  # no round of new items can ever be made: a round of revisits, now
+    NONE = "none"  # neither now; revisits may come due later (the service's next_revisit_at)
+
+
+def next_round(
+    pool: Sequence[PoolItem],
+    reserved: Sequence[Reservation],
+    seen_ids: Collection[str],
+    seen_templates: Collection[str],
+    rules: RoundRules = DEFAULT_ROUND_RULES,
+    *,
+    revisits: RevisitItems = NO_REVISITS,
+    open_places: Places = NO_PLACES,
+) -> NextRound:
+    """The one answer to what the learner's next ordinary round can be made of, which
+    composition (the service's startRound), readiness (practice status, itemsNeeded),
+    fill admission (fill_target) and the checks that read them all take, so none of them
+    can tell a learner something another contradicts. `seen_ids` and `seen_templates` count
+    the items held for fix-it checks as seen and, while a round is open, its unanswered
+    items as standing.Counted says (`open_places`); `revisits` are those a round may take
+    (standing.revisits_for_learner read the same way, less the premises held for checks).
+
+    New items first: while a round of new items can be made now, or once fills land,
+    revisits wait (never an old premise where a new one could be made). Only when no round
+    of new items can ever be made for the learner does a round of revisits come, composed
+    like any round (rounds.compose_revisits) from the same supply rule."""
+    supply = learner_supply(pool, reserved, seen_ids, seen_templates, open_places=open_places)
+    if supply.additions(rules.min_size) == 0:
+        return NextRound.NEW
+    if supply.additions(rules.min_size) is not None:
+        return NextRound.FILL
+    back = supply_of([c.item for c in revisits], open_places=open_places)
+    return NextRound.REVISITS if back.capacity >= rules.min_size else NextRound.NONE
+
+
 def fresh_rounds_left(
     pool: Sequence[PoolItem],
     reserved: Sequence[Reservation],
@@ -481,6 +531,7 @@ def fill_target(
     rng: Random,
     rules: RoundRules = DEFAULT_ROUND_RULES,
     open_places: Places = NO_PLACES,
+    revisits_ready: bool = False,
 ) -> FillTarget:
     """What to generate next for this learner. `reserved` are the live fills in progress.
     While a round is open, everything here reads it as standing.Counted says
@@ -495,11 +546,15 @@ def fill_target(
     skill estimate prefers in each channel, so difficulty keeps adapting; a fill writes at
     the learner's tier when it can, else the nearest.
 
-    Raises OutOfPracticeError when no round that counts can be made for them any more,
-    FillInProgressError when only fills in progress stand between them and a round,
-    PoolAlreadySufficientError when the pool already holds what they need (or nothing
-    that could be generated would add to it)."""
+    Raises OutOfPracticeError when no round of new items can be made for them any more
+    (and no round of revisits can start: `revisits_ready`, from next_round, which then is
+    what the pool already holds: PoolAlreadySufficientError, since no fill would let
+    anything start that does not start now), FillInProgressError when only fills in
+    progress stand between them and a round, PoolAlreadySufficientError when the pool
+    already holds what they need (or nothing that could be generated would add to it)."""
     if not practice_left(pool, reserved, seen_ids, seen_templates, rules, open_places=open_places):
+        if revisits_ready:
+            raise PoolAlreadySufficientError
         raise OutOfPracticeError
     unavailable = unavailable_templates(pool, reserved)
     goals: tuple[tuple[int, Mapping[ScenarioType, int] | None], ...] = (
@@ -560,11 +615,14 @@ def stock_target(
     rng: Random,
 ) -> FillTarget | None:
     """The cell the scheduled filler generates into next. The target is the catalog:
-    every template that can be generated gets one practice item (items are never used
-    up, since each learner meets a template once), so a template added to the library is
-    picked up automatically. Of the cells with a template nobody has generated or is
-    generating, one of those holding the fewest practice items (fills in progress
-    included) comes first. None when every template is published or being generated."""
+    every template that can be generated gets one practice item, so a template added to
+    the library is picked up automatically. Of the cells with a template nobody has
+    generated or is generating, one of those holding the fewest practice items (fills in
+    progress included) comes first. Once every template is published, the revisit variants
+    (variants_left): each template up to ITEMS_PER_TEMPLATE items, each about another
+    company its entry admits, so a learner who met one can meet the premise again in
+    another guise; of those, one in a cell holding the fewest items first. None when
+    everything is published or being generated."""
     counts = Counter(
         (i.answer, i.channel, i.tier)
         for i in pool
@@ -578,11 +636,118 @@ def stock_target(
         for tier in TIERS
         if generatable(verdict, channel, unavailable, tier=tier)
     ]
-    if not open_cells:
+    if open_cells:
+        fewest = min(counts[cell] for cell in open_cells)
+        verdict, channel, tier = rng.choice([c for c in open_cells if counts[c] == fewest])
+        return FillTarget(verdict=verdict, channel=channel, tier=tier)
+    variants = [
+        FillTarget(verdict=verdict, channel=channel, tier=tier, template_id=template)
+        for (template, verdict, channel) in variants_left(pool, reserved)
+        for tier in TIERS
+        if _variant_companies(pool, template, verdict, channel, tier)
+    ]
+    if not variants:
         return None
-    fewest = min(counts[cell] for cell in open_cells)
-    verdict, channel, tier = rng.choice([c for c in open_cells if counts[c] == fewest])
-    return FillTarget(verdict=verdict, channel=channel, tier=tier)
+    fewest = min(counts[v.verdict, v.channel, v.tier] for v in variants)
+    return rng.choice([v for v in variants if counts[v.verdict, v.channel, v.tier] == fewest])
+
+
+# Revisit variants: a premise met again must come as another item about another company
+# (standing.revisits_for_learner), so the pool holds each template once more for each
+# revisit a premise may have.
+ITEMS_PER_TEMPLATE = 1 + DEFAULT_REVISIT_RULES.per_premise
+
+
+def _stocked(pool: Sequence[PoolItem], template: str) -> list[PoolItem]:
+    """The template's practice items that count as held (live or unverified)."""
+    return [
+        i
+        for i in pool
+        if i.template_id == template
+        and i.use is ItemUse.PRACTICE
+        and item_state(i) is not ItemState.WITHDRAWN
+    ]
+
+
+def variants_left(
+    pool: Sequence[PoolItem], reserved: Sequence[Reservation]
+) -> list[tuple[str, Verdict, ScenarioType]]:
+    """Catalog templates the pool holds at least one and fewer than ITEMS_PER_TEMPLATE
+    items of (live or unverified), with a company its entry admits that none of them is
+    about, and no fill of them in progress: what a variant fill may write, in library
+    order."""
+    busy = {r.template_id for r in reserved}
+    left = []
+    for verdict in Verdict:
+        for channel in ScenarioType:
+            companies = template_companies(verdict, channel)
+            for template in template_catalog(verdict, channel):
+                held = _stocked(pool, template)
+                if template in busy or not 0 < len(held) < ITEMS_PER_TEMPLATE:
+                    continue
+                if companies.get(template, frozenset()) - {i.organization for i in held}:
+                    left.append((template, verdict, channel))
+    return left
+
+
+def _variant_companies(
+    pool: Sequence[PoolItem], template: str, verdict: Verdict, channel: ScenarioType, tier: Tier
+) -> frozenset[str]:
+    """The companies a variant of the template can be about at a difficulty of this tier
+    (generation.plannable, as make_plan draws them), less those its held items are about."""
+    held = {i.organization for i in _stocked(pool, template)}
+    return frozenset(
+        company
+        for d in TIER_DIFFICULTIES[tier]
+        for pretext, ids in plannable(channel, verdict, d).items()
+        if template_id(pretext) == template
+        for company in ids
+        if company not in held
+    )
+
+
+def plan_variant(target: FillTarget, pool: Sequence[PoolItem], *, rng: Random) -> GenerationPlan:
+    """A generation plan for a revisit variant: the target's template, at a difficulty of
+    its tier its entry reaches, about a company its entry admits there that none of the
+    template's held items is about, drawn by the weights make_plan draws companies by
+    (generation.organization_weights, restricted to those whose pretext_weights hold the
+    entry, as make_plan restricts a fill to the templates left), then planned by
+    generation.plan_for as any fill is. Raises OutOfPracticeError when none is left."""
+    template = target.template_id
+    if template is None:
+        raise ValueError("a variant names its template")
+    catalog = template_catalog(target.verdict, target.channel)
+    if template not in catalog:
+        raise OutOfPracticeError
+    entry = catalog[template]
+    avoid = {i.organization for i in _stocked(pool, template) if i.organization}
+    difficulties = [
+        d
+        for d in TIER_DIFFICULTIES[target.tier]
+        for pretext, ids in plannable(target.channel, target.verdict, d).items()
+        if pretext.id == entry.id and ids - avoid
+    ]
+    if not difficulties:
+        raise OutOfPracticeError
+    difficulty = rng.choice(difficulties)
+    weights = {
+        company: weight
+        for company, weight in organization_weights(target.channel, (), target.verdict).items()
+        if company.id not in avoid
+        and entry in pretext_weights(company, target.channel, target.verdict, difficulty)
+    }
+    companies = list(weights)
+    company = rng.choices(companies, weights=[weights[c] for c in companies])[0]
+    return plan_for(
+        company,
+        entry,
+        scenario_type=target.channel,
+        difficulty=difficulty,
+        verdict=target.verdict,
+        targets=(),
+        rng=rng,
+        today=None,
+    )
 
 
 def plan_fill(

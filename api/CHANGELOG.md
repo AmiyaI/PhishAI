@@ -13,6 +13,27 @@ open pull requests may take the same next version: whichever merges into
 its section here), so a merge that keeps both sections under one heading
 fails that test.
 
+## 1.10.0
+
+- Spaced revisits (release 2 of 2, after the stored shapes were read in
+  release 1; docs/progression.md, Spaced revisits): a premise (library entry)
+  the learner met at least 21 days before comes back as another scenario about
+  another company, in a round of revisits only, once no round of new scenarios
+  can be made for them. A revisit's first answer earns XP and enters the
+  module's record (the score), never the history condition for 80 and never
+  the new answers 100 needs; a miss opens a fix-it like any miss.
+- `Revisit` (`lastSeenOn`, `daysSinceSeen`: calendar days, at least 22) on
+  `RoundAnswerResult.revisit` (a graded answer only, so nothing before the
+  answer says an item is one), `AnswerRecord.revisit` (the records export) and,
+  as `RecordAnswer.revisit` (a boolean), on a module's record.
+- `Practice.nextRevisitAt`: with `out_of_practice`, when enough revisits come
+  due for a round, with `status` `ready` and `freshRoundsLeft` 0 once they do.
+- `CapReason` gains `new_answers_needed` (open enum) and `ModuleScore.missing`
+  `newPhishing` and `newGenuine`: 100 also needs the last 8 new first answers
+  of each kind right.
+- A site built before 1.10.0 ignores each of these and plays a round of
+  revisits as an ordinary round (docs/architecture.md, Deploys and versions).
+
 ## 1.9.0
 
 - A scenario's `difficulty` becomes optional: from the next release a round's

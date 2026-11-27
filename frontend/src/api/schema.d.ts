@@ -690,6 +690,18 @@ export interface components {
             module?: components["schemas"]["ModuleChange"];
             /** @description Present in the answerRoundItem response when the round has a correction phase: the phase after this answer. */
             corrections?: components["schemas"]["RoundCorrections"];
+            /** @description Present exactly when the item was served as a spaced revisit (1.10.0): a premise the learner met at least 21 days before, back as another scenario about another company. Its first answer earns XP and enters the module's record (the score), but never the history condition for 80 or the new answers 100 needs. Only ever on a graded answer; every item of a round with revisits is one, so nothing about an item says more before it is answered. A client that does not know it can ignore it. */
+            revisit?: components["schemas"]["Revisit"];
+        };
+        /** @description What makes an item a spaced revisit (1.10.0). A premise comes back at most twice, never as a scenario or company the learner met for it, never while it is on the learner's fix-its or reviews, only once no round of new scenarios can be made for the learner, and then only in a round of revisits alone, whose kinds follow the round's drawn split whatever the module (docs/progression.md, Spaced revisits). In rounds, only in a module where the learner has answered enough new items of each kind; a fix-it check with no new pair left takes two (a returning pair). */
+        Revisit: {
+            /**
+             * Format: date
+             * @description The UTC date the learner last met any scenario of this premise.
+             */
+            lastSeenOn: string;
+            /** @description Days from `lastSeenOn` to the UTC date this item was served ("N days ago"); at least 22, since the wait of 21 days runs from the end of `lastSeenOn`. */
+            daysSinceSeen: number;
         };
         /** @description What this first answer did to its module. */
         ModuleChange: {
@@ -700,7 +712,7 @@ export interface components {
             scoreAfter?: number;
             statusBefore: components["schemas"]["ModuleStatus"];
             statusAfter: components["schemas"]["ModuleStatus"];
-            /** @description Whether the answer entered the module's record. Only the first answer to an item new to the learner does, and in a fix-it check only the first of its two items answered (the other's answer follows from it). */
+            /** @description Whether the answer entered the module's record. Only the first answer to an item new to the learner, or to a spaced revisit (1.10.0), does; a fix-it check's answers never do. */
             counted: boolean;
             /** @description A wrong answer to a new item opened a fix-it for it. */
             fixItOpened: boolean;
@@ -861,7 +873,7 @@ export interface components {
         /** @description Whether this learner can start a round that counts, in aggregate counts only (never per kind: they follow from what the learner has met and the pool holds, never from the kinds a round will draw). While a round is open, these counts say what starting another round now would do, whatever kinds its unanswered items hold: each counts as taking two scenarios of each kind in its channel (its own, and the pair its fix-it would then hold), so they never tell its kind, and startRound, addPracticePoolItem and their responses agree with them. They may read fewer than the learner will have once the round is answered, and fills made then only let a round start. */
         Practice: {
             /**
-             * @description `ready`: startRound serves a round now. `preparing`: `itemsNeeded` more new scenarios are needed first; each addPracticePoolItem call generates one (10 to 30 seconds), as far as `fillsAvailable` allows today. `out_of_practice`: the learner has met every scenario that can be made for a class a round needs, so no fill helps until scenarios are added to the library; reviews of misses and the analyzer still earn XP (`today` in getProgression).
+             * @description `ready`: startRound serves a round now. `preparing`: `itemsNeeded` more new scenarios are needed first; each addPracticePoolItem call generates one (10 to 30 seconds), as far as `fillsAvailable` allows today. `out_of_practice`: the learner has met every scenario that can be made for a class a round needs, and not enough spaced revisits are due for a round of them (1.10.0: `nextRevisitAt` says when they are), so no fill helps until then or until scenarios are added to the library; reviews of misses and the analyzer still earn XP (`today` in getProgression). From 1.10.0 a learner for whom no round of new scenarios can be made, now or by fills, is served rounds of spaced revisits, so `ready` can come with `freshRoundsLeft` 0.
              * @enum {string}
              */
             status: "ready" | "preparing" | "out_of_practice";
@@ -869,10 +881,15 @@ export interface components {
             itemsNeeded: number;
             /** @description Fills (addPracticePoolItem) this learner's and everyone's `pool` limits still allow today, read now; 0 when either is used up until midnight UTC. Not a promise: other learners share the global limit. */
             fillsAvailable: number;
-            /** @description About this many more rounds of 8 scenarios new to this learner can be made from the current library (in the pool or still to be generated): a round places items only in channels where both kinds are left (each place's kind is a coin drawn after its channel, between the items of each kind it was given in advance), so this counts the scenarios that could stand there. Usually a few fewer, since a round's coins can use up one kind of a channel first. 0 when out of practice. */
+            /** @description About this many more rounds of 8 scenarios new to this learner can be made from the current library (in the pool or still to be generated): a round places items only in channels where both kinds are left (each place's kind is a coin drawn after its channel, between the items of each kind it was given in advance), so this counts the scenarios that could stand there. Usually a few fewer, since a round's coins can use up one kind of a channel first. 0 when out of practice, and from 1.10.0 also when only spaced revisits are left (`status` says whether one is due). */
             freshRoundsLeft: number;
             /** @description Fix-it checks startRound with `fixItCheck` can open now (1.7.0). The items held for them are not counted as practice left, so `out_of_practice` with checks ready means the way forward is a check. */
             fixItChecksReady?: number;
+            /**
+             * Format: date-time
+             * @description With `out_of_practice` only (1.10.0): the earliest time enough spaced revisits come due for a round of them, with the pool and the learner's fix-its and reviews as they are now. Absent when none will.
+             */
+            nextRevisitAt?: string;
         };
         /** @description The learner's open round, without its items (getCurrentRound has them). */
         OpenRound: {
@@ -898,7 +915,7 @@ export interface components {
          * @enum {string}
          */
         ModuleStatus: ("not_shown" | "in_progress" | "proficient" | "mastered") | (string & Record<never, never>);
-        /** @description A module's score from its record: the learner's last 8 new phishing and last 8 new genuine first answers in the module's channel, in rounds. Score = 100 x (share of phishing caught - share of genuine flagged) x (the smaller count / 8), rounded down and never below 0, shown from 4 of each. 100 also needs at least 2 right answers to medium or hard items (tier 2 or 3) of each kind in the module's cycle and no open fix-it in the module; until then it shows as 87. While the whole history does not beat guessing by 0.5 it shows at most 79. The score never changes with time; a right first answer never lowers it and a wrong one never raises it. */
+        /** @description A module's score from its record: the learner's last 8 new phishing and last 8 new genuine first answers in the module's channel, in rounds (from 1.10.0 a spaced revisit's first answer enters it too, never the history). Score = 100 x (share of phishing caught - share of genuine flagged) x (the smaller count / 8), rounded down and never below 0, shown from 4 of each. 100 also needs at least 2 right answers to medium or hard items (tier 2 or 3) of each kind in the module's cycle, the last 8 new first answers of each kind right (1.10.0: revisits never count for it) and no open fix-it in the module; until then it shows as 87. While the whole history (new items' first answers in rounds) does not beat guessing by 0.5 it shows at most 79. The score never changes with time; a right first answer never lowers it and a wrong one never raises it. */
         ModuleScore: {
             module: components["schemas"]["ScenarioType"];
             /** @description Email, Phone calls or Sign-in pages. */
@@ -915,7 +932,7 @@ export interface components {
                 phishing: components["schemas"]["RecordAnswer"][];
                 genuine: components["schemas"]["RecordAnswer"][];
             };
-            /** @description Every new item ever answered in the module, for the pass mark's history condition. */
+            /** @description Every new item ever answered in the module, for the pass mark's history condition. Spaced revisits are not in it. */
             history: {
                 phishingAnswered: number;
                 phishingCaught: number;
@@ -926,7 +943,7 @@ export interface components {
             historyBarMet: boolean;
             /** @description The module shows less than its record alone scores: 87 for a clean record (see `capReasons`), or 79 while the history condition is unmet. */
             capped: boolean;
-            /** @description What stands between the module and Mastered now, in this order: `record_not_full` (fewer than 8 of a kind), `recent_mistakes` (a wrong answer still in the record), `harder_items_needed` (fewer than 2 right answers to medium or hard items of a kind), `open_fix_its`, `history_below_bar`, `answers_pending` (the open round still holds items of the module). Empty when nothing does. */
+            /** @description What stands between the module and Mastered now, in this order: `record_not_full` (fewer than 8 of a kind), `recent_mistakes` (a wrong answer still in the record), `harder_items_needed` (fewer than 2 right answers to medium or hard items of a kind), `new_answers_needed` (1.10.0: once spaced revisits entered the record, fewer than the last 8 new first answers of a kind right), `open_fix_its`, `history_below_bar`, `answers_pending` (the open round still holds items of the module). Empty when nothing does. */
             capReasons: components["schemas"]["CapReason"][];
             /** @description The counts behind `capReasons`, per kind. */
             missing: {
@@ -939,6 +956,9 @@ export interface components {
                 /** @description More right answers to medium or hard phishing items the module needs. */
                 harderPhishing: number;
                 harderGenuine: number;
+                /** @description More new phishing first answers right in a row that 100 needs (1.10.0; spaced revisits never count for it). */
+                newPhishing?: number;
+                newGenuine?: number;
             };
             openFixIts: number;
             /** Format: date-time */
@@ -956,14 +976,14 @@ export interface components {
          * @description Open (x-open-enum) - a later release adds reasons (a refresh that is due); show an unknown one generically.
          * @enum {string}
          */
-        CapReason: ("record_not_full" | "recent_mistakes" | "harder_items_needed" | "open_fix_its" | "history_below_bar" | "answers_pending") | (string & Record<never, never>);
+        CapReason: ("record_not_full" | "recent_mistakes" | "harder_items_needed" | "new_answers_needed" | "open_fix_its" | "history_below_bar" | "answers_pending") | (string & Record<never, never>);
         /**
          * @description `wrong`: answered wrongly. `unanswered`: left unanswered when its round closed. `review`: a miss that was waiting for review when modules were introduced. Open (x-open-enum).
          * @enum {string}
          */
         FixItCause: ("wrong" | "unanswered" | "review") | (string & Record<never, never>);
         /**
-         * @description `see_why`: the learner has not yet acknowledged the explanation. `waiting`: seen; its check can start from the learner's next day, at least 8 hours after the mistake (or its last failed check). `ready`: a fix-it check can start now (startRound with `fixItCheck`). `waiting_for_content`: seen, but no pair of new items for its check is left for the learner until the library grows. Open (x-open-enum): a later release adds states; show an unknown one as `waiting`.
+         * @description `see_why`: the learner has not yet acknowledged the explanation. `waiting`: seen; its check can start from the learner's next day, at least 8 hours after the mistake (or its last failed check). `ready`: a fix-it check can start now (startRound with `fixItCheck`). `waiting_for_content`: seen, but no pair for its check is left for the learner now: no pair of new items, and (1.10.0) no returning pair of spaced revisits due, until the library grows or they come due. Open (x-open-enum): a later release adds states; show an unknown one as `waiting`.
          * @enum {string}
          */
         FixItState: ("see_why" | "waiting" | "ready" | "waiting_for_content") | (string & Record<never, never>);
@@ -971,6 +991,8 @@ export interface components {
             /** @description Caught, for phishing; cleared, for genuine. */
             correct: boolean;
             tier: number;
+            /** @description True for a spaced revisit's first answer (1.10.0); absent otherwise. */
+            revisit?: boolean;
         };
         /** @description A mistake to learn from, and what it waits for (`state`, FixItState). */
         FixIt: {
@@ -1079,7 +1101,10 @@ export interface components {
             at: string;
             /** @description Measured by the server, for first answers. */
             seconds?: number;
+            /** @description The scoring rules the answer was decided under: 2 from 1.10.0 (spaced revisits count). */
             rulesVersion: number;
+            /** @description Present when the item was served as a spaced revisit (1.10.0); `new` is then false and, in a round, a first answer's `counted` true. */
+            revisit?: components["schemas"]["Revisit"];
         };
         /**
          * @description `first`: the first answer in a round (scored when `counted`). `correction`: answered again in the round's correction phase (never scored). `unanswered`: left unanswered when the round closed (scored as wrong when `counted`). `review`: a review of a past miss (a wrong one is recorded once a day). Open (x-open-enum): keep an entry of an unknown phase as it is.

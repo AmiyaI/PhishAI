@@ -18,7 +18,7 @@ import { useAnnouncement } from '../../components/announce.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { claimArrival, claimFocus, handOffFocus, placeFocus, type FocusClaim } from '../../components/focusHandoff.ts'
 import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
-import { roundClosesLine, roundLengthLine, score } from '../../progression/copy.ts'
+import { practiceReturnsLine, roundClosesLine, roundLengthLine, score } from '../../progression/copy.ts'
 import { forgetCompletedRound, recallCompletedRound, rememberCompletedRound } from '../../progression/lastRound.ts'
 import { currentRoundQuery, useCurrentRound, useProgressionChanged } from '../../progression/queries.ts'
 import { isSettled, roundEntry, settleRound } from '../../progression/roundEntry.ts'
@@ -208,7 +208,8 @@ function RoundScreens() {
    */
   const sentLast = useRef<{ roundId: string; itemId: string; verdicts: Set<Verdict> } | null>(null)
   const [prepares, setPrepares] = useState(0)
-  const [outOfPractice, setOutOfPractice] = useState(false)
+  // Set when preparing found no practice left, with what the API said (when practice returns).
+  const [outOfPractice, setOutOfPractice] = useState<{ practice: Practice | null } | null>(null)
   // One id per start the learner asked for, kept until the start has a definite outcome
   // (startIdOutlives): a retry (after preparing, or after a failure that may have started the
   // round) sends the same id, so the API returns that round instead of abandoning it for another.
@@ -275,7 +276,7 @@ function RoundScreens() {
     start.mutate(startId.current)
   }
   function beginStart() {
-    setOutOfPractice(false)
+    setOutOfPractice(null)
     startNow()
   }
 
@@ -404,7 +405,9 @@ function RoundScreens() {
   const practice: Practice | null = startError instanceof ApiError && startError.code === 'pool_exhausted' ? startError.practice : null
   const roundOpen = view.kind === 'item' || view.kind === 'finish'
   // From the start's own error (one state with it, so no render shows anything in between), or from preparing.
-  const noPracticeLeft = outOfPractice || (startError instanceof ApiError && startError.code === 'out_of_practice')
+  const startOutOfPractice = startError instanceof ApiError && startError.code === 'out_of_practice'
+  const noPracticeLeft = outOfPractice !== null || startOutOfPractice
+  const practiceLeftNone = startOutOfPractice ? startError.practice : (outOfPractice?.practice ?? null)
   const retryRead = () => {
     pressed()
     void current.refetch()
@@ -451,9 +454,9 @@ function RoundScreens() {
 
   if (!roundOpen && noPracticeLeft) {
     return (
-      <Panel title="You have seen every message we have for now" claim={led}>
+      <Panel title="There is no new round to start right now" claim={led}>
         <p className="body-3 max-w-[680px] text-ink-muted">
-          Rounds only use messages that are new to you, and you have met them all. More rounds open up when new messages are added.
+          A round needs messages you have not met, and not enough are left to make one. {practiceReturnsLine(practiceLeftNone?.nextRevisitAt)}
         </p>
         <OtherWays />
       </Panel>
@@ -487,8 +490,8 @@ function RoundScreens() {
         onReady={() => {
           beginStart()
         }}
-        onOutOfPractice={() => {
-          setOutOfPractice(true)
+        onOutOfPractice={(said) => {
+          setOutOfPractice({ practice: said })
         }}
       />
     )
@@ -579,7 +582,7 @@ function RoundScreens() {
     case 'none':
       return (
         <Panel title="No round in progress" claim={led}>
-          <p className="body-3 max-w-[680px] text-ink-muted">A round is {roundLengthLine()} Your answers are saved as you go.</p>
+          <p className="body-3 max-w-[680px] text-ink-muted">A round is {roundLengthLine(false)} Your answers are saved as you go.</p>
           {startError && <ErrorMessage error={describeError(startError, START_ERRORS)} />}
           <div className="flex flex-wrap gap-3">
             <button type="button" className="btn btn-primary btn-lg" onClick={() => { pressed(); beginStart() }}>

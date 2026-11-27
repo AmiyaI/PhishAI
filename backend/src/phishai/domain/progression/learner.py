@@ -98,6 +98,7 @@ from phishai.domain.progression.rounds import (
     is_expired,
     open_round,
 )
+from phishai.domain.progression.standing import DEFAULT_REVISIT_RULES, RevisitRules
 from phishai.domain.progression.streak import (
     StreakChange,
     StreakState,
@@ -942,6 +943,35 @@ def serve(
     return tuple(served)
 
 
+def templates_in_view(state: LearnerState, items: Mapping[str, PoolItem]) -> frozenset[str]:
+    """The templates whose item is still on one of the learner's lists, which a spaced
+    revisit never serves (standing.revisits_for_learner): every open fix-it (its list shows
+    the item with its answer) and every pending review (it can be answered again, which
+    shows the answer). `items` are the pool's descriptors by id; a review whose item the
+    pool does not hold names no template."""
+    shown = {f.template_id for f in state.fix_its}
+    shown |= {
+        items[r.item_id].template_id for r in state.reviews if r.pending and r.item_id in items
+    }
+    return frozenset(shown)
+
+
+def revisit_modules(
+    state: LearnerState, rules: RevisitRules = DEFAULT_REVISIT_RULES
+) -> frozenset[ScenarioType]:
+    """The modules whose premises may come back in rounds: those whose history holds at
+    least `rules.history_min` new answers of each kind (RevisitRules)."""
+    return frozenset(
+        module
+        for module in md.MODULES
+        if min(
+            state.module(module).phishing_history.answered,
+            state.module(module).genuine_history.answered,
+        )
+        >= rules.history_min
+    )
+
+
 def prepare_start(
     state: LearnerState, zone_name: str | None, now: datetime
 ) -> tuple[LearnerState, ClosedRecord | None]:
@@ -968,18 +998,24 @@ def start(
     """Close the open round if one is still open (prepare_start already closed it in the
     service), then open a new one of these items: with a correction phase when the client
     shows one, and as the fix-it check `check` when it is one (its two items are the
-    round's, both new, and its fix-it is open and ready)."""
+    round's, both new or both spaced revisits (a returning pair, fixits.holds), never one of
+    each, never of the fix-it's own premise, and its fix-it is open and ready)."""
     state, closed = close_open_round(state, now)
     round_ = open_round(items, round_id=round_id, opened_at=now)
     if check is not None:
         fix_it = next((f for f in state.fix_its if f.id == check.fix_it_id), None)
+        new = all(s.fresh for s in items)
+        returning = all(s.revisit is not None for s in items)
         if (
             {s.item.id for s in items} != set(check.ids)
-            or not all(s.fresh for s in items)
+            or not (new or returning)
             or fix_it is None
+            or any(s.item.template_id == fix_it.template_id for s in items)
             or not fx.is_ready(fix_it, now)
         ):
-            raise ValueError("a check serves its two new items for an open, ready fix-it")
+            raise ValueError(
+                "a check serves its two new items, or a returning pair, for an open, ready fix-it"
+            )
     return (
         state.model_copy(
             update={
@@ -1494,6 +1530,7 @@ class TodayLimits(DomainModel):
 class RecordAnswerView(DomainModel):
     correct: bool
     tier: Tier
+    revisit: bool | None = None  # True for a spaced revisit's answer; absent otherwise
 
 
 class ModuleRecordView(DomainModel):
@@ -1531,7 +1568,9 @@ class ModuleView(DomainModel):
 
 
 def _record_answer(answer: md.RecordAnswer) -> RecordAnswerView:
-    return RecordAnswerView(correct=answer.correct, tier=answer.tier)
+    return RecordAnswerView(
+        correct=answer.correct, tier=answer.tier, revisit=answer.revisit or None
+    )
 
 
 def module_view(state: LearnerState, module: ScenarioType) -> ModuleView:
