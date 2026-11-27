@@ -26,7 +26,7 @@ API contract is `../api/openapi.yaml`.
 | `pnpm check` | All of the above, in that order |
 | `pnpm generate:api` | Regenerate `src/api/schema.d.ts` from `../api/openapi.yaml` |
 
-Run `pnpm exec playwright install chromium firefox` once before the end to end tests (Firefox runs one project: the landing page without scroll driven animations).
+Run `pnpm exec playwright install chromium firefox` once before the end to end tests (Firefox runs two projects: the landing page without scroll driven animations, and the focus timer).
 
 CI splits the end to end suite across machines: each runs `pnpm test:e2e` with
 `E2E_SHARD=<shard>/<shards>` (`e2e/shard.ts`, the same split as Playwright's
@@ -199,6 +199,7 @@ src/
   config/       environment validation
   features/     landing, demo, auth, waitlist, home, round, review, analyze, progress, legal, not found
   reward/       the intensity ladder, which moment each screen plays, count ups
+  focus/        the focus timer and focus sounds in the signed in header
   progression/  level ladder, progression copy, next step, queries and marks shared by the app screens
   layout/       header, mobile menu, footer
   scenario/     email, call and web scenario views, red flags, answer buttons
@@ -432,6 +433,53 @@ e2e/            Playwright specs and API mocks
   `scripts/progression-rules.test.ts` holds it, and the daily limits the screens
   state, to `../docs/progression.md`. The retired single scenario trainer is
   gone; `/app/train` sends old links to Home.
+- **The focus timer** (`src/focus/`, design rules B7) is a Pomodoro timer with
+  optional focus sounds, in the header of the signed in pages, loaded with the
+  signed in layout as its own chunk (the landing page's bundle never carries
+  it) and with its synthesiser a further chunk fetched only once the learner
+  turns focus sound on. A compact control shows the phase and the time left
+  and opens a plain panel (a disclosure, never a dialog); the tab title shows
+  the time left while it runs. Defaults are focus 25, short break 5, long break
+  15 after 4 focus blocks, adjustable within 5 to 90, 1 to 30, 5 to 60 and 2 to
+  8 (`timer.ts` `LIMITS`). **Timekeeping**: `timer.ts` is a pure state machine
+  over timestamps. A running phase stores when it ends and what is left is that
+  minus the clock now, so a throttled background tab, sleep and a reload find
+  the right time and nothing drifts; a clock set back never makes a phase
+  longer than it was set and never stalls it. A focus phase that ends starts its
+  break by itself (a passive prompt: nothing opens, nothing is asked, no modal),
+  and a break that ends leaves the next focus block waiting for Start, which is
+  also the press the browser needs before it allows sound. **Two tabs**: the
+  state stored under the learner's per account key
+  (`phishai-sound:<id>:focus-timer`) is the one timer; a tab holds none of its
+  own, re-reads it before it acts and when storage changes, and acts by writing
+  a whole new state, so the last press anywhere wins. A phase that ends by
+  itself is derived in every tab from the same stored state and the clock, never
+  written or counted, so tabs cannot disagree or count twice; only the chime has
+  one owner (the first tab to claim the phase's end rings it, and only if the end
+  was within 15 seconds, so a laptop waking up is told but not rung).
+  Without storage the timer works in the tab and the panel says so. The phase
+  change is said through a polite live region; the optional chime is a reward
+  sound (`feedback.play('tick')`), so it follows the Sound setting and nothing
+  sounds unless the learner turned that on. No notification permission is
+  requested. **Focus sound** (`ambient.ts`): brown noise, pink noise or soft
+  rain, synthesised in the page with the Web Audio API (no audio files, no
+  network, no change to the Content-Security-Policy), off by default with its own
+  switch, kind and volume. It follows the same consent rule as the reward sounds
+  (`useFocusSound.ts`): read from the stored setting at the moment of output,
+  fail closed when storage cannot be read, no AudioContext before a press (Start
+  and Resume are presses), a change in another tab or signing out silences it.
+  It plays only while a focus phase is running, fades in over about 1.5 s, fades
+  out on pause, a break, skip or reset, and closes on sign out. The loudest
+  setting is about -26.5 LUFS integrated (the reward Tick is -25.2) with a
+  sample peak under -14 dBFS, all three beds within 0.3 LU of each other, the
+  default setting 60% about 9 LU lower; `e2e/focus-sound.spec.ts` renders each
+  bed offline and measures loudness, peak, spectral slope (brown about -5.8 dB an
+  octave, pink about -3) and the fades (`FOCUS_SOUND_OUT=<folder>` also writes
+  WAV files). The timer holds no XP, achievement or score, claims nothing about
+  productivity, and its entries live under the sound settings' per account prefix
+  so the one cleanup on sign in and sign out removes them
+  (`src/reward/sound/soundStore.ts`). `e2e/focus-timer.spec.ts` runs in the four
+  looks and in Firefox (`firefox-focus-timer`).
 - **Design rules are tested.** `scripts/design-rules.test.ts` fails on off
   scale spacing, loose font sizes, gradients, one sided borders, color
   literals, other icon sets and default motion curves.

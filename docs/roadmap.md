@@ -9,6 +9,19 @@ Rules that hold for every phase: signed in users only, pay per use, counted
 against the per user and global daily quotas, and the product never sends
 email, places calls or hosts pages for anyone.
 
+## 1x. Focus timer (built)
+
+A Pomodoro timer with optional focus sounds for signed in learners, in the
+header of the signed in pages (`frontend/src/focus/`, frontend only: no API,
+infrastructure or policy change). Focus 25, short break 5, long break 15 after
+4 focus blocks, each adjustable within bounds; start, pause, resume, skip and
+reset. It keeps time from timestamps, so sleep, throttled tabs and reloads
+neither drift nor lose the session, and two tabs of one learner are one timer
+(`frontend/README.md`, "The focus timer"). Optional brown noise, pink noise or
+soft rain are synthesised in the page and stay off until the learner turns them
+on. The timer is a focus aid only: it makes no claim about productivity or
+learning, and it awards no XP, achievement or score.
+
 ## 2a. More attack types, campaigns waitlist
 
 New scenario kinds on the existing pipeline: QR code phishing, text message

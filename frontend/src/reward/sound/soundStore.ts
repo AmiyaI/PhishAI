@@ -13,7 +13,7 @@ import type { Step } from '../ladder.ts'
  * public demo has no account and no sounds; were it given them, it would use the device's own
  * scope (`DEVICE`), which never carries into an account.
  */
-const PREFIX = 'phishai-sound:'
+export const PREFIX = 'phishai-sound:'
 /** The scope of a page without an account. */
 export const DEVICE = 'device'
 

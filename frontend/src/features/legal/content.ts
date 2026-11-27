@@ -70,7 +70,7 @@ export const privacy: LegalDocument = {
     {
       heading: 'Cookies and browser storage',
       paragraphs: [
-        'PhishAI uses no advertising or analytics cookies. Your browser keeps your theme and motion choices, whether you have dismissed the note about rounds and, while you are signed in, the session that keeps you signed in, your sound and vibration settings and whether you have been offered them; those three are removed when you sign out. For as long as a tab is open it also keeps the last round you finished in it, so a reload can show that round’s summary again, and whether the tab has already reloaded once to pick up a new version of the site.',
+        'PhishAI uses no advertising or analytics cookies. Your browser keeps your theme and motion choices, whether you have dismissed the note about rounds and, while you are signed in, the session that keeps you signed in, your sound and vibration settings and whether you have been offered them, and your focus timer (its lengths, where it stands and your focus sound choices); all of these are removed when you sign out. For as long as a tab is open it also keeps the last round you finished in it, so a reload can show that round’s summary again, and whether the tab has already reloaded once to pick up a new version of the site.',
       ],
     },
     {

@@ -1,0 +1,188 @@
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createFakeAuth, TEST_USER } from '../test/fakeAuth.ts'
+import { renderApp } from '../test/render.tsx'
+import { focusKeys } from './storage.ts'
+import { titled } from './useFocusTitle.ts'
+
+const keys = focusKeys(TEST_USER.userId)
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+async function openTimer(path = '/app/analyze') {
+  renderApp(path, { auth: createFakeAuth({ signedIn: true }) })
+  const nav = await screen.findByRole('navigation', { name: 'App' })
+  const dock = await within(nav).findByRole('button', { name: /^Focus timer/ })
+  const user = userEvent.setup()
+  await user.click(dock)
+  const panel = await screen.findByRole('region', { name: 'Focus timer' })
+  return { user, nav, dock, panel }
+}
+
+describe('the focus timer in the header', () => {
+  it('is a quiet control in the bar of every signed in page, closed until pressed, and not on public pages', async () => {
+    renderApp('/app/analyze', { auth: createFakeAuth({ signedIn: true }) })
+    const nav = await screen.findByRole('navigation', { name: 'App' })
+    const dock = await within(nav).findByRole('button', { name: 'Focus timer' })
+    expect(dock).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('region', { name: 'Focus timer' })).toBeNull()
+  })
+
+  it('is not in the public header', async () => {
+    renderApp('/', { auth: createFakeAuth() })
+    await screen.findByRole('navigation', { name: 'Main' })
+    expect(screen.queryByRole('button', { name: /^Focus timer/ })).toBeNull()
+  })
+
+  it('opens a plain region, never a dialog, and takes nothing from the page', async () => {
+    const { dock, panel } = await openTimer()
+    expect(dock).toHaveAttribute('aria-expanded', 'true')
+    expect(dock).toHaveAttribute('aria-controls', panel.id)
+    expect(screen.queryByRole('dialog', { name: 'Focus timer' })).toBeNull()
+    expect(screen.getByRole('main').closest('[inert]')).toBeNull()
+    expect(within(panel).getByRole('timer', { name: 'Time left' })).toHaveTextContent('25:00')
+    expect(within(panel).getByText('Focus', { selector: 'p' })).toBeInTheDocument()
+    expect(within(panel).getByText('Block 1 of 4')).toBeInTheDocument()
+  })
+
+  it('closes on Escape and gives focus back to its control, and on a press outside', async () => {
+    const { user, dock, panel } = await openTimer()
+    await user.keyboard('{Escape}')
+    expect(panel).not.toBeInTheDocument()
+    expect(dock).toHaveFocus()
+    await user.click(dock)
+    const again = await screen.findByRole('region', { name: 'Focus timer' })
+    await user.click(screen.getByRole('main'))
+    expect(again).not.toBeInTheDocument()
+  })
+
+  it('starts, shows the time in the bar and the tab title, pauses and resumes', async () => {
+    const { user, dock, panel } = await openTimer()
+    await user.click(within(panel).getByRole('button', { name: 'Start' }))
+    await waitFor(() => {
+      expect(dock).toHaveAccessibleName(/^Focus timer, Focus, \d+ minutes left$/)
+    })
+    expect(dock).toHaveAttribute('data-focus-dock', 'running')
+    await waitFor(() => {
+      expect(document.title).toMatch(/^\d\d:\d\d Focus · /)
+    })
+    await user.click(within(panel).getByRole('button', { name: 'Pause' }))
+    expect(dock).toHaveAccessibleName(/, paused, /)
+    await waitFor(() => {
+      expect(document.title).toMatch(/^\d\d:\d\d Focus \(paused\) · /)
+    })
+    await user.click(within(panel).getByRole('button', { name: 'Resume' }))
+    expect(dock).toHaveAttribute('data-focus-dock', 'running')
+    await user.click(within(panel).getByRole('button', { name: 'Reset the timer to the first focus block' }))
+    expect(dock).toHaveAccessibleName('Focus timer')
+    await waitFor(() => {
+      expect(document.title).not.toMatch(/^\d\d:\d\d/)
+    })
+  })
+
+  it('keeps going across pages and keeps the tab title on whichever page it is', async () => {
+    const { user, panel, nav } = await openTimer()
+    await user.click(within(panel).getByRole('button', { name: 'Start' }))
+    await user.click(within(nav).getByRole('link', { name: 'Progress' }))
+    await screen.findByRole('heading', { level: 1, name: 'Progress' })
+    await waitFor(() => {
+      expect(document.title).toMatch(/^\d\d:\d\d Focus · Progress · PhishAI$/)
+    })
+  })
+
+  it('never takes focus or announces by itself while it runs, and names its controls and state', async () => {
+    const { user, panel } = await openTimer()
+    await user.click(within(panel).getByRole('button', { name: 'Start' }))
+    const region = document.querySelector('[data-focus-status]')
+    expect(region).toHaveAttribute('aria-live', 'polite')
+    expect(region).toHaveTextContent('')
+    expect(within(panel).getByRole('button', { name: 'Skip to the next phase' })).toBeInTheDocument()
+    const sound = within(panel).getByRole('switch', { name: 'Focus sound' })
+    expect(sound).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('says where skip leads, through the live region', async () => {
+    const { user, panel } = await openTimer()
+    await user.click(within(panel).getByRole('button', { name: 'Skip to the next phase' }))
+    await waitFor(() => {
+      expect(document.querySelector('[data-focus-status]')).toHaveTextContent('Short break is ready, 5 minutes.')
+    })
+    expect(within(panel).getByText('Short break', { selector: 'p' })).toBeInTheDocument()
+  })
+
+  it('takes lengths within bounds and says the bounds when they are missed', async () => {
+    const { user, panel } = await openTimer()
+    await user.click(within(panel).getByText('Lengths'))
+    const focus = within(panel).getByLabelText('Focus')
+    await user.clear(focus)
+    await user.type(focus, '3')
+    expect(focus).toHaveAttribute('aria-invalid', 'true')
+    expect(within(panel).getByText('Use 5 to 90.')).toBeInTheDocument()
+    await user.tab()
+    // Not accepted: it goes back to what it was.
+    expect(focus).toHaveValue(25)
+    await user.clear(focus)
+    await user.type(focus, '50')
+    await user.tab()
+    expect(within(panel).getByRole('timer', { name: 'Time left' })).toHaveTextContent('50:00')
+    expect(JSON.parse(window.localStorage.getItem(keys.lengths) ?? '{}')).toMatchObject({ focus: 50 })
+  })
+
+  it('is off for sound until turned on, keeps the choice per learner, and says when it could not', async () => {
+    const { user, panel } = await openTimer()
+    expect(window.localStorage.getItem(keys.ambient)).toBeNull()
+    const sound = within(panel).getByRole('switch', { name: 'Focus sound' })
+    await user.click(sound)
+    expect(sound).toHaveAttribute('aria-checked', 'true')
+    expect(window.localStorage.getItem(keys.ambient)).toBe('on')
+    expect(within(panel).getByRole('radio', { name: 'Brown noise' })).toBeChecked()
+    await user.click(within(panel).getByRole('radio', { name: 'Soft rain' }))
+    expect(JSON.parse(window.localStorage.getItem(keys.mix) ?? '{}')).toMatchObject({ kind: 'rain' })
+    const volume = within(panel).getByRole('slider', { name: /Volume/ })
+    expect(volume).toHaveAttribute('aria-valuetext', '60 percent')
+    await user.click(sound)
+    expect(sound).toHaveAttribute('aria-checked', 'false')
+    expect(window.localStorage.getItem(keys.ambient)).toBeNull()
+  })
+
+  it('stays off, with a plain line, when the setting cannot be saved', async () => {
+    const { user, panel } = await openTimer()
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    const sound = within(panel).getByRole('switch', { name: 'Focus sound' })
+    await user.click(sound)
+    expect(sound).toHaveAttribute('aria-checked', 'false')
+    expect(within(panel).getByText('This browser could not save the focus sound setting, so it stays off.')).toBeInTheDocument()
+  })
+
+  it('follows a turn off made in another tab', async () => {
+    const { user, panel } = await openTimer()
+    const sound = within(panel).getByRole('switch', { name: 'Focus sound' })
+    await user.click(sound)
+    expect(sound).toHaveAttribute('aria-checked', 'true')
+    window.localStorage.removeItem(keys.ambient)
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: keys.ambient }))
+    })
+    await waitFor(() => {
+      expect(sound).toHaveAttribute('aria-checked', 'false')
+    })
+  })
+
+  it('says it keeps no history and counts for nothing, and offers no score', async () => {
+    const { panel } = await openTimer()
+    expect(within(panel).getByText(/keeps no history and counts for nothing in your progress/)).toBeInTheDocument()
+    expect(within(panel).queryByText(/XP/)).toBeNull()
+  })
+
+  it('removes its tab title prefix without touching the page title', () => {
+    expect(titled('24:12 Focus · Home · PhishAI', null)).toBe('Home · PhishAI')
+    expect(titled('Home · PhishAI', '24:12 Focus')).toBe('24:12 Focus · Home · PhishAI')
+    expect(titled('24:12 Focus · Home · PhishAI', '24:11 Focus')).toBe('24:11 Focus · Home · PhishAI')
+    expect(titled('24:12 Short break (paused) · Home', null)).toBe('Home')
+  })
+})
