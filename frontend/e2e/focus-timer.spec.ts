@@ -157,8 +157,8 @@ async function open(page: Page, path = '/app/analyze'): Promise<{ dock: Locator;
 }
 
 /**
- * Lets the page's own ticks catch up with the clock: a tick reads the timer, and a change goes through the lock and is shown a
- * moment later, so the next tick is set only after that; a few short steps, each after a real pause, let it find a phase that ended.
+ * Lets the page's own ticks catch up with the clock: the next tick is set only after the page has rendered the last one, so a jump of
+ * the clock is followed by a few short steps, each after a real pause, which let the page find a phase that ended.
  */
 async function catchUp(page: Page) {
   for (let step = 0; step < 3; step++) {
@@ -242,7 +242,7 @@ test.describe('the focus timer', () => {
   test('hands over to a break by itself, says so politely, and asks for nothing', async ({ page }) => {
     const { dock, panel } = await open(page)
     await panel.getByRole('button', { name: 'Start' }).click()
-    // The press goes through the lock and is shown a moment later: the clock moves on only after that.
+    // The press is shown first: the clock moves on only after that.
     await expect(dock).toHaveAttribute('data-focus-dock', 'running')
     await pass(page, 25 * MINUTE + 2000)
     await expect(dock).toHaveAttribute('data-focus-dock', 'running')

@@ -21,6 +21,8 @@ import {
 
 /** A phase that ended longer ago than this (a throttled tab, a laptop that woke up) is told, not rung. */
 export const CHIME_WINDOW_MS = 15_000
+/** How often a running timer is checkpointed (ms), besides when the page is hidden or leaves: a reload can give back at most what passed since. */
+export const CHECKPOINT_MS = 20_000
 /** Makes a repeat of the region's words a change, so a screen reader reads them again. */
 const NO_BREAK_SPACE = ' '
 
@@ -46,7 +48,8 @@ export type FocusTimer = {
   pauseTimer: () => void
   skipPhase: () => void
   resetTimer: () => void
-  setLengths: (next: Lengths) => void
+  /** Sets ONE length: only that entry is written, and the others are read from storage as they are now. */
+  setLength: (name: keyof Lengths, value: number) => void
 }
 
 function minutes(ms: number): string {
@@ -61,6 +64,13 @@ function handoverText(timer: Timer): string {
   return `${prior} ${PHASE_NAME[timer.phase]} started, ${minutes(timer.total)}.`
 }
 
+/** What is true after a press paused a phase that had just followed on by itself: the end is kept, and the state is what it now is. */
+function handoverPausedText(timer: Timer): string {
+  if (timer.phase === 'focus') return handoverText(timer)
+  const prior = timer.phase === 'long' ? 'Focus block finished.' : 'Focus finished.'
+  return `${prior} ${PHASE_NAME[timer.phase]} paused, ${minutes(timer.left)} left.`
+}
+
 /**
  * The focus timer of this tab. It belongs to the tab: the state is in memory, mirrored to this
  * tab's sessionStorage (so a reload finds its place), and nothing is shared with another tab. A
@@ -73,9 +83,12 @@ function handoverText(timer: Timer): string {
  * time, a wall clock set back adds nothing, and one set forward (indistinguishable from a sleep)
  * ends the phase early. What is left never grows without a press.
  *
- * After a reload only the wall clock is left to go by: the timer is found again as it was when last
- * changed, less the wall clock time since. THE ONE LIMIT: a wall clock changed while the page was
- * closed shifts the phase by that amount (a clock set back counts as no time having passed).
+ * After a reload only the wall clock is left to go by: the timer is found again as it was at its
+ * last checkpoint, less the wall clock time since. A checkpoint is written at every press and phase
+ * change, when the page is hidden or leaves, and every CHECKPOINT_MS while it runs. THE ONE LIMIT: a
+ * wall clock changed while the page was closed shifts the phase by that amount (a clock set back
+ * counts as no time having passed), and a page that dies without being hidden first gives back at
+ * most CHECKPOINT_MS of time that had passed.
  *
  * The lengths are preferences, shared between tabs as plain values (storage.ts): read when a phase
  * begins or a press needs them, each written alone. A length that could not be saved holds in this
@@ -89,7 +102,7 @@ export function useFocusTimer(owner: string, chime: () => void, options: Options
     const lengths = readLengths(keys)
     const snapshot = readSnapshot(keys, storage)
     const at = { mono: clocks.mono(), wall: clocks.wall() }
-    return { at, lengths, timer: snapshot ? elapse(snapshot.timer, at.wall - snapshot.savedAt, lengths).timer : initialTimer(lengths) }
+    return { at, lengths, timer: snapshot ? withLengths(elapse(snapshot.timer, at.wall - snapshot.savedAt, lengths).timer, lengths) : initialTimer(lengths) }
   })
   const [timer, setTimer] = useState(initial.timer)
   const [lengths, setLengthsState] = useState(initial.lengths)
@@ -164,7 +177,10 @@ export function useFocusTimer(owner: string, chime: () => void, options: Options
     const passed = Math.max(0, mono - last.current.mono, wall - last.current.wall)
     last.current = { mono, wall }
     const now = currentLengths()
-    const { timer: next, ended } = elapse(latest.current, passed, now)
+    const elapsed = elapse(latest.current, passed, now)
+    // A phase still waiting takes the lengths as they are now (another tab may have changed them).
+    const next = withLengths(elapsed.timer, now)
+    const { ended } = elapsed
     commit(next)
     setLengthsState((current) => (LENGTH_NAMES.every((name) => current[name] === now[name]) ? current : now))
     if (ended.length > 0) {
@@ -176,13 +192,17 @@ export function useFocusTimer(owner: string, chime: () => void, options: Options
 
   /** A press: the time is moved on first (a boundary just crossed is told), then the change is applied, here and now. */
   const act = useCallback(
-    (change: (timer: Timer, lengths: Lengths) => Timer, words?: (next: Timer) => string) => {
+    (change: (timer: Timer, lengths: Lengths) => Timer, words?: (next: Timer, crossed: boolean) => string | null) => {
+      const before = dealt.current
       const base = advance()
+      // A boundary this very press crossed (before any tick found it).
+      const crossed = base.seq !== before && base.auto
       const next = change(base, currentLengths())
       dealt.current = next.seq
       commit(next)
       persist(next)
-      if (words) say(words(next))
+      const said = words?.(next, crossed)
+      if (said) say(said)
     },
     [advance, commit, currentLengths, persist, say],
   )
@@ -196,6 +216,28 @@ export function useFocusTimer(owner: string, chime: () => void, options: Options
       window.clearTimeout(id)
     }
   }, [running, timer, advance])
+
+  // A checkpoint of what the tab has seen, so a reload never gives back time already used (a wall clock set back in the page, say): when the page is hidden or leaves, and now and then while it runs.
+  const checkpoint = useCallback(() => {
+    advance()
+    persist(latest.current)
+  }, [advance, persist])
+  useEffect(() => {
+    const leaving = () => {
+      checkpoint()
+    }
+    const hidden = () => {
+      if (document.visibilityState === 'hidden') checkpoint()
+    }
+    window.addEventListener('pagehide', leaving)
+    document.addEventListener('visibilitychange', hidden)
+    const every = running ? window.setInterval(checkpoint, CHECKPOINT_MS) : null
+    return () => {
+      window.removeEventListener('pagehide', leaving)
+      document.removeEventListener('visibilitychange', hidden)
+      if (every !== null) window.clearInterval(every)
+    }
+  }, [checkpoint, running])
 
   useEffect(() => {
     const returned = () => {
@@ -212,10 +254,14 @@ export function useFocusTimer(owner: string, chime: () => void, options: Options
   }, [advance])
 
   const startTimer = useCallback(() => {
-    act((current) => start(current))
+    // A phase still waiting starts with the lengths as they are now.
+    act((current, now) => start(withLengths(current, now)))
   }, [act])
   const pauseTimer = useCallback(() => {
-    act((current) => pause(current))
+    act(
+      (current) => pause(current),
+      (next, crossed) => (crossed && statusOf(next) === 'paused' ? handoverPausedText(next) : null),
+    )
   }, [act])
   const skipPhase = useCallback(() => {
     act(
@@ -229,16 +275,14 @@ export function useFocusTimer(owner: string, chime: () => void, options: Options
       (next) => `Timer reset. ${PHASE_NAME[next.phase]} is ready, ${minutes(next.total)}.`,
     )
   }, [act])
-  const setLengths = useCallback(
-    (next: Lengths) => {
-      const before = currentLengths()
-      // Each length that changed is written alone, together with any this page could not write before.
-      for (const name of LENGTH_NAMES) {
-        const value = clampLength(name, next[name])
-        if (value === before[name] && !pending.current.has(name)) continue
-        if (writeLength(keys, name, value)) pending.current.delete(name)
-        else pending.current.set(name, value)
-      }
+  const setLength = useCallback(
+    (name: keyof Lengths, value: number) => {
+      // Nothing is written for a learner who has gone (the cleanup closed this).
+      if (!alive.current) return
+      const clamped = clampLength(name, value)
+      // Only this one entry is written, then any this page could not write before; every other length is read from storage as it is.
+      pending.current.set(name, clamped)
+      for (const [field, wanted] of [...pending.current]) if (writeLength(keys, field, wanted)) pending.current.delete(field)
       setLengthsSaved(pending.current.size === 0)
       setLengthsState(currentLengths())
       act((current, now) => withLengths(current, now))
@@ -246,5 +290,5 @@ export function useFocusTimer(owner: string, chime: () => void, options: Options
     [act, currentLengths, keys],
   )
 
-  return { timer, status: statusOf(timer), left: timer.left, lengths, timerSaved, lengthsSaved, said, startTimer, pauseTimer, skipPhase, resetTimer, setLengths }
+  return { timer, status: statusOf(timer), left: timer.left, lengths, timerSaved, lengthsSaved, said, startTimer, pauseTimer, skipPhase, resetTimer, setLength }
 }

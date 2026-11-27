@@ -457,8 +457,16 @@ e2e/            Playwright specs and API mocks
   counts as time passed (a sleep looks the same). What is left never grows without
   a press, and a finished phase never returns. After a reload only the wall clock
   is left: the timer is found as it was when last changed, less the wall clock time
-  since. **The one limit**: a wall clock changed while the page was closed shifts
-  the phase by that amount (a clock set back counts as no time having passed).
+  since. The timer is checkpointed (what it has seen, with the time left as of then)
+  at every press and phase change, when the page is hidden or leaves (`visibilitychange`
+  to hidden, `pagehide`), and every 20 seconds while it runs, never at every tick, so
+  a reload never gives back time already used, even after the wall clock was set back
+  in the page. **The one limit**: a wall clock changed while the page was closed
+  shifts the phase by that amount (a clock set back counts as no time having passed),
+  and a page that dies without ever being hidden gives back at most the 20 seconds
+  since its last checkpoint. A tab the browser duplicates starts with a copy of the
+  timer (browsers copy sessionStorage to a duplicate) and runs independently from
+  then on.
   A focus phase that ends starts its break by itself (a passive prompt: nothing
   opens, nothing is asked, no modal), and a break that ends leaves the next focus
   block waiting for Start, which is also the press the browser needs before it

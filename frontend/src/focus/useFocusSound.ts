@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { readSetting, readStoredSetting, storeSetting } from '../reward/sound/soundStore.ts'
+import { onLearnerStorageCleanup, readSetting, readStoredSetting, storeSetting } from '../reward/sound/soundStore.ts'
 import type { Player } from './ambient.ts'
 import { RETIRE_AFTER } from './fades.ts'
 import { focusKeys, readMix, writeKind, writeVolume, type Mix, type SoundKind } from './storage.ts'
@@ -7,6 +7,8 @@ import { focusKeys, readMix, writeKind, writeVolume, type Mix, type SoundKind } 
 type AmbientModule = typeof import('./ambient.ts')
 
 /** Said beside the switch when the sound could not be kept: it stays off. */
+/** Said when the choice to turn the sound off could not be saved: it is off in this page, and a reload could turn it on again. */
+export const FOCUS_SOUND_OFF_UNSAVED = 'This browser could not save that the focus sound is off, so it is off in this page only.'
 export const FOCUS_SOUND_UNSAVED = 'This browser could not save the focus sound setting, so it stays off.'
 /** Said when the kind or volume chosen could not be saved: it holds in this tab, and is tried again with the next change. */
 export const FOCUS_SOUND_MIX_UNSAVED = 'This browser could not save the sound or volume you chose, so it holds in this tab only.'
@@ -18,6 +20,8 @@ export type FocusSound = {
   on: boolean
   mix: Mix
   unsaved: boolean
+  /** Turning it off could not be saved: it stays off in this page whatever storage says. */
+  unsavedOff: boolean
   mixUnsaved: boolean
   unavailable: boolean
   /** Turns it on or off. Call it from the press itself: turning it on starts the audio there, as browsers require. False when turning it on could not be saved. */
@@ -58,6 +62,7 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
   const [on, setOnState] = useState(() => readSetting(keys.ambient))
   const [mix, setMixState] = useState(() => readMix(keys))
   const [unsaved, setUnsaved] = useState(false)
+  const [unsavedOff, setUnsavedOff] = useState(false)
   const [mixUnsaved, setMixUnsaved] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
   const playingNow = useRef(playing)
@@ -65,15 +70,19 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
   const context = useRef<AudioContext | null>(null)
   const player = useRef<Player | null>(null)
   const loading = useRef<Promise<AmbientModule | null> | null>(null)
-  /** An off this page chose and could not save holds here until the learner turns it on again. */
-  const heldOff = useRef(false)
+  /** The switch as this page chose it, while storage has refused it: an off holds here over a stored on, and nothing of it is written again until tried. */
+  const pendingOn = useRef<boolean | null>(null)
+  /** The kind and volume this page chose and storage has refused. */
+  const pendingMix = useRef<{ kind?: SoundKind; volume?: number }>({})
+  /** Set when the learner goes (signing out, another account): no handler writes anything for them after. */
+  const closed = useRef(false)
   /** Puts the audio to sleep once the sound has faded out and nothing should sound. */
   const sleep = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   /** Whether sound is wanted now, as the learner left it in any page: the stored setting, read at this moment. */
   const consented = useCallback((): boolean => {
     const stored = readStoredSetting(keys.ambient)
-    const allowed = stored === true && !heldOff.current
+    const allowed = stored === true && pendingOn.current !== false
     setOnState((current) => (current === allowed ? current : allowed))
     return allowed
   }, [keys])
@@ -102,6 +111,28 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
     }
     if (context.current?.state === 'running') player.current?.start(mixNow.current.kind, mixNow.current.volume)
   }, [soundsNow])
+
+  useEffect(() => {
+    closed.current = false
+    const off = onLearnerStorageCleanup((kept) => {
+      if (kept !== owner) closed.current = true
+    })
+    return () => {
+      off()
+      closed.current = true
+    }
+  }, [owner])
+
+  /** Tries again every choice storage has refused, field by field, and says what is still unsaved. */
+  const flush = useCallback(() => {
+    if (closed.current) return
+    if (pendingOn.current !== null && storeSetting(keys.ambient, pendingOn.current) && readStoredSetting(keys.ambient) === pendingOn.current) pendingOn.current = null
+    if (pendingMix.current.kind !== undefined && writeKind(keys, pendingMix.current.kind)) delete pendingMix.current.kind
+    if (pendingMix.current.volume !== undefined && writeVolume(keys, pendingMix.current.volume)) delete pendingMix.current.volume
+    setUnsaved(pendingOn.current === true)
+    setUnsavedOff(pendingOn.current === false)
+    setMixUnsaved(pendingMix.current.kind !== undefined || pendingMix.current.volume !== undefined)
+  }, [keys])
 
   const load = useCallback((): Promise<AmbientModule | null> => {
     loading.current ??= importAmbient().then(
@@ -180,14 +211,19 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
     window.addEventListener('storage', changed)
     window.addEventListener('pageshow', returned)
     document.addEventListener('visibilitychange', returned)
-    const check = playing ? window.setInterval(apply, 2000) : null
+    const check = playing
+      ? window.setInterval(() => {
+          flush()
+          apply()
+        }, 2000)
+      : null
     return () => {
       window.removeEventListener('storage', changed)
       window.removeEventListener('pageshow', returned)
       document.removeEventListener('visibilitychange', returned)
       if (check !== null) window.clearInterval(check)
     }
-  }, [keys, playing, apply])
+  }, [keys, playing, apply, flush])
 
   // Leaving the app (signing out unmounts this): silence at once and close the audio.
   useEffect(
@@ -200,37 +236,45 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
     [],
   )
 
+  /** Whether the switch as chosen is saved (flush clears the pending choice once storage takes it). */
+  const switchSaved = () => pendingOn.current === null
+
   const setOn = useCallback(
     (next: boolean): boolean => {
-      const saved = storeSetting(keys.ambient, next) && readStoredSetting(keys.ambient) === next
-      heldOff.current = !next && !saved
+      if (closed.current) return false
+      pendingOn.current = next
+      flush()
+      const saved = switchSaved()
       const taken = next && saved
       setOnState(taken)
-      setUnsaved(next && !saved)
       if (taken) void unlock()
       else apply()
       return !next || saved
     },
-    [keys, unlock, apply],
+    [flush, unlock, apply],
   )
 
-  /** A change to the sound's kind or volume: only that field is written; a refusal is said with the others and tried again with the next change. */
+  /** A change to the sound's kind or volume: only that field is written; a refusal is said, and the field is tried again with any later change. */
   const setKind = useCallback(
     (kind: SoundKind) => {
+      if (closed.current) return
       mixNow.current = { ...mixNow.current, kind }
       setMixState(mixNow.current)
-      setMixUnsaved(!writeKind(keys, kind))
+      pendingMix.current.kind = kind
+      flush()
     },
-    [keys],
+    [flush],
   )
   const setVolume = useCallback(
     (volume: number) => {
+      if (closed.current) return
       mixNow.current = { ...mixNow.current, volume }
       setMixState(mixNow.current)
-      setMixUnsaved(!writeVolume(keys, volume))
+      pendingMix.current.volume = volume
+      flush()
     },
-    [keys],
+    [flush],
   )
 
-  return { on, mix, unsaved, mixUnsaved, unavailable, setOn, setKind, setVolume }
+  return { on, mix, unsaved, unsavedOff, mixUnsaved, unavailable, setOn, setKind, setVolume }
 }

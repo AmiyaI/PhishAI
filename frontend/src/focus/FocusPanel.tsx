@@ -1,7 +1,7 @@
 import { ArrowCounterClockwiseIcon, PauseIcon, PlayIcon, SkipForwardIcon, SpeakerHighIcon, SpeakerSlashIcon, XIcon } from '@phosphor-icons/react'
 import { useId, useState, type Ref } from 'react'
 import { SegmentedRadio } from '../components/SegmentedRadio.tsx'
-import { FOCUS_SOUND_MIX_UNSAVED, FOCUS_SOUND_UNAVAILABLE, FOCUS_SOUND_UNSAVED, type FocusSound } from './useFocusSound.ts'
+import { FOCUS_SOUND_MIX_UNSAVED, FOCUS_SOUND_OFF_UNSAVED, FOCUS_SOUND_UNAVAILABLE, FOCUS_SOUND_UNSAVED, type FocusSound } from './useFocusSound.ts'
 import { SOUND_KINDS, SOUND_NAME, type SoundKind } from './storage.ts'
 import { LIMITS, PHASE_NAME, formatClock, type Lengths } from './timer.ts'
 import type { FocusTimer } from './useFocusTimer.ts'
@@ -179,6 +179,7 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
         )}
         <p className="caption-5 text-ink-muted">Plays only while a focus phase is running, and fades in and out. Even the loudest setting is gentle.</p>
         {sound.unsaved && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_UNSAVED}</p>}
+        {sound.unsavedOff && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_OFF_UNSAVED}</p>}
         {sound.mixUnsaved && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_MIX_UNSAVED}</p>}
         {sound.unavailable && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_UNAVAILABLE}</p>}
       </div>
@@ -190,10 +191,10 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
       <details className="group rounded-xl bg-surface-2">
         <summary className="cursor-pointer rounded-xl p-3 title-4">Lengths</summary>
         <div className="grid grid-cols-2 gap-3 px-3 pb-3">
-          <LengthField name="focus" label="Focus" unit="minutes" value={lengths.focus} onCommit={(value) => { timer.setLengths({ ...lengths, focus: value }) }} />
-          <LengthField name="short" label="Short break" unit="minutes" value={lengths.short} onCommit={(value) => { timer.setLengths({ ...lengths, short: value }) }} />
-          <LengthField name="long" label="Long break" unit="minutes" value={lengths.long} onCommit={(value) => { timer.setLengths({ ...lengths, long: value }) }} />
-          <LengthField name="every" label="Long break after" unit="blocks" value={lengths.every} onCommit={(value) => { timer.setLengths({ ...lengths, every: value }) }} />
+          <LengthField name="focus" label="Focus" unit="minutes" value={lengths.focus} onCommit={(value) => { timer.setLength('focus', value) }} />
+          <LengthField name="short" label="Short break" unit="minutes" value={lengths.short} onCommit={(value) => { timer.setLength('short', value) }} />
+          <LengthField name="long" label="Long break" unit="minutes" value={lengths.long} onCommit={(value) => { timer.setLength('long', value) }} />
+          <LengthField name="every" label="Long break after" unit="blocks" value={lengths.every} onCommit={(value) => { timer.setLength('every', value) }} />
           <p className="caption-5 focus-span text-ink-muted">A new length takes effect now for a phase that has not started, and from the next phase for one that has.</p>
         </div>
       </details>

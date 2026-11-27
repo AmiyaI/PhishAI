@@ -5,6 +5,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RETIRE_AFTER } from './fades.ts'
+import { keepSoundSettingsOf } from '../reward/sound/soundStore.ts'
 import { focusKeys } from './storage.ts'
 import { useFocusSound } from './useFocusSound.ts'
 
@@ -190,5 +191,61 @@ describe('each tab’s sound is its own', () => {
     })
     expect(view.result.current.mixUnsaved).toBe(false)
     expect(window.localStorage.getItem(keys.volume)).toBe('35')
+  })
+
+  it('keeps every refused choice until it is saved: a kind refused, writes back, a volume changed, and the kind is saved too', async () => {
+    const view = await soundOn()
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    act(() => {
+      view.result.current.setKind('rain')
+    })
+    expect(view.result.current.mixUnsaved).toBe(true)
+    set.mockRestore()
+    act(() => {
+      view.result.current.setVolume(35)
+    })
+    expect(view.result.current.mixUnsaved).toBe(false)
+    expect(window.localStorage.getItem(keys.kind)).toBe('rain')
+    expect(window.localStorage.getItem(keys.volume)).toBe('35')
+  })
+
+  it('an Off that could not be saved stays Off in this page whatever storage says, is said plainly, and is saved when storage takes it', async () => {
+    const view = await soundOn()
+    expect(window.localStorage.getItem(keys.ambient)).toBe('on')
+    const remove = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError')
+    })
+    act(() => {
+      view.result.current.setOn(false)
+    })
+    // Storage still says on; this page does not sound, shows Off and says so.
+    expect(window.localStorage.getItem(keys.ambient)).toBe('on')
+    expect(view.result.current.on).toBe(false)
+    expect(view.result.current.unsavedOff).toBe(true)
+    expect(players[0]?.stop).toHaveBeenCalled()
+    const starts = players[0]?.start.mock.calls.length ?? 0
+    await pass(10)
+    expect(players[0]?.start.mock.calls.length).toBe(starts)
+    remove.mockRestore()
+    // Retried with the next change, or the next look.
+    await pass(3)
+    expect(window.localStorage.getItem(keys.ambient)).toBeNull()
+    expect(view.result.current.unsavedOff).toBe(false)
+    expect(view.result.current.on).toBe(false)
+  })
+
+  it('after the cleanup (signing out) no handler writes anything for the learner', async () => {
+    const view = await soundOn()
+    keepSoundSettingsOf(null)
+    act(() => {
+      view.result.current.setKind('rain')
+      view.result.current.setVolume(10)
+      view.result.current.setOn(true)
+    })
+    expect(window.localStorage.getItem(keys.kind)).toBeNull()
+    expect(window.localStorage.getItem(keys.volume)).toBeNull()
+    expect(window.localStorage.getItem(keys.ambient)).toBeNull()
   })
 })
