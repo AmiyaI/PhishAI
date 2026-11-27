@@ -28,6 +28,8 @@ export const knownStyles = new Map<string, string>()
 const byName = new Map<string, string>()
 
 let sheet: CSSStyleSheet | null | undefined
+/** The build's render and the tests refuse a bad style (a failure there is found at once); a visitor's browser degrades instead. */
+let strict = typeof document === 'undefined'
 
 const TIME = /^\d+(?:\.\d+)?(?:ms|s)$/
 const NUMBER = /^-?\d+(?:\.\d+)?$/
@@ -93,6 +95,12 @@ export function ruleOf(name: string, declarations: string): string {
 /** Tests have no stylesheet files: src/test/setup.ts gives them one (a style element, which the production page's policy would block). */
 export function installStyleSheetForTests(target: CSSStyleSheet | null): void {
   sheet = target
+  strict = true
+}
+
+/** A test of the browser's degraded mode switches strictness off, and back. */
+export function setStrictForTests(next: boolean): void {
+  strict = next
 }
 
 function insert(name: string, declarations: string): void {
@@ -114,8 +122,22 @@ function insert(name: string, declarations: string): void {
   }
 }
 
-/** The class that gives an element this style. Safe to call on every render. */
+/**
+ * The class that gives an element this style. Safe to call on every render. A style that is refused (a value that
+ * is not an accepted shape, a name that collides) throws in the build and in tests; in a visitor's browser it is
+ * reported and the element simply has no such style, so a bad value cannot take a page down.
+ */
 export function styleClass(style: CSSProperties): string {
+  try {
+    return classFor(style)
+  } catch (error) {
+    if (strict) throw error
+    console.error(error)
+    return ''
+  }
+}
+
+function classFor(style: CSSProperties): string {
   const declarations = declarationsOf(style)
   const known = names.get(declarations)
   if (known) return known

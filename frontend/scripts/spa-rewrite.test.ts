@@ -37,6 +37,27 @@ const published = filesOf(PUBLIC).map((path) => `/${relative(PUBLIC, path)}`)
 const written = ['/app.html', '/404.html', '/robots.txt', '/sitemap.xml', '/llms.txt', ...PUBLIC_PAGES.map((page) => `/${pageFile(page.path)}`)]
 const shipped = new Set([...published, ...bundled, ...imported, ...written])
 
+describe('the evaluator follows the rules in their order, so the order in infra/hosting.tf can be checked', () => {
+  const files = new Set(['/a.html'])
+  it('lets the first matching rule answer', () => {
+    const redirectFirst = [
+      { source: '/a.html', target: '/a', status: '301' },
+      { source: '/a.html', target: '/b.html', status: '200' },
+    ]
+    expect(serve(redirectFirst, files, '/a.html')).toEqual({ file: null, status: 301, location: '/a' })
+    expect(serve([...redirectFirst].reverse(), files, '/a.html')).toEqual({ file: '/b.html', status: 200 })
+  })
+
+  it('applies a 404 rule only where there is no file, and only at its place in the order', () => {
+    const rules = [
+      { source: '/<*>', target: '/404.html', status: '404' },
+      { source: '/a.html', target: '/a', status: '301' },
+    ]
+    expect(serve(rules, files, '/a.html')).toEqual({ file: '/a.html', status: 200 })
+    expect(serve(rules, files, '/missing')).toEqual({ file: '/404.html', status: 404 })
+  })
+})
+
 describe('hosting rewrites in infra/hosting.tf', () => {
   // Was: "is the documented Amplify rule: a 200 rewrite to index.html". The shell is app.html now and
   // only /app is rewritten; the public pages are files, and an address with no file is the 404 page.

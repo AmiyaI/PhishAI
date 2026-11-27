@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { PRERENDERED_HEAD, canHydratePrerendered, removePrerenderedHead } from './startup.ts'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { PRERENDERED_HEAD, canHydratePrerendered, keepScrollPosition, removePrerenderedHead } from './startup.ts'
 
 function container(prerendered?: string): HTMLElement {
   const element = document.createElement('div')
@@ -51,5 +51,26 @@ describe('removePrerenderedHead', () => {
     expect(document.head.querySelector('meta[charset]')).not.toBeNull()
     expect(document.head.querySelector('meta[name="theme-color"]')).not.toBeNull()
     expect(document.head.querySelector('link[rel="icon"]')).not.toBeNull()
+  })
+})
+
+describe('keepScrollPosition', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear()
+  })
+
+  it("gives the router's scroll restoration the document's position for the location, keeping the others", () => {
+    window.sessionStorage.setItem('react-router-scroll-positions', JSON.stringify({ other: 40 }))
+    keepScrollPosition('default', 1234)
+    expect(JSON.parse(window.sessionStorage.getItem('react-router-scroll-positions') ?? '{}')).toEqual({ other: 40, default: 1234 })
+  })
+
+  it('does nothing, and does not throw, with storage blocked', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError')
+    })
+    expect(() => {
+      keepScrollPosition('default', 10)
+    }).not.toThrow()
   })
 })

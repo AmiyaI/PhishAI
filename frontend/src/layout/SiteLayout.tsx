@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useBrowserReady, useClientState, useEndHydration } from '../site/hydration.ts'
-import { visitorScrolled } from '../site/visitorScroll.ts'
 import { Link, Navigate, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { hasStoredSession } from '../auth/storedSession.ts'
 import { useAuth } from '../auth/useAuth.ts'
@@ -20,22 +19,6 @@ const ITEMS: readonly NavItem[] = [
 /** Ends the hydration window once the page around it has hydrated (src/site/hydration.ts). */
 function HydrationEnd() {
   useEndHydration()
-  return null
-}
-
-/**
- * A visitor can scroll the prerendered page before the app starts; the router's scroll restoration
- * then scrolls to the top of a page it has no saved position for. This puts the visitor back where
- * they were. It sits after ScrollRestoration, so its effect runs after that one's.
- */
-function KeepScrollThroughHydration() {
-  const [scrolled] = useState(visitorScrolled)
-  useEffect(() => {
-    // A visitor's own scrolling wins, to the top as much as anywhere, with or without a fragment in the address; otherwise the router's decision stands.
-    if (scrolled.scrolled) window.scrollTo({ top: scrolled.top, behavior: 'instant' })
-    // Only the first render of a hydrated page.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
   return null
 }
 
@@ -93,7 +76,6 @@ export function SiteLayout() {
         {pathname !== '/' && <HydrationEnd />}
       </div>
       <ScrollRestoration />
-      <KeepScrollThroughHydration />
     </>
   )
 }

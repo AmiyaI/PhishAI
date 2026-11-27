@@ -12,8 +12,8 @@ import { lazyAuthService } from './auth/lazyAuth.ts'
 import { ConfigError, parseEnv, type AppConfig } from './config/env.ts'
 import { rememberArrivalSource } from './features/waitlist/source.ts'
 import { preloadFirstRender } from './app/preload.ts'
-import { endHydration, startHydration } from './site/hydration.ts'
-import { canHydratePrerendered, removePrerenderedHead } from './site/startup.ts'
+import { clearTakenOver, endHydration, markTakenOver, startHydration } from './site/hydration.ts'
+import { canHydratePrerendered, fragmentIsWhereTheDocumentIs, keepScrollPosition, removePrerenderedHead } from './site/startup.ts'
 import './styles/index.css'
 
 installChunkReload()
@@ -27,6 +27,22 @@ if (!container) throw new Error('index.html is missing the #root element.')
  * Loads the lazily loaded routes the address matches before the first render, so the router
  * is ready at once and the first render is the page the build wrote, not a loading state.
  */
+/** The longest the static page waits for the code that replaces it. */
+const PRELOAD_LIMIT_MS = 4000
+
+/** The promise's result, or nothing once `limit` has passed (its work goes on). */
+async function within<T>(limit: number, work: Promise<T>): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(resolve, limit)
+  })
+  try {
+    return await Promise.race([work, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function loadMatchedRoutes(list: RouteObject[]) {
   for (const match of matchRoutes(list, window.location) ?? []) {
     const route = match.route
@@ -72,8 +88,9 @@ if (config) {
   if (hydrate || staticPage) startHydration()
   if (hydrate || staticPage) {
     try {
-      await loadMatchedRoutes(routes)
-      if (!hydrate) await preloadFirstRender(window.location.pathname)
+      // Bounded: a chunk that never arrives must not leave a readable page with inert controls. After the bound
+      // the app starts anyway; what is still missing shows its own pending state, and a failure its recovery screen.
+      await within(PRELOAD_LIMIT_MS, Promise.all([loadMatchedRoutes(routes), hydrate ? undefined : preloadFirstRender(window.location.pathname)]))
     } catch (error) {
       // A chunk that cannot load is not fatal here: the router meets the same failure when it renders and shows the recovery screen.
       console.error(error)
@@ -83,6 +100,13 @@ if (config) {
   }
   if (!hydrate) removePrerenderedHead(document)
   const router = createBrowserRouter(routes)
+  // The app does not scroll a page it takes over. Where the document is at its fragment's place the app keeps that section
+  // there while the layout settles; anywhere else the router's own restoration is given the document's position.
+  if (hydrate || staticPage) {
+    const settle = fragmentIsWhereTheDocumentIs()
+    markTakenOver(router.state.location.key, settle)
+    if (!settle) keepScrollPosition(router.state.location.key, window.scrollY)
+  }
   const app = (
     <StrictMode>
       <AppErrorBoundary>
@@ -99,14 +123,19 @@ if (config) {
       </AppErrorBoundary>
     </StrictMode>
   )
-  if (hydrate) {
-    // A visitor who navigates before the page has finished hydrating is past the page the build wrote.
+  if (hydrate || staticPage) {
+    // A visitor who navigates before the page has finished hydrating is past the page the build wrote, and from then on
+    // every address is the app's own (Back to this one restores where the visitor was, as the router always did).
+    const initialKey = router.state.location.key
     const stop = router.subscribe((state) => {
-      if (state.navigation.state !== 'idle') {
+      if (state.navigation.state !== 'idle' || state.location.key !== initialKey) {
         endHydration()
+        clearTakenOver()
         stop()
       }
     })
+  }
+  if (hydrate) {
     hydrateRoot(container, app)
   } else {
     createRoot(container).render(app)

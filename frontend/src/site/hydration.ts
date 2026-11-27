@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore, type Dispatch, 
  */
 
 let hydrating = false
+let takenOver: { key: string; settle: boolean } | null = null
 
 /** True while the page's first render in a browser is hydrating prerendered HTML, and always in the build's render. */
 export function renderingPrerenderedContent(): boolean {
@@ -29,6 +30,27 @@ export function startHydration(): void {
 
 export function endHydration(): void {
   hydrating = false
+}
+
+/**
+ * The app takes over a prerendered page without scrolling it: the browser has already put the document
+ * where the address (a fragment included) or the visitor's own scrolling left it, on real content, so
+ * whatever position it has when the app starts is the one that stays (KeepPosition restores that exact
+ * number after the first commit, against the router's own scroll restoration). The address the app took over
+ * is remembered, so the controller that settles a fragment into the lazily loaded sections does not act
+ * for it; every later navigation is the app's own, and scrolls as the app always did.
+ */
+export function markTakenOver(key: string, settle: boolean): void {
+  takenOver = { key, settle }
+}
+
+export function clearTakenOver(): void {
+  takenOver = null
+}
+
+/** Whether the address the app took over is one whose fragment it keeps in place (see fragmentIsWhereTheDocumentIs in startup.ts). */
+export function takenOverSettles(key: string): boolean | null {
+  return takenOver?.key === key ? takenOver.settle : null
 }
 
 /** Ends the hydration window when the tree around it has hydrated (its effect runs after everything inside it). */

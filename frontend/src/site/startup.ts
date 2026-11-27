@@ -1,3 +1,5 @@
+import { fragmentId } from '../features/landing/settledScroll.ts'
+
 // How the app takes over a page the build prerendered (scripts/prerender.ts, src/main.tsx).
 //
 // One rule decides it: the app hydrates only a pristine visit to the page the build wrote, and
@@ -33,4 +35,42 @@ export const PRERENDERED_HEAD =
 
 export function removePrerenderedHead(document: Document): void {
   for (const tag of document.head.querySelectorAll(PRERENDERED_HEAD)) tag.remove()
+}
+
+/** Where React Router's scroll restoration keeps its saved positions (its documented default storage key). */
+const SCROLL_POSITIONS = 'react-router-scroll-positions'
+
+/**
+ * The app does not scroll a page it takes over. The browser has already put the document where the address
+ * (a fragment included) or the visitor's own scrolling left it, on real content, and the router's scroll
+ * restoration, which scrolls a location it has no saved position for to its top or fragment, is given that
+ * position as the saved one for the location, so what it restores is the number the document already has.
+ * With storage blocked it cannot be given one and does what it always did.
+ */
+export function keepScrollPosition(locationKey: string, top: number): void {
+  try {
+    const saved = JSON.parse(window.sessionStorage.getItem(SCROLL_POSITIONS) ?? '{}') as Record<string, number>
+    saved[locationKey] = top
+    window.sessionStorage.setItem(SCROLL_POSITIONS, JSON.stringify(saved))
+  } catch {
+    // Storage blocked or unreadable: the router's own behaviour stands.
+  }
+}
+
+/**
+ * Whether the document is where the address's fragment puts it, at the moment the app takes it over: the browser
+ * has scrolled to the fragment's element (within the anchors' scroll margin and the layout still settling), or has
+ * not yet (it does so as the page finishes loading, and the document is still at the top). Then the app keeps that
+ * section in place while the layout above it settles. A visitor who is anywhere else is left where they are, and
+ * the router is given that position to restore (keepScrollPosition). Nothing is guessed about who scrolled or when:
+ * only where the document is now, compared with where the fragment is.
+ */
+export function fragmentIsWhereTheDocumentIs(): boolean {
+  const id = fragmentId(window.location.hash)
+  const element = id === null ? null : document.getElementById(id)
+  if (!element) return false
+  const margin = parseFloat(getComputedStyle(element).scrollMarginTop) || 0
+  const target = element.getBoundingClientRect().top + window.scrollY - margin
+  // Near the top counts as not yet there: the browser scrolls to a fragment as the page loads, and not always before the app starts.
+  return Math.abs(window.scrollY - target) <= 150 || window.scrollY <= 150
 }

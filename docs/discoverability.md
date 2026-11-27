@@ -85,14 +85,33 @@ the stored session and the year. The claims below are the ones a test proves:
   and the mechanisms with the pages that are). The landing page is checked in the
   browser only, because its sections render a second router context that a server
   and a client renderer cannot share in one jsdom process.
-- **What the visitor scrolled on the static page is kept, and is one record.**
-  `public/theme-init.js` records from the first moment whether the visitor has
-  scrolled (a scroll counts when their own input came just before it, so the
-  browser's jump to a fragment does not) and where to, to the top as much as
-  anywhere. The controller that keeps the place through hydration and the one
-  that holds a fragment's section while the sections after the hero arrive both
-  honour that record. Tested with `/#faq` on the landing page and `/privacy#main`,
-  and for a visitor who returned to the top: `frontend/e2e/takeover.spec.ts`.
+- **The app does not scroll a page it takes over, except to keep a fragment's
+  section in place.** Nothing is detected or recorded about who scrolled or when.
+  On a first load the browser has already put the prerendered document where the
+  address (a fragment included) or the visitor's own scrolling left it, on real
+  content, and the app compares only where the document is with where the fragment
+  is (`fragmentIsWhereTheDocumentIs` in `frontend/src/site/startup.ts`):
+  - a document anywhere other than at its fragment's place or near the top is left
+    where it is: the router's scroll restoration is given that position as its
+    saved one (`keepScrollPosition`), so what it restores is the number the
+    document already has, and the controller that settles a fragment into the
+    lazily loaded sections does not act;
+  - a document at its fragment's place, or still near the top (the browser scrolls
+    to a fragment as the page loads, and not always before the app starts), has
+    that section held in place while the layout above it settles (the demo's
+    scenarios and fonts arrive late). A visitor who scrolled back to the very top
+    of such a page, before it finished loading, cannot be told from that and
+    is taken to the fragment: a limitation, not tested as a pass.
+  The takeover ends at the first navigation: every later one is the app's own and
+  scrolls as it always did (a link to `/#faq` from another page settles on the
+  FAQ; Back restores where the visitor was). With session storage blocked the router
+  cannot be given a position and does what it always did. Tested for a visitor who
+  scrolled with the wheel, the keyboard, a scrollbar style jump, back to the top
+  (on a page whose fragment is at the top), or not at all, on `/#faq` and
+  `/privacy#main`, to within the few pixels the browser's own scroll anchoring moves
+  a page when the sections' stylesheet arrives, and for the render from scratch
+  path: `frontend/e2e/takeover.spec.ts` and `landing-navigation.spec.ts`. Touch drag
+  is not driven by a test.
 - **The header's account link is right from the first paint, and nothing in the
   header moves** (and a signed in visitor causes no layout shift on the landing
   page): both links are in the HTML and `public/theme-init.js` (an existing same
@@ -104,8 +123,9 @@ the stored session and the year. The claims below are the ones a test proves:
   after the first screen have their own stylesheet (a lazily loaded chunk); the
   static document links it (the build reads which stylesheets those chunks need
   from its manifest, `LAZY_MODULES` in `frontend/scripts/prerender.ts`), at the
-  cost of that stylesheet (about 34 kB, 6 kB gzip) being render blocking on the
-  home page; the measurements are in the performance section. Content is visible
+  cost of one more request of that stylesheet (about 34 kB, 6 kB gzip), which is linked
+  after the page's content so that it is not in the way of the first paint; the
+  measurements are in the performance section. Content is visible
   by default: the app hides only the sections wholly below the screen when it
   first looks and reveals them as they come near (and a page printed shows them
   all), so with the app slow or failing nothing is hidden. `frontend/e2e/seo.spec.ts`
@@ -153,9 +173,14 @@ the stored session and the year. The claims below are the ones a test proves:
   `frontend/e2e/takeover.spec.ts`.
 - **A page rendered from scratch keeps the static page until the replacement can
   be committed**: the matched routes' code and, on the landing page, the code of
-  the sections after the hero are loaded first, so neither the hero nor the
-  sections are swapped for an empty placeholder (`takeover.spec.ts` checks the
-  sections survive while their code is held).
+  the sections after the hero are loaded first and the loaded component is used
+  by the first render itself (no Suspense boundary can commit a placeholder in its
+  place), so neither the hero nor the sections are ever swapped for an empty one.
+  `takeover.spec.ts` watches the whole takeover with a mutation observer, not at
+  two sampled moments. The wait is bounded (four seconds): if the code has not
+  arrived by then the app starts anyway, so its controls and recovery screens work.
+  In that degraded case a section whose code is still missing may show its own
+  pending state in the static section's place until it arrives.
 
 Hosting: Amplify serves `/privacy` from `privacy.html` with no redirect
 (its documented clean URL rule) and redirects the file names (`/privacy.html`, `/index.html`) to the addresses with a 301, `/app` and the addresses under it without a file extension from `app.html` with a 200 (a missing file under `/app` is a 404, not the shell), and
@@ -329,7 +354,7 @@ it from the HTML rather than from the boot script. The sections stylesheet
 (34 kB, 6 kB gzip) is linked after the page's content, so it is not in the way of
 the first paint (it was, when linked in the head, and the largest paint was no
 earlier then). Whether to raise that picture's priority on desktop is a design
-call left to the owner; it would move the largest paint back to the first.
+call left to the owner; whether it would move the largest paint earlier was not measured.
 
 Thresholds Google publishes for "good": LCP at most 2.5 s, INP at most 200 ms,
 CLS at most 0.1. Hydration can raise blocking time (web.dev notes it can hurt

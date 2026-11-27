@@ -4,10 +4,8 @@ import { useLocation } from 'react-router'
 import { observeInView } from '../../motion/inView.ts'
 import { HeroStage } from './HeroStage.tsx'
 import { renderingPrerenderedContent } from '../../site/hydration.ts'
+import { loadBelowTheFold, loadedBelowTheFold } from './belowTheFoldLoader.ts'
 import { useScrollInput } from './settledScroll.ts'
-
-/** The sections after the hero, as a chunk of their own. A new call fetches it again after a failure. */
-const loadBelowTheFold = async () => ({ default: (await import('./BelowTheFold.tsx')).BelowTheFold })
 
 /**
  * When to fetch the sections after the hero: never before the hero has had a frame to
@@ -112,8 +110,9 @@ export function LandingPage() {
   const wanted = useBelowTheFold(placeholder)
   // Scrolling done while the sections are still on their way is the visitor's, not to be undone.
   const scrolledByVisitor = useScrollInput()
-  // Each attempt is a fresh lazy component: React keeps a failed one failed.
-  const [attempt, setAttempt] = useState({ count: 0, Sections: lazy(loadBelowTheFold) })
+  // Each attempt is a fresh lazy component: React keeps a failed one failed. When the code has loaded already (the app
+  // preloaded it over a static page) the component itself is used, so no boundary can commit a placeholder in its place.
+  const [attempt, setAttempt] = useState(() => ({ count: 0, Sections: loadedBelowTheFold() ?? lazy(loadBelowTheFold) }))
   const { Sections } = attempt
   // Several screens tall, as the sections will be, so the footer never shows in their place.
   const pending = <div ref={placeholder} aria-busy="true" className="below-the-fold-pending" />

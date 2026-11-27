@@ -55,6 +55,7 @@ describe('one address per page, in the router (the metadata and the hosting say 
   it('knows a page file name only for a page: the metadata says the same', () => {
     expect(canonicalOfAlias('/privacy.html')).toBe('/privacy')
     expect(canonicalOfAlias('/index.html')).toBe('/')
+    expect(canonicalOfAlias('/app.html')).toBe('/app')
     expect(canonicalOfAlias('/nothing.html')).toBeNull()
     expect(canonicalOfAlias('/privacy')).toBeNull()
   })
