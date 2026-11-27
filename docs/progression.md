@@ -927,8 +927,9 @@ Two different guarantees, kept apart:
    2,048 items of 256 revisit rounds (the second review's enumeration), and the
    exact tests below are unaffected, since they are of the metadata. What a
    remembered answer buys is bounded in the score and not in the answers
-   (below, The residual risk), and the owner chooses how far memory may move a
-   score (Alternatives built but not switched on, below).
+   (below, The residual risk). **The owner accepted this on 2026-11-27:**
+   recognising a story met before is the skill being trained, so revisits keep
+   counting toward a module's score; Mastered still needs new answers only.
 
 How the design meets it:
 
@@ -993,7 +994,10 @@ reached 87 in the web module on day 29 in a returning round (seed 2, learner
 history bar by luck on a short history, as before revisits (1 of 270 guessers
 before and after, but not always the same one). Mastered still needs the last 8
 new answers of each kind right, which memory cannot supply. The tables below
-measure the honest and the half-remembering learner and the guesser.
+measure the honest and the half-remembering learner and the guesser. The
+owner accepted the residual figure on 2026-11-27: about 1 learner in 270 of the
+guessers reaches 80 in some module, the same rate as without revisits, though
+not the same learners (Codex's reproductions are the two pinned tests).
 
 ### Why these numbers
 
