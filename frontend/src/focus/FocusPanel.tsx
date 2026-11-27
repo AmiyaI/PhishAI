@@ -1,7 +1,7 @@
 import { ArrowCounterClockwiseIcon, PauseIcon, PlayIcon, SkipForwardIcon, SpeakerHighIcon, SpeakerSlashIcon, XIcon } from '@phosphor-icons/react'
 import { useId, useState, type Ref } from 'react'
 import { SegmentedRadio } from '../components/SegmentedRadio.tsx'
-import { FOCUS_SOUND_UNAVAILABLE, FOCUS_SOUND_UNSAVED, type FocusSound } from './useFocusSound.ts'
+import { FOCUS_SOUND_MIX_UNSAVED, FOCUS_SOUND_UNAVAILABLE, FOCUS_SOUND_UNSAVED, type FocusSound } from './useFocusSound.ts'
 import { SOUND_KINDS, SOUND_NAME, type SoundKind } from './storage.ts'
 import { LIMITS, PHASE_NAME, formatClock, type Lengths } from './timer.ts'
 import type { FocusTimer } from './useFocusTimer.ts'
@@ -81,7 +81,7 @@ type Props = {
  * inert, focus is never taken, and it opens only when the learner presses the header control.
  */
 export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
-  const { timer: state, status, left, lengths, persisted, shared } = timer
+  const { timer: state, status, left, lengths, timerSaved, lengthsSaved } = timer
   const soundHeading = useId()
   const volumeId = useId()
   const share = state.total > 0 ? 1 - left / state.total : 0
@@ -102,6 +102,7 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
           <XIcon aria-hidden size={18} weight="bold" />
         </button>
       </div>
+      <p className="caption-5 text-ink-muted">This timer runs in this tab.</p>
 
       <div className="flex flex-col gap-3">
         <div className="flex items-baseline justify-between gap-2">
@@ -177,10 +178,8 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
           </>
         )}
         <p className="caption-5 text-ink-muted">Plays only while a focus phase is running, and fades in and out. Even the loudest setting is gentle.</p>
-        {sound.on && !sound.owned && (
-          <p className="caption-5 text-ink-muted">The sound is off in this tab. Press anywhere here, or Start, and it plays in this tab instead.</p>
-        )}
         {sound.unsaved && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_UNSAVED}</p>}
+        {sound.mixUnsaved && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_MIX_UNSAVED}</p>}
         {sound.unavailable && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_UNAVAILABLE}</p>}
       </div>
 
@@ -199,8 +198,8 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
         </div>
       </details>
 
-      {!persisted && <p className="caption-5 text-ink-muted">This browser could not keep the timer, so it runs in this tab only until it can.</p>}
-      {!shared && <p className="caption-5 text-ink-muted">This browser cannot share the timer between tabs, so each tab keeps its own.</p>}
+      {!lengthsSaved && <p className="caption-5 text-ink-muted">This browser could not save a length, so it holds in this tab only, and is saved again with your next change.</p>}
+      {!timerSaved && <p className="caption-5 text-ink-muted">This browser could not keep the timer through a reload.</p>}
       <p className="caption-5 text-ink-muted">A simple timer. It keeps no history and counts for nothing in your progress.</p>
     </section>
   )

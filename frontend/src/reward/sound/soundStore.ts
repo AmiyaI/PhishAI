@@ -64,16 +64,35 @@ export function storeOfferMade(key: string): void {
   }
 }
 
-/** Removes every learner's sound entries but those of `owner`: all of them when it is null (signed out). The device's own scope stays. */
-export function keepSoundSettingsOf(owner: string | null): void {
-  try {
-    const store = window.localStorage
-    const kept = owner === null ? null : `${PREFIX}${owner}:`
-    const device = `${PREFIX}${DEVICE}:`
-    for (const key of Object.keys(store)) if (key.startsWith(PREFIX) && !key.startsWith(device) && (kept === null || !key.startsWith(kept))) store.removeItem(key)
-  } catch {
-    // Nothing to remove.
+/** What else holds a learner's entries and must let go when they are removed (the focus timer's memory): told which learner's stay. */
+const onCleanup = new Set<(kept: string | null) => void>()
+
+/** Registers a listener for the cleanup below; returns how to take it off again. */
+export function onLearnerStorageCleanup(listener: (kept: string | null) => void): () => void {
+  onCleanup.add(listener)
+  return () => {
+    onCleanup.delete(listener)
   }
+}
+
+/**
+ * Removes every learner's entries but those of `owner`: all of them when it is null (signed out). The
+ * device's own scope stays. The ONE cleanup for the learner's device storage: it visits localStorage
+ * (the sound and focus preferences) and this tab's sessionStorage (the focus timer), and tells what
+ * holds the same in memory, in the same call, so nothing of a learner outlives them in this tab.
+ */
+export function keepSoundSettingsOf(owner: string | null): void {
+  const kept = owner === null ? null : `${PREFIX}${owner}:`
+  const device = `${PREFIX}${DEVICE}:`
+  for (const open of [() => window.localStorage, () => window.sessionStorage]) {
+    try {
+      const store = open()
+      for (const key of Object.keys(store)) if (key.startsWith(PREFIX) && !key.startsWith(device) && (kept === null || !key.startsWith(kept))) store.removeItem(key)
+    } catch {
+      // Nothing to remove.
+    }
+  }
+  for (const listener of [...onCleanup]) listener(owner)
 }
 
 /** Which settings could not be kept on this device (storage blocked or full), or read back as they played: each stays off. */

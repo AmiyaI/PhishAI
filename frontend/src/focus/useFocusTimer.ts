@@ -1,10 +1,34 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { lengthsShared, pressShared, settleShared, type Outcome, type Shared } from './shared.ts'
-import type { FocusStore } from './store.ts'
-import { PHASE_NAME, pause, remaining, reset, skip, start, statusOf, type Lengths, type Status, type Timer } from './timer.ts'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { onLearnerStorageCleanup } from '../reward/sound/soundStore.ts'
+import { focusKeys, readLengths, readSnapshot, tabStorage, writeLength, writeSnapshot } from './storage.ts'
+import {
+  LENGTH_NAMES,
+  PHASE_NAME,
+  clampLength,
+  elapse,
+  initialTimer,
+  pause,
+  reset,
+  skip,
+  start,
+  statusOf,
+  withLengths,
+  type Ended,
+  type Lengths,
+  type Status,
+  type Timer,
+} from './timer.ts'
 
+/** A phase that ended longer ago than this (a throttled tab, a laptop that woke up) is told, not rung. */
+export const CHIME_WINDOW_MS = 15_000
 /** Makes a repeat of the region's words a change, so a screen reader reads them again. */
 const NO_BREAK_SPACE = ' '
+
+/** The two clocks time is read from: tests replace them. */
+export type Clocks = { mono: () => number; wall: () => number }
+export const browserClocks: Clocks = { mono: () => performance.now(), wall: () => Date.now() }
+
+type Options = { clocks?: Clocks; storage?: Parameters<typeof readSnapshot>[1] & Parameters<typeof writeSnapshot>[2] }
 
 export type FocusTimer = {
   timer: Timer
@@ -12,10 +36,10 @@ export type FocusTimer = {
   /** Milliseconds left in the phase as of the last tick. */
   left: number
   lengths: Lengths
-  /** Whether the timer is shared with the learner's other tabs (it needs Web Locks; otherwise each tab keeps its own). */
-  shared: boolean
-  /** False while this browser refuses to store the timer (it then lives in this tab only, until storage takes it again). */
-  persisted: boolean
+  /** False while this browser refuses to keep the timer across a reload (it still runs). */
+  timerSaved: boolean
+  /** False while a length could not be saved: it holds in this tab only, and is tried again with the next change. */
+  lengthsSaved: boolean
   /** What the polite live region says: a phase change, or what a press did. */
   said: string
   startTimer: () => void
@@ -38,151 +62,189 @@ function handoverText(timer: Timer): string {
 }
 
 /**
- * The focus timer of one learner on this device, as the store holds it (store.ts, shared.ts).
+ * The focus timer of this tab. It belongs to the tab: the state is in memory, mirrored to this
+ * tab's sessionStorage (so a reload finds its place), and nothing is shared with another tab. A
+ * press applies at once and in this call, and there is nothing to wait on.
  *
- * Every change (a press, a phase that ran out, a clock set back, the lengths, the owner of the
- * sound) is a transition applied inside the store's one Web Lock to the stored value, so it is
- * applied once, to the value the last change left, whichever tab made it. This hook only asks for
- * transitions and shows the outcome. The tick is cheap: it reads the stored value, works out what
- * a transition would do, and takes the lock only when something has to change (a phase ended, the
- * clock moved back, a value is waiting to be stored).
+ * Time is moved on by what has passed since the last look, taken from two clocks: the monotonic
+ * clock (performance.now), which a change of the wall clock cannot move, and the wall clock, which
+ * keeps counting while a laptop sleeps and the monotonic clock may not. The larger of the two
+ * passed, and never less than nothing: so a throttled background tab and a sleep find the right
+ * time, a wall clock set back adds nothing, and one set forward (indistinguishable from a sleep)
+ * ends the phase early. What is left never grows without a press.
  *
- * A phase that follows on by itself is told once in this tab's live region, whichever tab ended it;
- * only the tab whose transition ended it, within a few seconds, rings the chime (shared.ts `rang`,
- * set in the same critical section as the end). A request still waiting when the hook goes
- * (unmount, signing out, another account) is cancelled and its result is dropped: nothing is shown,
- * told or rung for a learner who has gone.
+ * After a reload only the wall clock is left to go by: the timer is found again as it was when last
+ * changed, less the wall clock time since. THE ONE LIMIT: a wall clock changed while the page was
+ * closed shifts the phase by that amount (a clock set back counts as no time having passed).
+ *
+ * The lengths are preferences, shared between tabs as plain values (storage.ts): read when a phase
+ * begins or a press needs them, each written alone. A length that could not be saved holds in this
+ * tab, and is written again with the next change.
  */
-export function useFocusTimer(store: FocusStore, chime: () => void): FocusTimer {
-  // What is stored, as it stands at the clock now (shown, not stored: the first refresh stores a phase that ran out).
+export function useFocusTimer(owner: string, chime: () => void, options: Options = {}): FocusTimer {
+  const keys = useMemo(() => focusKeys(owner), [owner])
+  const clocks = options.clocks ?? browserClocks
+  const storage = options.storage ?? tabStorage()
   const [initial] = useState(() => {
-    const at = store.now()
-    return { at, plan: settleShared(store.read(), at) }
+    const lengths = readLengths(keys)
+    const snapshot = readSnapshot(keys, storage)
+    const at = { mono: clocks.mono(), wall: clocks.wall() }
+    return { at, lengths, timer: snapshot ? elapse(snapshot.timer, at.wall - snapshot.savedAt, lengths).timer : initialTimer(lengths) }
   })
-  const [view, setView] = useState<Shared>(initial.plan.state)
-  const [now, setNow] = useState(initial.at)
-  const [persisted, setPersisted] = useState(true)
+  const [timer, setTimer] = useState(initial.timer)
+  const [lengths, setLengthsState] = useState(initial.lengths)
+  const [timerSaved, setTimerSaved] = useState(true)
+  const [lengthsSaved, setLengthsSaved] = useState(true)
   const [said, setSaid] = useState('')
-  /** The newest phase this tab has told: a phase is told once, however often it is read again. */
-  const dealt = useRef(initial.plan.settled.seq)
+  /** The timer as it is now, for the handlers that run later than the render that made them. */
+  const latest = useRef(initial.timer)
+  /** What the clocks read at the last look. */
+  const last = useRef(initial.at)
+  /** The newest phase this tab has told. */
+  const dealt = useRef(initial.timer.seq)
+  /** Lengths this page chose and storage refused: they hold here until written. */
+  const pending = useRef(new Map<keyof Lengths, number>())
+  /** Cleared when the learner goes (unmount, signing out, another account): nothing is written for them after. */
+  const alive = useRef(true)
   const chimeNow = useRef(chime)
-  const wanted = useRef(true)
   useEffect(() => {
     chimeNow.current = chime
   }, [chime])
   useEffect(() => {
-    store.open()
-    wanted.current = true
+    alive.current = true
+    const off = onLearnerStorageCleanup((kept) => {
+      if (kept !== owner) alive.current = false
+    })
     return () => {
-      wanted.current = false
-      store.dispose()
+      off()
+      alive.current = false
     }
-  }, [store])
+  }, [owner])
 
   const say = useCallback((text: string) => {
     setSaid((previous) => (previous === text ? `${text}${NO_BREAK_SPACE}` : text))
   }, [])
 
-  /** Shows a value, and tells a phase that followed on by itself that this tab has not told. */
-  const show = useCallback(
-    (state: Shared, settled: Timer, rang: boolean) => {
-      setView(state)
-      setNow(store.now())
-      setPersisted(store.saved())
-      if (settled.seq > dealt.current) {
-        dealt.current = settled.seq
-        if (settled.auto) say(handoverText(settled))
-      }
-      dealt.current = Math.max(dealt.current, state.timer.seq)
-      if (rang) chimeNow.current()
+  /** The lengths now: what storage holds (another tab may have changed them), with this page's own unsaved choices over it. */
+  const currentLengths = useCallback((): Lengths => {
+    const stored = readLengths(keys)
+    const own = pending.current
+    return { focus: own.get('focus') ?? stored.focus, short: own.get('short') ?? stored.short, long: own.get('long') ?? stored.long, every: own.get('every') ?? stored.every }
+  }, [keys])
+
+  const commit = useCallback((next: Timer) => {
+    latest.current = next
+    setTimer(next)
+  }, [])
+
+  const persist = useCallback(
+    (next: Timer) => {
+      if (!alive.current) return
+      setTimerSaved(writeSnapshot(keys, { timer: next, savedAt: clocks.wall() }, storage))
     },
-    [say, store],
+    [clocks, keys, storage],
   )
 
-  /** Reads the stored value at the clock now; takes the lock only if something has to change. */
-  const refresh = useCallback(() => {
-    const at = store.now()
-    const base = store.read()
-    const plan = settleShared(base, at)
-    if (plan.state === base && !store.unsaved()) {
-      show(base, base.timer, false)
-      return
+  /** Tells a phase that followed on by itself, once: in words, and with a chime if it ended just now. */
+  const observe = useCallback(
+    (next: Timer, ended: Ended | undefined) => {
+      if (next.seq === dealt.current) return
+      dealt.current = next.seq
+      if (!next.auto || ended === undefined) return
+      say(handoverText(next))
+      if (ended.ago <= CHIME_WINDOW_MS) chimeNow.current()
+    },
+    [say],
+  )
+
+  /** Moves the timer on by what has passed (the larger of the two clocks' time, never less than none), and tells what ran out. */
+  const advance = useCallback((): Timer => {
+    const mono = clocks.mono()
+    const wall = clocks.wall()
+    const passed = Math.max(0, mono - last.current.mono, wall - last.current.wall)
+    last.current = { mono, wall }
+    const now = currentLengths()
+    const { timer: next, ended } = elapse(latest.current, passed, now)
+    commit(next)
+    setLengthsState((current) => (LENGTH_NAMES.every((name) => current[name] === now[name]) ? current : now))
+    if (ended.length > 0) {
+      observe(next, ended.at(-1))
+      persist(next)
     }
-    void store.transact((state, clock) => settleShared(state, clock)).then((out) => {
-      if (out && wanted.current) show(out.state, out.settled, out.rang)
-    })
-  }, [show, store])
+    return next
+  }, [clocks, commit, currentLengths, observe, persist])
 
-  /** A press: the transition runs inside the lock on the stored value; its outcome is shown when it is granted. */
+  /** A press: the time is moved on first (a boundary just crossed is told), then the change is applied, here and now. */
   const act = useCallback(
-    (transition: (state: Shared, at: number, tab: string) => Outcome, words?: (next: Timer) => string) => {
-      void store.transact((state, at) => transition(state, at, store.tab)).then((out) => {
-        if (!out || !wanted.current) return
-        show(out.state, out.settled, out.rang)
-        if (words) say(words(out.state.timer))
-      })
+    (change: (timer: Timer, lengths: Lengths) => Timer, words?: (next: Timer) => string) => {
+      const base = advance()
+      const next = change(base, currentLengths())
+      dealt.current = next.seq
+      commit(next)
+      persist(next)
+      if (words) say(words(next))
     },
-    [say, show, store],
+    [advance, commit, currentLengths, persist, say],
   )
 
-  // Followed in step: the next whole second while it runs; at once when another tab writes, or this one is shown again.
-  const timer = view.timer
-  const running = statusOf(timer) === 'running'
+  // Followed in step: the next whole second while it runs; at once when this tab is shown again.
+  const running = timer.running
   useEffect(() => {
     if (!running) return
-    const delay = remaining(timer, store.now()) % 1000 || 1000
-    const id = window.setTimeout(refresh, delay + 15)
+    const id = window.setTimeout(advance, (timer.left % 1000 || 1000) + 15)
     return () => {
       window.clearTimeout(id)
     }
-  }, [running, timer, now, refresh, store])
+  }, [running, timer, advance])
 
   useEffect(() => {
-    const changed = (event: StorageEvent) => {
-      if (event.key === null || event.key.endsWith(':focus-state')) refresh()
-    }
     const returned = () => {
-      if (document.visibilityState !== 'hidden') refresh()
+      if (document.visibilityState !== 'hidden') advance()
     }
-    window.addEventListener('storage', changed)
     window.addEventListener('pageshow', returned)
     window.addEventListener('focus', returned)
     document.addEventListener('visibilitychange', returned)
-    // A value waiting to be stored, and the state as it is now, are looked at once on arriving.
-    const first = window.setTimeout(refresh, 0)
     return () => {
-      window.clearTimeout(first)
-      window.removeEventListener('storage', changed)
       window.removeEventListener('pageshow', returned)
       window.removeEventListener('focus', returned)
       document.removeEventListener('visibilitychange', returned)
     }
-  }, [refresh])
+  }, [advance])
 
   const startTimer = useCallback(() => {
-    act((state, at, tab) => pressShared(state, at, tab, (current, clock) => start(current, clock)))
+    act((current) => start(current))
   }, [act])
   const pauseTimer = useCallback(() => {
-    act((state, at, tab) => pressShared(state, at, tab, (current, clock) => pause(current, clock)))
+    act((current) => pause(current))
   }, [act])
   const skipPhase = useCallback(() => {
     act(
-      (state, at, tab) => pressShared(state, at, tab, (current, clock, lengths) => skip(current, lengths, clock)),
+      (current, now) => skip(current, now),
       (next) => `${PHASE_NAME[next.phase]} is ready, ${minutes(next.total)}.`,
     )
   }, [act])
   const resetTimer = useCallback(() => {
     act(
-      (state, at, tab) => pressShared(state, at, tab, (current, clock, lengths) => reset(current, lengths, clock)),
+      (current, now) => reset(current, now),
       (next) => `Timer reset. ${PHASE_NAME[next.phase]} is ready, ${minutes(next.total)}.`,
     )
   }, [act])
   const setLengths = useCallback(
     (next: Lengths) => {
-      act((state, at, tab) => lengthsShared(state, at, tab, next))
+      const before = currentLengths()
+      // Each length that changed is written alone, together with any this page could not write before.
+      for (const name of LENGTH_NAMES) {
+        const value = clampLength(name, next[name])
+        if (value === before[name] && !pending.current.has(name)) continue
+        if (writeLength(keys, name, value)) pending.current.delete(name)
+        else pending.current.set(name, value)
+      }
+      setLengthsSaved(pending.current.size === 0)
+      setLengthsState(currentLengths())
+      act((current, now) => withLengths(current, now))
     },
-    [act],
+    [act, currentLengths, keys],
   )
 
-  return { timer, status: statusOf(timer), left: remaining(timer, now), lengths: view.lengths, shared: store.shared, persisted, said, startTimer, pauseTimer, skipPhase, resetTimer, setLengths }
+  return { timer, status: statusOf(timer), left: timer.left, lengths, timerSaved, lengthsSaved, said, startTimer, pauseTimer, skipPhase, resetTimer, setLengths }
 }

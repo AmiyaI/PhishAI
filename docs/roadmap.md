@@ -15,8 +15,9 @@ A Pomodoro timer with optional focus sounds for signed in learners, in the
 header of the signed in pages (`frontend/src/focus/`, frontend only: no API,
 infrastructure or policy change). Focus 25, short break 5, long break 15 after
 4 focus blocks, each adjustable within bounds; start, pause, resume, skip and
-reset. It keeps time from timestamps, so sleep, throttled tabs and reloads
-neither drift nor lose the session, and two tabs of one learner are one timer
+reset. It keeps time from two clocks, so sleep, throttled tabs and reloads
+neither drift nor lose the session, and each tab has a timer of its own, kept
+in that tab's session storage; only the preferences are shared
 (`frontend/README.md`, "The focus timer"). Optional brown noise, pink noise or
 soft rain are synthesised in the page and stay off until the learner turns them
 on. The timer is a focus aid only: it makes no claim about productivity or

@@ -437,75 +437,65 @@ e2e/            Playwright specs and API mocks
   optional focus sounds, in the header of the signed in pages, loaded with the
   signed in layout as its own chunk (the landing page's bundle never carries
   it) and with its synthesiser a further chunk fetched only once the learner
-  turns focus sound on. A compact control shows the phase and the time left
-  and opens a plain panel (a disclosure, never a dialog); the tab title shows
-  the time left while it runs. Defaults are focus 25, short break 5, long break
-  15 after 4 focus blocks, adjustable within 5 to 90, 1 to 30, 5 to 60 and 2 to
-  8 (`timer.ts` `LIMITS`). **Timekeeping**: `timer.ts` is a pure state machine
-  over timestamps. A running phase stores when it ends and what is left is that
-  minus the clock now, so a throttled background tab, sleep and a reload find
-  the right time and nothing drifts. **Two tabs, one atomic primitive**: everything
-  the tabs share is ONE stored value (`shared.ts`: the phase, the lengths, the last
-  clock reading, the last phase rung, which tab may sound, a write counter) under
-  the learner's per account key (`phishai-sound:<id>:focus-state`), and every change
-  to it (a press, a phase that ran out, a clock correction, the chime claim, a
-  change of owner, new lengths) is a pure transition applied INSIDE one Web Lock
-  per learner (`store.ts`): read the stored value, apply the function, write the
-  result. localStorage alone has no atomic read, change and write, so nothing writes
-  outside the lock, and no two tabs' changes can interleave: each applies to the
-  value the last left. The tick reads without the lock and takes it only when a
-  transition would change something (a phase ended, the clock moved back, a value
-  is waiting to be stored). A request still waiting when a tab goes (unmount,
-  sign out, another account) is cancelled, and a granted one checks it is still
-  wanted before it writes, so nothing is written, rung or brought back for a
-  learner who has gone. **Clock set back**: the clock reading any tab last settled
-  with is part of the shared value, so the first tab to see an earlier reading
-  holds the running phase back by as much, inside the lock, and moves the reading:
-  a tab that comes after finds nothing left to correct, and what is left never
-  grows without a press. The hold is bounded at 5 minutes for a phase; a clock
-  that keeps running backward gives the rest back, never more than the phase's own
-  length (after a reload the same cap applies). A set back of under 5 seconds is
-  not noticed (the reading is renewed at most that often). A finished phase is
-  never brought back, and no counter can pass 1,000,000,000 (a value past it
-  reads as absent and the timer starts afresh). A focus phase that ends starts its
-  break by itself (a passive prompt: nothing opens, nothing is asked, no modal),
-  and a break that ends leaves the next focus block waiting for Start, which is
-  also the press the browser needs before it allows sound. The chime is claimed in
-  the same transition that ends the phase (`chimed`): the tab that ended it, within
-  15 seconds, rings it; a tab that only reads the new phase says it and does not
-  ring. The sound is the tab pressed in last (`owner`, set by every press); the
-  tabs that are not it fall silent, say so in the panel, and one press takes it
-  over, so when the owner tab closes the others stay silent until a press. A write
-  that fails (storage full or blocked) cannot undo a press: the page keeps its
-  state and stores it again, lengths included (it is one value), as soon as storage
-  takes it. **Where the browser has no Web Locks nothing is emulated**: the timer is
-  the tab's own (in the tab's own sessionStorage, so it survives a reload and
-  nothing else sees it), each tab rings for its own timer, the sound is always the
-  tab's, and the panel says so.
-  Without usable storage the timer works in the tab and the panel says so. The phase
-  change is said through a polite live region; the optional chime is a reward
-  sound (`feedback.play('tick')`), so it follows the Sound setting and nothing
-  sounds unless the learner turned that on. No notification permission is
-  requested. **Focus sound** (`ambient.ts`): brown noise, pink noise or soft
-  rain, synthesised in the page with the Web Audio API (no audio files, no
-  network, no change to the Content-Security-Policy), off by default with its own
-  switch, kind and volume. It follows the same consent rule as the reward sounds
-  (`useFocusSound.ts`): read from the stored setting at the moment of output,
-  fail closed when storage cannot be read, no AudioContext before a press (Start
-  and Resume are presses), a change in another tab or signing out silences it.
-  It plays only while a focus phase is running and this tab is the one pressed in
-  last, fades in over about 1.5 s, fades out on pause, a break, skip or reset, and
-  then the audio is suspended (not left running); sign out closes it. The loudest
-  setting is about -26.5 LUFS integrated (the reward Tick is -25.2) with a
-  sample peak under -14 dBFS, all three beds within 0.3 LU of each other, the
-  default setting 60% about 9 LU lower; `e2e/focus-sound.spec.ts` renders each
+  turns focus sound on. A compact control, the same width in every state, shows
+  the time and opens a plain panel (a disclosure, never a dialog); its name holds
+  the figures it shows, and the tab title shows the time left while it runs.
+  Defaults are focus 25, short break 5, long break 15 after 4 focus blocks,
+  adjustable within 5 to 90, 1 to 30, 5 to 60 and 2 to 8 (`timer.ts` `LIMITS`).
+  **The timer belongs to its tab.** `timer.ts` is a pure state machine; the hook
+  (`useFocusTimer.ts`) holds the state in memory and mirrors it to this tab's
+  `sessionStorage` (it survives a reload and a move between pages and is gone
+  when the tab closes). Nothing is shared: a second tab has a timer of its own,
+  and the panel says "This timer runs in this tab." There are no locks, no
+  storage events, no ordering between tabs and no queue: a press applies at once.
+  **Timekeeping**: time is moved on by what has passed since the last look, the
+  larger of two clocks' readings and never less than none: the monotonic clock
+  (`performance.now`), which a change of the wall clock cannot move, and the wall
+  clock, which keeps counting while a laptop sleeps and the monotonic clock may
+  not. So a throttled background tab and a sleep find the right time, a wall clock
+  set back adds nothing and does not hold the timer still, and one set forward
+  counts as time passed (a sleep looks the same). What is left never grows without
+  a press, and a finished phase never returns. After a reload only the wall clock
+  is left: the timer is found as it was when last changed, less the wall clock time
+  since. **The one limit**: a wall clock changed while the page was closed shifts
+  the phase by that amount (a clock set back counts as no time having passed).
+  A focus phase that ends starts its break by itself (a passive prompt: nothing
+  opens, nothing is asked, no modal), and a break that ends leaves the next focus
+  block waiting for Start, which is also the press the browser needs before it
+  allows sound. The phase change is said through a polite live region, and the
+  tab whose phase ended rings the optional chime, a reward sound
+  (`feedback.play('tick')`), so it follows the Sound setting and nothing sounds
+  unless the learner turned that on (a phase that ended more than 15 seconds ago,
+  a tab that was throttled or asleep, is told but not rung). No notification
+  permission is requested. **Preferences** are the only thing shared between tabs,
+  as plain per learner `localStorage` values, one key for each (`storage.ts`): the
+  three lengths and the blocks before a long break, the focus sound's switch, its
+  kind and its volume. Each is written alone (only the field that changed), read
+  when needed, and the last write wins; a write the browser refuses is said in the
+  panel, holds in this tab, and is tried again with the next change. Everything is
+  under the sound settings' per account prefix, so the one cleanup
+  (`keepSoundSettingsOf`, `src/reward/sound/soundStore.ts`) removes the preferences
+  and this tab's timer when the learner signs out or another signs in, and tells
+  the timer in memory in the same call, so nothing of a learner outlives them in
+  the tab. **Focus sound** (`ambient.ts`): brown noise, pink noise or soft rain,
+  synthesised in the page with the Web Audio API (no audio files, no network, no
+  change to the Content-Security-Policy), off by default with its own switch, kind
+  and volume. It follows the same consent rule as the reward sounds
+  (`useFocusSound.ts`): read from the stored setting at the moment of output, fail
+  closed when storage cannot be read, no AudioContext before a press (Start and
+  Resume are presses). Each tab's sound is its own. It plays only while a focus
+  phase is running, fades in over about 1.5 s, fades out on pause, a break, skip or
+  reset, and then the audio is suspended (not left running); sign out closes it.
+  The loudest setting is about -26.5 LUFS integrated (the reward Tick is -25.2)
+  with a sample peak under -14 dBFS, all three beds within 0.3 LU of each other,
+  the default setting 60% about 9 LU lower; `e2e/focus-sound.spec.ts` renders each
   bed offline and measures loudness, peak, spectral slope (brown about -5.8 dB an
-  octave, pink about -3) and the fades (`FOCUS_SOUND_OUT=<folder>` also writes
-  WAV files). The timer holds no XP, achievement or score, claims nothing about
-  productivity, and its entries live under the sound settings' per account prefix
-  so the one cleanup on sign in and sign out removes them
-  (`src/reward/sound/soundStore.ts`). `e2e/focus-timer.spec.ts` runs in the four
-  looks and in Firefox (`firefox-focus-timer`).
+  octave, pink about -3) and the fades (`FOCUS_SOUND_OUT=<folder>` also writes WAV
+  files). The timer holds no XP, achievement or score and claims nothing about
+  productivity. `e2e/focus-timer.spec.ts` runs in the four looks and in Firefox
+  (`firefox-focus-timer`); it probes whether the browser has a sound device (a
+  context that runs after a press, or one that stays suspended) and fails when the
+  probe can see neither, rather than assuming.
 - **Design rules are tested.** `scripts/design-rules.test.ts` fails on off
   scale spacing, loose font sizes, gradients, one sided borders, color
   literals, other icon sets and default motion curves.

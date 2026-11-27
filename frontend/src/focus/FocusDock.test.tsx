@@ -1,21 +1,15 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createFakeAuth, TEST_USER } from '../test/fakeAuth.ts'
-import { FakeLocks } from '../test/focusEnv.ts'
 import { renderApp } from '../test/render.tsx'
 import { focusKeys } from './storage.ts'
 import { titled } from './useFocusTitle.ts'
 
 const keys = focusKeys(TEST_USER.userId)
 
-// jsdom has no Web Locks: the browser's are replaced, so the timer is shared as it is in a real browser.
-beforeEach(() => {
-  Object.defineProperty(navigator, 'locks', { configurable: true, value: new FakeLocks() })
-})
 afterEach(() => {
   vi.useRealTimers()
-  Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined })
 })
 
 async function openTimer(path = '/app/analyze') {
@@ -134,7 +128,8 @@ describe('the focus timer in the header', () => {
     await user.type(focus, '50')
     await user.tab()
     expect(within(panel).getByRole('timer', { name: 'Time left' })).toHaveTextContent('50:00')
-    expect(JSON.parse(window.localStorage.getItem(keys.state) ?? '{}')).toMatchObject({ lengths: { focus: 50 } })
+    expect(window.localStorage.getItem(keys.length.focus)).toBe('50')
+    expect(window.localStorage.getItem(keys.length.short)).toBeNull()
   })
 
   it('is off for sound until turned on, keeps the choice per learner, and says when it could not', async () => {
@@ -146,7 +141,7 @@ describe('the focus timer in the header', () => {
     expect(window.localStorage.getItem(keys.ambient)).toBe('on')
     expect(within(panel).getByRole('radio', { name: 'Brown noise' })).toBeChecked()
     await user.click(within(panel).getByRole('radio', { name: 'Soft rain' }))
-    expect(JSON.parse(window.localStorage.getItem(keys.mix) ?? '{}')).toMatchObject({ kind: 'rain' })
+    expect(window.localStorage.getItem(keys.kind)).toBe('rain')
     const volume = within(panel).getByRole('slider', { name: /Volume/ })
     expect(volume).toHaveAttribute('aria-valuetext', '60 percent')
     await user.click(sound)
@@ -179,11 +174,12 @@ describe('the focus timer in the header', () => {
     })
   })
 
-  it('says plainly that each tab keeps its own timer where the browser cannot share it', async () => {
-    Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined })
-    const { panel } = await openTimer()
-    expect(within(panel).getByText('This browser cannot share the timer between tabs, so each tab keeps its own.')).toBeInTheDocument()
-    expect(window.localStorage.getItem(keys.state)).toBeNull()
+  it('says plainly that this timer runs in this tab, and keeps it in this tab’s storage only', async () => {
+    const { user, panel } = await openTimer()
+    expect(within(panel).getByText('This timer runs in this tab.')).toBeInTheDocument()
+    await user.click(within(panel).getByRole('button', { name: 'Start' }))
+    expect(window.sessionStorage.getItem(keys.timer)).not.toBeNull()
+    expect(window.localStorage.getItem(keys.timer)).toBeNull()
   })
 
   it('names, for the length fields, what a new length does: now for a phase not started, the next phase otherwise', async () => {
