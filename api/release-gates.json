@@ -26,8 +26,12 @@
             "serialization:Revisit",
             "serialization:ServedItem"
           ],
-          "rollbackSafe": "PROPOSED BY THE AUTHOR, AWAITING THE OWNER: step one of two for spaced revisits, which reads the new shapes and writes none. Everything it adds is optional and is left out of a stored record while unset, so no record any release stores today changes; the next release, after this one serves, starts writing revisit on served items, answer log entries and record answers, and newRun in a module's history, and a rollback of it returns here, which reads them, scores an item that carries a revisit as the rules say and writes them back whole. The release before this one (tolerant readers) keeps the fields it does not know on every rewrite, which the raw-items probe and the future records check, but would score a revisit as an ordinary item; that is why step two waits until this release is the one a rollback returns to.",
-          "decidedBy": "the owner, not yet: this entry is the author's proposal and awaits the owner's acknowledgement"
+          "rollbackSafe": "PROPOSED BY THE AUTHOR, AWAITING THE OWNER: step one of two for spaced revisits, which reads the new shapes and writes none. Everything it adds is optional and is left out of a stored record while unset, so no record any release stores today changes; the next release, after this one serves, starts writing revisit on served items, answer log entries and record answers, and newRun in a module's history, and a rollback of it returns here, which reads them, scores an item that carries a revisit as the rules say and writes them back whole. The release before this one (tolerant readers) keeps the fields it does not know on every rewrite, which the raw-items probe and the future records check, but would score a revisit as an ordinary item and not know the cap reason new_answers_needed (the one deliberate difference the raw-items probe lists in probeDifferences: a module whose new run is short shows 87 here and the release before shows what its record says); that is why step two waits until this release is the one a rollback returns to.",
+          "decidedBy": "the owner, not yet: this entry is the author's proposal and awaits the owner's acknowledgement",
+          "probeDifferences": [
+            "/reads/view getProgression USER#8d1f6a2e-0000-4000-8000-0000000000a3/modules/0/capReasons",
+            "/reads/view getProgression USER#8d1f6a2e-0000-4000-8000-0000000000a3/modules/1/capReasons"
+          ]
         }
       ]
     }
