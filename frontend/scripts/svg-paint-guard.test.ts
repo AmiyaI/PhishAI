@@ -60,6 +60,21 @@ describe('the badge drawing’s own colours', () => {
     ['a component’s colour prop', '<Icon color="red" />'],
     ['a paint passed to a component', '<Arc stroke="red" />'],
     ['a shorthand paint', '<path {...{ fill }} />', "const fill = 'red'"],
+    ['a colour as a component’s destructured default', '<Arc />', "function Arc({ stroke = 'red' }: { stroke?: string }) { return <path stroke={stroke} /> }"],
+    ['a colour as a renamed destructured default', '<Arc />', "function Arc({ stroke: line = 'red' }: { stroke?: string }) { return <path stroke={line} /> }"],
+    ['a colour in a table reached through a spread', '<path fill={SPREAD_TABLE.fill} />', "const BASE = { fill: 'red' }\nconst SPREAD_TABLE = { ...BASE, d: 'M0 0' }"],
+    ['a colour in an array table reached through a spread', '<path fill={LIST[0]} />', "const BASE = ['red']\nconst LIST = [...BASE]"],
+    ['a colour in a spread of something unreadable', '<path fill={UNKNOWN_TABLE.fill} />', 'const UNKNOWN_TABLE = { ...imported }'],
+    ['a colour in a nested table', '<path fill={NESTED.a.fill} />', "const NESTED = { a: { fill: 'red' } }"],
+    ['a colour in a table spread into the element', '<path {...PAINTS.warm} />', "const PAINTS = { warm: { fill: 'red' } }"],
+    ['a colour in a table spread by an unknown key', '<path {...PAINTS[key]} />', "const key = 'warm' as string\nconst PAINTS = { warm: { fill: 'red' } }"],
+    ['a style passed through a shorthand spread', '<path {...{ style }} />', "const style = { fill: 'red' }"],
+    ['a style passed through a shorthand spread, inline', "<path {...{ style: { fill: 'red' } }} />"],
+    ['a computed literal key', "<path {...{ ['fill']: 'red' }} />"],
+    ['a computed literal key in a table', "<path fill={TABLE2.fill} />", "const TABLE2 = { ['fill']: 'red' }"],
+    ['a computed key it cannot read', "<path {...{ [name]: 'red' }} />", "const name = 'fill' as string"],
+    ['a table value read by a key it cannot read', '<path fill={TABLE3[key]} />', "const key = 'a' as string\nconst TABLE3 = { a: 'none', b: 'red' }"],
+    ['a method in a table', '<path fill={TABLE4.fill} />', "const TABLE4 = { fill() { return 'red' } }"],
   ])('catches %s', (_, body, before = '') => {
     expect(literalPaintViolations(drawn(body, before))).not.toEqual([])
   })
@@ -75,6 +90,17 @@ describe('the badge drawing’s own colours', () => {
     ['a conditional spread with no paint', "<path {...(on ? { pathLength: 100 } : {})} />"],
     ['a component’s own paint prop, checked where it is drawn', '<Arc stroke={ref("arc")} />', 'function Arc({ stroke }: { stroke: string }) { return <path stroke={stroke} /> }'],
     ['a style without paint', '<span style={{ width: 4, height: 4 }} />'],
+    ['a paint read from a table whose other values are not paints', "<path fill={P.fill} d={P.d} />", "const P = { fill: 'none', d: 'M0 0' }"],
+    ['a paint read by a literal key from such a table', "<path fill={P['fill']} />", "const P = { fill: 'none', d: 'M0 0' }"],
+    ['a paint in a spread object beside a path', "<path {...{ fill: 'none', d: 'M0 0' }} />"],
+    ['a computed literal key that is a reference', "<path {...{ ['fill']: 'none', ['d']: 'M0 0' }} />"],
+    ['a computed literal key in a table', '<path fill={P.fill} />', "const P = { ['fill']: 'none', d: 'M0 0' }"],
+    ['a table that spreads another with no colour', '<path fill={P.fill} />', "const BASE = { fill: 'none' }\nconst P = { ...BASE, d: 'M0 0' }"],
+    ['an array table read by index', '<path fill={LIST[1]} d={LIST[0]} />', "const LIST = ['M0 0', 'none']"],
+    ['a nested table of references', '<path fill={N.a.fill} />', "const N = { a: { fill: 'none' }, b: { fill: 'currentColor' } }"],
+    ['a table spread into the element, its paint a reference', "<path {...T.warm} />", "const T = { warm: { fill: 'none', d: 'M0 0' } }"],
+    ['a component’s destructured default that is a reference', '<Arc />', "function Arc({ stroke = 'none' }: { stroke?: string }) { return <path stroke={stroke} /> }"],
+    ['a style passed through a shorthand spread, without paint', '<path {...{ style }} />', 'const style = { width: 4 }'],
   ])('passes %s', (_, body, before = '') => {
     expect(literalPaintViolations(drawn(body, before))).toEqual([])
   })

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { useLocation } from 'react-router'
+import { useLocation, useNavigationType } from 'react-router'
 import { claimArrival, handOffFocus, placeFocus } from '../components/focusHandoff.ts'
 
 /**
@@ -9,13 +9,17 @@ import { claimArrival, handOffFocus, placeFocus } from '../components/focusHando
  * out), or the main region when the page has none yet (still loading). A page that already put
  * focus somewhere in the main region on its own (a round opening at its message heading) keeps
  * it, and so does a heading the page hands focus to itself (`data-focus-handoff`). The first
- * render, which is a page load, is left to the browser. Returns what the layout's polite
+ * render of a page load is left to the browser; a layout that mounts because a navigation brought
+ * the learner here (a link from a public page into the app) takes it as a route change, since the
+ * link that was pressed went with the layout it was in. Returns what the layout's polite
  * status says: the heading of a page that loaded late when it could not take focus, and
  * nothing otherwise (a focused heading is read out itself).
  */
 export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
   const { pathname } = useLocation()
-  const previous = useRef(pathname)
+  // A page load or a history step leaves focus to the browser; a link followed (push or replace) into a layout that was not mounted yet is a route change.
+  const arrivedByNavigation = useNavigationType() !== 'POP'
+  const previous = useRef<string | null>(arrivedByNavigation ? null : pathname)
   /** The late heading this navigation could not focus, said for it only: cleared once another navigation supersedes it. */
   const [late, setLate] = useState<string>('')
   // In the commit that shows the new page, so nothing (a screen reader, a test) sees focus left behind on the old one.

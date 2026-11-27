@@ -1,8 +1,11 @@
 // Reads a component's JSX with the TypeScript compiler, so a literal colour reaching an SVG paint
 // cannot hide behind the way it is written: a quoted attribute, an expression, a template, a
 // conditional, a helper, a spread, a style object. The badge art takes every colour from the
-// stylesheet, where the paint guard reads it (css-guards.ts, badgePaintViolations); this proves
-// the drawing holds none of its own (docs/design-rules.md, B4).
+// stylesheet, where the paint guard reads it (css-guards.ts, badgePaintViolations); this checks
+// that the drawing's source holds none of its own (docs/design-rules.md, B4). What it can resolve
+// in the file it follows (constants, constant tables and spreads, helpers, a component's
+// destructured defaults); what it cannot (an import, an unknown call, a key computed at run
+// time, a method) it reports: it fails closed. It reads source, not the rendered page.
 import ts from 'typescript'
 
 /** The attributes (and style properties) that paint, compared without case or dashes: `stop-color` is `stopcolor`. */
@@ -16,9 +19,17 @@ const ALLOWED = /^(?:none|currentColor|url\(#[\w-]+\))$/
 type Context = { source: ts.SourceFile; seen: Set<ts.Node>; seenObjects: Set<ts.Node> }
 
 function nameOf(name: ts.PropertyName | ts.JsxAttributeName | ts.BindingName): string | null {
-  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name)) return name.text
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name) || ts.isNumericLiteral(name)) return name.text
+  // A computed key that is a literal (`['fill']`) names its property as plainly as a bare one does; any other computed key is not readable here.
+  if (ts.isComputedPropertyName(name)) return literalKey(name.expression)
   if (ts.isJsxNamespacedName(name)) return `${name.namespace.text}:${name.name.text}`
   return null
+}
+
+/** A key written as a literal: a string, a template with no parts, or a number. Anything else is not known until run time. */
+function literalKey(expression: ts.Expression): string | null {
+  const node = unwrap(expression)
+  return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isNumericLiteral(node) ? node.text : null
 }
 
 const where = (node: ts.Node, context: Context) => {
@@ -107,13 +118,16 @@ function paintViolations(expression: ts.Expression, context: Context): string[] 
     const declaration = declarationOf(node, context)
     if (declaration && ts.isVariableDeclaration(declaration) && declaration.initializer && isConstant(declaration)) return paintViolations(declaration.initializer, context)
     // A component's own paint prop: what reaches it is checked where the component is drawn (every paint attribute is).
-    if (declaration && ts.isBindingElement(declaration) && isPaint(nameOf(declaration.propertyName ?? declaration.name) ?? '') && ts.isParameter(declaration.parent.parent)) return []
+    // Its default is the paint when nothing is passed, so the default is held to the same rule here.
+    if (declaration && ts.isBindingElement(declaration) && isPaint(nameOf(declaration.propertyName ?? declaration.name) ?? '') && ts.isParameter(declaration.parent.parent)) {
+      return declaration.initializer ? paintViolations(declaration.initializer, context) : []
+    }
     return [where(node, context)]
   }
   if (ts.isElementAccessExpression(node) || ts.isPropertyAccessExpression(node)) {
-    // A value read from a table: followed when the table is a constant object or array in this file.
-    const table = tableOf(node, context)
-    return table ? table.flatMap((value) => paintViolations(value, context)) : [where(node, context)]
+    // A value read from a table: the entry its key names (every entry when the key is not a literal), when the table is a constant in this file.
+    const values = valuesRead(node, context)
+    return values ? values.flatMap((value) => paintViolations(value, context)) : [where(node, context)]
   }
   return [where(node, context)]
 }
@@ -131,16 +145,100 @@ function functionOf(callee: ts.Identifier, context: Context): ts.FunctionLikeDec
   return null
 }
 
-/** The values a constant table in this file holds (every one, whichever key is read). */
-function tableOf(node: ts.ElementAccessExpression | ts.PropertyAccessExpression, context: Context): ts.Expression[] | null {
-  const target = unwrap(node.expression)
-  if (!ts.isIdentifier(target)) return null
-  const declaration = declarationOf(target, context)
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer || !isConstant(declaration)) return null
-  const value = unwrap(declaration.initializer)
-  if (ts.isArrayLiteralExpression(value)) return value.elements.filter((element) => !ts.isSpreadElement(element) && !ts.isOmittedExpression(element))
-  if (ts.isObjectLiteralExpression(value)) return value.properties.flatMap((property) => (ts.isPropertyAssignment(property) ? [property.initializer] : []))
+/** The key a property or element access names, or null (every entry) when it is not a literal. */
+function keyRead(node: ts.ElementAccessExpression | ts.PropertyAccessExpression): string | null {
+  return ts.isPropertyAccessExpression(node) ? node.name.text : literalKey(node.argumentExpression)
+}
+
+/**
+ * The expressions a table access can read, or null when it cannot be known here (fail closed):
+ * the entry the key names when it is a literal, every entry when it is not. The table is a
+ * constant object or array in this file, or one reached through other such reads and spreads.
+ */
+function valuesRead(node: ts.ElementAccessExpression | ts.PropertyAccessExpression, context: Context, depth = 0): ts.Expression[] | null {
+  if (depth > 8) return null
+  const tables = valuesOf(node.expression, context, depth + 1)
+  if (!tables) return null
+  const key = keyRead(node)
+  const found: ts.Expression[] = []
+  for (const table of tables) {
+    const entries = entriesOf(table, key, context, depth + 1)
+    if (!entries) return null
+    found.push(...entries)
+  }
+  return found
+}
+
+/** What an expression can be, when it is a table or a read from one: constants are followed to their value, a conditional to both branches. */
+function valuesOf(expression: ts.Expression, context: Context, depth: number): ts.Expression[] | null {
+  if (depth > 8) return null
+  const node = unwrap(expression)
+  if (ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node)) return [node]
+  if (ts.isConditionalExpression(node)) {
+    const branches = [valuesOf(node.whenTrue, context, depth + 1), valuesOf(node.whenFalse, context, depth + 1)]
+    return branches.every((branch) => branch !== null) ? branches.flat() as ts.Expression[] : null
+  }
+  if (ts.isIdentifier(node)) {
+    const declaration = declarationOf(node, context)
+    return declaration && ts.isVariableDeclaration(declaration) && declaration.initializer && isConstant(declaration) ? valuesOf(declaration.initializer, context, depth + 1) : null
+  }
+  if (ts.isElementAccessExpression(node) || ts.isPropertyAccessExpression(node)) {
+    const read = valuesRead(node, context, depth + 1)
+    if (!read) return null
+    const values = read.map((value) => valuesOf(value, context, depth + 1))
+    return values.every((value) => value !== null) ? values.flat() as ts.Expression[] : null
+  }
   return null
+}
+
+/** The entries of one table literal under `key` (all of them when `key` is null); a spread is read through, and what cannot be read is null. */
+function entriesOf(table: ts.Expression, key: string | null, context: Context, depth: number): ts.Expression[] | null {
+  if (depth > 8) return null
+  if (ts.isArrayLiteralExpression(table)) {
+    const found: ts.Expression[] = []
+    let index = 0
+    let known = true
+    for (const element of table.elements) {
+      if (ts.isOmittedExpression(element)) {
+        index++
+        continue
+      }
+      if (ts.isSpreadElement(element)) {
+        const spread = valuesOf(element.expression, context, depth + 1)
+        if (!spread) return null
+        for (const inner of spread) {
+          const entries = entriesOf(inner, null, context, depth + 1)
+          if (!entries) return null
+          found.push(...entries)
+        }
+        known = false // positions after a spread are not known
+        continue
+      }
+      if (key === null || !known || key === String(index)) found.push(element)
+      index++
+    }
+    return found
+  }
+  if (!ts.isObjectLiteralExpression(table)) return null
+  const found: ts.Expression[] = []
+  for (const property of table.properties) {
+    if (ts.isSpreadAssignment(property)) {
+      const spread = valuesOf(property.expression, context, depth + 1)
+      if (!spread) return null
+      for (const inner of spread) {
+        const entries = entriesOf(inner, key, context, depth + 1)
+        if (!entries) return null
+        found.push(...entries)
+      }
+      continue
+    }
+    const name = ts.isShorthandPropertyAssignment(property) || ts.isPropertyAssignment(property) ? nameOf(property.name) : null
+    // A method, an accessor or a key computed at run time could be anything: unreadable.
+    if (name === null) return null
+    if (key !== null && name !== key) continue
+    found.push(ts.isShorthandPropertyAssignment(property) ? property.name : (property as ts.PropertyAssignment).initializer)
+  }
+  return found
 }
 
 /** The paints an object spread into an element (or a style) can carry: its paint properties, checked, and anything it cannot read, a violation. */
@@ -151,9 +249,12 @@ function objectViolations(expression: ts.Expression, context: Context, { style =
   if (ts.isObjectLiteralExpression(node)) {
     return node.properties.flatMap((property) => {
       if (ts.isSpreadAssignment(property)) return objectViolations(property.expression, context, { style })
-      if (ts.isShorthandPropertyAssignment(property)) return isPaint(property.name.text) ? paintViolations(property.name, context) : []
+      if (ts.isShorthandPropertyAssignment(property)) {
+        if (!style && property.name.text === 'style') return objectViolations(property.name, context, { style: true })
+        return isPaint(property.name.text) ? paintViolations(property.name, context) : []
+      }
       if (ts.isPropertyAssignment(property)) {
-        const name = ts.isComputedPropertyName(property.name) ? null : nameOf(property.name)
+        const name = nameOf(property.name)
         if (name === null) return [where(property, context)]
         if (!style && name === 'style') return objectViolations(property.initializer, context, { style: true })
         return isPaint(name) ? paintViolations(property.initializer, context) : []
@@ -175,6 +276,11 @@ function objectViolations(expression: ts.Expression, context: Context, { style =
     const declaration = declarationOf(node, context)
     if (declaration && ts.isVariableDeclaration(declaration) && declaration.initializer && isConstant(declaration)) return objectViolations(declaration.initializer, context, { style })
     return [where(node, context)]
+  }
+  if (ts.isElementAccessExpression(node) || ts.isPropertyAccessExpression(node)) {
+    // An object read from a table: every object it can be is read, an unknown key reads them all.
+    const values = valuesRead(node, context)
+    return values ? values.flatMap((value) => objectViolations(value, context, { style })) : [where(node, context)]
   }
   return [where(node, context)]
 }
