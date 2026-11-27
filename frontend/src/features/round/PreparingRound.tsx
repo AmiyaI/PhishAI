@@ -1,10 +1,13 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useReducer, useRef } from 'react'
 import { Link } from 'react-router'
 import { describeDailyReset } from '../../api/resetTime.ts'
 import { ApiError } from '../../api/client.ts'
 import { describeError, quotaResetMessage, type ErrorCopy } from '../../api/errorMessage.ts'
 import type { Practice } from '../../api/types.ts'
+import { queryKeys } from '../../api/queryKeys.ts'
 import { useApi } from '../../api/useApi.ts'
+import { useSignedInUser } from '../../auth/useAuth.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import type { FocusClaim } from '../../components/focusHandoff.ts'
 import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
@@ -37,6 +40,8 @@ type Props = {
  */
 export function PreparingRound({ practice, claim, onReady, onOutOfPractice }: Props) {
   const api = useApi()
+  const queryClient = useQueryClient()
+  const { userId } = useSignedInUser()
   const changed = useProgressionChanged()
   const [state, dispatch] = useReducer(fillReducer, practice, (initial) => startFilling(initial.itemsNeeded, initial.fillsAvailable))
   const inFlight = useRef(false)
@@ -57,21 +62,29 @@ export function PreparingRound({ practice, claim, onReady, onOutOfPractice }: Pr
   useEffect(() => {
     if (state.status !== 'filling' || inFlight.current) return
     inFlight.current = true
-    api
-      .addPracticePoolItem()
-      .then(
-        (result) => {
-          inFlight.current = false
-          // Written to the shared pool whether or not this page is still open: what Home says about the next round (scenarios needed, fills left) is now old.
-          changed()
-          if (alive.current) dispatch({ type: 'filled', itemsNeeded: result.itemsNeeded })
-        },
-        (error: unknown) => {
-          inFlight.current = false
-          if (alive.current) dispatch(fillEvent(error, Date.now()))
-        },
-      )
-  }, [api, changed, state.status, state.made, state.busy])
+    void (async () => {
+      try {
+        await api.addPracticePoolItem()
+      } catch (error) {
+        inFlight.current = false
+        if (alive.current) dispatch(fillEvent(error, Date.now()))
+        return
+      }
+      // Written to the shared pool whether or not this page is still open. What is still needed
+      // is read from the server after each fill, never taken from the fill's own answer, which
+      // can lag after a fully wrong round: the read is also what Home and Progress now show.
+      try {
+        const { practice } = await queryClient.fetchQuery({ queryKey: queryKeys.progression(userId), queryFn: () => api.getProgression(), staleTime: 0 })
+        inFlight.current = false
+        if (alive.current) dispatch({ type: 'filled', itemsNeeded: practice.itemsNeeded, fillsAvailable: practice.fillsAvailable })
+      } catch (error) {
+        inFlight.current = false
+        changed()
+        // A count that cannot be checked is not gone on from: stop, and read it again when asked.
+        if (alive.current) dispatch({ type: 'unread', error })
+      }
+    })()
+  }, [api, changed, queryClient, userId, state.status, state.made, state.busy])
 
   // A busy answer is waited out for its Retry-After.
   useEffect(() => {
@@ -104,6 +117,17 @@ export function PreparingRound({ practice, claim, onReady, onOutOfPractice }: Pr
   const working = state.status === 'filling' || state.status === 'waiting' || state.status === 'ready'
   const retry = () => {
     dispatch({ type: 'retry', itemsNeeded: state.itemsNeeded, fillsAvailable: state.fillsLeft })
+  }
+  // After a read that failed: read what is still needed again before writing anything more.
+  const recheck = () => {
+    void (async () => {
+      try {
+        const { practice } = await queryClient.fetchQuery({ queryKey: queryKeys.progression(userId), queryFn: () => api.getProgression(), staleTime: 0 })
+        if (alive.current) dispatch({ type: 'checked', itemsNeeded: practice.itemsNeeded, fillsAvailable: practice.fillsAvailable })
+      } catch (error) {
+        if (alive.current) dispatch({ type: 'unread', error })
+      }
+    })()
   }
 
   return (
@@ -162,6 +186,16 @@ export function PreparingRound({ practice, claim, onReady, onOutOfPractice }: Pr
           error={{ message: 'PhishAI stayed busy, so preparing stopped. Nothing was lost. Try again in a minute.', reference: null }}
           action={
             <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>
+              Try again
+            </button>
+          }
+        />
+      )}
+      {state.stop === 'unread' && (
+        <ErrorMessage
+          error={{ message: 'A new message was written, but PhishAI could not check how many more are needed. Nothing was lost.', reference: state.error instanceof ApiError ? (state.error.requestId ?? null) : null }}
+          action={
+            <button type="button" className="btn btn-secondary btn-sm" onClick={recheck}>
               Try again
             </button>
           }

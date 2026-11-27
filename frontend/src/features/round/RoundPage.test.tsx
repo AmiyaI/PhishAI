@@ -195,8 +195,8 @@ describe('a round', () => {
   })
 
   it.each([
-    ['only phishing', { hits: 4, misses: 4, falseAlarms: 0, correctRejections: 0, hitRate: 0.5, falseAlarmRate: undefined, bias: undefined }, ['Phishing caught: 4 of 8'], /This round had only phishing messages, so it says nothing about how you treat real ones\./, /Real messages cleared/],
-    ['only real messages', { hits: 0, misses: 0, falseAlarms: 3, correctRejections: 5, hitRate: undefined, falseAlarmRate: 0.375, bias: undefined }, ['Real messages cleared: 5 of 8'], /This round had only real messages, so it says nothing about how you treat phishing\./, /Phishing caught/],
+    ['only phishing', { hits: 4, misses: 4, falseAlarms: 0, correctRejections: 0, hitRate: 0.5 }, ['Phishing caught: 4 of 8'], /This round had only phishing messages, so it says nothing about how you treat real ones\./, /Real messages cleared/],
+    ['only real messages', { hits: 0, misses: 0, falseAlarms: 3, correctRejections: 5, falseAlarmRate: 0.375 }, ['Real messages cleared: 5 of 8'], /This round had only real messages, so it says nothing about how you treat phishing\./, /Phishing caught/],
   ] as const)('reads a round with %s without a mix it did not have', async (_, calibration, shown, sentence, absent) => {
     roundServer({ open: roundWith({ answered: 8 }), summary: summaryOf({ right: 5, calibration }) })
     renderRound()
@@ -211,7 +211,7 @@ describe('a round', () => {
   })
 
   it('shows no calls block for a round with no answers to read', async () => {
-    roundServer({ open: roundWith({ answered: 8 }), summary: summaryOf({ right: 0, status: 'abandoned', calibration: { hits: 0, misses: 0, falseAlarms: 0, correctRejections: 0, hitRate: undefined, falseAlarmRate: undefined, bias: undefined } }) })
+    roundServer({ open: roundWith({ answered: 8 }), summary: summaryOf({ right: 0, status: 'abandoned', calibration: { hits: 0, misses: 0, falseAlarms: 0, correctRejections: 0 } }) })
     renderRound()
     await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
     const stage = await screen.findByRole('region', { name: 'Round complete' })
@@ -396,6 +396,8 @@ describe('preparing a round', () => {
     let needed = 3
     const starts: string[] = []
     server.use(
+      // What is still needed is read after each fill (the page's progression read), so the server's own count is served.
+      http.get(`${API_URL}/v1/me/progression`, () => HttpResponse.json({ ...regularLearner, practice: { ...preparingPractice, status: needed > 0 ? 'preparing' : 'ready', itemsNeeded: needed } })),
       http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
         const { roundId } = (await request.json()) as { roundId: string }
         starts.push(roundId)
@@ -414,6 +416,69 @@ describe('preparing a round', () => {
     expect(calls.fills).toBe(3)
     expect(starts).toHaveLength(2)
     expect(starts[0]).toBe(starts[1])
+  })
+
+  it('takes what is still needed from the progression read after each fill, never from the fill’s own count (which can lag after a fully wrong round)', async () => {
+    const calls = roundServer()
+    // What the server really holds: the fill answers a count that lags (0 at once), the read after it is right.
+    let needed = 2
+    const starts: string[] = []
+    server.use(
+      http.get(`${API_URL}/v1/me/progression`, () => HttpResponse.json({ ...regularLearner, practice: needed > 0 ? { ...preparingPractice, itemsNeeded: needed } : { ...preparingPractice, status: 'ready', itemsNeeded: 0 } })),
+      http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
+        const { roundId } = (await request.json()) as { roundId: string }
+        starts.push(roundId)
+        if (needed > 0) return problem(409, 'pool_exhausted', { practice: { ...preparingPractice, itemsNeeded: needed } })
+        return HttpResponse.json({ round: { ...roundWith(), id: roundId } }, { status: 201 })
+      }),
+      http.post(`${API_URL}/v1/practice-pool/items`, () => {
+        calls.fills += 1
+        needed -= 1
+        // The lag: whatever is still needed, the fill says nothing is.
+        return HttpResponse.json({ itemsNeeded: 0 }, { status: 201 })
+      }),
+    )
+    renderRound({ start: true })
+    expect(await heading('Message 1 of 8')).toBeInTheDocument()
+    // Trusting the fill's 0 would have started after one fill, and the start would have been refused.
+    expect(calls.fills).toBe(2)
+    expect(starts).toHaveLength(2)
+  })
+
+  it('shows and retries from the progression read’s count, not the fill’s', async () => {
+    roundServer()
+    let fills = 0
+    server.use(
+      http.get(`${API_URL}/v1/me/progression`, () => HttpResponse.json({ ...regularLearner, practice: { ...preparingPractice, itemsNeeded: 3, fillsAvailable: 1 } })),
+      http.post(`${API_URL}/v1/rounds`, () => problem(409, 'pool_exhausted', { practice: { ...preparingPractice, itemsNeeded: 3, fillsAvailable: 1 } })),
+      http.post(`${API_URL}/v1/practice-pool/items`, () => {
+        fills += 1
+        // The fill claims one more is needed; the read says three, and one fill is left today.
+        return HttpResponse.json({ itemsNeeded: 1 }, { status: 201 })
+      }),
+    )
+    renderRound({ start: true })
+    expect(await screen.findByText('Today’s limit for writing new messages is used up.', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText('1 of 4 ready.')).toBeInTheDocument()
+    expect(fills).toBe(1)
+  })
+
+  it('stops, nothing lost, when the progression cannot be read after a fill, rather than going on from a count it cannot check', async () => {
+    roundServer()
+    let fills = 0
+    server.use(
+      http.get(`${API_URL}/v1/me/progression`, () => HttpResponse.json({ ...regularLearner, practice: preparingPractice }, { status: 200 })),
+      http.post(`${API_URL}/v1/rounds`, () => problem(409, 'pool_exhausted', { practice: preparingPractice })),
+      http.post(`${API_URL}/v1/practice-pool/items`, () => {
+        fills += 1
+        if (fills === 1) server.use(http.get(`${API_URL}/v1/me/progression`, () => problem(500, 'internal_error')))
+        return HttpResponse.json({ itemsNeeded: 0 }, { status: 201 })
+      }),
+    )
+    renderRound({ start: true })
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Nothing was lost/)
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(fills).toBe(1)
   })
 
   it('stops on the daily limit with when it resets, and never keeps asking', async () => {
