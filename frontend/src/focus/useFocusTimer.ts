@@ -239,6 +239,23 @@ export function useFocusTimer(owner: string, chime: () => void, options: Options
     }
   }, [checkpoint, running])
 
+  // The preferences are the one thing another tab changes under this one: read them as they change (the timer is not shared, and is not read here).
+  useEffect(() => {
+    const preferences = new Set(Object.values(keys.length))
+    const changed = (event: StorageEvent) => {
+      if (event.key !== null && !preferences.has(event.key)) return
+      const now = currentLengths()
+      setLengthsState((current) => (LENGTH_NAMES.every((name) => current[name] === now[name]) ? current : now))
+      // A phase still waiting takes them, as it does on every look.
+      const adjusted = withLengths(latest.current, now)
+      if (adjusted !== latest.current) commit(adjusted)
+    }
+    window.addEventListener('storage', changed)
+    return () => {
+      window.removeEventListener('storage', changed)
+    }
+  }, [commit, currentLengths, keys])
+
   useEffect(() => {
     const returned = () => {
       if (document.visibilityState !== 'hidden') advance()

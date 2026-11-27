@@ -284,7 +284,7 @@ test.describe('the focus timer', () => {
     await other.goto('/app/progress')
     const otherDock = other.getByRole('navigation', { name: 'App' }).getByRole('button', { name: /^Focus timer/ })
     await expect(otherDock).toHaveAttribute('data-focus-dock', 'ready')
-    await expect(panel.getByText('This timer runs in this tab.')).toBeVisible()
+    await expect(panel.getByText(/This timer runs in this tab\./)).toBeVisible()
     await panel.getByRole('button', { name: 'Start' }).click()
     await expect(dock).toHaveAttribute('data-focus-dock', 'running')
     await pass(page, 3 * MINUTE)
@@ -314,6 +314,9 @@ test.describe('the focus timer', () => {
     await panelAgain.getByLabel('Short break', { exact: true }).fill('9')
     await panelAgain.getByLabel('Short break', { exact: true }).blur()
     await expect.poll(() => other.evaluate((key) => window.localStorage.getItem(key), KEYS.length.short)).toBe('9')
+    // The other tab, open and shown, has it in its own panel as it is stored, with no look in between.
+    await otherPanel.getByText('Lengths').click()
+    await expect(otherPanel.getByLabel('Short break', { exact: true })).toHaveValue('9')
     await otherPanel.getByRole('button', { name: 'Skip to the next phase' }).click()
     await expect(otherPanel.getByRole('timer', { name: 'Time left' })).toHaveText('09:00')
   })
@@ -405,6 +408,75 @@ test.describe('the focus timer', () => {
     await expect(page).not.toHaveTitle(/^\d\d:\d\d/)
     expect(await page.evaluate((prefix) => [...Object.keys(window.localStorage), ...Object.keys(window.sessionStorage)].filter((key) => key.startsWith(prefix)), `phishai-sound:${DANA.sub}:`)).toEqual([])
   })
+
+  for (const width of [320, 360]) {
+    test(`the header and the panel fit at ${String(width)} px in every timer state: nothing past the screen, the bar or the panel`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      const { dock, panel } = await open(page, '/app/progress')
+      // Everything the panel can hold is showing: the sound's choices and the lengths.
+      await panel.getByRole('switch', { name: 'Focus sound' }).click()
+      await panel.getByText('Lengths').click()
+      await expect(panel.getByRole('radio', { name: 'Soft rain' })).toBeAttached()
+      const nav = page.getByRole('navigation', { name: 'App' })
+      const widthOfBar = async () => (await nav.boundingBox())?.width ?? 0
+      const bar = await widthOfBar()
+      const fits = async (state: string, withPanel = true) => {
+        // Every control of the bar (not the panel's) lies inside the screen and inside the bar.
+        const found = await page.evaluate(() => {
+          const bar = document.querySelector('nav[aria-label="App"]')?.getBoundingClientRect()
+          const controls = [...document.querySelectorAll('nav[aria-label="App"] a, nav[aria-label="App"] button')].filter((element) => element.closest('section') === null)
+          return {
+            viewport: document.documentElement.clientWidth,
+            bar: bar ? { left: bar.left, right: bar.right } : null,
+            controls: controls
+              .map((element) => ({ name: element.getAttribute('aria-label') ?? element.textContent.trim(), box: element.getBoundingClientRect() }))
+              .filter(({ box }) => box.width > 0)
+              .map(({ name, box }) => ({ name, left: box.left, right: box.right })),
+          }
+        })
+        expect(found.bar, state).not.toBeNull()
+        expect(found.controls.length, `${state}: the bar's controls`).toBeGreaterThanOrEqual(3)
+        for (const control of found.controls) {
+          expect(control.left, `${state}: ${control.name} left`).toBeGreaterThanOrEqual((found.bar?.left ?? 0) - 1)
+          expect(control.right, `${state}: ${control.name} right, inside the bar`).toBeLessThanOrEqual((found.bar?.right ?? 0) + 1)
+          expect(control.right, `${state}: ${control.name} right, inside the screen`).toBeLessThanOrEqual(found.viewport)
+        }
+        if (!withPanel) return
+        // The panel and everything in it: inside the screen, and nothing cut at the panel's edge.
+        const inside = await page.evaluate(() => {
+          const section = document.querySelector('section[aria-label="Focus timer"]')
+          const box = section?.getBoundingClientRect()
+          if (!section || !box) return null
+          const clipped = [...section.querySelectorAll('*')]
+            .map((element) => ({ name: (element.getAttribute('aria-label') ?? element.textContent.slice(0, 30)).trim(), rect: element.getBoundingClientRect(), hidden: element.closest('details:not([open])') !== null && element.tagName !== 'SUMMARY' }))
+            .filter(({ rect, hidden }) => rect.width > 0 && rect.height > 0 && !hidden)
+            .filter(({ rect }) => rect.right > box.right + 1 || rect.left < box.left - 1)
+            .map(({ name }) => name)
+          return { left: box.left, right: box.right, viewport: document.documentElement.clientWidth, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, clipped }
+        })
+        expect(inside, state).not.toBeNull()
+        expect(inside?.left ?? -1, `${state}: panel left`).toBeGreaterThanOrEqual(0)
+        expect(inside?.right ?? 9999, `${state}: panel right`).toBeLessThanOrEqual(inside?.viewport ?? 0)
+        expect(inside?.overflow ?? 1, `${state}: no sideways scroll`).toBeLessThanOrEqual(0)
+        expect(inside?.clipped, `${state}: nothing cut at the panel's edge`).toEqual([])
+        // And the bar has not moved or changed width from one state to the next.
+        expect(Math.abs((await widthOfBar()) - bar), `${state}: the bar's width`).toBeLessThan(0.5)
+      }
+      await fits('ready')
+      if (width === 320) await shot(page, 'panel-320-ready')
+      await panel.getByRole('button', { name: 'Start' }).click()
+      await expect(dock).toHaveAttribute('data-focus-dock', 'running')
+      await fits('running')
+      if (width === 320) await shot(page, 'panel-320-running')
+      await panel.getByRole('button', { name: 'Pause' }).click()
+      await expect(dock).toHaveAttribute('data-focus-dock', 'paused')
+      await fits('paused')
+      // Closed, with the time still in the control's name.
+      await page.keyboard.press('Escape')
+      await fits('closed', false)
+      await expect(dock).toHaveAccessibleName(/^Focus timer, Focus paused, \d\d:\d\d left$/)
+    })
+  }
 
   test('the header does not shift: the control keeps its width while it loads, runs and pauses', async ({ page }) => {
     await page.route(/FocusDock-.*\.js/, async (route) => {

@@ -81,13 +81,13 @@ export function FocusDock({ owner, menuOpen, clocks }: Props) {
         aria-controls={shown ? panelId : undefined}
         aria-label={name}
         data-focus-dock={status}
-        className={`focus-dock rounded-full px-3 py-2 body-5 transition-colors duration-300 ease-base hover:bg-surface-2 ${active ? 'bg-surface-2 text-ink' : 'text-ink-muted hover:text-ink'}`}
+        className={`focus-dock rounded-full body-5 transition-colors duration-300 ease-base hover:bg-surface-2 ${active ? 'bg-surface-2 text-ink' : 'text-ink-muted hover:text-ink'}`}
         onClick={() => {
           setOpen((value) => !value)
         }}
       >
         <TimerIcon aria-hidden size={18} weight={status === 'running' ? 'fill' : 'bold'} className={status === 'running' ? 'text-accent-ink' : undefined} />
-        <span className="tabular-nums">{clock}</span>
+        <span className="focus-dock-time tabular-nums">{clock}</span>
       </button>
       {shown && <FocusPanel id={panelId} ref={panel} timer={timer} sound={sound} chimeOn={feedback?.sound === true} onClose={() => { close(true) }} />}
       <p className="sr-only" role="status" aria-live="polite" data-focus-status="">

@@ -44,7 +44,7 @@ describe('the focus timer in the header', () => {
     expect(screen.queryByRole('dialog', { name: 'Focus timer' })).toBeNull()
     expect(screen.getByRole('main').closest('[inert]')).toBeNull()
     expect(within(panel).getByRole('timer', { name: 'Time left' })).toHaveTextContent('25:00')
-    expect(within(panel).getByText('Focus', { selector: 'p' })).toBeInTheDocument()
+    expect(within(panel).getByText('Focus block', { selector: 'p' })).toBeInTheDocument()
     expect(within(panel).getByText('Block 1 of 4')).toBeInTheDocument()
   })
 
@@ -216,7 +216,7 @@ describe('the focus timer in the header', () => {
 
   it('says plainly that this timer runs in this tab, and keeps it in this tab’s storage only', async () => {
     const { user, panel } = await openTimer()
-    expect(within(panel).getByText('This timer runs in this tab.')).toBeInTheDocument()
+    expect(within(panel).getByText(/This timer runs in this tab\./)).toBeInTheDocument()
     await user.click(within(panel).getByRole('button', { name: 'Start' }))
     expect(window.sessionStorage.getItem(keys.timer)).not.toBeNull()
     expect(window.localStorage.getItem(keys.timer)).toBeNull()
@@ -226,6 +226,53 @@ describe('the focus timer in the header', () => {
     const { user, panel } = await openTimer()
     await user.click(within(panel).getByText('Lengths'))
     expect(within(panel).getByText(/takes effect now for a phase that has not started, and from the next phase for one that has/)).toBeInTheDocument()
+  })
+
+  it('says why a length was not kept, beside the field, and keeps the bounds', async () => {
+    const { user, panel } = await openTimer()
+    await user.click(within(panel).getByText('Lengths'))
+    const focus = within(panel).getByLabelText('Focus')
+    await user.clear(focus)
+    await user.type(focus, '3')
+    await user.tab()
+    expect(focus).toHaveValue(25)
+    const notice = within(panel).getByText('3 was not kept. Use 5 to 90 minutes.')
+    expect(focus.getAttribute('aria-describedby')).toContain(notice.id)
+    expect(within(panel).getAllByText('5 to 90 minutes').length).toBeGreaterThan(0)
+    // Gone with the next edit.
+    await user.type(focus, '0')
+    expect(within(panel).queryByText(/was not kept/)).toBeNull()
+    await user.clear(focus)
+    await user.tab()
+    expect(within(panel).getByText('Nothing was kept. Use 5 to 90 minutes.')).toBeInTheDocument()
+  })
+
+  it('follows a length another tab stores as it is stored, without waiting for a look, and keeps a draft being edited', async () => {
+    const { user, panel } = await openTimer()
+    await user.click(within(panel).getByText('Lengths'))
+    const short = within(panel).getByLabelText('Short break')
+    window.localStorage.setItem(keys.length.short, '8')
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: keys.length.short }))
+    })
+    await waitFor(() => {
+      expect(short).toHaveValue(8)
+    })
+    // The timer itself is not read from storage events: only preferences.
+    expect(within(panel).getByRole('timer', { name: 'Time left' })).toHaveTextContent('25:00')
+    const focus = within(panel).getByLabelText('Focus')
+    await user.clear(focus)
+    await user.type(focus, '45')
+    window.localStorage.setItem(keys.length.focus, '35')
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: keys.length.focus }))
+    })
+    expect(focus).toHaveValue(45)
+  })
+
+  it('names the chime only where it can be acted on: when Sound is off', async () => {
+    const { panel } = await openTimer()
+    expect(within(panel).getByText('For a soft chime when a phase ends, turn on Sound in the page footer.')).toBeInTheDocument()
   })
 
   it('says it keeps no history and counts for nothing, and offers no score', async () => {

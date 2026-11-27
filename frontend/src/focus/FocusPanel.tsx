@@ -1,10 +1,13 @@
 import { ArrowCounterClockwiseIcon, PauseIcon, PlayIcon, SkipForwardIcon, SpeakerHighIcon, SpeakerSlashIcon, XIcon } from '@phosphor-icons/react'
-import { useId, useState, type Ref } from 'react'
+import { useId, useState, type CSSProperties, type Ref } from 'react'
 import { SegmentedRadio } from '../components/SegmentedRadio.tsx'
 import { FOCUS_SOUND_MIX_UNSAVED, FOCUS_SOUND_OFF_UNSAVED, FOCUS_SOUND_UNAVAILABLE, FOCUS_SOUND_UNSAVED, type FocusSound } from './useFocusSound.ts'
 import { SOUND_KINDS, SOUND_NAME, type SoundKind } from './storage.ts'
-import { LIMITS, PHASE_NAME, formatClock, type Lengths } from './timer.ts'
+import { LIMITS, PHASE_NAME, formatClock, type Lengths, type Phase } from './timer.ts'
 import type { FocusTimer } from './useFocusTimer.ts'
+
+/** The phase as the panel names it: not the heading's own word again ("Focus timer", then "Focus"). */
+const PHASE_LABEL: Readonly<Record<Phase, string>> = { focus: 'Focus block', short: PHASE_NAME.short, long: PHASE_NAME.long }
 
 const SOUND_OPTIONS = SOUND_KINDS.map((value) => ({ value, label: SOUND_NAME[value] }))
 
@@ -25,6 +28,8 @@ function LengthField({ name, label, value, onCommit, unit }: { name: keyof Lengt
   const [seen, setSeen] = useState(value)
   // While the field is being edited its draft is kept: a value stored meanwhile (by another tab) is taken once the editing ends.
   const [editing, setEditing] = useState(false)
+  /** Why a draft was not kept, said beside the field until the next change. */
+  const [notice, setNotice] = useState<string | null>(null)
   if (!editing && seen !== value) {
     setSeen(value)
     setText(String(value))
@@ -47,9 +52,10 @@ function LengthField({ name, label, value, onCommit, unit }: { name: keyof Lengt
         step={1}
         value={text}
         aria-invalid={invalid || undefined}
-        aria-describedby={`${id}-hint`}
+        aria-describedby={notice === null ? `${id}-hint` : `${id}-hint ${id}-notice`}
         className="field"
         onChange={(event) => {
+          setNotice(null)
           setText(event.target.value)
         }}
         onFocus={() => {
@@ -57,8 +63,11 @@ function LengthField({ name, label, value, onCommit, unit }: { name: keyof Lengt
         }}
         onBlur={() => {
           setEditing(false)
-          if (invalid) setText(String(value))
-          else commit()
+          if (invalid) {
+            const drafted = text.trim()
+            setNotice(`${drafted === '' ? 'Nothing was kept' : `${drafted} was not kept`}. Use ${String(min)} to ${String(max)} ${unit}.`)
+            setText(String(value))
+          } else commit()
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') commit()
@@ -67,6 +76,11 @@ function LengthField({ name, label, value, onCommit, unit }: { name: keyof Lengt
       <p id={`${id}-hint`} className={`caption-5 ${invalid ? 'text-danger' : 'text-ink-muted'}`}>
         {invalid ? `Use ${String(min)} to ${String(max)}.` : `${String(min)} to ${String(max)} ${unit}`}
       </p>
+      {notice !== null && (
+        <p id={`${id}-notice`} className="caption-1 text-danger">
+          {notice}
+        </p>
+      )}
     </div>
   )
 }
@@ -108,11 +122,10 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
           <XIcon aria-hidden size={18} weight="bold" />
         </button>
       </div>
-      <p className="caption-5 text-ink-muted">This timer runs in this tab.</p>
 
       <div className="flex flex-col gap-3">
         <div className="flex items-baseline justify-between gap-2">
-          <p className="title-3">{PHASE_NAME[state.phase]}</p>
+          <p className="title-3">{PHASE_LABEL[state.phase]}</p>
           <p className="caption-2 text-ink-muted">
             Block {state.block} of {lengths.every}
           </p>
@@ -162,37 +175,40 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
         </div>
         {sound.on && (
           <>
-            <SegmentedRadio<SoundKind> legend="Type" name="focus-sound" options={SOUND_OPTIONS} value={sound.mix.kind} onChange={sound.setKind} />
+            <SegmentedRadio<SoundKind> legend="Type" name="focus-sound" options={SOUND_OPTIONS} value={sound.mix.kind} onChange={sound.setKind} wrap />
             <div className="flex flex-col gap-2">
               <label htmlFor={volumeId} className="title-4">
                 Volume <span className="caption-2 text-ink-muted tabular-nums">{sound.mix.volume}%</span>
               </label>
-              <input
-                id={volumeId}
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={sound.mix.volume}
-                aria-valuetext={`${String(sound.mix.volume)} percent`}
-                className="focus-volume"
-                onChange={(event) => {
-                  sound.setVolume(Number(event.target.value))
-                }}
-              />
+              <div className="focus-volume-wrap">
+                <span aria-hidden className="focus-volume-track">
+                  <span className="focus-volume-fill" style={{ '--share': String(sound.mix.volume / 100) } as CSSProperties} />
+                </span>
+                <input
+                  id={volumeId}
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={sound.mix.volume}
+                  aria-valuetext={`${String(sound.mix.volume)} percent`}
+                  className="focus-volume"
+                  onChange={(event) => {
+                    sound.setVolume(Number(event.target.value))
+                  }}
+                />
+              </div>
             </div>
           </>
         )}
-        <p className="caption-5 text-ink-muted">Plays only while a focus phase is running, and fades in and out. Even the loudest setting is gentle.</p>
+        <p className="caption-5 text-ink-muted">Plays while a focus phase runs, fading in and out. Even the loudest setting is gentle.</p>
         {sound.unsaved && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_UNSAVED}</p>}
         {sound.unsavedOff && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_OFF_UNSAVED}</p>}
         {sound.mixUnsaved && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_MIX_UNSAVED}</p>}
         {sound.unavailable && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_UNAVAILABLE}</p>}
       </div>
 
-      <p className="caption-5 text-ink-muted">
-        A soft chime can sound at the end of a phase. It is {chimeOn ? 'on' : 'off'}; the Sound switch in the page footer changes it.
-      </p>
+      {!chimeOn && <p className="caption-5 text-ink-muted">For a soft chime when a phase ends, turn on Sound in the page footer.</p>}
 
       <details className="group rounded-xl bg-surface-2">
         <summary className="cursor-pointer rounded-xl p-3 title-4">Lengths</summary>
@@ -207,7 +223,7 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
 
       {!lengthsSaved && <p className="caption-5 text-ink-muted">This browser could not save a length, so it holds in this tab only, and is saved again with your next change.</p>}
       {!timerSaved && <p className="caption-5 text-ink-muted">This browser could not keep the timer through a reload.</p>}
-      <p className="caption-5 text-ink-muted">A simple timer. It keeps no history and counts for nothing in your progress.</p>
+      <p className="caption-5 text-ink-muted">This timer runs in this tab. It keeps no history and counts for nothing in your progress.</p>
     </section>
   )
 }
