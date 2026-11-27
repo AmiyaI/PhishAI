@@ -285,7 +285,7 @@ test('accuracy and the lean refresh after a round, from the server’s own count
   const channels = page.getByRole('region', { name: 'Accuracy by channel' })
   const lean = page.getByRole('region', { name: 'How your calls lean' })
   await expect(channels).toContainText('Not practised yet')
-  await expect(lean).toContainText('Answer both phishing and real messages to see how your calls lean.')
+  await expect(lean).toContainText('Your lean shows once you have answered both phishing and real messages.')
   await expect(page.getByRole('region', { name: 'Red flags' })).toContainText('Red flags show up here after your first round.')
 
   // A round with one real message flagged as phishing, so the lean has something to say.
