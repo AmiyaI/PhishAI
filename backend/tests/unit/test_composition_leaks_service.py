@@ -485,3 +485,64 @@ def test_a_start_over_an_unanswered_round_and_its_fills_agree(
     assert needed == 0
     assert len(quota.charged) == read.items_needed  # one charge per fill, no more
     assert len(started.items) >= DEFAULT_ROUND_RULES.min_size
+
+
+def _wrong_round(service: ProgressionService, stocked: dict[str, Scenario], round_id: str) -> None:
+    """Open a round, answer every item wrong and complete it: a fix-it for each."""
+    for i in service.start_round(USER, round_id, "UTC").view.round.items:
+        answer = stocked[i.scenario.id].answer
+        wrong = LEGITIMATE if answer is PHISHING else PHISHING
+        service.answer(USER, round_id, i.scenario.id, wrong)
+    service.complete(USER, round_id)
+
+
+def test_a_fills_items_needed_is_what_the_next_read_reports() -> None:
+    """The reviewer's reproduction: three items of each kind in each channel, a round
+    answered all wrong and completed. A fill's response was computed from the fix-it holds
+    taken before the generation, and the new item changes which pairs are held, so the
+    response (7) and the read after it (9) disagreed."""
+    store, clock = FakeProgressionStore(), Clock()
+    store.pool[ItemUse.PRACTICE] = []
+    stocked = _stock(store, [(c, v, 1, 3) for c in ScenarioType for v in Verdict])
+    service = _filling(store, clock, Quota(), Generator())
+    _wrong_round(service, stocked, "round-1")
+    seen = [service.practice(USER).items_needed]
+    assert seen[0] > 0
+    for _ in range(4):
+        filled = service.add_pool_item(USER).items_needed
+        seen += [filled, service.practice(USER).items_needed]
+        assert filled == seen[-1], seen
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_a_fill_always_reports_what_the_next_read_reports(seed: int) -> None:
+    """Across random stock and random play (rounds answered right or wrong, completed, a
+    day later), every fill's itemsNeeded is the practice block's right after it."""
+    rng = Random(seed)
+    store, clock = FakeProgressionStore(), Clock()
+    store.pool[ItemUse.PRACTICE] = []
+    spec = [(c, v, rng.choice((1, 2)), rng.randint(1, 4)) for c in ScenarioType for v in Verdict]
+    _stock(store, spec)
+    service = _filling(store, clock, Quota(), Generator())
+    fills = 0
+    for n in range(4):
+        if service.practice(USER).status is PracticeStatus.READY:
+            round_id = f"round-{n}"
+            for i in service.start_round(USER, round_id, "UTC").view.round.items:
+                answer = next(
+                    e.item.answer
+                    for e in store.pool[ItemUse.PRACTICE]
+                    if e.item.id == i.scenario.id
+                )
+                right = rng.random() < 0.5
+                verdict = answer if right else (LEGITIMATE if answer is PHISHING else PHISHING)
+                service.answer(USER, round_id, i.scenario.id, verdict)
+            service.complete(USER, round_id)
+            clock.now += timedelta(days=1)
+        for _ in range(rng.randint(1, 3)):
+            try:
+                filled = service.add_pool_item(USER).items_needed
+            except PhishAIError:
+                break  # nothing left to fill for this learner
+            fills += 1
+            assert filled == service.practice(USER).items_needed, (seed, n, fills)

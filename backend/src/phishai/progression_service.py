@@ -895,17 +895,14 @@ class ProgressionService:
             )
 
         try:
-            fill = self._fill(choose, lambda: self._quota.consume(user_id, QuotaKind.POOL))
+            self._fill(choose, lambda: self._quota.consume(user_id, QuotaKind.POOL))
         except OutOfPracticeError as error:
             raise error.explained(self._practice_view(user_id, state, practice)) from None
-        # A parked item is part of the pool as read, as an indexed one is.
-        kept = fill.outcome is not PoolAddOutcome.DUPLICATE
-        pool = [*fill.pool, fill.item] if kept else fill.pool
-        return PoolFillView(
-            items_needed=items_needed(
-                pool, seen.ids, seen.templates, open_places=taken_by(seen.open_places)
-            )
-        )
+        # The count the next read reports, read the same way (practice): the new item
+        # (a parked one is part of the pool as read, as an indexed one is) changes which
+        # pairs the fix-it checks hold, and the generation took time, so neither the state
+        # nor the holds from before it are the ones the learner reads next.
+        return PoolFillView(items_needed=self.practice(user_id).items_needed)
 
     def stock_pool(self, charge: Callable[[], None] | None = None) -> StockResult:
         """One run of the scheduled filler: index any parked items, then make one paid
