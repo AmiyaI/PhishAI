@@ -27,7 +27,7 @@ import { answeredCount } from './roundState.ts'
 /**
  * Shown once the hardest tier's items are answered, caught or missed: a catch feels earned and a
  * miss stings less. Never before the answer: how hard an item is would then be something seen
- * before answering, and rounds keep everything seen then from telling the answer
+ * before answering, and rounds keep the metadata seen then from telling the answer
  * (docs/progression.md, Rounds). It sits inside the message's heading, so a screen reader hears
  * it as words ("Message 3 of 8, Hard"), not a colour.
  */

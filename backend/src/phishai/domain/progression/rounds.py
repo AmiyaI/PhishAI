@@ -1,7 +1,8 @@
 """Rounds: composing one from the shared pool, and the round as played and closed.
 
-Composition. Nothing a learner can see before answering tells an item's answer
-(docs/progression.md, Rounds): not its channel, its company, its place in the round, how
+Composition. No metadata a learner can see before answering tells an item's answer
+(docs/progression.md, Rounds; a revisit's story, if recognised, does: Can a revisit give
+the answer away?): not its channel, its company, its place in the round, how
 many items the round holds, nor the grades of the items already answered. An item's
 difficulty is not seen before its answer (the API tells it with the answer, contract
 1.9.0), so it can follow the learner without telling anything. A round is made in this
@@ -34,8 +35,8 @@ order:
    the same weights for both kinds.
 5. The items are shuffled.
 Only practice items the learner has never been served, by scenario or by template, are
-used (standing.new_to_learner). Everything random comes from the injected generator, so
-the same pool, inputs and seed give the same plan.
+used (standing.new_to_learner), except in a round of revisits. Everything random comes
+from the injected generator, so the same pool, inputs and seed give the same plan.
 
 Playing. A Round is the declared list of served items, each marked fresh or not, with the
 time it opened and the time it expires. Closing it (`close_round`) records every declared

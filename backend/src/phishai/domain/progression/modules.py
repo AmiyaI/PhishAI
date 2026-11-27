@@ -6,8 +6,9 @@ answers exist in each, so each module can be scored on phishing and genuine item
 
 The record. Per module, the learner's last `record_size` (8) new phishing and last 8 new
 genuine first answers in rounds. Only an item new to the learner counts (its answer was not
-known); an item left unanswered when its round closes counts as wrong, as it does for the
-skill estimate. Corrections, reviews and repeats never enter it: the answer was shown.
+known; a revisit's first answer enters too, never the history); an item left unanswered when
+its round closes counts as wrong, as it does for the skill estimate. Corrections, reviews
+and repeats never enter it: the answer was shown.
 
 The score (`assess`), all in exact fractions:
 - caught share = phishing caught / phishing in the record;

@@ -182,8 +182,9 @@ def test_a_premise_is_met_at_most_three_times() -> None:
 
 def test_a_module_comes_back_only_once_its_history_holds_two_records_of_new_answers() -> None:
     """Revisits refresh a record new items earned, never stand in for it: a module whose
-    history holds fewer than 16 new answers of either kind has no revisits, so remembered
-    answers cannot fill a record that a small, lucky history let past the bar."""
+    history holds fewer than 16 new answers of either kind has no revisits, so a record
+    is never built from remembered answers alone (remembered revisits can still lift one
+    that new answers started: docs/progression.md, The residual risk)."""
     (tpl,) = _templates(PHISHING, 1)
     first, second, _ = _variants(PHISHING, tpl, "h")
     assert _offered([first, second], [first], modules=frozenset()) == ()
@@ -436,9 +437,9 @@ def test_where_a_revisit_comes_from_and_how_many_are_due_never_shift_its_kind() 
     assert compared > 60
 
 
-def test_property_an_adversary_who_knows_what_is_due_does_no_better_than_a_coin() -> None:
-    """The invariant (docs/progression.md, Can a revisit give the answer away?): given all a
-    learner can know before answering (that every item is a returning story, each item's
+def test_property_an_adversary_reading_metadata_and_what_is_due_is_no_better_than_a_coin() -> None:
+    """The invariant (docs/progression.md, Can a revisit give the answer away?): given all the
+    metadata a learner can know before answering (that every item is a returning story, each item's
     module, and even exactly which premises of each kind are due in each module), the chance
     a returning item is phishing is a coin's, whatever is due. The strongest such guesses,
     the kind due more of in the item's module, the kind due fewer of, or always phishing, are

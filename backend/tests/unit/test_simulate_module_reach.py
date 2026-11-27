@@ -1,5 +1,5 @@
 """The reach simulation runs the real rules, a perfect learner gets everywhere, and in
-simulated play nothing a learner sees before answering tells an item's answer."""
+simulated play no metadata a learner sees before answering tells an item's answer."""
 
 import importlib.util
 import math

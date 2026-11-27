@@ -49,6 +49,13 @@ describe('progression copy', () => {
     expect(revisitLine({ lastSeenOn: 'invalid', daysSinceSeen: 22 }, at('2026-10-23T00:00:00Z'))).toBe(before)
     expect(revisitLine({ lastSeenOn: '2026-12-01', daysSinceSeen: 22 }, at('2026-10-23T00:00:00Z'))).toBe(before)
     expect(revisitLine(met, at('2026-09-01T00:00:00Z'))).toBe(before)
+    // An impossible calendar date is no date: Date.parse would roll 02-30 into March and claim 38 weeks.
+    for (const lastSeenOn of ['2026-02-30', '2026-13-01', '2026-00-10', '2026-04-31', '2027-02-29']) {
+      expect(revisitLine({ lastSeenOn, daysSinceSeen: 22 }, at('2026-12-01T00:00:00Z'))).toBe(before)
+    }
+    // A leap day is a date in a leap year only.
+    expect(revisitLine({ lastSeenOn: '2028-02-29', daysSinceSeen: 22 }, at('2028-03-22T00:00:00Z'))).toBe(three)
+    expect(revisitLine({ lastSeenOn: '2100-02-29', daysSinceSeen: 22 }, at('2100-03-22T00:00:00Z'))).toBe(before)
   })
 
   it('reads a local date as the calendar date it names, in any zone', () => {

@@ -202,14 +202,21 @@ export function revisitLine(revisit: Revisit, now: number = Date.now()): string 
   // three weeks ago. The count is bucketed from the time elapsed since the end of that date, read
   // when the line is shown (never the API's whole-day figure, which is date arithmetic frozen when
   // the round began), and never said as an exact number of days.
-  const elapsedDays = (now - Date.parse(`${revisit.lastSeenOn}T23:59:59.999Z`)) / DAY_MS
-  // A malformed date, or one ahead of this clock, says nothing about time: say no time.
+  const elapsedDays = isRealDate(revisit.lastSeenOn) ? (now - Date.parse(`${revisit.lastSeenOn}T23:59:59.999Z`)) / DAY_MS : Number.NaN
+  // A malformed or impossible date (Date.parse would roll 02-30 into March), or one ahead of this clock, says nothing about time: say no time.
   if (!Number.isFinite(elapsedDays) || elapsedDays < 0) return 'You met this story before, about another company.'
   const weeks = Math.max(3, Math.round(elapsedDays / 7))
   return `You met this story about ${weeks === 3 ? 'three' : String(weeks)} weeks ago, about another company.`
 }
 
 const DAY_MS = 86_400_000
+
+/** True only for a real calendar date written YYYY-MM-DD: it round-trips to the same year, month and day. */
+function isRealDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const parsed = new Date(`${value}T00:00:00Z`)
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+}
 
 /** Under the start button once no new message is left: rounds bring back stories met before. */
 export const REVISIT_ROUNDS_LINE =

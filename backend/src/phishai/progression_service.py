@@ -163,7 +163,7 @@ type _Pool = tuple[PoolItem, ...]
 
 
 class _StockedError(Exception):
-    """Internal: the filler found every template published; nothing to reserve or count."""
+    """Internal: the filler found every template and its variants published; nothing to do."""
 
 
 class PoolItemMissingError(RuntimeError):
@@ -241,7 +241,7 @@ class StockOutcome(StrEnum):
 
     FILLED = "filled"  # one item generated for a template the pool did not hold
     VOICED = "voiced"  # the clip of one pooled voice item rendered
-    STOCKED = "stocked"  # every template published and every clip rendered: nothing paid
+    STOCKED = "stocked"  # every template and variant published, every clip rendered
     QUOTA = "quota"  # the day's pool quota is used up: nothing generated
     BUSY = "busy"  # the pool stayed contended: nothing generated, the next run retries
     FAILED = "failed"  # the model's output was unusable or blocked, or could not be saved:
@@ -1051,11 +1051,11 @@ class ProgressionService:
         call for the shared pool. A pooled voice item without its clip comes first (its
         clip is rendered once, for everyone, so learners never wait on the small `audio`
         quota for it); otherwise one item is generated for a template the pool does not
-        hold yet (stock_target). Counted against the `pool` quota under the filler's own
-        principal and daily cap, which leaves room under the global limit for learners'
-        fills (or by `charge`, which the seed script passes to enforce its own cap).
-        Generates nothing, and counts nothing, once every template is published and every
-        voice item has its clip."""
+        hold yet, then a revisit variant (stock_target). Counted against the `pool` quota under
+        the filler's own principal and daily cap, which leaves room under the global limit for
+        learners' fills (or by `charge`, which the seed script passes to enforce its own cap).
+        Generates nothing, and counts nothing, once every template and its revisit variants
+        (pool.variants_left) are published and every voice item has its clip."""
         adopted = self._store.adopt_parked(PRACTICE)
         pay = charge or (
             lambda: self._quota.consume_system(

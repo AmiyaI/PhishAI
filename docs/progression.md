@@ -109,7 +109,7 @@ zone).
 
 ## Rounds (`rounds.py`)
 
-**Nothing seen before answering tells the answer.** The invariant: for any
+**No metadata seen before answering tells the answer.** The invariant: for any
 learner history and pool state, an adversary who knows the serving rules,
 the learner's whole history and everything the round shows before an
 answer (each item's channel, company and place, how many items the round
@@ -196,7 +196,7 @@ In this order:
 5. The items are shuffled.
 
 Only practice items the learner has never been served, by scenario or by
-template, are used (`standing.new_to_learner`, read with the items held for
+template, are used, except in a round of revisits (below) (`standing.new_to_learner`, read with the items held for
 fix-it checks counted as seen: Fix-its below), so a round never serves a
 held item, a withdrawn or unverified one, or an alias of an entry the
 learner met; the composer takes them as a type only that function returns,
@@ -565,7 +565,7 @@ modules score answers, they do not split practice.
 
 **The record.** Per module, the learner's last 8 new phishing and last 8 new
 genuine first answers in rounds, oldest first. Only an item new to the
-learner counts, and only its first answer; an item left unanswered when its
+learner counts (a revisit's first answer enters too, never the history), and only its first answer; an item left unanswered when its
 round closes counts as wrong (as for the skill estimate). Corrections,
 reviews and repeats never enter it: the answer was already shown.
 
@@ -785,7 +785,7 @@ the fix-its whose check can start now, so the API never says a fix-it is
 ready when nothing can be done with it.
 
 Fix-its are never dropped to save room: dropping one would lift the 87 cap
-without the proof. A learner meets each template once, so the library bounds
+without the proof. A learner meets each template once as new (a revisit is a later meeting), so the library bounds
 them (`test_progression_modules_service.py` pins the stored state with a
 fix-it on every template well under DynamoDB's item limit).
 
@@ -1415,7 +1415,7 @@ days early). Revocation is stored with the certificate, not computed.
   (its floored, clamped displayed score averages about 9.7); time changes
   nothing.
 - Fix-its and corrections: a fix-it closes only by its check, both items new
-  and answered right, after the end of the mistake's learner day and 8 hours
+  (or returning, when no new pair is left) and answered right, after the end of the mistake's learner day and 8 hours
   on, one instant whatever zone is sent later; a blind learner clears at most
   about half; a check's answers enter no record; every open fix-it holds a
   pair, seen or not; rounds never serve held items; every pair is servable;
@@ -1530,14 +1530,15 @@ item.
   becomes an alias of the entry it repeats. A renamed entry would be a new
   template that learners who met it could be served again.
 - **What that means for one learner.** A learner meets each template at most
-  once in rounds that count, and a round places items only in channels that
+  once in rounds of new items (a revisit meets one again, in a round of revisits
+  alone), and a round places items only in channels that
   still hold both kinds for them. So the scarcer kind of each channel is the
   limit, and when a round's coins use up a channel's scarcer kind the rest of
   that channel is never served: about 21 rounds at one a day (median, 90
   percent right), with 27 of the 235 templates never met when the learner
   stops (12 under the rules before, which served whatever was left), after
-  which starting answers `out_of_practice` until entries are added. This is the price of never serving a story whose answer the
-  learner already knows and never letting anything shown tell an answer; a
+  which starting answers `out_of_practice` until entries are added. This is the price of never serving a story as new whose answer the
+  learner already knows and never letting any metadata shown tell an answer; a
   wider identity (entry and company) would allow hundreds of rounds by
   repeating stories.
 - **Legitimate items carry no categories.** The library says what makes a
@@ -1617,8 +1618,8 @@ item.
   a channel's scarcer kind first. Counts only, never per kind. `openRound` (id, open or expired,
   items and answers so far) saves the dashboard a request.
 - **Target and seed.** The pool's target is the catalog: every template
-  published once (items are never used up, since each learner meets a
-  template once). The seed (`backend/scripts/seed_practice_pool.py`, the
+  published once (new items are never used up, since each learner meets a
+  template once as new; revisit variants follow, above). The seed (`backend/scripts/seed_practice_pool.py`, the
   owner's paid run, checked against the environment before any write or
   paid call) publishes all of it and renders every voice item's clip.
 - **Scheduled filler** (`pool.stock_target`, `ProgressionService.stock_pool`).

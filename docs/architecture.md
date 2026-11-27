@@ -152,7 +152,7 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   the same scenario), so starting, answering and completing a round never
   call a model. The pool's target is the catalog: every template (pretext
   library entry the generator can plan, 235 today) published once, since a learner meets each
-  template once and items are never used up, and then up to three live items of
+  template once as new and items are never used up, and then up to three live items of
   each (a revisit variant: another item of the premise about another company its
   entry admits, 413 more with today's library, 104 of them voice), so a premise a
   learner met can come back (`docs/progression.md`, Spaced revisits). The one-time seed

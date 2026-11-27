@@ -12,11 +12,12 @@ answer). A fix-it has two steps:
 2. Prove it, in a fix-it check. From the end of the learner day of the mistake (in the
    zone the learner had then, fixed as one instant, `ready_at`, so no zone sent later can
    move it) and at least `min_wait` (8 hours) after it, the learner can start a check: a
-   short round of two new items of the fix-it's module, one similar to the mistake
-   (`similarity`) and one of the other kind (`contrast_rank`), in random order. The fix-it
-   closes when both are answered right; otherwise it stays (one more failed try, and the
-   next waits for the end of that day and another 8 hours). A check's answers count for
-   the fix-it only: never in the module's record, XP, tallies, skill or achievements.
+   short round of two new items (or, once none is left, two returning ones) of the fix-it's
+   module, one similar to the mistake (`similarity`) and one of the other kind
+   (`contrast_rank`), in random order. The fix-it closes when both are answered right;
+   otherwise it stays (one more failed try, and the next waits for the end of that day and
+   another 8 hours). A check's answers count for the fix-it only: never in the module's
+   record, XP, tallies, skill or achievements.
 
 Why a pair. The learner knows the kind of a fix-it (it is the answer they were shown), so a
 check of one similar item would be answered by that alone. A pair holds one of each kind in
@@ -52,7 +53,7 @@ module and the other kind, of the same story family when there is one. What an e
 and its family are read from its library entry (`standing.library_entry`), retired and
 alias entries included: they still say what the learner's item asked, so a fix-it whose
 item was later withdrawn, or whose entry was retired, is proved by the same rule. A
-template that names no library entry is similar only by module and kind. The pair is
+template that names no library entry is similar only by module and kind. The new pair is
 always drawn from the items the learner may be served as new (`standing.new_to_learner`:
 never a withdrawn or unverified item, nor an alias of an entry they met), so a fix-it never
 points at an item that cannot be served. Among the most similar, the nearest to the
@@ -60,9 +61,9 @@ preferred tier, then by id, so the same state holds the same items.
 
 A module cannot show 100 while one of its fix-its is open (`modules.assess`). Fix-its are
 never dropped to save room: dropping one would lift that cap without the proof. Each is
-opened by a template's first new answer, and a learner meets each template once, so the
-library bounds how many a learner can hold (a test pins the state's size for a fix-it on
-every template).
+opened by a template's first new answer, and a learner meets each template once as new (a
+revisit is a later meeting), so the library bounds how many a learner can hold (a test
+pins the state's size for a fix-it on every template).
 """
 
 from collections.abc import Callable, Mapping, Sequence

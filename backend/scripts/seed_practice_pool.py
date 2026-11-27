@@ -420,7 +420,7 @@ def live_by_cell(items: list[PoolItem]) -> Counter[Cell]:
 
 def live_templates_by_cell(items: list[PoolItem]) -> Counter[Cell]:
     """Distinct templates with a live item, by channel and answer: what a learner can still
-    meet there (two items of one template are one story, served to a learner once)."""
+    meet there (two items of one template are one story, served to a learner once as new)."""
     live = {(i.channel, i.answer, i.template_id) for i in items if item_state(i) is ItemState.LIVE}
     return Counter((channel, answer) for channel, answer, _ in live)
 

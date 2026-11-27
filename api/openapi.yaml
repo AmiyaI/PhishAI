@@ -282,7 +282,8 @@ paths:
         Start a practice round of up to 8 items from the shared scenario pool. Never calls a
         model and counts against no quota.
       description: >
-        Items are ones the learner has never been served, by scenario or by template. Each
+        Items are ones the learner has never been served, by scenario or by template (a round
+        of spaced revisits is the exception). Each
         place's channel is chosen first, among channels holding both kinds for the learner,
         and given one item of each kind in advance, ordered by nearness to the learner's
         difficulty across the channel's places (the first half aimed at the learner's

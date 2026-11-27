@@ -518,8 +518,10 @@ environment come from `environments.json`.
 ### Practice pool
 
 The pool's target is every template of the scenario library published once
-(235 today, 65 of them voice). The owner stocks an environment with the seed,
-and the scheduled filler then publishes templates added to the library later.
+(235 today, 65 of them voice), then up to three live items of each (revisit
+variants). The owner stocks an environment with the seed, and the scheduled
+filler then publishes templates added to the library later and keeps the variants
+up.
 
 Seed (`backend/scripts/seed_practice_pool.py`, owner only, paid). It takes
 `--environment` and `--account`, and before any write or paid call checks

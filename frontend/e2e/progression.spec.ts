@@ -232,7 +232,7 @@ test('out of practice says when the stories met before come back', async ({ page
   await expectNoHorizontalOverflow(page)
 })
 
-test('a round of stories met before says so only once each is graded', async ({ page }) => {
+test('the home caption says a round brings back stories met before, and each item says so once graded', async ({ page }) => {
   const fake = await mockApi(page, {
     learner: learner({ practice: { status: 'ready', itemsNeeded: 0, fillsAvailable: 4, freshRoundsLeft: 0 }, revisits: { lastSeenOn: new Date(Date.now() - 23 * 86_400_000).toISOString().slice(0, 10), daysSinceSeen: 23 } }),
   })
@@ -242,7 +242,7 @@ test('a round of stories met before says so only once each is graded', async ({ 
   await expectNoHorizontalOverflow(page)
   await page.getByRole('link', { name: 'Start a round' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeVisible()
-  // Nothing before the answer says the story is one the learner met.
+  // The round itself does not mark an item before its answer: the home caption already told the learner.
   await expect(page.getByText(/You met this story/)).toHaveCount(0)
   await page.getByRole('button', { name: VERDICT_LABEL[fake.answerOf(0)] }).click()
   await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()

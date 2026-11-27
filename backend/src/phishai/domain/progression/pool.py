@@ -3,12 +3,12 @@
 Scenarios are generated once and served to many learners (approved by the owner on
 2026-11-23), so a round of 8 items costs no model call when the pool already holds 8 the
 learner has never been served. The pool's target is the catalog: every template
-published once (a learner meets a template once, so items are never used up). The
-one-time seed publishes all of it; a scheduled filler, under its own daily cap within the
-`pool` quota, then publishes templates added to the library later and otherwise idles
-(stock_target). A learner who is ahead of the pool can still ask for one item at a time
-(addPracticePoolItem, fill_target), counted against the same `pool` quota, never the
-analyzer's `model` quota.
+published once (a learner meets a template once as new, so new items are never used up;
+revisit variants come after). The one-time seed publishes all of it; a scheduled filler,
+under its own daily cap within the `pool` quota, then publishes templates added to the
+library later, then revisit variants, and otherwise idles (stock_target). A learner who is
+ahead of the pool can still ask for one item at a time (addPracticePoolItem, fill_target),
+counted against the same `pool` quota, never the analyzer's `model` quota.
 
 What is generated is decided here, in code, never by the client, by the one rule for what
 a round can be made of (standing.Supply): a round's places stand in channels and each

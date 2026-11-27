@@ -1,11 +1,11 @@
-"""Release one of spaced revisits: the stored shapes a revisit leaves, read and scored.
+"""Spaced revisits: the stored shapes a revisit leaves, read and scored.
 
-Nothing marks an item as a revisit yet (no round serves one), so no stored record changes:
-a record a revisit never touched is stored exactly as before. These tests state what the
-release does with a record that carries the marks (a later release writes them, and a
-rollback to this one reads them): a revisit's first answer enters its module's record as a
-new item's does and never the module's history, and 100 also needs the last eight new
-first answers of each kind right (docs/progression.md, Spaced revisits).
+A record a revisit never touched is stored exactly as before (release one marked nothing;
+release two serves revisits and writes the marks). These tests state what the rules do
+with a record that carries the marks (and what a rollback to release one reads): a
+revisit's first answer enters its module's record as a new item's does and never the
+module's history, and 100 also needs the last eight new first answers of each kind
+right (docs/progression.md, Spaced revisits).
 """
 
 import json
