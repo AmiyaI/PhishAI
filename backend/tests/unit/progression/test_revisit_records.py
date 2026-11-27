@@ -153,7 +153,7 @@ def _with_a_mistake_seven_back(*, revisits: int) -> md.ModuleRecord:
 def test_100_needs_the_last_eight_new_answers_of_each_kind_right() -> None:
     clean = md.assess(_full(), 0)
     assert clean.score == 100
-    assert md.CapReason.NEW_ANSWERS_NEEDED not in clean.cap_reasons
+    assert not clean.capped
     # Revisits that leave a run of eight new right answers behind them change nothing.
     assert md.assess(_full(revisits=8), 0).score == 100
     # Right revisits fill a clean record while the last new run is seven: not 100.
@@ -161,7 +161,7 @@ def test_100_needs_the_last_eight_new_answers_of_each_kind_right() -> None:
     assert md.new_answers_right(short, PHISHING) == 7
     capped = md.assess(short, 0)
     assert capped.score == md.DEFAULT_MODULE_RULES.capped_score
-    assert md.CapReason.NEW_ANSWERS_NEEDED in capped.cap_reasons
+    assert capped.capped
     assert capped.raw_score == 100
     # One more new answer of each kind right, and it is proved.
     record = short

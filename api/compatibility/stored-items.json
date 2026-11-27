@@ -16482,7 +16482,6 @@
        "record_not_full",
        "recent_mistakes",
        "harder_items_needed",
-       "new_answers_needed",
        "open_fix_its"
       ],
       "missing": {
@@ -16530,7 +16529,6 @@
       "capReasons": [
        "record_not_full",
        "harder_items_needed",
-       "new_answers_needed",
        "history_below_bar"
       ],
       "missing": {

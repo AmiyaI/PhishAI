@@ -1533,8 +1533,9 @@ The three waiting changes, planned this way:
   round, closing and record code score an item that carries a revisit as the
   rules say (its first answer counts as a new item's for XP, skill, the module's
   record and a fix-it, and never enters the module's history or `new_run`; 100
-  also needs the last 8 new answers of each kind right), and `CapReason` gains
-  `new_answers_needed`; no round marks an item, so nothing is written. The
+  also needs the last 8 new answers of each kind right, shown as 87 until it
+  does; the cap reason that names it is part of release two's contract); no
+  round marks an item, so nothing is written. The
   journey (`tests/stored_items_journey.py`) stores one learner's revisit round
   through the adapter, so the raw items show the release before every shape
   release two writes. Acknowledged as step one in `api/release-gates.json`.
