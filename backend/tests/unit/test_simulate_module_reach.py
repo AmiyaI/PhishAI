@@ -73,14 +73,20 @@ def test_a_learner_under_the_revisits_rules_is_served_returning_stories_after_th
     assert set(after.proficient) >= set(before.proficient)
 
 
-def test_a_guesser_who_remembers_every_premise_still_reaches_nothing() -> None:
-    """The strongest blind play (a coin on new items, every revisit remembered, checks by the
-    opposite of the first answer's grade) never reaches 80 in any module, as without
-    revisits: the history bar is over new items, which memory cannot lift."""
+def test_most_guessers_who_remember_every_premise_reach_nothing_and_one_reaches_87() -> None:
+    """The strongest blind play (a coin on new items, every revisit remembered, checks by
+    the opposite of the first answer's grade): the history bar is over new items, which
+    memory cannot lift, so most reach nothing; one that passes the bar on a short history
+    by luck reaches 87 in a returning round (the second review's reproduction, PINNED: a
+    later rule change that moves it is deliberate, docs/progression.md, The residual
+    risk)."""
     for learner in range(3):
         reach = _run(learner, 0.5, rules=SIM.Rules.REVISITS, player=SIM.Player.GUESSER)
-        assert reach.revisits >= 0
         assert not reach.proficient
+    job = SIM.Job(2, 62, SIM.Rules.REVISITS, SIM.Player.GUESSER, SIM.Way.DAILY, 0.5)
+    lucky = SIM.run(job)
+    assert lucky.proficient == {ScenarioType.WEB: 29}  # day 29, in a returning round
+    assert lucky.revisits > 0
 
 
 def test_a_perfect_learner_masters_every_module_however_they_play() -> None:

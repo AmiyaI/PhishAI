@@ -229,8 +229,9 @@ def compose_revisits(
     first, then its kind by a coin of its own, then the item), so nothing about a returning
     item (its channel, how many of its kind are due there, where it stands in the round)
     says its kind any more than for a new one, and every item of the round is a revisit, so
-    recognising a story says nothing about any one of them (docs/progression.md, Can a
-    revisit give the answer away?). An empty plan when the revisits offer fewer than
+    familiarity separates no item of the round from another (docs/progression.md, Can a
+    revisit give the answer away?: the metadata guarantee; a learner who remembers a story's
+    verdict still knows its answer). An empty plan when the revisits offer fewer than
     min_size places."""
     marks = {c.item.id: c.revisit for c in revisits}
     items = _compose(

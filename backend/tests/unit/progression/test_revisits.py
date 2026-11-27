@@ -111,7 +111,8 @@ def test_a_premise_comes_back_as_another_item_about_another_company_after_the_wa
     offered = _offered([first, second, third], [first])
     assert {c.item.id for c in offered} == {second.id, third.id}
     assert all(c.item.organization != first.organization for c in offered)
-    # "N days ago": calendar days from the date it was last met to the date served, so at
+    # Calendar days from the date it was last met to the date served (the site says "about
+    # three weeks ago", never this count as elapsed time), so at
     # least 22 (the wait of 21 days runs from the end of that date).
     assert offered[0].revisit == Revisit(last_seen_on=SEEN_ON, days_since_seen=22)
     assert (DUE.date() - SEEN_ON).days == 22
@@ -369,8 +370,7 @@ def _capacity(back: RevisitItems) -> int:
 
 
 def test_a_round_of_revisits_is_revisits_only_and_each_kind_is_a_coin() -> None:
-    """Every item of the round is a revisit, so recognising one story says nothing about
-    it the others do not share, and the kinds are coins as for any round (docs/progression.md,
+    """Every item of the round is a revisit, so familiarity separates no item from another, and the kinds are coins as for any round (docs/progression.md,
     Rounds): the number of genuine items is anything from 0 to the places."""
     back = _candidates(
         {

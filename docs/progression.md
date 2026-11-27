@@ -878,7 +878,8 @@ what memory can do is bounded:
 
 The record says which answers were revisits (`RecordAnswer.revisit`), the
 answer log and the records export carry `revisit` (the UTC date the premise
-was last met and the days since, "N days ago" by calendar date; the rules
+was last met and the calendar days between that UTC date and the serve, a
+value the site turns into "about three weeks ago", never an exact elapsed count; the rules
 version stays 1, since an answer's `revisit` already says which rules applied).
 The label is told only once the item is graded (`RoundAnswerResult.revisit`).
 
@@ -909,18 +910,31 @@ nothing until variants exist, and a learner waits for them as for any content.
 
 ### Can a revisit give the answer away?
 
-**The invariant:** given everything a learner can observe before answering
-(the round's composition, each item's channel, which stories feel familiar,
-when and where a returning story appears, the home caption and the counts the
-API reports), the chance that a returning item is phishing is a coin's,
-whatever is due. What a learner remembers of a particular premise is the
-residual risk, bounded below; the company and the text an item shows are its
-content, which carries for a returning item what it carries for any item.
+Two different guarantees, kept apart:
+
+1. **Secrecy of the metadata (built and proved).** Nothing about *when, where
+   and how many* tells a returning item's kind: given everything a learner can
+   observe before answering that does not depend on recognising the story (the
+   round's composition, each item's channel and position, how many items a
+   round holds, when a round of revisits comes, the home caption, the counts
+   the API reports and the grades already given), the chance a returning item
+   is phishing is a coin's, whatever is due.
+2. **No secrecy against recognising the story (not a guarantee, and cannot be
+   one).** A revisit is another item of the same library entry, and an entry
+   fixes its verdict. A learner who recognises the premise and remembers the
+   verdict the earlier meeting showed knows the answer with certainty: an
+   adversary that remembers every premise's verdict is right on all 2,048 of
+   2,048 items of 256 revisit rounds (the second review's enumeration), and the
+   exact tests below are unaffected, since they are of the metadata. What a
+   remembered answer buys is bounded in the score and not in the answers
+   (below, The residual risk), and the owner chooses how far memory may move a
+   score (Alternatives built but not switched on, below).
 
 How the design meets it:
 
 - **A round with a revisit is revisits only.** Familiarity is the same for
-  every item of the round, so it says nothing about any one of them.
+  every item of the round, so it does not separate one item of the round from
+  another (it does not say which are phishing: that is the story, guarantee 2).
 - **Kinds are coins, after the channels, whatever is due.** The composition is
   the one every round has (above), so a module with one kind due holds no
   place, the layout of a round (its channels) is the same for what is due and
@@ -939,11 +953,11 @@ How the design meets it:
   and the pair their item's fix-it would hold.
 - **The label comes only with the grade**, and the caption says only that
   rounds now bring back stories met weeks before, which every item of such a
-  round is.
+  round is (so it, too, separates no item from another).
 - **No list holds the answer**: premises on an open fix-it or a pending review
   are not revisited.
 
-The tests are of the invariant, not of a field: the exact one over every kind
+The tests are of guarantee 1, not of a field: the exact one over every kind
 vector of a round of revisits, random worlds and every count, hold and fill
 decision a learner can read (`test_revisit_leaks.py`, with a control that reads
 the round by kind and is told), an adversary that knows the learner's whole
@@ -961,13 +975,25 @@ a new item, served as new. Paired entries (one story, both verdicts, as
 content) would make it possible; an owner decision on content.
 
 **The residual risk, measured.** A learner who remembers the answer shown for
-every premise (or keeps notes: the records export lists their answers) is
-right on every revisit. What bounds what that buys: the history bar is over
-new items only, so a memorising guesser shows at most 79; revisits come only
-in a module whose history holds 16 new answers of each kind; 100 needs the last
-8 new answers of each kind right, so remembered premises can clear a record's
-old mistakes and, through returning checks, its fix-its, but not make a 100 the
-learner's new answers did not earn. The memoriser rows below measure it.
+every premise (or keeps notes: the records export lists their answers) is right
+on every revisit, so remembered revisits can lift the module's record. What
+bounds that: revisits come only in a module whose history holds 16 new answers
+of each kind; 100 needs the last 8 new answers of each kind right; and the
+history bar (80 needs the whole history of new answers to beat guessing by
+0.5) is over new items only. **What does not hold, and is not claimed: that a
+learner who memorises cannot reach 80.** The score shows at most 79 only while
+the history bar is unmet. A history that clears the bar exactly (0.5) can
+carry a record of mistakes; right remembered revisits then push them out, with
+no new answer changing the history: 16 new answers of each kind in the pattern
+right, right, right, wrong four times over score 50, and two rounds of
+remembered revisits take the record to 75 and then 87, Proficient
+(`test_revisit_records.py`, pinned). And a guesser that remembers every premise
+reached 87 in the web module on day 29 in a returning round (seed 2, learner
+62, `Rules.REVISITS`; `test_simulate_module_reach.py`, pinned): it passes the
+history bar by luck on a short history, as before revisits (1 of 270 guessers
+before and after, but not always the same one). Mastered still needs the last 8
+new answers of each kind right, which memory cannot supply. The tables below
+measure the honest and the half-remembering learner and the guesser.
 
 ### Why these numbers
 
