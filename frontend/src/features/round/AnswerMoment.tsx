@@ -47,3 +47,8 @@ export function HardLine({ line }: { line: string }) {
     </p>
   )
 }
+
+/** What a miss on a hard item adds under the outcome: a plain fact, no icon and no light, quieter than the outcome itself. */
+export function HardMissLine({ line }: { line: string }) {
+  return <p className="mt-1 body-5 text-ink-muted">{line}</p>
+}

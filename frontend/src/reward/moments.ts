@@ -53,6 +53,13 @@ export function hardLine(result: Pick<RoundAnswerResult, 'answer'>): string {
   return result.answer === 'phishing' ? 'Hard one. You caught it.' : 'Hard one. You were right to trust it.'
 }
 
+/**
+ * What a miss on a hard item says, plain: a fact about the message, said once as a whole
+ * sentence beside the outcome and never as a word of its own ("Hard." after "Not quite." would
+ * read as a judgement of the learner stacked on the miss). It earns no light and no sound.
+ */
+export const HARD_MISS_LINE = 'This was one of the harder ones.'
+
 export type AnswerMoment = {
   /** The one step this answer's screen plays. */
   step: Step
@@ -66,6 +73,8 @@ export type AnswerMoment = {
   mark: number | null
   /** "Hard one. You caught it.", led with under the outcome, or null. */
   hard: string | null
+  /** `HARD_MISS_LINE`, under the outcome of a miss on a hard item, or null. */
+  hardMiss: string | null
   /** "3 in a row", beside the round bar's counter, or null. */
   runLine: string | null
   /** What the round's announcer says after the outcome (which the heading or the result panel says itself). */
@@ -90,6 +99,7 @@ export function answerMoments(round: Round): (AnswerMoment | null)[] {
     const mark = result.correct && RUN_MARKS.includes(run) ? run : null
     const hardCatch = result.correct && isHard(answeredDifficulty(item))
     const hard = hardCatch ? hardLine(result) : null
+    const hardMiss = !result.correct && isHard(answeredDifficulty(item)) ? HARD_MISS_LINE : null
     const runLine = mark !== null ? runLabel(mark) : null
     const candidates: Candidate[] = []
     if (hard) candidates.push({ step: 'glint', line: hard })
@@ -104,10 +114,11 @@ export function answerMoments(round: Round): (AnswerMoment | null)[] {
     const said = [
       result.xpAwarded > 0 ? `${formatAward(result.xpAwarded)}.` : 'No XP for this one.',
       ...played.lines.map((line) => (line.endsWith('.') ? line : `${line}.`)),
+      ...(hardMiss ? [hardMiss] : []),
       `${String(answered)} of ${String(total)} answered.`,
       ...(gained ? [`${gained} reached.`] : []),
     ].join(' ')
-    return { step, correct: result.correct, xp: result.xpAwarded, hardCatch, run, mark, hard, runLine, said }
+    return { step, correct: result.correct, xp: result.xpAwarded, hardCatch, run, mark, hard, hardMiss, runLine, said }
   })
 }
 

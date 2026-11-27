@@ -568,6 +568,25 @@ describe('reward moments', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Message 1 of 8, Hard' })).toBeInTheDocument()
   })
 
+  it('tells a miss on a hard item kindly: the heading says "a hard one", a plain sentence follows the outcome, and nothing reads "Not quite. Hard."', async () => {
+    roundServer({ open: roundWith({ items: hardItems(0) }), planned: hardItems(0) })
+    renderRound()
+    await heading('Message 1 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
+    const outcome = await screen.findByRole('heading', { level: 2, name: 'Not quite' })
+    // The accessible name of the message's heading: a fact about the message, not the bare word.
+    const message = screen.getByRole('heading', { level: 1, name: 'Message 1 of 8, a hard one' })
+    expect(message).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 1, name: /, Hard$/ })).toBeNull()
+    // The sentence beside the outcome is whole, and is no celebration: no light, no hard catch line.
+    expect(screen.getByText('This was one of the harder ones.')).toBeInTheDocument()
+    expect(screen.queryByText(/Hard one\./)).toBeNull()
+    expect(document.querySelector('.moment-answer')).toHaveAttribute('data-step', 'steady')
+    // Said once, through the round's announcer, as a sentence after the outcome and the XP.
+    expect(await screen.findByText('No XP for this one. This was one of the harder ones. 1 of 8 answered.')).toBeInTheDocument()
+    expect(outcome.closest('section')).not.toHaveTextContent(/Not quite\.?\s*Hard\b/)
+  })
+
   it('keeps the round flat while the learner decides: no answer light, the bar without light', async () => {
     roundServer({ open: roundWith({ answered: 2 }) })
     renderRound()
