@@ -971,7 +971,69 @@ learner's new answers did not earn. The memoriser rows below measure it.
 
 ### Why these numbers
 
-@@SIM@@
+Weighed with the simulation (`backend/scripts/simulate_module_reach.py`:
+`--rules after revisits`, `--recall`), one round a day, 90 learners on each of
+seeds 1 to 3 (270 per row, **means over the three seeds**), on pools the real
+filler builds (every item live, every company and tier one its entry admits;
+the revisit pool adds each template's variants after the first items, which
+are the same items), every learner's random choices drawn from its own streams
+so a row and its "before" are the same learners, item for item, until their
+rounds part. "Before" is today's rules without revisits. "Stuck" is the share
+never reaching 80 in a module (Email / Phone calls / Sign-in pages), and "any
+stuck" in at least one; "revisits" is the mean number served to a learner, and
+"fix-it left" the share still holding an open fix-it when they stopped (no pair
+left to check it):
+
+| Right | Rules | Email 80 / 100 | Phone calls 80 / 100 | Sign-in pages 80 / 100 | All 80 | All 100 | Stuck below 80 (E / P / S) | Any stuck | Rounds | Revisits | Fix-it left |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 85% | before | 89% / 36% | 59% / 21% | 67% / 20% | 36% | 1.8% | 11% / 41% / 33% | 64% | 18 | 0 | 37% |
+| 85% | after | 96% / 33% | 77% / 22% | 86% / 23% | 64% | 1.1% | 3.7% / 23% / 14% | 36% | 49 | 282 | 24% |
+| 90% | before | 99% / 70% | 88% / 53% | 92% / 53% | 80% | 22% | 1.5% / 12% / 8.2% | 20% | 21 | 0 | 22% |
+| 90% | after | 100% / 70% | 96% / 50% | 98% / 45% | 94% | 17% | 0% / 4.1% / 2.2% | 6.3% | 55 | 289 | 15% |
+| 95% | before | 100% / 96% | 99% / 83% | 99% / 87% | 98% | 71% | 0% / 0.7% / 1.1% | 1.8% | 23 | 0 | 12% |
+| 95% | after | 100% / 96% | 100% / 87% | 100% / 88% | 100% | 73% | 0% / 0% / 0% | 0% | 60 | 293 | 10% |
+
+And a learner who remembers the answer of half the premises that come back
+(a remembered revisit is answered right, in a round and in a returning check),
+beside the guesser that remembers all of them, plays checks by the opposite of
+the graded first answer and a coin on new items (the strongest blind play):
+
+| Learner | Right on new items | Email 80 / 100 | Phone calls 80 / 100 | Sign-in pages 80 / 100 | All 80 | All 100 | Any stuck | Revisits | Fix-it left |
+|---|---|---|---|---|---|---|---|---|---|
+| honest | 85% | 96% / 33% | 77% / 22% | 86% / 23% | 64% | 1.1% | 36% | 282 | 24% |
+| remembers half | 85% | 97% / 33% | 80% / 22% | 87% / 23% | 68% | 1.1% | 32% | 269 | 10% |
+| honest | 90% | 100% / 70% | 96% / 50% | 98% / 45% | 94% | 17% | 6.3% | 289 | 15% |
+| remembers half | 90% | 100% / 70% | 96% / 50% | 98% / 45% | 94% | 17% | 5.9% | 281 | 4.4% |
+| honest | 95% | 100% / 96% | 100% / 87% | 100% / 88% | 100% | 73% | 0% | 293 | 10% |
+| remembers half | 95% | 100% / 96% | 100% / 87% | 100% / 88% | 100% | 73% | 0% | 292 | 3.7% |
+
+| Guesser (270) | Rules | Revisits | Email 80 | Phone calls 80 | Sign-in pages 80 | Any module at 80 | Any module at 100 |
+|---|---|---|---|---|---|---|---|
+| guesser | before | 0 | 0% | 0% | 0.4% | 0.4% | 0% |
+| guesser | after | 55 | 0% | 0% | 0.4% | 0.4% | 0% |
+
+What the tables say. Revisits take "stuck below 80 in some module" from 64 to
+36 percent at 85 percent right and from 20 to 6.3 at 90 (1.8 to 0 at 95), and
+all three modules at 80 from 36 to 64, 80 to 94 and 98 to 100 percent; learners
+play 30 to 37 more rounds. Memory buys 80 sooner (all three at 80: 64 for the
+honest learner, 68 remembering half) and **nothing at 100** (1.1, 17 and 73
+percent for honest and remembering learners alike), because 100 needs the last
+8 new answers of each kind right. A guesser that remembers every premise
+reaches 80 in some module 0.4 percent of the time (one learner of 270), before
+and after. All three at 100 is not raised by revisits (1.8 to 1.1, 22 to 17,
+71 to 73 percent: the 90 percent row is about two standard errors, 270
+learners): what revisits add is the record's mistakes pushed out, and 100 asks
+for new answers they cannot supply. The fix-its left when learners stop fall
+(37 to 24, 22 to 15 and 12 to 10 percent) but do not vanish: the supply of
+returning pairs is finite (below).
+
+Not re-weighed on today's composer: the parameters (two revisits per premise,
+21 days, 16 new answers of each kind), which are the owner's and #30's own
+measured choices (#30's variants table, there, found 14 and 28 days the same
+as 21, one revisit per premise worse, three marginally better at 141 more
+pool items each, and 8 to 16 new answers the same within noise); a check's
+first answer in the history (#30's D5), which is not built (Fix-its, above;
+an open decision).
 
 ### What revisits cost Mastered, and what they leave
 
@@ -1878,7 +1940,8 @@ item.
   Email, 36 percent in Phone calls and 31 percent in Sign-in pages (at 90
   percent: 2, 12 and 7; under the composer before this rule, 16, 33 and 29,
   and 2, 10 and 8; means over seeds 1 to 3). Spaced revisits counted as fresh evidence are the
-  planned way out (Left for later). A learner who plays everything in one
+  way out (Spaced revisits, Why these numbers: 36 percent of 85 percent learners stuck
+  in some module instead of 64). A learner who plays everything in one
   sitting has nothing left on later days to push late mistakes out or to
   replace a failed check's pair, so 100 there needs very few mistakes:
   practising on several days is what the product should tell learners. On
