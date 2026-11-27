@@ -151,10 +151,10 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   decision, 2026-11-23: generated once, served to many, two learners may see
   the same scenario), so starting, answering and completing a round never
   call a model. The pool's target is the catalog: every template (pretext
-  library entry the generator can plan, 235 today) published once, since a learner meets each
+  library entry the generator can plan, 259 today) published once, since a learner meets each
   template once and items are never used up. The one-time seed
   (`backend/scripts/seed_practice_pool.py`) publishes all of it and renders
-  the clip of every voice item (65 today), under its own call cap, never the
+  the clip of every voice item (78 today), under its own call cap, never the
   daily quota. After that, a scheduled filler (owner's decision, 2026-11-24;
   an EventBridge schedule invokes the function with a fixed internal event,
   not an HTTP route, every 4 hours) makes at most one paid call a run: the
@@ -200,8 +200,8 @@ Both environments together: about 91 US dollars a month, against the one
 account wide 10 dollar budget alert. The alert is a notice, not a cap; the
 global quotas of each environment are the caps, and lowering dev's in
 `infra/environments/dev.tfvars` lowers its share. The one-time seed of an environment
-costs at most 235 fills x 2.5 cents (5.88, at most 470 Converse calls) plus
-65 clips x 8.4 cents (5.46): **about 11.34 US dollars**, typically under half (most fills need one call). That estimate pays for each
+costs at most 259 fills x 2.5 cents (6.48, at most 518 Converse calls) plus
+78 clips x 8.4 cents (6.55): **about 13.03 US dollars**, typically under half (most fills need one call). That estimate pays for each
 item once: a paid call that fails (and a call that timed out may still be
 billed) stops the seed's run, so no item is paid for twice in one run. The
 hard ceiling the seed also prints is its `--max-calls` cap with every call
@@ -379,9 +379,9 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   nothing, not even a keypress (the FTC warns that pressing a key on a
   robocall brings more calls), except the bank's fraud alert, which has a
   researched genuine form. Text message entries (19) are library data only
-  until that channel exists. Of the others, 235 are live templates, 123
-  phishing and 112 genuine (email 51 and 49, calls 35 and 30, pages 37 and
-  33); 17 more keep their ids but are no longer served (an alias of the entry
+  until that channel exists. Of the others, 259 are live templates, 130
+  phishing and 129 genuine (email 51 and 50, calls 39 and 39, pages 40 and
+  40); 17 more keep their ids but are no longer served (an alias of the entry
   they duplicate, or retired because no company here was confirmed to do what
   they describe, or because the premise was rewritten into a different story,
   which gets a new id), and 1 call waits for a game company confirmed to take
@@ -502,7 +502,9 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   at 50/50 the story and link guess 58 to 67 percent (`test_pool.py` holds
   it to the same 75), and over all a learner is served until out of new
   practice (a simulation of the filler and 400 learners, 50.4 percent
-  phishing) 60.5, 57.5 and 55.7, the template measure. Phishing calls about a
+  phishing) 60.5, 57.5 and 55.7, the template measure (measured on the 235-template
+  library; over every template once, the story alone now guesses 55.7 percent of
+  emails, 59.0 of calls and 57.5 of pages, against 56.5, 57.4 and 55.8 before). Phishing calls about a
   never-calls company are 3 to 14 percent of the pooled phishing calls (7.6
   on average over 20 simulated pools), below the 20 percent of plans, since
   only the calls its statement covers are planned for it. A constructed

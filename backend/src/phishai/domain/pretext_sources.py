@@ -233,5 +233,68 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         # USPS FAQ, "Scams & Scheme Alerts" (vishing: impostors posing as Postal Inspectors),
         # undated (read 2026-11-24).
         "V50": "https://faq.usps.com/articles/Knowledge/Scams-Scheme-Alerts",
+        # GitHub Docs, "Inviting users to join your organization" (an invitation email with a
+        # link, which expires after seven days), undated (read 2026-11-27).
+        "E63": (
+            "https://docs.github.com/en/organizations/managing-membership-in-your-organization/inviting-users-to-join-your-organization"
+        ),
+        # Okta Help, "Add users manually" (an optional activation email to the new user),
+        # undated (read 2026-11-27).
+        "E64": "https://help.okta.com/en-us/content/topics/users-groups-profiles/usgp-add-users.htm",
+        # TurboTax Support, "How do I check my e-file status?" (pending, accepted or rejected;
+        # the Tax Home screen; emails on status changes), undated (read 2026-11-27).
+        "P58": (
+            "https://ttlc.intuit.com/turbotax-support/en-us/help-article/electronic-filing/check-e-file-status/L9XhHDPtD_US_en_US"
+        ),
+        # Google Drive Help, "Share and manage access to files and folders in Google Drive"
+        # (Manage access, Remove access), undated (read 2026-11-27).
+        "P57": "https://support.google.com/drive/answer/2494822",
+        # Norton Support, page on the verbal passcode for calls to Norton Member Service &
+        # Support (agents answer by phone), undated (read 2026-11-27).
+        "V58": "https://support.norton.com/sp/en/us/home/current/solutions/v126243196",
+        # Google Account Help, "See devices with account access" (Manage all devices, sign out),
+        # undated (read 2026-11-27).
+        "P59": "https://support.google.com/accounts/answer/3067630",
+        # Netflix Help Center, "How to sign out of a device" (Manage Access and Devices, Sign Out
+        # of All Devices), undated (read 2026-11-27).
+        "P60": "https://help.netflix.com/en/node/128180",
+        # Dropbox status page (components, incidents, subscriptions), read 2026-11-27.
+        "P61": "https://status.dropbox.com",
+        # Okta status page (incident records and uptime history), read 2026-11-27.
+        "P62": "https://status.okta.com",
+        # Airbnb Help Center, "Pricing and payment transparency" (payments stay on the
+        # platform; a request to pay outside it may be fraudulent), undated (read 2026-11-27).
+        "P53": "https://www.airbnb.com/help/article/2799",
+        # FedEx, Delivery Manager (reschedule, hold and vacation-hold deliveries with a free
+        # account), undated (read 2026-11-27).
+        "P54": "https://www.fedex.com/en-us/delivery-manager.html",
+        # Apple Support, page on upgrading to iCloud+ (from an iPhone, iPad, Mac or
+        # PC), undated (read 2026-11-27).
+        "P55": "https://support.apple.com/en-us/108047",
+        # Google Drive Help, checking and getting more storage (the signed-in account's
+        # storage page and Google One), undated (read 2026-11-27).
+        "P56": "https://support.google.com/drive/answer/6374270",
+        # Apple Support, phone support by country ("Connect with live support"), undated (read
+        # 2026-11-27).
+        "V51": "https://support.apple.com/en-us/106932",
+        # Netflix Help Center, contact page (call from the Netflix app), undated (read
+        # 2026-11-27).
+        "V52": "https://help.netflix.com/en/node/33335",
+        # Target Help, sign-in help (a locked account, passkeys), undated (read 2026-11-27).
+        "V53": "https://www.target.com/help/article/000062263",
+        # DoorDash Help, how to contact DoorDash support, undated (read 2026-11-27).
+        "V54": "https://help.doordash.com/consumers/s/article/How-do-I-contact-DoorDash-Support",
+        # USPS, contact page (customer service and technical support lines), undated (read
+        # 2026-11-27).
+        "V55": "https://www.usps.com/help/contact-us.htm",
+        # Discover, help center (live agents, the number on the back of the card), undated
+        # (read 2026-11-27).
+        "V56": "https://www.discover.com/credit-cards/help-center/",
+        # About Amazon, page on contacting customer service (chat or phone call, 24/7), undated
+        # (read 2026-11-27).
+        "V57": "https://www.aboutamazon.com/news/company-news/contact-amazon-customer-service",
+        # Netflix Help Center, the page on messages that ask for personal information
+        # (Netflix never asks for payment through a third party), undated (read 2026-11-27).
+        "E62": "https://help.netflix.com/en/node/65674",
     }
 )

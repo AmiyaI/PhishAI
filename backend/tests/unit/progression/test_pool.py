@@ -603,19 +603,19 @@ def test_every_mastery_achievement_can_be_earned_from_the_pool() -> None:
 
 
 def test_fresh_rounds_left_counts_the_items_cells_holding_both_kinds_can_serve() -> None:
-    """A new learner can have about 28 rounds of new scenarios from the library: each
-    channel's scarcer kind (49 emails, 30 calls, 33 sign-in pages) can pair with as many
-    of the other kind in common cells, 224 items, 28 rounds of 8. None once every genuine
+    """A new learner can have about 32 rounds of new scenarios from the library: each
+    channel's scarcer kind (50 emails, 39 calls, 40 sign-in pages) can pair with as many
+    of the other kind in common cells, 258 items, 32 rounds of 8. None once every genuine
     template was met."""
     pairs = sum(min(len(template_catalog(v, c)) for v in Verdict) for c in ScenarioType)
-    assert pairs == 112
-    assert fresh_rounds_left([], [], set(), set()) == 2 * pairs // 8 == 28
+    assert pairs == 129
+    assert fresh_rounds_left([], [], set(), set()) == 2 * pairs // 8 == 32
     genuine = {t for c in ScenarioType for t in template_catalog(LEGITIMATE, c)}
     assert fresh_rounds_left([], [], set(), genuine) == 0
     # Templates in the pool count once, whether published or still to be generated.
     phishing = sorted(template_catalog(PHISHING, EMAIL))[0]
     pool = [item("p0", answer=PHISHING, template=phishing)]
-    assert fresh_rounds_left(pool, [], set(), set()) == 28
+    assert fresh_rounds_left(pool, [], set(), set()) == 32
 
 
 # The catalog and cells come from the generator's own selection (generation.plannable), and
@@ -886,7 +886,7 @@ def test_a_dev_shaped_pool_leaves_new_entries_and_replacements_to_fill() -> None
     left = {t for v in Verdict for c in ScenarioType for t in generatable(v, c, unavailable)}
     catalog = {t for v in Verdict for c in ScenarioType for t in template_catalog(v, c)}
     assert left == (catalog - set(stored)) | replaced
-    assert len(catalog - set(stored)) == 90
+    assert len(catalog - set(stored)) == 114
     assert all(claim_generation(pool, t) == 1 for t in replaced)
     unknown = pool[stored.index(sorted(replaced)[0])].model_copy(
         update={"organization": None, "checked": None, "premise": None}
