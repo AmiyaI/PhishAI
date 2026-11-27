@@ -75,17 +75,24 @@ the stored session and the year. The claims below are the ones a test proves:
 
 - **Hydration matches the markup the build wrote, attributes included.**
   A production build of React does not report an attribute that differs (and
-  does not repair it), so the same pages are hydrated against the development
+  does not repair it), so the pages are also hydrated against the development
   build of React, which reports every difference as an error: in a real browser
-  for all five prerendered pages (`frontend/e2e/hydration-dev.spec.ts`, its own
-  build on its own port) and in jsdom for the four light ones
-  (`frontend/src/prerender/hydration.test.tsx`). The landing page's sections
-  render a second router context that a server and a client renderer cannot
-  share in one jsdom process, which is why the landing page is checked in the
-  browser only.
-- **Scrolling the static page before the app starts is kept**, with or without a
-  fragment in the address (a visitor's own scroll wins over the fragment's):
-  `frontend/e2e/takeover.spec.ts`.
+  for every prerendered page of the open mode build (`/`, `/privacy`, `/terms`,
+  `/sign-in`, `/sign-up`, `/confirm`, `/forgot-password`:
+  `frontend/e2e/hydration-dev.spec.ts`, its own build on its own port) and in
+  jsdom for four of them (`frontend/src/prerender/hydration.test.tsx`). The
+  waitlist build's `/waitlist` page is not in that suite (it shares the layout
+  and the mechanisms with the pages that are). The landing page is checked in the
+  browser only, because its sections render a second router context that a server
+  and a client renderer cannot share in one jsdom process.
+- **What the visitor scrolled on the static page is kept, and is one record.**
+  `public/theme-init.js` records from the first moment whether the visitor has
+  scrolled (a scroll counts when their own input came just before it, so the
+  browser's jump to a fragment does not) and where to, to the top as much as
+  anywhere. The controller that keeps the place through hydration and the one
+  that holds a fragment's section while the sections after the hero arrive both
+  honour that record. Tested with `/#faq` on the landing page and `/privacy#main`,
+  and for a visitor who returned to the top: `frontend/e2e/takeover.spec.ts`.
 - **The header's account link is right from the first paint, and nothing in the
   header moves** (and a signed in visitor causes no layout shift on the landing
   page): both links are in the HTML and `public/theme-init.js` (an existing same
@@ -97,41 +104,61 @@ the stored session and the year. The claims below are the ones a test proves:
   after the first screen have their own stylesheet (a lazily loaded chunk); the
   static document links it (the build reads which stylesheets those chunks need
   from its manifest, `LAZY_MODULES` in `frontend/scripts/prerender.ts`), at the
-  cost of that one stylesheet being render blocking on the home page. Content is
-  visible by default: the app hides only the sections that are below the screen
-  when it first looks and reveals them as they come near, so with the app slow or
-  failing nothing is hidden. `frontend/e2e/seo.spec.ts` (JavaScript off) and
-  `takeover.spec.ts` (app held) check computed layout and opacity of one element
-  per section, not response text.
-- **No inline style or script.** A style attribute parsed from HTML is blocked by
-  `style-src 'self'`, and React does not repair an attribute that differs on
-  hydration, so a per element value (a stagger delay, an index, a brand colour)
-  is asked for as a class: `styleClass(style)` in `frontend/src/site/styleClass.ts`
-  names the declarations `s-<hash>`, the same name on the server and in the
-  browser. The build writes what the render asked for as one stylesheet
-  (`assets/prerender-<hash>.css`, linked by each page) and fails if any style
-  attribute remains in the HTML; the browser adds the rule for the styles it
-  renders through the stylesheet object model, which the policy allows (it
-  governs markup and style elements, not rules a page's own script adds).
+  cost of that stylesheet (about 34 kB, 6 kB gzip) being render blocking on the
+  home page; the measurements are in the performance section. Content is visible
+  by default: the app hides only the sections wholly below the screen when it
+  first looks and reveals them as they come near (and a page printed shows them
+  all), so with the app slow or failing nothing is hidden. `frontend/e2e/seo.spec.ts`
+  (JavaScript off) and `takeover.spec.ts` (app held) check computed layout and
+  opacity of one element per section, not response text.
+- **The public pages carry no inline style or script, and that is enforced where
+  it can be: in the build.** Components of the signed in app, which is never
+  prerendered, still use style props. A style attribute parsed from HTML is
+  blocked by `style-src 'self'`, and React does not repair an attribute that
+  differs on hydration, so a component of a public page that needs a per element
+  value (a stagger delay, an index, a brand colour) asks for a class:
+  `styleClass(style)` in `frontend/src/site/styleClass.ts` names the declarations
+  `s-<hash>` (a 53 bit hash of a canonical form, collisions are an error), the
+  same name on the server and in the browser. The build writes what the render
+  asked for as one stylesheet (`assets/prerender-<hash>.css`, linked by each page)
+  and fails if any style attribute remains in a prerendered page. The helper
+  accepts only a short list of properties and value shapes (times, numbers,
+  colours, ratios, `transparent`) and throws on anything else, so a value cannot
+  carry a second declaration or a URL (tested with injection strings).
+- **Adding a rule at run time under the policy** works as the specification says
+  (the policy governs markup and style elements, not rules a page's own script
+  adds through the stylesheet object model). That was verified, not assumed:
+  `frontend/e2e/csp.spec.ts` runs under the deployed policy in Chromium, Firefox
+  and WebKit (the `csp-firefox` and `csp-webkit` projects), and checks the
+  computed style of a real element whose class the page added. A rule that cannot
+  be added is a console error, never silent, and the suite fails on one.
 - **The theme control is named "Switch theme" until it can act**, then "Switch to
   dark theme" or "Switch to light theme". Not addressed: the footer's animation
   control keeps the label the build wrote until the app starts (a visitor who
-  paused animations reads "Pause animations" for that moment), and text typed
-  into a form before the app starts is not carried over.
-- **A page has one address**: lower case, no trailing slash. Any other spelling is
-  not found, consistently in three layers: the hosting (a file per page and no
-  other, so `/privacy/` and `/PRIVACY` answer 404 with the 404 page), the router
-  (case sensitive routes, and the public layout shows the not found page for a
-  trailing slash) and the metadata (`findPage` matches the one spelling, the not
-  found page says noindex and has no canonical). Tests per layer:
-  `frontend/scripts/spa-rewrite.test.ts`, `frontend/src/site/seo/routes.test.ts`,
-  `frontend/scripts/seo.test.ts`, `frontend/e2e/takeover.spec.ts`.
+  paused animations reads "Pause animations" for that moment), and focus and text
+  typed into a form before the app starts are not carried over to the replacement
+  page (rendering from scratch replaces the static form; hydration keeps the
+  elements but React resets a controlled input).
+- **A page has one address**: lower case, no trailing slash, no file name. Any
+  other spelling is not found, consistently in three layers: the hosting (a file
+  per page and no other, so `/privacy/` and `/PRIVACY` answer 404 with the 404
+  page), the router (case sensitive routes, and the public layout shows the not
+  found page for a trailing slash) and the metadata (`findPage` matches the one
+  spelling, the not found page says noindex and has no canonical). A page's file
+  name (`/privacy.html`, `/index.html`) is not a second address either: the
+  hosting redirects it (301) to the address, and the router does the same replace
+  navigation for a host that serves the file (the legacy rewrite before the
+  cutover). Tests per layer: `frontend/scripts/spa-rewrite.test.ts`,
+  `frontend/src/site/seo/routes.test.ts`, `frontend/scripts/seo.test.ts`,
+  `frontend/e2e/takeover.spec.ts`.
 - **A page rendered from scratch keeps the static page until the replacement can
-  be committed** (the matched routes' code is loaded first), so the visitor never
-  sees an empty page where the readable one was.
+  be committed**: the matched routes' code and, on the landing page, the code of
+  the sections after the hero are loaded first, so neither the hero nor the
+  sections are swapped for an empty placeholder (`takeover.spec.ts` checks the
+  sections survive while their code is held).
 
 Hosting: Amplify serves `/privacy` from `privacy.html` with no redirect
-(its documented clean URL rule), `/app` and the addresses under it without a file extension from `app.html` with a 200 (a missing file under `/app` is a 404, not the shell), and
+(its documented clean URL rule) and redirects the file names (`/privacy.html`, `/index.html`) to the addresses with a 301, `/app` and the addresses under it without a file extension from `app.html` with a 200 (a missing file under `/app` is a 404, not the shell), and
 anything else with the status 404 and `404.html`. That replaces the old single
 rule that answered every unknown address with 200 and the shell, which a search
 engine treats as a soft 404. The rules are in `infra/hosting.tf` and are applied
@@ -284,16 +311,25 @@ Measured with the repository's own Playwright and `PerformanceObserver` setup
 
 | | before | after |
 |---|---|---|
-| Phone, first and largest contentful paint | 740 ms | 604 ms |
+| Phone, first and largest contentful paint | 716 ms | 664 ms |
 | Phone, layout shift | 0 | 0 |
-| Phone, blocking time (long tasks over 50 ms) | 97 ms | 78 ms |
-| Desktop, first contentful paint | 752 ms | 616 ms |
-| Desktop, largest contentful paint | 752 ms | 732 ms |
+| Phone, blocking time (long tasks over 50 ms) | 84 ms | 100 ms |
+| Desktop, first contentful paint | 760 ms | 632 ms |
+| Desktop, largest contentful paint | 760 ms | 880 ms |
 | Desktop, layout shift | 0.0033 | 0.0033 |
-| Desktop, blocking time | 113 ms | 90 ms |
+| Desktop, blocking time | 111 ms | 120 ms |
 
-(Before and after were measured back to back in one session; an earlier pair of
-runs gave the same direction: phone 764 to 556 ms, desktop first paint 780 to 544 ms.)
+Before and after were measured back to back at the head of the pull request. The
+first screen now paints sooner on both (the page is in the HTML), and the phone's
+largest paint is earlier. The desktop's largest contentful paint is later: its
+largest element is the hero's decorative conduits picture, which the page asks
+for at low priority on wide screens by design (`e2e/hero.spec.ts` holds that),
+so it waits behind the page's scripts and styles, and the static page asks for
+it from the HTML rather than from the boot script. The sections stylesheet
+(34 kB, 6 kB gzip) is linked after the page's content, so it is not in the way of
+the first paint (it was, when linked in the head, and the largest paint was no
+earlier then). Whether to raise that picture's priority on desktop is a design
+call left to the owner; it would move the largest paint back to the first.
 
 Thresholds Google publishes for "good": LCP at most 2.5 s, INP at most 200 ms,
 CLS at most 0.1. Hydration can raise blocking time (web.dev notes it can hurt

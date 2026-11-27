@@ -1,3 +1,4 @@
+import { visitorScrolled } from '../../site/visitorScroll.ts'
 import { useContext, useEffect, useRef, type RefObject } from 'react'
 import { UNSAFE_DataRouterStateContext, useLocation } from 'react-router'
 
@@ -44,8 +45,12 @@ const INPUT_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
  */
 export function useScrollInput(): RefObject<boolean> {
   const { key } = useLocation()
-  const input = useRef(false)
+  // Scrolling done while the page was still static counts: it is on the record from the page's first moment (visitorScroll.ts).
+  const input = useRef(visitorScrolled().scrolled)
+  const seen = useRef(key)
   useEffect(() => {
+    if (seen.current === key) return
+    seen.current = key
     input.current = false
   }, [key])
   useEffect(() => {

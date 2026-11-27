@@ -76,6 +76,13 @@ resource "aws_amplify_app" "site" {
   # addresses need no rule. Three rules remain, applied from the top down
   # ("Understanding the order of redirects"):
   #
+  # 0. A page's file name is not its address: /privacy.html is redirected (301) to
+  #    /privacy, and /index.html to /, so no page has a second, indexable address
+  #    (the client side router does the same for a file name it meets,
+  #    frontend/src/site/seo/pages.ts, canonicalOfAlias). An exact source, so
+  #    serving /privacy from privacy.html is not a request for /privacy.html. That
+  #    this does not loop is documented behaviour (a rule matches the requested path,
+  #    not the file served for it) but is verified at the cutover.
   # 1. The signed in app is client side routed: /app and every address under it
   #    without a file extension is the app's shell, app.html, answered with 200
   #    on the server so the browser keeps the address. A regular expression, as
@@ -99,6 +106,60 @@ resource "aws_amplify_app" "site" {
   # build ships.
   # https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html#trailing-slashes-and-clean-urls
   # https://docs.aws.amazon.com/amplify/latest/userguide/redirects.html
+  custom_rule {
+    source = "/index.html"
+    target = "/"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/privacy.html"
+    target = "/privacy"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/terms.html"
+    target = "/terms"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/sign-in.html"
+    target = "/sign-in"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/sign-up.html"
+    target = "/sign-up"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/waitlist.html"
+    target = "/waitlist"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/confirm.html"
+    target = "/confirm"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/forgot-password.html"
+    target = "/forgot-password"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/app.html"
+    target = "/app"
+    status = "301"
+  }
+
   custom_rule {
     source = "</^\\/app(\\/[^.]*)?$/>"
     target = "/app.html"

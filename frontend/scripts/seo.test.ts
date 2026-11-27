@@ -308,11 +308,45 @@ describe('the build variants', () => {
 describe('per element styles in the prerendered pages', () => {
   it('are classes the same on the server and in the browser, because the name is a function of the declarations', () => {
     const first = styleClass({ transitionDelay: '80ms' })
-    expect(first).toMatch(/^s-[0-9a-f]{8}$/)
+    expect(first).toMatch(/^s-[0-9a-f]{14}$/)
     expect(styleClass({ transitionDelay: '80ms' })).toBe(first)
     expect(styleClass({ transitionDelay: '90ms' })).not.toBe(first)
     expect(knownStyles.get(first)).toBe('transition-delay:80ms')
+    // Canonical: the order the properties are given in does not matter.
     expect(declarationsOf({ '--i': 3, aspectRatio: '1 / 2' } as never)).toBe('--i:3;aspect-ratio:1 / 2')
+    expect(declarationsOf({ aspectRatio: '1 / 2', '--i': 3 } as never)).toBe('--i:3;aspect-ratio:1 / 2')
+  })
+
+  it('do not collide: two brand colours that shared a 32 bit name have two names now', () => {
+    const one = styleClass({ '--button-fill': '#0dc9c8', '--button-label': '#FFFFFF', '--button-edge': 'transparent' } as never)
+    const other = styleClass({ '--button-fill': '#ab7ba4', '--button-label': '#FFFFFF', '--button-edge': 'transparent' } as never)
+    expect(one).not.toBe(other)
+    expect(knownStyles.get(one)).toContain('#0dc9c8')
+    expect(knownStyles.get(other)).toContain('#ab7ba4')
+  })
+
+  it.each([
+    { color: 'red; background:url(/injected)' },
+    { transitionDelay: '0ms; background:url(/x)' },
+    { transitionDelay: 'expression(alert(1))' },
+    { '--button-fill': 'red; background:url(/x)' },
+    { '--button-fill': 'url(/x)' },
+    { '--button-fill': '#12' },
+    { '--Not-lower': '#000000' },
+    { '--a b': '#000000' },
+    { aspectRatio: '1 / 2; color:red' },
+    { opacity: 1 },
+    { zIndex: 3 },
+    { '-webkit-transition-delay': '1s' },
+    { width: '10px' },
+  ])('refuse %j, so no caller can inject a declaration', (style) => {
+    expect(() => styleClass(style as never)).toThrow(/styleClass/)
+  })
+
+  it('accept exactly the shapes the site uses', () => {
+    for (const value of ['0ms', '80ms', '1.5s']) expect(() => styleClass({ transitionDelay: value })).not.toThrow()
+    for (const value of ['#fff', '#FFFFFF', '#0067B8', '#1234', '#12345678', 'transparent', '3', '0', '24ms']) expect(() => styleClass({ '--x': value } as never)).not.toThrow()
+    for (const value of ['1', '1.7777', '1 / 2']) expect(() => styleClass({ aspectRatio: value })).not.toThrow()
   })
 
   it('are written as one stylesheet of doubled rules', () => {

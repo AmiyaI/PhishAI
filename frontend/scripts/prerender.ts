@@ -98,6 +98,7 @@ export function renderDocument(
   siteUrl: string,
   body: { html: string; path: string } | null,
   stylesheets: readonly string[] = [],
+  afterContent: readonly string[] = [],
 ): string {
   let document = shell
   for (const pattern of PAGE_TAGS) document = document.replace(pattern, '')
@@ -107,7 +108,11 @@ export function renderDocument(
   const tags = headTags(input, siteUrl).map((tag) => tagHtml(tag))
   if (body) for (const href of stylesheets) tags.push(`<link rel="stylesheet" href="${href}" />`)
   document = document.replace('</head>', `    ${tags.join('\n    ')}\n  </head>`)
-  const root = body ? `<div id="root" data-prerendered="${body.path}">${body.html}</div>` : EMPTY_ROOT
+  // The sections after the first screen have their own stylesheet. Linked after the page's content it is not
+  // in the way of the first paint (a stylesheet in the body holds back what follows it, not what is above it),
+  // and a React hydration ignores a stray link next to its root.
+  const later = body ? afterContent.map((href) => `<link rel="stylesheet" href="${href}" />`).join('') : ''
+  const root = body ? `<div id="root" data-prerendered="${body.path}">${body.html}</div>${later}` : EMPTY_ROOT
   return document.replace(EMPTY_ROOT, () => root)
 }
 
@@ -186,7 +191,7 @@ export function prerenderSite(): Plugin {
           stylesheet = `/assets/prerender-${createHash('sha256').update(css).digest('hex').slice(0, 8)}.css`
           write(stylesheet.slice(1), css)
         }
-        for (const { page, body } of documents) write(pageFile(page.path), renderDocument(shell, headInput(page, site), site.siteUrl, body, [...(stylesheet ? [stylesheet] : []), ...(lazyStylesheets.get(page.path) ?? [])]))
+        for (const { page, body } of documents) write(pageFile(page.path), renderDocument(shell, headInput(page, site), site.siteUrl, body, stylesheet ? [stylesheet] : [], lazyStylesheets.get(page.path) ?? []))
         write('app.html', renderDocument(shell, APP_INPUT, site.siteUrl, null))
         write('404.html', renderDocument(shell, NOT_FOUND_INPUT, site.siteUrl, null))
         write('robots.txt', robotsTxt(site))

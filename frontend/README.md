@@ -26,7 +26,7 @@ API contract is `../api/openapi.yaml`.
 | `pnpm check` | All of the above, in that order |
 | `pnpm generate:api` | Regenerate `src/api/schema.d.ts` from `../api/openapi.yaml` |
 
-Run `pnpm exec playwright install chromium firefox` once before the end to end tests (Firefox runs one project: the landing page without scroll driven animations).
+Run `pnpm exec playwright install chromium firefox webkit` once before the end to end tests (Firefox runs the landing page without scroll driven animations, and Firefox and WebKit each run the Content-Security-Policy specs).
 
 CI splits the end to end suite across machines: each runs `pnpm test:e2e` with
 `E2E_SHARD=<shard>/<shards>` (`e2e/shard.ts`, the same split as Playwright's

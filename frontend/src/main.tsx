@@ -11,6 +11,7 @@ import { routes } from './app/routes.tsx'
 import { lazyAuthService } from './auth/lazyAuth.ts'
 import { ConfigError, parseEnv, type AppConfig } from './config/env.ts'
 import { rememberArrivalSource } from './features/waitlist/source.ts'
+import { preloadFirstRender } from './app/preload.ts'
 import { endHydration, startHydration } from './site/hydration.ts'
 import { canHydratePrerendered, removePrerenderedHead } from './site/startup.ts'
 import './styles/index.css'
@@ -66,10 +67,13 @@ if (config) {
   // code is loaded first on either path, so the router is ready and the first commit is the page,
   // not an empty loading state in the place of the one the visitor is reading.
   const staticPage = container.hasChildNodes()
-  if (hydrate) startHydration()
+  // Over a static page the first render shows what the page shows, and the sections below the hero are
+  // part of it: they and their code are in place before anything replaces the static ones.
+  if (hydrate || staticPage) startHydration()
   if (hydrate || staticPage) {
     try {
       await loadMatchedRoutes(routes)
+      if (!hydrate) await preloadFirstRender(window.location.pathname)
     } catch (error) {
       // A chunk that cannot load is not fatal here: the router meets the same failure when it renders and shows the recovery screen.
       console.error(error)

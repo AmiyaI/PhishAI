@@ -1162,6 +1162,51 @@ run "hosting_app_is_wired_to_the_stack" {
   assert {
     condition = [for r in aws_amplify_app.site[0].custom_rule : { source = r.source, target = r.target, status = r.status }] == [
       {
+        source = "/index.html"
+        target = "/"
+        status = "301"
+      },
+      {
+        source = "/privacy.html"
+        target = "/privacy"
+        status = "301"
+      },
+      {
+        source = "/terms.html"
+        target = "/terms"
+        status = "301"
+      },
+      {
+        source = "/sign-in.html"
+        target = "/sign-in"
+        status = "301"
+      },
+      {
+        source = "/sign-up.html"
+        target = "/sign-up"
+        status = "301"
+      },
+      {
+        source = "/waitlist.html"
+        target = "/waitlist"
+        status = "301"
+      },
+      {
+        source = "/confirm.html"
+        target = "/confirm"
+        status = "301"
+      },
+      {
+        source = "/forgot-password.html"
+        target = "/forgot-password"
+        status = "301"
+      },
+      {
+        source = "/app.html"
+        target = "/app"
+        status = "301"
+      },
+      {
         source = "</^\\/app(\\/[^.]*)?$/>"
         target = "/app.html"
         status = "200"
@@ -1172,7 +1217,7 @@ run "hosting_app_is_wired_to_the_stack" {
         status = "404"
       },
     ]
-    error_message = "The rewrites must be, in order: /app and every address under it without a file extension answered with app.html (200), then any address without a file answered with 404.html (404)."
+    error_message = "The rewrites must be, in order: each page's file name redirected (301) to its address, then /app and every address under it without a file extension answered with app.html (200), then any address without a file answered with 404.html (404)."
   }
 
   assert {

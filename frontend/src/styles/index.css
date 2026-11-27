@@ -850,6 +850,13 @@
     opacity: 0;
     transform: translateY(calc(var(--spacing) * 8));
   }
+  /* On paper everything is shown: nothing scrolls into view there. */
+  @media print {
+    .reveal[data-revealed='false'] {
+      opacity: 1;
+      transform: none;
+    }
+  }
   /* Content that arrives after an action: a result, an error, a new scenario. */
   .enter {
     animation: enter 500ms var(--ease-base) both;

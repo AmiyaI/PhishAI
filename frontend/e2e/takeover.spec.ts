@@ -90,13 +90,19 @@ test("a prerendered page served at another address keeps one set of head tags, t
   await expect(page.locator('meta[property="og:title"]')).toHaveCount(1)
 })
 
-test('a document opened by its file name (privacy.html) is the address it is: not a page, one set of tags, not listed', async ({ page }) => {
-  await page.goto('/privacy.html')
-  await expect(page.getByRole('heading', { level: 1, name: 'This link leads nowhere' })).toBeVisible()
+test("a page's file name is not its address: it goes to the address, in the hosting and in the router", async ({ page, request, baseURL }) => {
+  // The hosting: a 301 for every page's file name.
+  const response = await request.get(`${baseURL}/privacy.html`, { maxRedirects: 0 })
+  expect(response.status()).toBe(301)
+  expect(response.headers().location).toBe('/privacy')
+  // The router, for a host that serves the file at its name (the legacy rewrite before the cutover): the same replace navigation.
+  await page.route(/\/privacy\.html/, (route: Route) => route.fulfill({ status: 200, contentType: 'text/html', body: readFileSync(`${BUILT_SITE}privacy.html`, 'utf8') }))
+  await page.goto('/privacy.html?x=1#main')
+  await expect(page).toHaveURL(/\/privacy\?x=1#main$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible()
   await expect(page.locator('head title')).toHaveCount(1)
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(1)
   await expect(page.locator('meta[name="description"]')).toHaveCount(1)
-  await expect(page.locator('meta[name="robots"]')).toHaveCount(1)
-  await expect(page.locator('link[rel="canonical"]')).toHaveCount(0)
 })
 
 test('robots follows the route: no noindex is left on a page reached by a redirect', async ({ page }) => {
@@ -121,10 +127,9 @@ test('a visitor who scrolls the static page before the app starts stays where th
   const release = await holdMainBundle(page)
   await page.goto('/privacy', { waitUntil: 'commit' })
   await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible()
-  await page.evaluate(() => {
-    window.scrollTo({ top: 700, behavior: 'instant' })
-  })
-  expect(await page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(500)
+  await page.mouse.move(200, 300)
+  await page.mouse.wheel(0, 900)
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(500)
   release()
   await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible()
   await page.waitForTimeout(800)
@@ -211,9 +216,9 @@ test('a scroll made on the static page wins over the fragment in the address', a
   const release = await holdMainBundle(page)
   await page.goto('/privacy#main', { waitUntil: 'commit' })
   await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible()
-  await page.evaluate(() => {
-    window.scrollTo({ top: 700, behavior: 'instant' })
-  })
+  await page.mouse.move(200, 300)
+  await page.mouse.wheel(0, 900)
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(500)
   release()
   await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible()
   await page.waitForTimeout(800)
@@ -290,4 +295,62 @@ test('a signed in visitor causes no layout shift on the landing page', async ({ 
   await page.waitForTimeout(1500)
   const shift = await page.evaluate(() => (window as unknown as { __shift: { value: number } }).__shift.value)
   expect(shift).toBeLessThan(0.01)
+})
+
+test('scrolling done on the static landing page is the visitor\'s, and the section the address names does not pull it away', async ({ page }) => {
+  const release = await holdMainBundle(page)
+  await page.goto('/#faq', { waitUntil: 'commit' })
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  // Real input, as a visitor does it: a wheel turn scrolls the page away from the fragment.
+  await page.mouse.move(200, 300)
+  await page.mouse.wheel(0, 700)
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(300)
+  const stopped = await page.evaluate(() => Math.round(window.scrollY))
+  release()
+  await expect(page.getByRole('region', { name: 'Questions, answered' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible()
+  await page.waitForTimeout(1500)
+  // Where the visitor left it, not at the FAQ the address names.
+  expect(Math.abs((await page.evaluate(() => Math.round(window.scrollY))) - stopped)).toBeLessThan(50)
+})
+
+test('a visitor who scrolled back to the top on the static page stays at the top', async ({ page }) => {
+  const release = await holdMainBundle(page)
+  await page.goto('/privacy#main', { waitUntil: 'commit' })
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible()
+  await page.mouse.move(200, 300)
+  await page.mouse.wheel(0, 900)
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(300)
+  await page.mouse.wheel(0, -2000)
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(0)
+  release()
+  await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible()
+  await page.waitForTimeout(800)
+  expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(0)
+})
+
+test('rendering from scratch over the static landing page keeps its sections, not an empty placeholder, until their code is ready', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(() => {
+    window.history.replaceState({ usr: {}, key: 'k', idx: 0 }, '')
+  })
+  let release: () => void = () => undefined
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(/\/assets\/BelowTheFold-[\w-]+\.js$/, async (route: Route) => {
+    await held
+    await route.fallback()
+  })
+  await page.reload({ waitUntil: 'commit' })
+  await expect(page.getByRole('region', { name: 'Questions, answered' })).toBeVisible()
+  await page.waitForTimeout(1500)
+  // Still the readable static sections while the code for them is held.
+  await expect(page.getByRole('region', { name: 'Questions, answered' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'What is PhishAI?' })).toBeVisible()
+  await expect(page.locator('.below-the-fold-pending')).toHaveCount(0)
+  release()
+  await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Questions, answered' })).toBeVisible()
+  await expect(page.locator('.below-the-fold-pending')).toHaveCount(0)
 })

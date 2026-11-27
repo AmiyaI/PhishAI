@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
-import { preservedScroll, useBrowserReady, useClientState, useEndHydration } from '../site/hydration.ts'
-import { Link, Outlet, ScrollRestoration, useLocation } from 'react-router'
+import { useBrowserReady, useClientState, useEndHydration } from '../site/hydration.ts'
+import { visitorScrolled } from '../site/visitorScroll.ts'
+import { Link, Navigate, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { hasStoredSession } from '../auth/storedSession.ts'
 import { useAuth } from '../auth/useAuth.ts'
 import { hero } from '../features/landing/content.ts'
 import { NotFoundPage } from '../features/notfound/NotFoundPage.tsx'
+import { canonicalOfAlias } from '../site/seo/pages.ts'
 import { Seo } from '../site/seo/Seo.tsx'
 import { Footer } from './Footer.tsx'
 import { SiteHeader, type NavItem } from './SiteHeader.tsx'
@@ -27,11 +29,10 @@ function HydrationEnd() {
  * they were. It sits after ScrollRestoration, so its effect runs after that one's.
  */
 function KeepScrollThroughHydration() {
-  const { hash } = useLocation()
-  const [scrolled] = useState(preservedScroll)
+  const [scrolled] = useState(visitorScrolled)
   useEffect(() => {
-    // A visitor's own scrolling wins, with or without a fragment in the address; otherwise the router's decision stands.
-    if (scrolled.top > 0 && (hash === '' || scrolled.moved)) window.scrollTo({ top: scrolled.top, behavior: 'instant' })
+    // A visitor's own scrolling wins, to the top as much as anywhere, with or without a fragment in the address; otherwise the router's decision stands.
+    if (scrolled.scrolled) window.scrollTo({ top: scrolled.top, behavior: 'instant' })
     // Only the first render of a hydrated page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -41,7 +42,9 @@ function KeepScrollThroughHydration() {
 /** Public pages: landing, sign in, legal and not found. */
 export function SiteLayout() {
   const { state } = useAuth()
-  const { pathname } = useLocation()
+  const { pathname, search, hash } = useLocation()
+  // A page's file name (/privacy.html) is not its address: it goes to the address, as the hosting does.
+  const alias = canonicalOfAlias(pathname)
   const [menuOpen, setMenuOpen] = useState(false)
   // While the session is read (Amplify loads after the first paint), show the link a stored
   // session suggests, so a signed in visitor's header does not flip from Sign in.
@@ -83,7 +86,7 @@ export function SiteLayout() {
       <div inert={menuOpen} className="flex min-h-dvh flex-col">
         <main id="main" tabIndex={-1} className="flex-1 focus:outline-none">
           {/* A page has one address, without a trailing slash (site/seo/pages.ts): the other spelling is not found. */}
-          {pathname.length > 1 && pathname.endsWith('/') ? <NotFoundPage /> : <Outlet />}
+          {alias !== null ? <Navigate to={{ pathname: alias, search, hash }} replace /> : pathname.length > 1 && pathname.endsWith('/') ? <NotFoundPage /> : <Outlet />}
         </main>
         <Footer />
         {/* The landing page's sections hydrate after the layout; they end it themselves (BelowTheFold.tsx). */}

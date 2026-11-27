@@ -117,6 +117,33 @@ test('the landing pictures, light and motion render under the deployed policy', 
   expect(browserErrors).toEqual([])
 })
 
+test('per element styles added at run time reach the element under the policy', async ({ page }) => {
+  // A scenario the demo draws after the page loaded: its brand colours are a class whose rule the page adds
+  // through the stylesheet object model (src/site/styleClass.ts). The policy governs markup and style
+  // elements, not that; this checks it in each engine this suite runs in, on a real element's computed style.
+  const reported: string[] = []
+  page.on('console', (message) => {
+    if (message.text().includes('styleClass')) reported.push(message.text())
+  })
+  await page.goto('/#demo')
+  const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
+  const message = demo.locator('[data-sim]').first()
+  await expect(message).toBeVisible()
+  const read = await message.evaluate((element) => ({
+    fill: getComputedStyle(element).getPropertyValue('--button-fill').trim(),
+    classes: [...element.classList].filter((name) => name.startsWith('s-')).length,
+    style: element.getAttribute('style'),
+  }))
+  expect(read.classes).toBe(1)
+  expect(read.style).toBeNull()
+  expect(read.fill).toMatch(/^#[0-9a-fA-F]{6}$/)
+  const button = await demo.locator('.sim-button').first().evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(button).not.toBe('rgba(0, 0, 0, 0)')
+  expect(reported).toEqual([])
+  expect(await violations(page)).toEqual([])
+  expect(browserErrors).toEqual([])
+})
+
 test('company logos and brand colours render under the deployed policy', async ({ page }) => {
   // The shipped demo names real companies: their logos load as a script chunk from the
   // site, and their colours are set through the style property, not inline style markup.

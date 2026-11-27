@@ -40,15 +40,33 @@ const shipped = new Set([...published, ...bundled, ...imported, ...written])
 describe('hosting rewrites in infra/hosting.tf', () => {
   // Was: "is the documented Amplify rule: a 200 rewrite to index.html". The shell is app.html now and
   // only /app is rewritten; the public pages are files, and an address with no file is the 404 page.
-  it('are the signed in app shell under /app (no file extension), then the custom 404 page, in that order', () => {
+  it('are each page file name redirected to its address, the signed in app shell under /app (no file extension), then the custom 404 page, in that order', () => {
     expect(rules).toEqual([
+      { source: '/index.html', target: '/', status: '301' },
+      { source: '/privacy.html', target: '/privacy', status: '301' },
+      { source: '/terms.html', target: '/terms', status: '301' },
+      { source: '/sign-in.html', target: '/sign-in', status: '301' },
+      { source: '/sign-up.html', target: '/sign-up', status: '301' },
+      { source: '/waitlist.html', target: '/waitlist', status: '301' },
+      { source: '/confirm.html', target: '/confirm', status: '301' },
+      { source: '/forgot-password.html', target: '/forgot-password', status: '301' },
+      { source: '/app.html', target: '/app', status: '301' },
       { source: '</^\\/app(\\/[^.]*)?$/>', target: '/app.html', status: '200' },
       { source: '/<*>', target: '/404.html', status: '404' },
     ])
   })
 
-  it('rewrite only to files the build writes', () => {
-    for (const rule of rules) expect(shipped, rule.target).toContain(rule.target)
+  it('rewrite only to files the build writes, and redirect only to addresses that serve a page', () => {
+    for (const rule of rules.filter((candidate) => candidate.status !== '301')) expect(shipped, rule.target).toContain(rule.target)
+    for (const rule of rules.filter((candidate) => candidate.status === '301')) {
+      const served = serve(rules, shipped, rule.target)
+      expect(served.status, rule.target).toBe(200)
+    }
+  })
+
+  // A page's file name is not its address: no page has a second, indexable one.
+  it.each([...PUBLIC_PAGES.map((page) => [`/${pageFile(page.path)}`, page.path] as const), ['/app.html', '/app'] as const])('redirects %s to %s with a 301', (file, address) => {
+    expect(serve(rules, shipped, file)).toEqual({ file: null, status: 301, location: address })
   })
 
   it.each(PUBLIC_PAGES.map((page) => [page.path, `/${pageFile(page.path)}`]))('serves the prerendered page for %s from %s', (path, file) => {
@@ -83,16 +101,15 @@ describe('hosting rewrites in infra/hosting.tf', () => {
     expect(published).toContain('/voiceovers/demo-voice-01.mp3')
   })
 
-  it.each([...published, ...bundled, ...imported, '/robots.txt', '/sitemap.xml', '/llms.txt', '/index.html'])('serves %s as a file', (path) => {
+  it.each([...published, ...bundled, ...imported, '/robots.txt', '/sitemap.xml', '/llms.txt', '/404.html'])('serves %s as a file', (path) => {
     expect(serve(rules, shipped, path)).toEqual({ file: path, status: 200 })
   })
 
-  it('never covers a shipped file with a 200 rewrite', () => {
+  it('never covers a shipped file with a 200 rewrite: a file is itself, or the redirect of a page file name', () => {
     for (const path of shipped) {
       const served = serve(rules, shipped, path)
-      expect(served.file, path).not.toBeNull()
-      // The only files that are not themselves are the pages of an address without an extension, and the app shell.
-      if (served.file !== path) expect(extname(path), path).toBe('')
+      if (served.status === 301) expect(path, path).toMatch(/\.html$/)
+      else expect(served, path).toEqual({ file: path, status: 200 })
     }
   })
 

@@ -6,7 +6,7 @@
 import { expect, test } from '@playwright/test'
 import { mockApi } from './support.ts'
 
-for (const path of ['/', '/privacy', '/terms', '/sign-in', '/sign-up']) {
+for (const path of ['/', '/privacy', '/terms', '/sign-in', '/sign-up', '/confirm', '/forgot-password']) {
   test(`${path} hydrates with no mismatch of any kind`, async ({ page }) => {
     await mockApi(page)
     const problems: string[] = []

@@ -5,7 +5,7 @@ import { screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { renderApp } from '../../test/render.tsx'
 import { routes } from '../../app/routes.tsx'
-import { PUBLIC_PAGES, pageFile } from './pages.ts'
+import { PUBLIC_PAGES, canonicalOfAlias, pageFile } from './pages.ts'
 
 /** The paths of the public layout's routes, as the router declares them. */
 function publicRoutePaths(): string[] {
@@ -44,6 +44,19 @@ describe('one address per page, in the router (the metadata and the hosting say 
     renderApp('/privacy')
     expect(await screen.findByRole('heading', { level: 1, name: 'Privacy' })).toBeInTheDocument()
     expect(document.head.querySelectorAll('link[rel="canonical"]')).toHaveLength(1)
+  })
+
+  it('sends a page file name to the address (the query and the fragment are kept: e2e/takeover.spec.ts)', async () => {
+    const { router } = renderApp('/privacy.html')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Privacy' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/privacy')
+  })
+
+  it('knows a page file name only for a page: the metadata says the same', () => {
+    expect(canonicalOfAlias('/privacy.html')).toBe('/privacy')
+    expect(canonicalOfAlias('/index.html')).toBe('/')
+    expect(canonicalOfAlias('/nothing.html')).toBeNull()
+    expect(canonicalOfAlias('/privacy')).toBeNull()
   })
 
   it.each(['/privacy/', '/PRIVACY', '/Terms', '/sign-in/'])('shows the not found page at %s, with its noindex', async (path) => {

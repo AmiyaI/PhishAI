@@ -73,6 +73,11 @@ export function useSeenOnce(element: RefObject<Element | null>, margin: ViewMarg
   useEffect(() => {
     const target = element.current
     if (seen && judged.current) return
+    // Nothing to watch with: everything stays shown.
+    if (typeof IntersectionObserver === 'undefined') {
+      judged.current = true
+      return
+    }
     if (skip || !target) return
     return observeInView(target, { top, bottom }, (entry) => {
       if (entry.isIntersecting) {
@@ -80,7 +85,9 @@ export function useSeenOnce(element: RefObject<Element | null>, margin: ViewMarg
         setSeen(true)
       } else if (!judged.current) {
         judged.current = true
-        setSeen(false)
+        // Only an element wholly below the screen waits for its turn. The observer's margin pulls its edge in
+        // and leaves out what is above, so "not intersecting" alone would hide what is on screen near the fold.
+        if (entry.boundingClientRect.top >= window.innerHeight) setSeen(false)
       }
     })
   }, [element, seen, skip, top, bottom])

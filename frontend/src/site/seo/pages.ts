@@ -102,6 +102,18 @@ export function findPage(path: string): PublicPage | undefined {
 }
 
 /** What the build is: production or a preview, how it takes accounts, and whether sign in is configured at all. */
+/**
+ * The address a page's file name stands for (`/privacy.html` is `/privacy`, `/index.html` is `/`), or null
+ * for any other path. The hosting redirects these (infra/hosting.tf); the client side router does the same
+ * when it meets one (the legacy rewrite before the cutover serves them), so a file name is never a page.
+ */
+export function canonicalOfAlias(pathname: string): string | null {
+  if (!pathname.endsWith('.html')) return null
+  const base = pathname.slice(0, -'.html'.length)
+  if (base === '/index') return '/'
+  return findPage(base) ? base : null
+}
+
 export type SiteMode = { production: boolean; signupMode: SignupMode; accounts: boolean }
 
 /** The account pages that need sign in to be configured (the waitlist page does not: it talks to the API). */

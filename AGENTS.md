@@ -64,7 +64,7 @@ gate in `backend/pyproject.toml` fails any partial run).
 
 Frontend, from `frontend/` (Node 24; `corepack enable` provides the pinned
 pnpm). Once: `cp .env.example .env.local` (the build refuses missing values)
-and `pnpm exec playwright install chromium firefox`.
+and `pnpm exec playwright install chromium firefox webkit`.
 
 ```sh ci
 pnpm install --frozen-lockfile

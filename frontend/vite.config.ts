@@ -153,6 +153,13 @@ function amplifyPreview(): Plugin {
           next()
           return
         }
+        if (served.status === 301 && served.location) {
+          response.statusCode = 301
+          // Amplify forwards the query string of a redirected request.
+          response.setHeader('location', `${served.location}${new URL(request.url ?? '/', 'http://localhost').search}`)
+          response.end()
+          return
+        }
         if (served.file === null) {
           response.statusCode = 404
           response.end('Not found')

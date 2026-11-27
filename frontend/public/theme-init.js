@@ -44,4 +44,23 @@
   } catch {
     // Storage can be blocked; nothing is stored then.
   }
+
+  // Whether the visitor has scrolled since the page loaded, and where to: one record, from the earliest moment,
+  // for everything that moves the page once the app has started (src/site/visitorScroll.ts). A scroll counts
+  // when the visitor's own input came just before it, so the browser's own jump to a fragment does not.
+  var visitor = { scrolled: false, top: 0 }
+  window.__phishaiVisitor = visitor
+  var lastInput = 0
+  ;['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (type) {
+    window.addEventListener(type, function () { lastInput = Date.now() }, { passive: true, capture: true })
+  })
+  window.addEventListener(
+    'scroll',
+    function () {
+      if (Date.now() - lastInput > 1500) return
+      visitor.scrolled = true
+      visitor.top = window.scrollY
+    },
+    { passive: true },
+  )
 })()

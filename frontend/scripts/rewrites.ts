@@ -30,7 +30,7 @@ export function readRewrites(source: string = readFileSync(HOSTING_TF, 'utf8')):
 }
 
 /** What the hosting answers: the file served (a path as written in the build, like /privacy.html), or null for the plain 404. */
-export type Served = { file: string | null; status: number }
+export type Served = { file: string | null; status: number; location?: string }
 
 /**
  * A rule's source is a path, a path ending in the wildcard <*> (which matches the rest of the
@@ -49,7 +49,7 @@ function sourceMatches(source: string, path: string): boolean {
  * (https://docs.aws.amazon.com/amplify/latest/userguide/redirects.html, and the "Trailing
  * slashes and clean URLs" section of the redirect examples page), from the rules and the
  * files the site ships:
- *   - rules apply from the top down; a 200 rewrite answers with its target even where a
+ *   - rules apply from the top down; a 301 redirects whether or not a file exists; a 200 rewrite answers with its target even where a
  *     file exists, and a 404 rule only where there is no file;
  *   - /about is served from about.html, /about/ from about/index.html, / from index.html;
  *   - no file and no 404 rule is a plain 404.
@@ -57,6 +57,9 @@ function sourceMatches(source: string, path: string): boolean {
  * documented behaviour, checked at the cutover by infra/runbooks/check-site-routes.sh.
  */
 export function serve(rules: readonly Rewrite[], files: ReadonlySet<string>, path: string): Served {
+  for (const rule of rules) {
+    if (rule.status === '301' && sourceMatches(rule.source, path)) return { file: null, status: 301, location: rule.target }
+  }
   for (const rule of rules) {
     if (rule.status === '200' && sourceMatches(rule.source, path)) return { file: rule.target, status: 200 }
   }

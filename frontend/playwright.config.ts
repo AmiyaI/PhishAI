@@ -7,6 +7,8 @@ const PUBLIC_PORT = 4174
 const WAITLIST_PORT = 4175
 /** The same site built with the development build of React, which reports every hydration mismatch. */
 const DEV_REACT_PORT = 4176
+/** The policy tests that are about styles and markup, which the other engines run; the sound and media tests rely on Chromium's audio behaviour. */
+const ENGINE_CSP_TESTS = /the public site runs under the deployed policy|per element styles added at run time|company logos and brand colours/
 
 /** Builds the app with the given environment into its own folder and serves it with vite preview. */
 function server(port: number, outDir: string, env: Record<string, string>) {
@@ -64,6 +66,20 @@ export default defineConfig({
         baseURL: `http://localhost:${AUTH_PORT}`,
         launchOptions: { firefoxUserPrefs: { 'layout.css.scroll-driven-animations.enabled': false } },
       },
+    },
+    // The policy and the per element styles in the other two engines: the page adds rules through the
+    // stylesheet object model, which each engine must allow under style-src 'self' (src/site/styleClass.ts).
+    {
+      name: 'csp-firefox',
+      testMatch: /csp\.spec\.ts/,
+      grep: ENGINE_CSP_TESTS,
+      use: { ...devices['Desktop Firefox'], viewport: { width: 1280, height: 800 }, colorScheme: 'dark' as const, baseURL: `http://localhost:${String(AUTH_PORT)}` },
+    },
+    {
+      name: 'csp-webkit',
+      testMatch: /csp\.spec\.ts/,
+      grep: ENGINE_CSP_TESTS,
+      use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 }, colorScheme: 'dark' as const, baseURL: `http://localhost:${String(AUTH_PORT)}` },
     },
     // The site built with the development build of React: every hydration mismatch is reported as an error.
     {

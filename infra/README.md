@@ -2094,7 +2094,7 @@ build writes every public page as its own prerendered file (`index.html`,
 `privacy.html`, `sign-in.html` and so on, `frontend/scripts/prerender.ts`;
 why: `docs/discoverability.md`), and Amplify serves `/privacy` from
 `privacy.html` with no rule ([Trailing slashes and clean URLs](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html#trailing-slashes-and-clean-urls)).
-The rules, applied from the top down: `/app` and every address under it
+The rules, applied from the top down: each page's file name (`/privacy.html`, `/index.html`) redirects with a `301` to the page's address, so no page has a second one (the redirect loop this could cause is not expected, because a rule matches the requested path and not the file served for it, but only the cutover can show it); `/app` and every address under it
 without a file extension (a regular expression, as in Amplify's single page
 app example) answer `200` with `/app.html` (the signed in app is client side
 routed; a missing file under `/app` is not the shell), and `/<*>`

@@ -4,52 +4,95 @@ import type { CSSProperties } from 'react'
  * A per element style that the Content-Security-Policy allows and that server and browser render
  * identically.
  *
- * `style-src 'self'` blocks a style attribute parsed from HTML, so the prerendered pages cannot carry
- * one, and React does not repair an attribute that differs on hydration. So a component that needs a
- * per element value (a stagger delay, an index, a brand colour) asks for a class instead:
- * styleClass(style) names the declarations `s-<hash>`, the same name on the server and in the
- * browser, because the name is a function of the declarations alone.
+ * `style-src 'self'` blocks a style attribute parsed from HTML, so the prerendered public pages
+ * cannot carry one, and React does not repair an attribute that differs on hydration. So a
+ * component of a public page that needs a per element value (a stagger delay, an index, a brand
+ * colour) asks for a class instead: styleClass(style) names the declarations `s-<hash>`, the same
+ * name on the server and in the browser, because the name is a function of the declarations alone.
+ * (Components of the signed in app, which is never prerendered, still use style props.)
  *
  * The build collects what the server asked for and writes it as one stylesheet (a file, which the
- * policy allows) that every prerendered page links (scripts/prerender.ts). The browser inserts the
- * rule for the styles it renders through the stylesheet object model, which the policy allows as
- * well (it governs markup and style elements, not rules added by the page's own script).
+ * policy allows) that every prerendered page links (scripts/prerender.ts). The browser adds the rule
+ * for the styles it renders through the stylesheet object model; the policy governs markup and style
+ * elements, not rules a page's script adds, which e2e/brand-style.spec.ts and e2e/csp.spec.ts check
+ * in Chromium, Firefox and WebKit. A rule that cannot be added is reported, never swallowed.
+ *
+ * Safe by construction: only the properties and value shapes below are accepted, so a value cannot
+ * carry a second declaration, a URL or anything else (see `declarationsOf`).
  */
 
 const names = new Map<string, string>()
 /** Every style asked for, by class name: the prerender writes out what the build's render asked for. */
 export const knownStyles = new Map<string, string>()
+/** The declarations behind each class name, to tell a collision from a repeat. */
+const byName = new Map<string, string>()
 
 let sheet: CSSStyleSheet | null | undefined
+
+const TIME = /^\d+(?:\.\d+)?(?:ms|s)$/
+const NUMBER = /^-?\d+(?:\.\d+)?$/
+const HEX = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
+const RATIO = /^\d+(?:\.\d+)?(?: \/ \d+(?:\.\d+)?)?$/
+const CUSTOM_PROPERTY = /^--[a-z][a-z0-9-]*$/
+
+/** The properties a style may set, each with the one shape of value it accepts. */
+const PROPERTIES: Readonly<Record<string, (value: string) => boolean>> = {
+  'transition-delay': (value) => TIME.test(value),
+  'aspect-ratio': (value) => RATIO.test(value),
+}
+
+/** A custom property carries a colour, a number, a time or `transparent`: what the brand and the stagger need. */
+function validCustomValue(value: string): boolean {
+  return HEX.test(value) || NUMBER.test(value) || TIME.test(value) || value === 'transparent'
+}
 
 function kebab(property: string): string {
   return property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
 }
 
-/** The declarations of a style, in the order given: a custom property keeps its name and takes its value as written. */
+/**
+ * The declarations of a style in one canonical form: properties sorted by name, each value checked
+ * against its property's shape. Anything else throws, so no caller can inject a declaration.
+ */
 export function declarationsOf(style: CSSProperties): string {
-  const parts: string[] = []
-  for (const [property, value] of Object.entries(style)) {
+  const entries: [string, string][] = []
+  for (const [raw, value] of Object.entries(style)) {
     if (value === undefined || value === null || value === false) continue
-    const text = typeof value === 'number' && !property.startsWith('--') && value !== 0 ? `${String(value)}px` : String(value)
-    parts.push(`${property.startsWith('--') ? property : kebab(property)}:${text}`)
+    if (typeof value !== 'string' && typeof value !== 'number') throw new Error(`styleClass: ${raw} is not text or a number.`)
+    const property = raw.startsWith('--') ? raw : kebab(raw)
+    const text = String(value).trim()
+    const valid = CUSTOM_PROPERTY.test(property) ? validCustomValue(text) : (PROPERTIES[property]?.(text) ?? false)
+    if (!valid) throw new Error(`styleClass: ${property} cannot be set to ${JSON.stringify(text)}; only the properties and value shapes in styleClass.ts are accepted.`)
+    entries.push([property, text])
   }
-  return parts.join(';')
+  return entries
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([property, text]) => `${property}:${text}`)
+    .join(';')
 }
 
-/** 32 bit FNV-1a, as eight hex digits: the same on every machine, with nothing to load. */
+/** cyrb53: a 53 bit hash of the text, as fourteen hex digits. Not secret, only wide enough that names do not collide. */
 function hash(text: string): string {
-  let value = 0x811c9dc5
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
   for (let index = 0; index < text.length; index++) {
-    value ^= text.charCodeAt(index)
-    value = Math.imul(value, 0x01000193)
+    const code = text.charCodeAt(index)
+    h1 = Math.imul(h1 ^ code, 2654435761)
+    h2 = Math.imul(h2 ^ code, 1597334677)
   }
-  return (value >>> 0).toString(16).padStart(8, '0')
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0')
 }
 
 /** The rule as the stylesheet holds it: doubled, so it wins over a single class rule as an inline style would. */
 export function ruleOf(name: string, declarations: string): string {
   return `.${name}.${name}{${declarations}}`
+}
+
+/** Tests have no stylesheet files: src/test/setup.ts gives them one (a style element, which the production page's policy would block). */
+export function installStyleSheetForTests(target: CSSStyleSheet | null): void {
+  sheet = target
 }
 
 function insert(name: string, declarations: string): void {
@@ -63,9 +106,11 @@ function insert(name: string, declarations: string): void {
     }
   }
   try {
-    sheet?.insertRule(ruleOf(name, declarations), sheet.cssRules.length)
-  } catch {
-    // A rule the browser cannot parse does nothing, as an invalid inline style would.
+    if (!sheet) throw new Error('there is no stylesheet to add it to')
+    sheet.insertRule(ruleOf(name, declarations), sheet.cssRules.length)
+  } catch (error) {
+    // Reported, not swallowed: an element left unstyled by a rule that could not be added must be found.
+    console.error(`styleClass: could not add the rule for ${name} (${declarations}):`, error)
   }
 }
 
@@ -75,6 +120,9 @@ export function styleClass(style: CSSProperties): string {
   const known = names.get(declarations)
   if (known) return known
   const name = `s-${hash(declarations)}`
+  const clash = byName.get(name)
+  if (clash !== undefined && clash !== declarations) throw new Error(`styleClass: ${name} names both "${clash}" and "${declarations}"; use a longer hash.`)
+  byName.set(name, declarations)
   names.set(declarations, name)
   knownStyles.set(name, declarations)
   if (typeof document !== 'undefined') insert(name, declarations)

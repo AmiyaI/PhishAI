@@ -9,65 +9,26 @@ import { useCallback, useEffect, useState, useSyncExternalStore, type Dispatch, 
  * the real value at once, as before.
  */
 
-/** How far from its fragment's element a page may rest and still be where the address put it (the anchors' scroll margin). */
-const FRAGMENT_TOLERANCE = 150
-
 let hydrating = false
-let scrolledTo = 0
-let scrolledSince = false
-let stopTracking: (() => void) | null = null
 
 /** True while the page's first render in a browser is hydrating prerendered HTML, and always in the build's render. */
 export function renderingPrerenderedContent(): boolean {
   return typeof window === 'undefined' || hydrating
 }
 
-/** The element a fragment names, or null: a malformed fragment (`#%`) names nothing and is not an error. */
-function fragmentElement(hash: string): HTMLElement | null {
-  if (hash.length < 2) return null
-  try {
-    return document.getElementById(decodeURIComponent(hash.slice(1)))
-  } catch {
-    return null
-  }
-}
-
 /**
  * Opens the hydration window, which stays open until hydration has finished (the last section
  * of the page, or the layout of any other page, calls endHydration) or the visitor navigates.
  * It is tied to what hydration does, never to a clock: a slow connection must not change what
- * the first render produces. A prerendered page is readable and scrollable before the app
- * starts, so where the visitor scrolls to meanwhile is kept (see preservedScroll).
+ * the first render produces. The same window covers rendering from scratch over a static page
+ * (src/main.tsx), whose content is visible and must stay so until the replacement has the same.
  */
 export function startHydration(): void {
   hydrating = true
-  scrolledTo = window.scrollY
-  // With a fragment in the address the browser has already scrolled to it; the visitor has scrolled since if they are somewhere else.
-  const target = fragmentElement(window.location.hash)
-  scrolledSince = target !== null && Math.abs(window.scrollY - (target.getBoundingClientRect().top + window.scrollY)) > FRAGMENT_TOLERANCE
-  const onScroll = () => {
-    scrolledTo = window.scrollY
-    scrolledSince = true
-  }
-  window.addEventListener('scroll', onScroll, { passive: true })
-  stopTracking = () => {
-    window.removeEventListener('scroll', onScroll)
-  }
 }
 
 export function endHydration(): void {
   hydrating = false
-  stopTracking?.()
-  stopTracking = null
-}
-
-/**
- * Where the visitor is on the static page before the app takes over, while that is still the page
- * they are on, and whether they scrolled since the page loaded (their own position, which wins
- * over the one an address with a fragment names).
- */
-export function preservedScroll(): { top: number; moved: boolean } {
-  return hydrating ? { top: scrolledTo, moved: scrolledSince } : { top: 0, moved: false }
 }
 
 /** Ends the hydration window when the tree around it has hydrated (its effect runs after everything inside it). */

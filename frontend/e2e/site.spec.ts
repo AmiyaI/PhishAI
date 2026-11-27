@@ -103,7 +103,8 @@ test('Amplify serves every file the build publishes as itself, and each page fro
   expect(paths).toContain('/voiceovers/demo-voice-01.mp3')
   expect(paths).toContain('/privacy.html')
   const files = new Set(paths)
-  expect(paths.filter((path) => serve(rules, files, path).file !== path)).toEqual([])
+  // Every file is itself, except a page's file name, which is redirected to the page's address.
+  expect(paths.filter((path) => serve(rules, files, path).file !== path && serve(rules, files, path).status !== 301)).toEqual([])
   expect(serve(rules, files, '/privacy')).toEqual({ file: '/privacy.html', status: 200 })
   expect(serve(rules, files, '/app/progress')).toEqual({ file: '/app.html', status: 200 })
   expect(serve(rules, files, '/a-link-that-does-not-exist')).toEqual({ file: '/404.html', status: 404 })
