@@ -1329,9 +1329,12 @@ item.
   `status` is `ready` (a start serves a round now), `preparing`
   (`itemsNeeded` more items first; `fillsAvailable` is what the learner's and
   the global `pool` counters still allow today, read now) or
-  `out_of_practice`. A fill's `itemsNeeded` is read after the new item is
-  published, from the same view, so it is what the next read reports (the new
-  item can change which pairs the fix-it checks hold). `freshRoundsLeft` estimates the rounds of new templates
+  `out_of_practice`. A fill's `itemsNeeded` is what the next read reports, with
+  no change in between (another fill or an answer lands first): it
+  comes from the same computation, over what the fill already read and the item
+  it published (which can change which pairs the fix-it checks hold), with no
+  read after the charge, so a failing store cannot turn a paid fill into an
+  error. `freshRoundsLeft` estimates the rounds of new templates
   left for the learner: the new items in channels that hold both kinds, and
   two for each pair fills could still add, over 8 (28 for a new learner on
   the library today); usually a few fewer, since a round's coins can use up

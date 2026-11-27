@@ -508,6 +508,38 @@ def test_overlapping_fills_charge_once_and_add_one_item(
     assert store.reserved[ItemUse.PRACTICE] == []
 
 
+def test_a_fill_whose_storage_fails_after_the_charge_still_answers_and_is_not_paid_twice(
+    store: FakeProgressionStore, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of the itemsNeeded fix: nothing is read after the charge, so the storage
+    failing once the model has answered (busy, throttled) cannot turn a paid, published
+    fill into an error that makes the site pay for the same need again."""
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    _one_short(store)
+
+    def fail(*_: object, **__: object) -> None:
+        raise ServiceBusyError
+
+    def storage_fails() -> None:
+        for name in ("get_learner", "get_pool", "get_served", "get_pool_entry"):
+            monkeypatch.setattr(store, name, fail)
+        monkeypatch.setattr(quota, "available", fail)
+
+    generator.during.append(storage_fails)
+    assert service.add_pool_item(USER).items_needed == 0
+    assert quota.charged == [(USER, QuotaKind.POOL)]
+    assert generator.calls == 1
+    assert len(store.pool[ItemUse.PRACTICE]) == ONE_SHORT + 1
+    assert store.reserved[ItemUse.PRACTICE] == []
+    monkeypatch.undo()  # the storage is back: the retry the site makes
+    assert service.practice(USER).items_needed == 0
+    with pytest.raises(PoolAlreadySufficientError):  # refused before any charge
+        service.add_pool_item(USER)
+    assert quota.charged == [(USER, QuotaKind.POOL)]
+    assert generator.calls == 1
+
+
 def test_a_fill_planned_from_a_stale_pool_plans_again_and_never_duplicates(
     store: FakeProgressionStore, clock: Clock
 ) -> None:
