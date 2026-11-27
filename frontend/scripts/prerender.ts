@@ -13,6 +13,7 @@
 // The hosting rules that map addresses to these files are in infra/hosting.tf, and
 // scripts/spa-rewrite.test.ts holds them to this list. Why this approach:
 // docs/discoverability.md.
+import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -42,29 +43,50 @@ export function withoutHoistedTags(html: string): string {
 }
 
 /**
- * The policy (style-src 'self') blocks a style attribute the browser parses from HTML, while the
- * same style set through the DOM (what React does when it renders in the browser) is allowed. So the
- * rendered page carries each style as data-inline-style, and public/inline-styles.js, a script file
- * loaded right after the page, sets it through the DOM and removes the attribute.
+ * The policy (style-src 'self') blocks a style attribute the browser parses from HTML, and the
+ * pages need no script to look right, so each distinct style becomes a class in one stylesheet
+ * the build writes (a file, which the policy allows) and the element carries that class. The
+ * class is doubled (.s-x.s-x) so it wins over single class rules as an inline style would.
+ * React renders such styles through the DOM, which the policy allows, so the running app is
+ * unchanged; it never touches the class (no element that carries one changes its className).
  */
-export function deferInlineStyles(html: string): string {
-  return html.replace(/ style="/g, ' data-inline-style="')
+export function stylesToClasses(html: string): { html: string; rules: Map<string, string> } {
+  const rules = new Map<string, string>()
+  const decode = (text: string) => text.replaceAll('&quot;', '"').replaceAll('&#x27;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
+  const rewritten = html.replace(/<([a-zA-Z][\w-]*)((?:\s+[^\s=>"']+(?:="[^"]*")?)*)\s*(\/?)>/g, (tag, name: string, attrs: string, close: string) => {
+    const style = / style="([^"]*)"/.exec(attrs)
+    if (!style) return tag
+    const declarations = decode(style[1] ?? '')
+    const className = `s-${createHash('sha256').update(declarations).digest('hex').slice(0, 8)}`
+    rules.set(className, declarations)
+    let rest = attrs.replace(style[0], '')
+    rest = / class="[^"]*"/.test(rest) ? rest.replace(/ class="([^"]*)"/, (_whole, existing: string) => ` class="${existing} ${className}"`) : `${rest} class="${className}"`
+    return `<${name}${rest}${close}>`
+  })
+  return { html: rewritten, rules }
 }
 
-export const INLINE_STYLES_SCRIPT = '<script src="/inline-styles.js"></script>'
+/** The stylesheet for the collected styles, in a stable order. */
+export function stylesheetOf(rules: ReadonlyMap<string, string>): string {
+  return [...rules].sort(([a], [b]) => a.localeCompare(b)).map(([name, declarations]) => `.${name}.${name}{${declarations}}`).join('\n') + '\n'
+}
 
-export function renderDocument(shell: string, input: HeadInput, siteUrl: string, body: { html: string; path: string } | null): string {
+export function renderDocument(
+  shell: string,
+  input: HeadInput,
+  siteUrl: string,
+  body: { html: string; path: string } | null,
+  stylesheet: string | null = null,
+): string {
   let document = shell
   for (const pattern of PAGE_TAGS) document = document.replace(pattern, '')
   if (!document.includes('</head>') || !document.includes(EMPTY_ROOT)) throw new Error('The built shell has no </head> or empty #root to fill.')
-  // A page the app renders from scratch (no prerendered body) renders its own head tags, so the
-  // build's copies are marked and src/main.tsx removes them before that first render. The robots tag
-  // stays: the signed in app and the 404 page are noindex whatever the app renders.
-  const head = headTags(input, siteUrl)
-    .map((tag) => tagHtml(tag, body || (tag.tag === 'meta' && tag.attrs.name === 'robots') ? {} : { 'data-seo': '' }))
-    .join('\n    ')
-  document = document.replace('</head>', `    ${head}\n  </head>`)
-  const root = body ? `<div id="root" data-prerendered="${body.path}">${deferInlineStyles(body.html)}</div>${body.html.includes(' style="') ? INLINE_STYLES_SCRIPT : ''}` : EMPTY_ROOT
+  // These tags are for readers that run no script. When the app starts it adopts them (a hydrated page)
+  // or removes them all (any other start, src/main.tsx), and from then on <Seo> owns every one.
+  const tags = headTags(input, siteUrl).map((tag) => tagHtml(tag))
+  if (body && stylesheet) tags.push(`<link rel="stylesheet" href="${stylesheet}" />`)
+  document = document.replace('</head>', `    ${tags.join('\n    ')}\n  </head>`)
+  const root = body ? `<div id="root" data-prerendered="${body.path}">${body.html}</div>` : EMPTY_ROOT
   return document.replace(EMPTY_ROOT, () => root)
 }
 
@@ -74,6 +96,7 @@ async function renderPages(config: ResolvedConfig, app: AppConfig): Promise<Map<
     configFile: false,
     root: config.root,
     mode: config.mode,
+    ...(config.define ? { define: config.define } : {}),
     logLevel: 'warn',
     plugins: [
       react(),
@@ -115,20 +138,31 @@ export function prerenderSite(): Plugin {
         const app = parseEnv(config.env)
         const out = resolve(config.root, config.build.outDir)
         const shell = readFileSync(join(out, 'index.html'), 'utf8')
-        const site = { production: app.environment.production, signupMode: app.signupMode, siteUrl: app.siteUrl }
+        const site = { production: app.environment.production, signupMode: app.signupMode, accounts: app.auth !== null, siteUrl: app.siteUrl }
         const pages = await renderPages(config, app)
         const write = (name: string, content: string) => {
           mkdirSync(join(out, name, '..'), { recursive: true })
           writeFileSync(join(out, name), content)
         }
+        const documents: { page: (typeof PUBLIC_PAGES)[number]; body: { html: string; path: string } | null }[] = []
+        const rules = new Map<string, string>()
         for (const page of PUBLIC_PAGES) {
           const html = pages.get(page.path) ?? ''
           const indexable = isIndexable(page, site)
           // A page that only sends visitors elsewhere (sign up in waitlist mode, waitlist in open mode) renders nothing, and is never listed.
           const renders = html.includes('<h1')
           if (indexable && !renders) throw new Error(`The prerendered ${page.path} has no heading; it did not render.`)
-          write(pageFile(page.path), renderDocument(shell, headInput(page, indexable), site.siteUrl, renders ? { html: withoutHoistedTags(html), path: page.path } : null))
+          const styled = stylesToClasses(withoutHoistedTags(html))
+          for (const [name, declarations] of styled.rules) rules.set(name, declarations)
+          documents.push({ page, body: renders ? { html: styled.html, path: page.path } : null })
         }
+        let stylesheet: string | null = null
+        if (rules.size > 0) {
+          const css = stylesheetOf(rules)
+          stylesheet = `/assets/prerender-${createHash('sha256').update(css).digest('hex').slice(0, 8)}.css`
+          write(stylesheet.slice(1), css)
+        }
+        for (const { page, body } of documents) write(pageFile(page.path), renderDocument(shell, headInput(page, site), site.siteUrl, body, stylesheet))
         write('app.html', renderDocument(shell, APP_INPUT, site.siteUrl, null))
         write('404.html', renderDocument(shell, NOT_FOUND_INPUT, site.siteUrl, null))
         write('robots.txt', robotsTxt(site))

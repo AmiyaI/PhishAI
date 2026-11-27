@@ -11,7 +11,8 @@ import { routes } from './app/routes.tsx'
 import { lazyAuthService } from './auth/lazyAuth.ts'
 import { ConfigError, parseEnv, type AppConfig } from './config/env.ts'
 import { rememberArrivalSource } from './features/waitlist/source.ts'
-import { startHydration } from './site/hydration.ts'
+import { endHydration, startHydration } from './site/hydration.ts'
+import { canHydratePrerendered, removePrerenderedHead } from './site/startup.ts'
 import './styles/index.css'
 
 installChunkReload()
@@ -20,20 +21,6 @@ rememberArrivalSource(window.location.search)
 
 const container = document.getElementById('root')
 if (!container) throw new Error('index.html is missing the #root element.')
-// The build wrote this page's HTML into #root (scripts/prerender.ts) and named its address.
-// Hydrate it when the page was written for this address; any other address (the 404 page, a
-// path under /app) has nothing to hydrate, so the app renders it from scratch.
-const prerenderedPath = container.dataset['prerendered']
-const hydrating = prerenderedPath !== undefined && prerenderedPath === normalizedPath(window.location.pathname)
-if (!hydrating) {
-  // The build's head tags for a page the app renders from scratch: the app writes its own (scripts/prerender.ts).
-  for (const tag of document.head.querySelectorAll('[data-seo]')) tag.remove()
-}
-const root = hydrating ? null : createRoot(container)
-
-function normalizedPath(pathname: string): string {
-  return pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-}
 
 /**
  * Loads the lazily loaded routes the address matches before the first render, so the router
@@ -48,6 +35,16 @@ async function loadMatchedRoutes(list: RouteObject[]) {
   }
 }
 
+/*
+ * How the app takes over (src/site/startup.ts has the rule): it hydrates the page the build wrote
+ * only for a pristine visit to that page, and otherwise renders from scratch, removing the build's
+ * head tags first so the app owns every one. Nothing below can leave the visitor without the app:
+ * if the page's code cannot be loaded for hydration, the app renders from scratch exactly as it did
+ * before there were prerendered pages, and a chunk that is really gone reaches the same recovery
+ * screens (chunkReload.ts, RouteError) as it always has.
+ */
+let hydrate = canHydratePrerendered(container, window.location.pathname, window.history.state)
+
 let config: AppConfig | null = null
 try {
   config = parseEnv(import.meta.env)
@@ -55,7 +52,9 @@ try {
   if (!(error instanceof ConfigError)) throw error
   // Fail closed: show what is misconfigured instead of running half configured.
   console.error(error)
-  ;(root ?? createRoot(container)).render(<ConfigErrorScreen message={error.message} />)
+  hydrate = false
+  removePrerenderedHead(document)
+  createRoot(container).render(<ConfigErrorScreen message={error.message} />)
 }
 
 if (config) {
@@ -63,10 +62,17 @@ if (config) {
   // render: the first session read fetches it (lazyAuth.ts), while public pages paint.
   const authConfig = config.auth
   const auth = authConfig ? lazyAuthService(async () => (await import('./auth/amplify.ts')).createAmplifyAuth(authConfig)) : null
-  if (hydrating) {
+  if (hydrate) {
     startHydration()
-    await loadMatchedRoutes(routes)
+    try {
+      await loadMatchedRoutes(routes)
+    } catch (error) {
+      console.error(error)
+      hydrate = false
+      endHydration()
+    }
   }
+  if (!hydrate) removePrerenderedHead(document)
   const router = createBrowserRouter(routes)
   const app = (
     <StrictMode>
@@ -84,6 +90,16 @@ if (config) {
       </AppErrorBoundary>
     </StrictMode>
   )
-  if (root) root.render(app)
-  else hydrateRoot(container, app)
+  if (hydrate) {
+    // A visitor who navigates before the page has finished hydrating is past the page the build wrote.
+    const stop = router.subscribe((state) => {
+      if (state.navigation.state !== 'idle') {
+        endHydration()
+        stop()
+      }
+    })
+    hydrateRoot(container, app)
+  } else {
+    createRoot(container).render(app)
+  }
 }

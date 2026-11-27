@@ -47,7 +47,7 @@ export default defineConfig({
     // The site as deployed with accounts enabled.
     ...looks.map((look) => ({
       ...look,
-      testIgnore: /public-only\.spec\.ts|scroll-fallback\.spec\.ts|waitlist(-screenshots)?\.spec\.ts/,
+      testIgnore: /public-only(-seo)?\.spec\.ts|scroll-fallback\.spec\.ts|waitlist(-seo|-screenshots)?\.spec\.ts/,
       use: { ...look.use, baseURL: `http://localhost:${AUTH_PORT}` },
     })),
     // A real browser without scroll driven animations (Firefox with them switched off), for the
@@ -67,7 +67,7 @@ export default defineConfig({
     ...looks.map((look) => ({
       ...look,
       name: `${look.name}-no-accounts`,
-      testMatch: /public-only\.spec\.ts/,
+      testMatch: /public-only(-seo)?\.spec\.ts/,
       use: { ...look.use, baseURL: `http://localhost:${PUBLIC_PORT}` },
     })),
     // The site as deployed in waitlist mode (VITE_SIGNUP_MODE=waitlist): sign up leads to the
@@ -75,7 +75,7 @@ export default defineConfig({
     ...looks.map((look) => ({
       ...look,
       name: `${look.name}-waitlist`,
-      testMatch: /waitlist(-screenshots)?\.spec\.ts/,
+      testMatch: /waitlist(-seo|-screenshots)?\.spec\.ts/,
       use: { ...look.use, baseURL: `http://localhost:${WAITLIST_PORT}` },
     })),
   ],

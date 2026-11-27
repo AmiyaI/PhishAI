@@ -10,22 +10,42 @@ import { useCallback, useEffect, useState, useSyncExternalStore, type Dispatch, 
  */
 
 let hydrating = false
-let releaseTimer: ReturnType<typeof setTimeout> | undefined
+let scrolledTo = 0
+let stopTracking: (() => void) | null = null
 
 /** True while the page's first render in a browser is hydrating prerendered HTML, and always in the build's render. */
 export function renderingPrerenderedContent(): boolean {
   return typeof window === 'undefined' || hydrating
 }
 
+/**
+ * Opens the hydration window, which stays open until hydration has finished (the last section
+ * of the page, or the layout of any other page, calls endHydration) or the visitor navigates.
+ * It is tied to what hydration does, never to a clock: a slow connection must not change what
+ * the first render produces. A prerendered page is readable and scrollable before the app
+ * starts, so where the visitor scrolls to meanwhile is kept (see preservedScroll).
+ */
 export function startHydration(): void {
   hydrating = true
-  // A page that fails to finish hydrating (a chunk that does not arrive) must not stay in this state forever.
-  releaseTimer = setTimeout(endHydration, 10_000)
+  scrolledTo = window.scrollY
+  const onScroll = () => {
+    scrolledTo = window.scrollY
+  }
+  window.addEventListener('scroll', onScroll, { passive: true })
+  stopTracking = () => {
+    window.removeEventListener('scroll', onScroll)
+  }
 }
 
 export function endHydration(): void {
   hydrating = false
-  clearTimeout(releaseTimer)
+  stopTracking?.()
+  stopTracking = null
+}
+
+/** Where the visitor had scrolled to on the static page before the app took over, while that is still the page they are on. */
+export function preservedScroll(): number {
+  return hydrating ? scrolledTo : 0
 }
 
 /** Ends the hydration window when the tree around it has hydrated (its effect runs after everything inside it). */

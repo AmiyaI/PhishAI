@@ -8,6 +8,7 @@ import { privacy, terms } from '../features/legal/content.ts'
 import { LegalPage } from '../features/legal/LegalPage.tsx'
 import { NotFoundPage } from '../features/notfound/NotFoundPage.tsx'
 import { SiteLayout } from '../layout/SiteLayout.tsx'
+import { NoIndex } from '../site/seo/NoIndex.tsx'
 import { PageLoading } from '../routing/PageLoading.tsx'
 import { ProtectedRoute } from '../routing/ProtectedRoute.tsx'
 import { RouteError } from './RouteError.tsx'
@@ -49,7 +50,12 @@ export const routes: RouteObject[] = [
   },
   {
     path: 'app',
-    element: <ProtectedRoute />,
+    element: (
+      <>
+        <NoIndex />
+        <ProtectedRoute />
+      </>
+    ),
     errorElement: <RouteError standalone />,
     hydrateFallbackElement: <PageLoading label="Loading" />,
     children: [

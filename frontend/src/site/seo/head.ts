@@ -1,7 +1,7 @@
 // The head tags of a page, as data. React renders them while the site runs (Seo.tsx) and
 // the build writes the same list into each prerendered file (scripts/prerender.ts), so a
 // crawler that runs no script and a browser see one thing.
-import { APP_PAGE, NOT_FOUND_PAGE, SHARE_IMAGE, SHARE_IMAGE_ALT, SITE_NAME, type PublicPage } from './pages.ts'
+import { APP_PAGE, NOT_FOUND_PAGE, SHARE_IMAGE, SHARE_IMAGE_ALT, SITE_NAME, isIndexable, pageContent, type PublicPage, type SiteMode } from './pages.ts'
 
 export type HeadTag =
   | { tag: 'title'; text: string }
@@ -14,8 +14,8 @@ export function siteHref(siteUrl: string, path: string): string {
   return new URL(path, siteUrl).href
 }
 
-export function headInput(page: PublicPage, indexable: boolean): HeadInput {
-  return { title: page.title, description: page.description, path: page.path, indexable }
+export function headInput(page: PublicPage, site: SiteMode): HeadInput {
+  return { ...pageContent(page, site), path: page.path, indexable: isIndexable(page, site) }
 }
 
 export const NOT_FOUND_INPUT: HeadInput = { ...NOT_FOUND_PAGE, path: null, indexable: false }

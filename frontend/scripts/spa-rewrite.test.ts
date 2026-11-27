@@ -38,10 +38,11 @@ const written = ['/app.html', '/404.html', '/robots.txt', '/sitemap.xml', '/llms
 const shipped = new Set([...published, ...bundled, ...imported, ...written])
 
 describe('hosting rewrites in infra/hosting.tf', () => {
-  it('are the signed in app shell under /app, then the custom 404 page, in that order', () => {
+  // Was: "is the documented Amplify rule: a 200 rewrite to index.html". The shell is app.html now and
+  // only /app is rewritten; the public pages are files, and an address with no file is the 404 page.
+  it('are the signed in app shell under /app (no file extension), then the custom 404 page, in that order', () => {
     expect(rules).toEqual([
-      { source: '/app/', target: '/app.html', status: '200' },
-      { source: '/app/<*>', target: '/app.html', status: '200' },
+      { source: '</^\\/app(\\/[^.]*)?$/>', target: '/app.html', status: '200' },
       { source: '/<*>', target: '/404.html', status: '404' },
     ])
   })
@@ -60,10 +61,21 @@ describe('hosting rewrites in infra/hosting.tf', () => {
     expect(served.file).toBe('/app.html')
   })
 
-  it.each(['/a-link-that-does-not-exist', '/privacy/extra', '/sign-ins', '/application', '/missing/file.mp3', '/assets/missing-AbCd1234.js', '/.env'])(
+  it.each(['/a-link-that-does-not-exist', '/privacy/extra', '/sign-ins', '/application', '/appendix', '/assets/missing-AbCd1234.js', '/.env'])(
     'answers %s with the 404 page and status 404',
     (path) => {
       expect(serve(rules, shipped, path)).toEqual({ file: '/404.html', status: 404 })
+    },
+  )
+
+  // The earlier test's matrix, kept whole: a missing file of every shipped type is a 404, never the app.
+  // It now also covers /app, where the shell is served: a missing file there is not the shell either.
+  it.each(['mp3', 'avif', 'webp', 'png', 'jpg', 'svg', 'ico', 'woff2', 'js', 'css', 'json', 'txt'])(
+    'answers a missing .%s with 404, not with the app',
+    (extension) => {
+      for (const path of [`/missing/file.${extension}`, `/app/missing.${extension}`, `/app/progress/missing.${extension}`, `/missing.${extension}`]) {
+        expect(serve(rules, shipped, path), path).toEqual({ file: '/404.html', status: 404 })
+      }
     },
   )
 

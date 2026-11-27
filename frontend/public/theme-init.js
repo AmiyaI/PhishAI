@@ -27,4 +27,15 @@
   }
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) still = true
   document.documentElement.dataset.motion = still ? 'still' : 'auto'
+
+  // Whether this browser holds a sign in session, so the header shows the right account link from the first paint
+  // (mirrors hasStoredSession in src/auth/storedSession.ts). A hint only: the app reads the real session.
+  try {
+    var stored = Object.keys(window.localStorage).some(function (key) {
+      return key.indexOf('CognitoIdentityServiceProvider.') === 0 && key.slice(-13) === '.LastAuthUser'
+    })
+    if (stored) document.documentElement.dataset.session = ''
+  } catch {
+    // Storage can be blocked; nothing is stored then.
+  }
 })()

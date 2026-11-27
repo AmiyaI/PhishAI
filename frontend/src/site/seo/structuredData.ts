@@ -3,10 +3,10 @@
 // questions and answers, the page titles. scripts/seo.test.ts checks that against the
 // prerendered HTML, so markup cannot name something the visitor cannot read.
 //
+// No contact address: the home page does not show one (the privacy page does).
 // Types and why (docs/discoverability.md): Organization, WebSite and WebApplication on
 // the home page; FAQPage next to the visible FAQ; BreadcrumbList on the legal pages.
 // No ratings, reviews, prices other than free, or search action: the site has none.
-import { CONTACT_EMAIL } from '../contact.ts'
 import { hero, keyFeatures } from '../../features/landing/content.ts'
 import { SITE_NAME, type PublicPage } from './pages.ts'
 import { siteHref } from './head.ts'
@@ -31,7 +31,6 @@ export function homeGraph(siteUrl: string): JsonLd {
         name: SITE_NAME,
         url: home,
         logo: { '@type': 'ImageObject', url: siteHref(siteUrl, '/phishlogo.png'), width: 1024, height: 1024 },
-        email: CONTACT_EMAIL,
       },
       {
         '@type': 'WebSite',

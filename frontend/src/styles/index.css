@@ -1253,3 +1253,13 @@
     }
   }
 }
+
+/*
+ * The account link in the public header: the prerendered page holds both, and until the app starts
+ * the one data-session on the page selects is shown (public/theme-init.js sets it from the stored
+ * session before the first paint; SiteLayout keeps it true). No script, no session: Sign in.
+ */
+:root:not([data-session]) [data-account='signed-in'],
+:root[data-session] [data-account='signed-out'] {
+  display: none;
+}

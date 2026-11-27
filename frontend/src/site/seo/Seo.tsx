@@ -1,9 +1,10 @@
 import { useLocation } from 'react-router'
+import { useAuth } from '../../auth/useAuth.ts'
 import { useEnvironment } from '../../config/environmentContext.ts'
 import { useSignupMode } from '../signupMode.ts'
 import { useSiteUrl } from '../siteUrl.ts'
 import { NOT_FOUND_INPUT, headInput, headTags, type HeadInput } from './head.ts'
-import { findPage, isIndexable } from './pages.ts'
+import { findPage } from './pages.ts'
 import { jsonLdText, pageStructuredData } from './structuredData.ts'
 
 /**
@@ -17,8 +18,11 @@ export function Seo() {
   const siteUrl = useSiteUrl()
   const production = useEnvironment()?.production ?? false
   const signupMode = useSignupMode()
+  // The build has no sign in configured when the session can never be read (the same on the build's render and the first browser render).
+  const accounts = useAuth().state.status !== 'unavailable'
   const page = findPage(pathname)
-  const input: HeadInput = page ? headInput(page, isIndexable(page, { production, signupMode })) : NOT_FOUND_INPUT
+  const site = { production, signupMode, accounts }
+  const input: HeadInput = page ? headInput(page, site) : NOT_FOUND_INPUT
   const data = page && input.indexable ? pageStructuredData(page, siteUrl) : []
   return (
     <>

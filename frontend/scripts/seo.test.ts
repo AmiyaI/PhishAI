@@ -7,23 +7,27 @@ import { describe, expect, it } from 'vitest'
 import { CRAWLERS } from '../src/site/seo/crawlers.ts'
 import { llmsTxt, robotsTxt, sitemapXml } from '../src/site/seo/files.ts'
 import { NOT_FOUND_INPUT, headInput, headTags } from '../src/site/seo/head.ts'
-import { PUBLIC_PAGES, SHARE_IMAGE, findPage, indexablePages, isIndexable, type SiteMode } from '../src/site/seo/pages.ts'
+import { PUBLIC_PAGES, SHARE_IMAGE, findPage, indexablePages, isIndexable, pageContent, type SiteMode } from '../src/site/seo/pages.ts'
 import { breadcrumbs, faqPage, homeGraph, jsonLdText, pageStructuredData } from '../src/site/seo/structuredData.ts'
 import { faq } from '../src/features/landing/content.ts'
+import { privacy } from '../src/features/legal/content.ts'
+import { CONTACT_EMAIL } from '../src/site/contact.ts'
 import { readSiteHeaders, siteAppRoot } from './hosting.ts'
-import { renderDocument, withoutHoistedTags } from './prerender.ts'
+import { renderDocument, stylesToClasses, stylesheetOf, withoutHoistedTags } from './prerender.ts'
 
 const SITE = 'https://phishai.co'
 const fail = (message: string): never => {
   throw new Error(message)
 }
-const PROD: SiteMode = { production: true, signupMode: 'open' }
-const PROD_WAITLIST: SiteMode = { production: true, signupMode: 'waitlist' }
-const PREVIEW: SiteMode = { production: false, signupMode: 'open' }
+const PROD: SiteMode = { production: true, signupMode: 'open', accounts: true }
+const PROD_WAITLIST: SiteMode = { production: true, signupMode: 'waitlist', accounts: true }
+const PROD_NO_ACCOUNTS: SiteMode = { production: true, signupMode: 'open', accounts: false }
+const PROD_WAITLIST_NO_ACCOUNTS: SiteMode = { production: true, signupMode: 'waitlist', accounts: false }
+const PREVIEW: SiteMode = { production: false, signupMode: 'open', accounts: true }
 const url = (path: string) => new URL(path, SITE).href
 
 describe.each(PUBLIC_PAGES)('$path metadata', (page) => {
-  const tags = headTags(headInput(page, true), SITE)
+  const tags = headTags({ ...pageContent(page, PROD), path: page.path, indexable: true }, SITE)
   const meta = (key: 'name' | 'property', value: string) => tags.find((tag) => tag.tag === 'meta' && tag.attrs[key] === value)
 
   it('has a unique title and description of a useful length', () => {
@@ -48,7 +52,7 @@ describe.each(PUBLIC_PAGES)('$path metadata', (page) => {
   })
 
   it('says noindex and has no canonical or share tags when it is not listed', () => {
-    const hidden = headTags(headInput(page, false), SITE)
+    const hidden = headTags({ ...pageContent(page, PROD), path: page.path, indexable: false }, SITE)
     expect(hidden.some((tag) => tag.tag === 'meta' && tag.attrs.name === 'robots' && tag.attrs.content === 'noindex, nofollow')).toBe(true)
     expect(hidden.some((tag) => tag.tag === 'link')).toBe(false)
     expect(hidden.some((tag) => tag.tag === 'meta' && tag.attrs.property?.startsWith('og:'))).toBe(false)
@@ -176,6 +180,19 @@ describe('structured data', () => {
     }
   })
 
+  it('escapes text that could end a script element or open a comment, and keeps it intact', () => {
+    const hostile = [
+      { question: 'What if a question says </script><script>alert(1)</script>?', answer: 'It is data: <!-- not a comment --> and <b>not markup</b> & stays whole.' },
+    ]
+    const text = jsonLdText(faqPage(hostile))
+    expect(text).not.toContain('<')
+    expect(text).not.toContain('</script')
+    expect(text).not.toContain('<!--')
+    const parsed = JSON.parse(text) as { mainEntity: { name: string; acceptedAnswer: { text: string } }[] }
+    expect(parsed.mainEntity[0]?.name).toBe(hostile[0]?.question)
+    expect(parsed.mainEntity[0]?.acceptedAnswer.text).toBe(hostile[0]?.answer)
+  })
+
   it('puts the home graph on the landing page only, and breadcrumbs on the legal pages', () => {
     for (const page of PUBLIC_PAGES) {
       const types = pageStructuredData(page, SITE).flatMap((block) => JSON.stringify(block).match(/"@type":"[A-Za-z]+"/g) ?? [])
@@ -216,7 +233,7 @@ describe('the prerendered documents', () => {
   const home = PUBLIC_PAGES[0] ?? fail('no pages')
 
   it('replace the shell\'s page tags with the page\'s own, once', () => {
-    const html = renderDocument(shell, headInput(home, true), SITE, { html: '<h1>Hi</h1>', path: '/' })
+    const html = renderDocument(shell, headInput(home, PROD), SITE, { html: '<h1>Hi</h1>', path: '/' })
     expect(html).not.toContain('Old')
     expect(html.match(/<title/g)).toHaveLength(1)
     expect(html).toContain(`<link rel="canonical" href="${SITE}/" />`)
@@ -225,20 +242,94 @@ describe('the prerendered documents', () => {
   })
 
   it('say noindex and carry no canonical when the environment is a preview', () => {
-    const html = renderDocument(shell, headInput(home, isIndexable(home, PREVIEW)), SITE, { html: '<h1>Hi</h1>', path: '/' })
+    const html = renderDocument(shell, headInput(home, PREVIEW), SITE, { html: '<h1>Hi</h1>', path: '/' })
     expect(html).toContain('<meta name="robots" content="noindex, nofollow" />')
     expect(html).not.toContain('rel="canonical"')
     expect(html).not.toContain('og:')
   })
 
-  it('mark the head tags of a page the app renders itself, except robots, and leave its root empty', () => {
+  it('carry the head tags of a page the app renders itself, unmarked, with the root empty (the app removes them all at start)', () => {
     const html = renderDocument(shell, NOT_FOUND_INPUT, SITE, null)
-    expect(html).toContain('<title data-seo>')
+    expect(html).toContain('<title>Page not found · PhishAI</title>')
     expect(html).toContain('<meta name="robots" content="noindex, nofollow" />')
+    expect(html).not.toContain('data-seo')
     expect(html).toContain('<div id="root"></div>')
   })
 
   it('take the tags React renders in place out of the body', () => {
     expect(withoutHoistedTags('<title>T</title><meta name="description" content="d"/><link rel="canonical" href="x"/><main>Body</main>')).toBe('<main>Body</main>')
+  })
+})
+
+describe('the build variants', () => {
+  const listed = (site: SiteMode) => indexablePages(site).map((page) => page.path)
+
+  it('list the sign up page only where it is offered: accounts configured, open mode', () => {
+    expect(listed(PROD)).toEqual(['/', '/sign-up', '/privacy', '/terms'])
+    expect(listed(PROD_NO_ACCOUNTS)).toEqual(['/', '/privacy', '/terms'])
+  })
+
+  it('list the waitlist page, which needs no accounts, in waitlist mode and nothing else for sign up', () => {
+    expect(listed(PROD_WAITLIST)).toEqual(['/', '/waitlist', '/privacy', '/terms'])
+    expect(listed(PROD_WAITLIST_NO_ACCOUNTS)).toEqual(['/', '/waitlist', '/privacy', '/terms'])
+  })
+
+  it('never list an account page that renders "Sign in is not available", and say so in its title', () => {
+    for (const site of [PROD_NO_ACCOUNTS, PROD_WAITLIST_NO_ACCOUNTS]) {
+      for (const page of PUBLIC_PAGES.filter((candidate) => candidate.kind === 'account' && candidate.path !== '/waitlist')) {
+        expect(isIndexable(page, site), page.path).toBe(false)
+        const input = headInput(page, site)
+        expect(input.title, page.path).toBe('Sign in is not available · PhishAI')
+        expect(headTags(input, SITE).some((tag) => tag.tag === 'link'), page.path).toBe(false)
+      }
+    }
+  })
+
+  it('keep the page titles when accounts are configured', () => {
+    for (const page of PUBLIC_PAGES) expect(headInput(page, PROD).title).toBe(page.title)
+  })
+
+  it('make every sitemap equal the listed pages of its variant, with a canonical for each and none for the others', () => {
+    for (const site of [PROD, PROD_WAITLIST, PROD_NO_ACCOUNTS, PROD_WAITLIST_NO_ACCOUNTS]) {
+      const sitemap = [...sitemapXml({ ...site, siteUrl: SITE }).matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1])
+      expect(sitemap).toEqual(listed(site).map(url))
+      for (const page of PUBLIC_PAGES) {
+        const hasCanonical = headTags(headInput(page, site), SITE).some((tag) => tag.tag === 'link')
+        expect(hasCanonical, `${page.path} canonical`).toBe(listed(site).includes(page.path))
+      }
+    }
+  })
+})
+
+describe('inline styles in the prerendered pages', () => {
+  it('become classes in one stylesheet, because the policy blocks a style attribute parsed from HTML', () => {
+    const { html, rules } = stylesToClasses('<div class="reveal x" style="transition-delay:80ms">a</div><span style="--i:3">b</span><p>c</p><li class="y" style="transition-delay:80ms"></li>')
+    expect(html).not.toContain('style=')
+    const names = [...rules.keys()]
+    expect(names).toHaveLength(2)
+    expect(html).toMatch(/<div class="reveal x s-[0-9a-f]{8}">a<\/div>/)
+    expect(html).toMatch(/<span class="s-[0-9a-f]{8}">b<\/span>/)
+    expect(html).toContain('<p>c</p>')
+    const sheet = stylesheetOf(rules)
+    expect(sheet).toContain('{transition-delay:80ms}')
+    expect(sheet).toContain('{--i:3}')
+    for (const name of names) expect(sheet).toContain(`.${name}.${name}{`)
+  })
+
+  it('decode what React escaped and leave no attribute behind', () => {
+    const { html, rules } = stylesToClasses('<div style="--font:&quot;Geist&quot;;--c:#fff&amp;"></div>')
+    expect(html).not.toContain('style')
+    expect([...rules.values()]).toEqual(['--font:"Geist";--c:#fff&'])
+  })
+})
+
+describe('llms.txt contact', () => {
+  it('names an address only because a public page shows it', () => {
+    expect(llmsTxt({ ...PROD, siteUrl: SITE })).toContain(CONTACT_EMAIL)
+    expect(JSON.stringify(privacy)).toContain(CONTACT_EMAIL)
+  })
+
+  it('is not in the structured data, which the home page could not back', () => {
+    expect(jsonLdText(homeGraph(SITE))).not.toContain(CONTACT_EMAIL)
   })
 })

@@ -96,7 +96,24 @@ export function findPage(path: string): PublicPage | undefined {
   return PUBLIC_PAGES.find((page) => page.path === normal)
 }
 
-export type SiteMode = { production: boolean; signupMode: SignupMode }
+/** What the build is: production or a preview, how it takes accounts, and whether sign in is configured at all. */
+export type SiteMode = { production: boolean; signupMode: SignupMode; accounts: boolean }
+
+/** The account pages that need sign in to be configured (the waitlist page does not: it talks to the API). */
+function needsAccounts(page: PublicPage): boolean {
+  return page.kind === 'account' && page.path !== '/waitlist'
+}
+
+/**
+ * The title and description of a page as this build renders it. Without sign in configured the
+ * account pages all say so (AuthUnavailable), and their head says the same.
+ */
+export function pageContent(page: PublicPage, site: SiteMode): { title: string; description: string } {
+  if (needsAccounts(page) && !site.accounts) {
+    return { title: documentTitle('Sign in is not available'), description: 'Accounts are switched off on this site right now. The demo works without one.' }
+  }
+  return { title: page.title, description: page.description }
+}
 
 /** The sign up page this environment sends visitors away from. */
 export function unusedSignupPath(mode: SignupMode): string {
@@ -104,12 +121,13 @@ export function unusedSignupPath(mode: SignupMode): string {
 }
 
 /**
- * Whether search engines may list the page. Only production is indexable: every other
+ * Whether search engines may list the page. Only production is indexable, and only a page this
+ * build offers (no sign up page where sign in is not configured): every other
  * environment is a preview and says noindex on every page (the same rule customHttp.yml's
  * X-Robots-Tag applies from PHISHAI_ROBOTS_TAG).
  */
 export function isIndexable(page: PublicPage, site: SiteMode): boolean {
-  return site.production && page.listed && page.path !== unusedSignupPath(site.signupMode)
+  return site.production && page.listed && page.path !== unusedSignupPath(site.signupMode) && (site.accounts || !needsAccounts(page))
 }
 
 export function indexablePages(site: SiteMode): PublicPage[] {

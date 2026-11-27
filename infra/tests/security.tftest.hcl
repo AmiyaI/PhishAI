@@ -1162,12 +1162,7 @@ run "hosting_app_is_wired_to_the_stack" {
   assert {
     condition = [for r in aws_amplify_app.site[0].custom_rule : { source = r.source, target = r.target, status = r.status }] == [
       {
-        source = "/app/"
-        target = "/app.html"
-        status = "200"
-      },
-      {
-        source = "/app/<*>"
+        source = "</^\\/app(\\/[^.]*)?$/>"
         target = "/app.html"
         status = "200"
       },
@@ -1177,7 +1172,7 @@ run "hosting_app_is_wired_to_the_stack" {
         status = "404"
       },
     ]
-    error_message = "The rewrites must be, in order: /app/ and everything under it answered with app.html (200), then any address without a file answered with 404.html (404)."
+    error_message = "The rewrites must be, in order: /app and every address under it without a file extension answered with app.html (200), then any address without a file answered with 404.html (404)."
   }
 
   assert {

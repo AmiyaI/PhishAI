@@ -54,15 +54,44 @@ section included, so the FAQ is in the HTML), and writes one file per page from
 the shell: `index.html` (home), `privacy.html`, `terms.html`, `sign-in.html`,
 `sign-up.html` or `waitlist.html`, `confirm.html`, `forgot-password.html`.
 `app.html` is the shell for the signed in app (`noindex`) and `404.html` the
-shell for unknown addresses. The browser hydrates a page only when it was
-written for the address it was served at; any other address (the 404 page, the
-app) is rendered from scratch, as the site always did. Nothing about what a
-signed in learner sees changes. Visitors with a saved theme, motion setting or
-stored session get the build's defaults on the very first render and their
-own right after (`src/site/hydration.ts`), so hydration never mismatches.
+shell for unknown addresses.
+
+Taking over the page, one rule (`frontend/src/site/startup.ts`): the app
+hydrates **only a pristine visit to the page the build wrote** (the address
+matches and the browser holds no route state for it) and renders anything else
+from scratch, as the site always did, after removing every head tag the build
+wrote, so one owner (React: `<Seo />`, and `<NoIndex />` for the signed in app)
+sets every head tag from then on. That covers an address with no page (the 404
+page, `/app`), a prerendered file served at another address (the legacy rewrite
+before the cutover), a sign in page reloaded with the state an expired session
+or a finished password reset left, and any failure to load the page's code: the
+app then renders from scratch and a missing file reaches the same recovery
+screens as before. The hydration window ends when hydration has, never on a
+clock.
+
+What the build cannot know is defaulted on the hydrating render and read right
+after (`frontend/src/site/hydration.ts`): the saved theme, the motion setting,
+the stored session and the year. Tests cover each of these cases
+(`frontend/e2e/takeover.spec.ts`). What a visitor can notice, and what is done
+about it:
+
+- Scrolling the static page before the app starts is kept.
+- The header's account link is right from the first paint: both links are in the
+  HTML and `public/theme-init.js` (an existing same origin script, no CSP change)
+  sets `data-session` on the page from the stored session before it paints; the
+  stylesheet shows the matching one and nothing moves when the app starts.
+- The theme control is named "Switch theme" until it can act, then "Switch to
+  dark theme" or "Switch to light theme". The footer's animation control keeps
+  the label it was built with until the app starts, then corrects it (a
+  visitor who paused animations reads "Pause animations" for that moment).
+- The prerendered pages carry no inline style: each distinct style attribute
+  (about 30, all staggered delays and custom properties) is a class in one
+  stylesheet the build writes (`assets/prerender-<hash>.css`), because
+  `style-src 'self'` blocks a style attribute parsed from HTML. No script is
+  needed, and the page is styled with scripts off.
 
 Hosting: Amplify serves `/privacy` from `privacy.html` with no redirect
-(its documented clean URL rule), `/app/...` from `app.html` with a 200, and
+(its documented clean URL rule), `/app` and the addresses under it without a file extension from `app.html` with a 200 (a missing file under `/app` is a 404, not the shell), and
 anything else with the status 404 and `404.html`. That replaces the old single
 rule that answered every unknown address with 200 and the shell, which a search
 engine treats as a soft 404. The rules are in `infra/hosting.tf` and are applied
@@ -79,6 +108,15 @@ so there is no second address for the same content. The www host and the apex
 are both attached to the production branch (`infra/README.md`, Hosting); which
 one is canonical is the host in `VITE_SITE_URL`, and the owner decides whether
 the other redirects (see the owner steps in the pull request).
+
+The page list follows the build variant (`frontend/src/site/seo/pages.ts`). Only
+production lists anything. Where sign in is not configured (no Cognito) the
+sign up page renders "Sign in is not available", so it is not listed, has no
+canonical, and the head of every account page says so; in waitlist mode the
+waitlist page is listed instead of the sign up page, which redirects to it.
+`frontend/scripts/seo.test.ts` checks each variant and
+`frontend/e2e/public-only-seo.spec.ts` and `frontend/e2e/waitlist-seo.spec.ts`
+check the built site of the no accounts and waitlist variants.
 
 ## Crawler policy
 
@@ -131,7 +169,7 @@ deployed policy and fails on any violation.
 
 | Page | Types | Why |
 |---|---|---|
-| Home | `Organization` (name, url, logo 1024 by 1024, contact email), `WebSite`, `WebApplication` (free, category `EducationalApplication`, the six feature titles as `featureList`), `FAQPage` | Names the publisher and the product in the vocabulary assistants and search engines parse. Every value is text on the page. |
+| Home | `Organization` (name, url, logo 1024 by 1024; no contact address, because the home page does not show one), `WebSite`, `WebApplication` (free, category `EducationalApplication`, the six feature titles as `featureList`), `FAQPage` | Names the publisher and the product in the vocabulary assistants and search engines parse. Every value is text on the page. |
 | Privacy, Terms | `BreadcrumbList` (Home, page) | Two item trail, as Google's breadcrumb guide requires at least two items with positions. |
 | Others | none | Nothing to describe. |
 
@@ -162,7 +200,7 @@ seen in press coverage). Nothing relies on it.
 - Questions as headings with the answer in the next sentence: the FAQ.
 - No claim beyond what the code does. In particular PhishAI trains recognition;
   it never claims to reduce real world click rates (`AGENTS.md`, Product rules).
-- Public contact: admin@phishai.co (`frontend/src/site/contact.ts`).
+- Public contact: the privacy page shows it (`frontend/src/site/contact.ts`), and `llms.txt` repeats it. The structured data does not, because the home page does not show it.
 
 ## llms.txt: the honest status
 

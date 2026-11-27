@@ -1,6 +1,6 @@
 import { MoonIcon, SunIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useClientState } from '../site/hydration.ts'
+import { useBrowserReady, useClientState } from '../site/hydration.ts'
 import { LIGHT_QUERY, ThemeContext, readStoredTheme, resolveInitialTheme, storeTheme, useTheme, type Theme } from './themeStore.ts'
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
@@ -55,9 +55,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
 export function ThemeToggle() {
   const { theme, toggle, settled } = useTheme()
+  const ready = useBrowserReady()
   const next = theme === 'dark' ? 'light' : 'dark'
   return (
-    <button type="button" onClick={toggle} className="icon-button" aria-label={`Switch to ${next} theme`}>
+    <button type="button" onClick={toggle} className="icon-button" aria-label={ready ? `Switch to ${next} theme` : 'Switch theme'}>
       <span className="theme-icon" data-active={theme === 'dark'} data-settled={settled}>
         <MoonIcon aria-hidden size={20} weight="bold" />
       </span>

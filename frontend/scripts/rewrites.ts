@@ -32,8 +32,14 @@ export function readRewrites(source: string = readFileSync(HOSTING_TF, 'utf8')):
 /** What the hosting answers: the file served (a path as written in the build, like /privacy.html), or null for the plain 404. */
 export type Served = { file: string | null; status: number }
 
-/** A rule's source is a path, or a path ending in the wildcard <*>, which matches the rest of the address. */
+/**
+ * A rule's source is a path, a path ending in the wildcard <*> (which matches the rest of the
+ * address), or a regular expression written </.../> (Amplify's single page app example), which
+ * the hosting matches against the request path.
+ */
 function sourceMatches(source: string, path: string): boolean {
+  const expression = /^<\/(.*)\/>$/.exec(source)?.[1]
+  if (expression !== undefined) return new RegExp(expression).test(path)
   if (!source.endsWith('<*>')) return source === path
   return path.startsWith(source.slice(0, -3))
 }

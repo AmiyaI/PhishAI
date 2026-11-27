@@ -2094,12 +2094,14 @@ build writes every public page as its own prerendered file (`index.html`,
 `privacy.html`, `sign-in.html` and so on, `frontend/scripts/prerender.ts`;
 why: `docs/discoverability.md`), and Amplify serves `/privacy` from
 `privacy.html` with no rule ([Trailing slashes and clean URLs](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html#trailing-slashes-and-clean-urls)).
-The rules, applied from the top down: `/app/` and `/app/<*>` answer `200`
-with `/app.html` (the signed in app is client side routed), and `/<*>`
+The rules, applied from the top down: `/app` and every address under it
+without a file extension (a regular expression, as in Amplify's single page
+app example) answer `200` with `/app.html` (the signed in app is client side
+routed; a missing file under `/app` is not the shell), and `/<*>`
 answers `404` with `/404.html` for any address that has no file (Amplify's
 documented custom 404 page rule), so an unknown address is a real 404 for a
 search engine, not a `200` soft 404. A `200` rewrite applies even where a file
-exists, so the only `200` rules are under `/app`, where no file is shipped.
+exists, so the only `200` rule is under `/app`, where no file is shipped and a file extension excludes the address.
 `tests/security.tftest.hcl`, `frontend/scripts/spa-rewrite.test.ts` and an
 end-to-end check of the built site keep the rules and the shipped files in
 agreement; `vite preview` serves the built site by the same rules
@@ -2134,8 +2136,7 @@ of the list down and a `200` rewrite answers on the server, so the browser
 keeps the address, and the documented trigger of the trailing slash redirect,
 a path that returns 404, should not occur for `/app/<*>`
 ([Setting up redirects and rewrites](https://docs.aws.amazon.com/amplify/latest/userguide/redirects.html),
-"Rewrite (200)" and "Understanding the order of redirects"). `/app/` is its own
-rule because the wildcard may not match an empty tail. `/privacy` is served from
+"Rewrite (200)" and "Understanding the order of redirects"). `/privacy` is served from
 `privacy.html` by the documented clean URL behaviour. That Amplify then really
 answers as intended is not provable offline; step 7 of the cutover checks it on
 the live site: a deep link with and without a trailing slash answers `200` with

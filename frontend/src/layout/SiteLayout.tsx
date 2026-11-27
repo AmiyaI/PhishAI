@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useClientState, useEndHydration } from '../site/hydration.ts'
+import { useEffect, useState } from 'react'
+import { preservedScroll, useBrowserReady, useClientState, useEndHydration } from '../site/hydration.ts'
 import { Link, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { hasStoredSession } from '../auth/storedSession.ts'
 import { useAuth } from '../auth/useAuth.ts'
@@ -20,6 +20,22 @@ function HydrationEnd() {
   return null
 }
 
+/**
+ * A visitor can scroll the prerendered page before the app starts; the router's scroll restoration
+ * then scrolls to the top of a page it has no saved position for. This puts the visitor back where
+ * they were. It sits after ScrollRestoration, so its effect runs after that one's.
+ */
+function KeepScrollThroughHydration() {
+  const { hash } = useLocation()
+  const [scrolled] = useState(preservedScroll)
+  useEffect(() => {
+    if (scrolled > 0 && hash === '') window.scrollTo({ top: scrolled, behavior: 'instant' })
+    // Only the first render of a hydrated page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return null
+}
+
 /** Public pages: landing, sign in, legal and not found. */
 export function SiteLayout() {
   const { state } = useAuth()
@@ -29,6 +45,14 @@ export function SiteLayout() {
   // session suggests, so a signed in visitor's header does not flip from Sign in.
   const [storedSession] = useClientState(hasStoredSession, false)
   const signedIn = state.status === 'signed-in' || (state.status === 'loading' && storedSession)
+  const ready = useBrowserReady()
+  // theme-init.js sets data-session on the page before it paints, from the stored session, and the
+  // stylesheet shows the matching account link; this keeps it true as the session is read.
+  useEffect(() => {
+    if (!ready) return
+    if (signedIn) document.documentElement.dataset['session'] = ''
+    else delete document.documentElement.dataset['session']
+  }, [ready, signedIn])
 
   return (
     <>
@@ -41,15 +65,13 @@ export function SiteLayout() {
         onMenuChange={setMenuOpen}
         actions={(close, place) => (
           <>
-            {signedIn ? (
-              <Link to="/app" onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
-                Open the app
-              </Link>
-            ) : (
-              <Link to="/sign-in" onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
-                Sign in
-              </Link>
-            )}
+            {/* Both are in the prerendered HTML: until the app starts the stylesheet shows the one data-session says, after that React hides the other. */}
+            <Link to="/app" data-account="signed-in" hidden={ready && !signedIn} onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
+              Open the app
+            </Link>
+            <Link to="/sign-in" data-account="signed-out" hidden={ready && signedIn} onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
+              Sign in
+            </Link>
             <Link to="/#demo" onClick={close} className={place === 'bar' ? 'btn btn-primary btn-sm' : 'btn btn-primary btn-lg'}>
               {hero.cta}
             </Link>
@@ -65,6 +87,7 @@ export function SiteLayout() {
         {pathname !== '/' && <HydrationEnd />}
       </div>
       <ScrollRestoration />
+      <KeepScrollThroughHydration />
     </>
   )
 }

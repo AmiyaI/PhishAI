@@ -7,7 +7,7 @@ import { about, faq, hero, keyFeatures } from '../src/features/landing/content.t
 import { indexablePages, PUBLIC_PAGES } from '../src/site/seo/pages.ts'
 import { mockApi } from './support.ts'
 
-const PRODUCTION = { production: true, signupMode: 'open' } as const
+const PRODUCTION = { production: true, signupMode: 'open', accounts: true } as const
 
 /** The text of the page as a person (or a crawler that reads the HTML) would read it. */
 const textOf = (html: string) =>

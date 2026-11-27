@@ -76,10 +76,13 @@ resource "aws_amplify_app" "site" {
   # addresses need no rule. Three rules remain, applied from the top down
   # ("Understanding the order of redirects"):
   #
-  # 1. The signed in app is client side routed: every address under /app is the
-  #    app's shell, app.html, answered with 200 on the server so the browser
-  #    keeps the address. Two rules, because the wildcard may not match an
-  #    empty tail: /app/ and /app/<anything>. /app itself is the file app.html.
+  # 1. The signed in app is client side routed: /app and every address under it
+  #    without a file extension is the app's shell, app.html, answered with 200
+  #    on the server so the browser keeps the address. A regular expression, as
+  #    in Amplify's single page app example (a </regex/> source), so that a
+  #    missing file under /app (/app/missing.js, /app/missing.mp3) is not the
+  #    shell with 200 but falls through to rule 2: the property the earlier
+  #    rule had by excluding file extensions.
   # 2. Any other address with no file answers 404 with the site's own 404.html
   #    (the documented "custom 404 page" rule): a real 404 for a crawler, and a
   #    page with a way home for a visitor, which the client side router also
@@ -97,13 +100,7 @@ resource "aws_amplify_app" "site" {
   # https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html#trailing-slashes-and-clean-urls
   # https://docs.aws.amazon.com/amplify/latest/userguide/redirects.html
   custom_rule {
-    source = "/app/"
-    target = "/app.html"
-    status = "200"
-  }
-
-  custom_rule {
-    source = "/app/<*>"
+    source = "</^\\/app(\\/[^.]*)?$/>"
     target = "/app.html"
     status = "200"
   }
