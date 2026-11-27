@@ -159,9 +159,9 @@ def test_an_empty_pool_refuses_honestly_with_the_items_needed(api: Api) -> None:
     assert response.status == 409
     assert response.body["code"] == "pool_exhausted"
     # Six places to start, each in a cell holding one item of each kind (12); the learner's
-    # 3 of the global 4 fills are left today; and the library could put 123 pairs of kinds
-    # in common cells (the scarcer kind of each channel: 49 emails, 36 calls, 38 sign-in
-    # pages), 246 items, 30 rounds of 8.
+    # 3 of the global 4 fills are left today; and the library could put 122 pairs of kinds
+    # in common cells (the scarcer kind of each channel: 49 emails, 35 calls, 38 sign-in
+    # pages), 244 items, 30 rounds of 8.
     assert response.body["practice"] == {
         "status": "preparing",
         "itemsNeeded": 12,

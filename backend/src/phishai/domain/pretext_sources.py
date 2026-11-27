@@ -249,26 +249,15 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         "P60": "https://help.netflix.com/en/node/128180",
         # Dropbox status page (components, incidents, subscriptions), read 2026-11-27.
         "P61": "https://status.dropbox.com",
-        # Okta status page (incident records and uptime history), read 2026-11-27.
-        "P62": "https://status.okta.com",
         # Box status page (component statuses, past incidents with updates, subscriptions),
         # read 2026-11-27.
         "P63": "https://status.box.com",
-        # Google Workspace Status Dashboard (a status for each of 35 services, an incident
-        # history), read 2026-11-27.
-        "P64": "https://www.google.com/appsstatus/dashboard/",
         # Apple Support, the Apple Account device list ("you can remove it from the list"),
         # undated (read 2026-11-27).
         "P65": "https://support.apple.com/en-us/102649",
         # Dropbox Help, the device list and remote sign-out ("Your devices are listed under
         # Devices"), undated (read 2026-11-27).
         "P66": "https://help.dropbox.com/security/device-list-remote-sign-out",
-        # GitHub Docs, "Viewing and managing your sessions", undated (read 2026-11-27, again
-        # with the docs page itself): "You can view a list of devices that have logged into
-        # your account, and revoke any sessions that you don't recognize."
-        "P67": (
-            "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/viewing-and-managing-your-sessions"
-        ),
         # Zoom Support, the devices and sessions where an account is signed in ("sign out
         # from individual or multiple devices"), undated (read 2026-11-27).
         "P68": "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0077145",
@@ -280,8 +269,6 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         "V51": "https://support.apple.com/en-us/106932",
         # Target Help, sign-in help (a locked account, passkeys), undated (read 2026-11-27).
         "V53": "https://www.target.com/help/article/000062263",
-        # DoorDash Help, how to contact DoorDash support, undated (read 2026-11-27).
-        "V54": "https://help.doordash.com/consumers/s/article/How-do-I-contact-DoorDash-Support",
         # USPS, contact page (customer service and technical support lines), undated (read
         # 2026-11-27).
         "V55": "https://www.usps.com/help/contact-us.htm",

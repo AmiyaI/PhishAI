@@ -1128,8 +1128,6 @@ PRETEXTS: tuple[Pretext, ...] = (
         needs=(_K.REWARDS_POINTS,),
     ),
     # EMAIL, legitimate
-    # Added so that no company's name says much about the answer: an invitation the learner
-    # expected, for the work-account companies that had mostly phishing emails.
     _legit(
         "email-password-reset-requested",
         _C.EMAIL,
@@ -4167,34 +4165,6 @@ PRETEXTS: tuple[Pretext, ...] = (
     # takes calls), for companies that had mostly phishing calls, and one phishing call for
     # a bank that had mostly genuine ones.
     _legit(
-        "voice-learner-calls-app-number-order-status",
-        _C.VOICE,
-        _F.ORDER_PROBLEM,
-        _A.NOTHING,
-        "the company's customer service line",
-        (
-            "a call the learner placed to the customer service number the company lists on "
-            "its help pages to ask about the status of a recent order that has not arrived "
-            "yet"
-        ),
-        {_S.RETAIL, _S.TRAVEL_AND_DELIVERY_APPS},
-        (1, 3),
-        (
-            "the learner placed the call to the number on the company's own help pages",
-            "refers to the order in the learner's own account",
-        ),
-        link=False,
-        basis=(
-            "Target Help and DoorDash Help (each lists a phone number for customer support); "
-            "FTC consumer alert on customer service imposters (find support through the "
-            "company's own site)"
-        ),
-        sources=("V53", "V54", "V48"),
-        needs=(_K.PHONE_SUPPORT, _K.ORDERS),
-        forbids=(_K.MARKETPLACE_SALES,),
-        placed_by_learner=True,
-    ),
-    _legit(
         "voice-learner-calls-locked-account-guest-services",
         _C.VOICE,
         _F.ACCOUNT_RECOVERY,
@@ -4227,8 +4197,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the device maker's support line",
         (
             "a call the learner placed to the phone support number for their country, taken "
-            "from the company's own support page, about a device that will not finish "
-            "updating"
+            "from the company's own support page, with a question about their device"
         ),
         {_S.ONLINE_ACCOUNT},
         (1, 3),
@@ -4300,7 +4269,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         placed_by_learner=True,
     ),
     _legit(
-        "voice-learner-calls-card-number-recorded-notice",
+        "voice-learner-calls-card-number-recorded-call",
         _C.VOICE,
         _F.STATEMENT_OR_NOTICE,
         _A.CALL_OFFICIAL_NUMBER,
@@ -4393,7 +4362,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis=(
             "FTC Data Spotlight on Bitcoin ATMs (calls about suspicious activity, then cash "
-            "deposited at a machine with a QR code the scammer texts)"
+            "deposited at a machine with a QR code the scammer texts); which companies the "
+            "call is written about is this entry's own choice"
         ),
         sources=("V3",),
         needs=(_K.CRYPTO,),
@@ -5168,9 +5138,11 @@ PRETEXTS: tuple[Pretext, ...] = (
         {_I.PERSONAL_INFORMATION_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
         link=True,
         basis=(
-            "Netflix Help Center (Netflix never asks for payment through a third-party site or "
-            "for payment details in a message); FTC phishing guidance (a claim of a problem "
-            "with your payment information is a common tactic)"
+            "Adapted from Netflix Help Center (Netflix never asks for payment through a "
+            "third-party site or for payment details in a message) and FTC phishing "
+            "guidance (a claim of a problem with your payment information is a common "
+            "tactic); written for streaming plans in general, and Spotify has no page of its "
+            "own here"
         ),
         sources=("E62", "V6"),
         needs=(_K.SAVED_CARD, _K.SUBSCRIPTION),
@@ -6100,12 +6072,13 @@ PRETEXTS: tuple[Pretext, ...] = (
         basis=(
             "Google Account Help (Manage all devices lists where the account was signed in and "
             "lets the user sign a device out); Netflix Help Center (a Manage Access and Devices "
-            "page lists recent devices and signs one or all out); Apple, Dropbox, GitHub and "
-            "Zoom help pages (each lists the devices or sessions signed in and lets the user "
+            "page lists recent devices and signs one or all out); Apple, Dropbox and Zoom "
+            "help pages (each lists the devices or sessions signed in and lets the user "
             "remove or sign one out)"
         ),
-        sources=("P59", "P60", "P65", "P66", "P67", "P68"),
+        sources=("P59", "P60", "P65", "P66", "P68"),
         needs=(_K.DEVICE_LIST,),
+        forbids=(_K.DEVICE_CODE_SIGNIN,),
     ),
     _legit(
         "web-status-page-typed-address",
@@ -6114,28 +6087,24 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.NOTHING,
         "the company's service status page",
         (
-            "the company's public status page, which the learner opened by typing its address "
-            "after the service seemed slow, showing the status of its service, and nothing "
-            "to sign in to or enter"
+            "the company's status page, which the learner opened by typing its address "
+            "after the service seemed slow, showing the status of its components and its "
+            "recent incidents with their updates"
         ),
         {_S.ONLINE_ACCOUNT},
         (1, 2),
         (
             "the learner opened it on their own, by a typed or saved address",
-            "shows the status of the service only",
-            "asks for no password, code or payment, and no sign in",
+            "shows component statuses and incident updates only",
         ),
         link=True,
         basis=(
             "Dropbox status page (component statuses, incident updates and optional "
-            "subscriptions by email, text or Slack); Okta status page (incident records with "
-            "status and audience); Box status page (component statuses and past incidents "
-            "with updates); Google Workspace Status Dashboard (a status for each service and "
-            "an incident history)"
+            "subscriptions by email, text or Slack); Box status page (component statuses and "
+            "past incidents with updates)"
         ),
-        sources=("P61", "P62", "P63", "P64"),
-        needs=(_K.STATUS_PAGE,),
-        forbids=(_K.DEVICE_MAKER,),
+        sources=("P61", "P63"),
+        needs=(_K.STATUS_COMPONENTS_PAGE,),
     ),
     _legit(
         "web-tax-software-return-pending-status",
@@ -6144,14 +6113,14 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.NOTHING,
         "the tax software's home screen",
         (
-            "the home screen of the learner's own signed-in tax-software account showing a "
-            "filed return as pending while the tax agency processes it, with a note that "
-            "emails follow when the status changes, and nothing to pay or enter"
+            "the home screen of the learner's own tax-software account showing a filed "
+            "return as pending while the tax agency processes it, with a note that emails "
+            "follow when the status changes, and nothing to pay or enter"
         ),
         {_S.TAX},
         (2, 4),
         (
-            "reached after the learner signed in on their own",
+            "reached by the learner on their own, in their own account",
             "shows a status only, which changes when the tax agency has processed the return",
             "asks for no fee, ID number, card or one-time code",
         ),

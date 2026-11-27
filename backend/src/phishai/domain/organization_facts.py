@@ -103,11 +103,13 @@ class Capability(StrEnum):
     ACCOUNT_STATUS = "account_status"  # removed posts and reviews on an account status page
     # One behaviour each, from the page that says it (read 2026-11-27).
     STORAGE_PLAN_PAGE = "storage_plan_page"  # a signed-in page to see storage and get more
-    # a page listing who has access to a file, where the owner can remove access
+    # a page listing who has access to a file, with a way to remove access
     SHARING_ACCESS_PAGE = "sharing_access_page"
-    # a signed-in screen showing a filed return as pending, accepted or rejected, with
-    # emails when the status changes
+    # a screen showing a filed return as pending, accepted or rejected, with emails when
+    # the status changes
     EFILE_STATUS_PAGE = "efile_status_page"
+    # a status page with the status of each component and past incidents with updates
+    STATUS_COMPONENTS_PAGE = "status_components_page"
     TECH_SUPPORT_LINE = "tech_support_line"  # a phone line for its website or forms not working
     LOCKED_ACCOUNT_CALL = "locked_account_call"  # a locked account is reset by calling
     ABROAD_CARD_NUMBER = "abroad_card_number"  # a number for calls from abroad, on the card
@@ -493,6 +495,8 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.SUPPORT_TICKETS: "https://help.dropbox.com/business/customer-support-levels",
             _K.TWO_STEP: "https://help.dropbox.com/account-access/enable-2-factor-authentication",
             _K.WORK_ACCOUNTS: "https://help.dropbox.com/business/customer-support-levels",
+            # read 2026-11-27: components with statuses; incidents with updates.
+            _K.STATUS_COMPONENTS_PAGE: "https://status.dropbox.com",
         },
         "box": {
             _K.AUTHENTICATOR_APP: "https://support.box.com/hc/en-us/articles/360043697154",
@@ -512,6 +516,8 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.SUBSCRIPTION: "https://www.box.com/pricing",
             _K.TWO_STEP: "https://support.box.com/hc/en-us/articles/360043697154",
             _K.WORK_ACCOUNTS: "https://www.box.com/pricing",
+            # read 2026-11-27: components with statuses; past incidents with updates.
+            _K.STATUS_COMPONENTS_PAGE: "https://status.box.com",
         },
         "zoom": {
             _K.ACCOUNT_RECOVERY: (
