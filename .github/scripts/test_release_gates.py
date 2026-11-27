@@ -924,7 +924,7 @@ def _release_of_tolerance(repo: Path, old: dict[str, object], new: dict[str, obj
     changes = [_entry(gates, old, new, changed=sorted(gates.schema_differences(old, new)))] if entry else []
     _commit(repo, "1.8.0", probe_gate=True, snapshot=new, changes=changes)
     (repo / "api" / "compatibility" / "records.json").write_text(json.dumps(written or _WRITTEN))
-    subprocess.run([*GIT, "-C", str(repo), "commit", "-qam", "records"], check=True)
+    subprocess.run([*GIT, "-C", str(repo), "commit", "-qam", "records", "--allow-empty"], check=True)
     return gates, base
 
 
@@ -994,8 +994,89 @@ def test_the_roots_a_change_makes_tolerant_include_those_through_a_nested_model(
             },
         }
 
-    assert gates.newly_tolerant_roots(snapshot("allow", "forbid"), snapshot("allow", "allow")) == ["Parent"]
-    assert gates.newly_tolerant_roots(snapshot("forbid", "forbid"), snapshot("allow", "allow", "allow")) == ["Other", "Parent"]
+    assert gates.newly_tolerant_roots(snapshot("allow", "forbid"), snapshot("allow", "allow")) == ["m:Parent"]
+    assert gates.newly_tolerant_roots(snapshot("forbid", "forbid"), snapshot("allow", "allow", "allow")) == ["m:Other", "m:Parent"]
     assert gates.newly_tolerant_roots(snapshot("allow", "allow"), snapshot("allow", "allow")) == []
     assert gates.newly_tolerant_roots(snapshot("allow", "allow"), snapshot("forbid", "forbid")) == []
     assert gates.newly_tolerant_roots({}, snapshot("allow", "allow")) == []  # no release snapshot: strict, as before
+
+
+def _with_child(**field: object) -> dict[str, object]:
+    """Roots `Root` and `Child` (both strict before) in the shape of the snapshots: Root has a
+    field `note` carrying `field` (a default, an enum, a const) and nothing that refers to Child."""
+    return {
+        "roots": {"m:Root": "Root", "m:Child": "Child"},
+        "definitions": {
+            "Root": {"properties": {"note": {"type": "string", **field}}, "x-config": {"extra": "forbid"}},
+            "Child": {"properties": {}, "x-config": {"extra": "forbid"}},
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "field",
+    [{"default": "#/$defs/Child"}, {"enum": ["#/$defs/Child"]}, {"const": "#/$defs/Child"}, {"examples": ["#/$defs/Child"]}, {"description": "#/$defs/Child"}],
+    ids=["default", "enum", "const", "examples", "description"],
+)
+def test_a_pointer_like_string_in_a_schema_value_is_no_reference(field: dict[str, object]) -> None:
+    """Only a real `$ref` ties a root to a nested model: a string that reads like one in
+    a default, enum, const, example or description does not make the root tolerant."""
+    gates = _gates()
+    previous, candidate = _with_child(**field), _with_child(**field)
+    candidate["definitions"]["Child"]["x-config"] = {"extra": "allow"}
+    assert gates.newly_tolerant_roots(previous, candidate) == ["m:Child"]
+    candidate["definitions"]["Root"]["properties"]["ref"] = {"$ref": "#/$defs/Child"}
+    previous["definitions"]["Root"]["properties"]["ref"] = {"$ref": "#/$defs/Child"}
+    assert gates.newly_tolerant_roots(previous, candidate) == ["m:Child", "m:Root"]
+
+
+def test_a_root_is_known_by_its_module_too() -> None:
+    """Two roots of one class name in different modules: only the one that changes is
+    relaxed (the probe matches the qualified name)."""
+    gates = _gates()
+
+    def snapshot(extra: str) -> dict[str, object]:
+        return {
+            "roots": {"a:Thing": "ThingA", "b:Thing": "ThingB"},
+            "definitions": {
+                "ThingA": {"properties": {}, "x-config": {"extra": extra}},
+                "ThingB": {"properties": {}, "x-config": {"extra": "forbid"}},
+            },
+        }
+
+    assert gates.newly_tolerant_roots(snapshot("forbid"), snapshot("allow")) == ["a:Thing"]
+
+
+def test_a_default_that_reads_like_a_reference_does_not_exempt_its_root_from_the_gate(repo: Path) -> None:
+    """The reviewer's reproduction through the gate: only Child becomes tolerant, Root has
+    a string default "#/$defs/Child" and stays strict, so its synthetic unknown fields are
+    still asked of the release before, which refuses them."""
+    old = _model("forbid")
+    old["roots"]["stored.models:Child"] = "Child"
+    old["definitions"]["Child"] = {"properties": {}, "x-config": {"extra": "forbid"}}
+    old["definitions"]["LearnerState"]["properties"]["note"] = {"type": "string", "default": "#/$defs/Child"}
+    new = json.loads(json.dumps(old))
+    new["definitions"]["Child"]["x-config"] = {"extra": "allow"}
+    gates, base = _release_of_tolerance(repo, old, new)
+    found = "\n".join(gates.problems(repo, "main", base, _local_python))
+    assert "no written evidence for newly tolerant root stored.models:Child" in found
+    assert "stored.models:LearnerState, t): refused" in found  # Root is probed with its unknown fields
+
+
+def test_a_newly_tolerant_root_without_written_evidence_is_held_back(repo: Path) -> None:
+    """The release before is no longer asked for unknown fields, so the change must show
+    what it writes: with no kept record carrying `written` the gate fails, not skips."""
+    bare = {"expect": "kept", "records": [{k: v for k, v in _WRITTEN["records"][0].items() if k != "written"}]}
+    gates, base = _release_of_tolerance(repo, _model("forbid"), _model("allow"), bare)
+    found = "\n".join(gates.problems(repo, "main", base, _local_python))
+    assert "no written evidence for newly tolerant root stored.models:LearnerState" in found
+
+
+def test_a_stale_written_document_is_found_by_the_gate(repo: Path) -> None:
+    """`written` must set every field the change's own models declare: a fixture generated
+    before the last edit (here without totalXp) is found, though the release before reads it."""
+    stale = {"expect": "kept", "records": [{**_WRITTEN["records"][0], "written": {"version": 3}}]}
+    gates, base = _release_of_tolerance(repo, _model("forbid"), _model("allow"), stale)
+    found = "\n".join(gates.problems(repo, "main", base, _local_python))
+    assert "written is stale, it lacks what this release declares: /totalXp" in found
+    assert f"the compatibility probe failed against {base}" not in found

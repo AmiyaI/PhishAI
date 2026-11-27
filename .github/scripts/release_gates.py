@@ -353,23 +353,45 @@ def _extra(snapshot: Snapshot, name: str) -> str | None:
     return definition.get("x-config", {}).get("extra") if isinstance(definition, Mapping) else None
 
 
+# Keys whose values are data, never schema: a pointer-like string in them is no reference.
+_DATA = frozenset({"default", "const", "enum", "examples", "example", "description", "title"})
+# Keys whose values map a name to a schema: the names are data, the values schemas.
+_SCHEMA_MAPS = frozenset({"properties", "patternProperties", "$defs", "definitions", "dependentSchemas"})
+
+
+def _refs(schema: object) -> Iterator[str]:
+    """The definitions a schema refers to: its real `$ref` entries, found structurally in
+    schema positions, never a string in a default, enum, const, example or description."""
+    if isinstance(schema, list):
+        for part in schema:
+            yield from _refs(part)
+    elif isinstance(schema, dict):
+        for key, value in schema.items():
+            if key == "$ref" and isinstance(value, str):
+                yield value.removeprefix("#/$defs/")
+            elif key in _SCHEMA_MAPS and isinstance(value, dict):
+                for part in value.values():
+                    yield from _refs(part)
+            elif key not in _DATA:
+                yield from _refs(value)
+
+
 def _reachable(snapshot: Snapshot, name: str) -> set[str]:
     """`name` and every definition its fields refer to, at any depth."""
     seen: set[str] = set()
     todo = [name]
     while todo:
         current = todo.pop()
-        if current in seen:
-            continue
-        seen.add(current)
-        todo += re.findall(r'"#/\$defs/([^"]+)"', json.dumps(snapshot.get("definitions", {}).get(current, {})))
+        if current not in seen:
+            seen.add(current)
+            todo += _refs(snapshot.get("definitions", {}).get(current, {}))
     return seen
 
 
 def newly_tolerant_roots(previous: Snapshot, candidate: Snapshot) -> list[str]:
     """The stored roots the release before reads strictly that this change makes tolerant
     (the root or a model nested in it, a definition both snapshots hold, goes from
-    refusing unknown fields to allowing them), by model name. A reading release does this
+    refusing unknown fields to allowing them), by their qualified name (`module:Class`). A reading release does this
     and writes nothing new: the release before is asked to read what this one writes, never
     unknown fields this one has no field to write (compat_probe.py, `newlyTolerant`)."""
     newly = {
@@ -379,7 +401,7 @@ def newly_tolerant_roots(previous: Snapshot, candidate: Snapshot) -> list[str]:
     }
     return sorted(
         {
-            root.rpartition(":")[2].rpartition(".")[2]
+            root
             for root, name in candidate.get("roots", {}).items()
             if root in previous.get("roots", {}) and newly & _reachable(candidate, name)
         }
@@ -708,6 +730,7 @@ def _probe_gate(repo: Path, gate: Gate, base: str, held: str, python_in: PythonI
         # this change is what the next one rolls back to, so it must keep the records itself.
         found += [f"release gate {gate.id}: {held} {p}" for p in run_probe(repo, "HEAD", files, python_in, items=gate.items)]
         return found
+    tolerated: set[str] = set()
     for commit in dict.fromkeys(targets):
         allow = None
         if gate.schema is not None:
@@ -716,6 +739,16 @@ def _probe_gate(repo: Path, gate: Gate, base: str, held: str, python_in: PythonI
         found += [
             f"release gate {gate.id}: {held} {p}"
             for p in run_probe(repo, commit, files, python_in, items=gate.items, allow=allow)
+        ]
+        tolerated |= set((allow or {}).get("newlyTolerant", ()))
+    if tolerated:
+        # What the release before is asked to read of a root this change makes tolerant is
+        # the change's own `written` evidence, so the change's own backend must show it is
+        # present and current: it reads it, writes it back whole and finds it sets every
+        # field the models declare (a fixture generated before the last edit is stale).
+        found += [
+            f"release gate {gate.id}: {held} {p}"
+            for p in run_probe(repo, "HEAD", files, python_in, allow={"currentWritten": sorted(tolerated)})
         ]
     return found
 

@@ -14,6 +14,7 @@ to a stored model. What the backend can store is detected by the stored-schema s
 """
 
 import importlib
+import importlib.util
 import json
 import os
 import random
@@ -367,6 +368,11 @@ def _future_built() -> dict[str, Any]:
         records.append(
             (full, with_python_names(full), "unknown fields under declared fields' Python names")
         )
+    for strict in persisted.STRICT:  # no unknown fields to keep, but what this release writes
+        full = full_instance(strict)
+        document = storage_document(full)
+        written[f"{type(full).__module__}:{type(full).__name__}"] = document
+        records.append((full, document, "every field set, as this release writes it (strict)"))
     state = next(r for r in sample_records() if isinstance(r, ln.LearnerState) and r.open_round)
     revisits = storage_document(state)
     for served in revisits["openRound"]["round"]["items"][:2]:
@@ -419,6 +425,24 @@ def test_the_future_records_hold_every_tolerant_model_with_unknown_fields() -> N
             assert not any(i.__pydantic_extra__ for i in instances(again))
         held |= {type(i) for i in instances(parsed) if i.__pydantic_extra__}
     assert held == set(tolerant_models())
+
+
+def test_every_stored_root_has_the_document_this_release_writes_of_it() -> None:
+    """A root that becomes tolerant is probed with `written` (the gate requires it and finds
+    it stale): one per registered root, tolerant or strict, every field set."""
+    spec = importlib.util.spec_from_file_location("compat_probe_under_test", PROBE)
+    assert spec is not None
+    assert spec.loader is not None
+    probe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probe)
+    records = json.loads(_future_path().read_text())["records"]
+    held = [r for r in records if "written" in r]
+    assert sorted(r["model"] for r in held) == sorted(
+        f"{m.__module__}:{m.__qualname__}" for m in persisted.roots()
+    )
+    for record in held:
+        parsed = read_json(_model(record["model"]), json.dumps(record["written"]))
+        assert probe.unwritten(parsed, record["written"]) == [], record["model"]
 
 
 _STAND_IN = """from pydantic import BaseModel, ConfigDict
@@ -478,7 +502,7 @@ def test_a_newly_tolerant_root_is_probed_with_what_this_release_writes(tmp_path:
         "stored": {"version": 1, "totalXp": 3},
     }
     allow = tmp_path / "allow.json"
-    allow.write_text(json.dumps({"newlyTolerant": ["LearnerState"]}))
+    allow.write_text(json.dumps({"newlyTolerant": ["stand_in:LearnerState"]}))
 
     def run(*records: dict[str, Any]) -> subprocess.CompletedProcess[str]:
         path = _write(tmp_path, list(records), "kept")

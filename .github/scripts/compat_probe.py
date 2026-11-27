@@ -33,12 +33,15 @@ optional fields an acknowledged change adds to tolerant models, which a "known" 
 hold as fields the release keeps whole without knowing them; `independentRoots`, new root
 models that are independent item types, whose records the release is not asked to read,
 and whose key space (the change's layout, in the stored items) must not meet any the
-release's reader lays out; `newlyTolerant`, the roots this change makes tolerant (the
+release's reader lays out; `newlyTolerant` (qualified names, `module:Class`), the roots this change makes tolerant (the
 release before reads them strictly): a "kept" record of such a root is probed with its
 `written` document, every field this release writes, instead of `stored`, whose unknown
-fields this release never writes (a record without `written` is skipped), so a release that
-only starts tolerating unknown fields passes and one that writes a field the release before
-refuses still fails; `probeDifferences`, the differences in meaning the owner
+fields this release never writes (its other records, of synthetic unknown fields alone, are
+not asked of the release before), so a release that only starts tolerating unknown fields
+passes and one that writes a field the release before refuses still fails;
+`currentWritten`, the same roots, which makes this run the change's own backend's check of
+that evidence: each such root must have a "kept" record with `written`, which the backend reads,
+writes back whole and finds to set every field it declares (not stale); `probeDifferences`, the differences in meaning the owner
 acknowledged, by path.
 
 Usage: python -I compat_probe.py [--src DIR]... [--items FILE] [--allow FILE] RECORDS.json [RECORDS.json]...
@@ -180,8 +183,34 @@ def _paths(paths: list[str]) -> str:
     return f"{', '.join(paths[:_SHOWN])}{more}"
 
 
-def probe(records: dict[str, object], source: str = "", allow: dict[str, Any] | None = None) -> list[str]:
+def unwritten(parsed: object, document: object, at: str = "") -> list[str]:
+    """Paths of the fields a model declares (those it stores) that `document`, which says
+    it sets every field, does not hold: a document written before the model last changed."""
+    fields = getattr(type(parsed), "model_fields", None)
+    if isinstance(fields, dict) and isinstance(document, dict):
+        found: list[str] = []
+        for name, field in fields.items():
+            if getattr(field, "exclude", False):
+                continue
+            key = getattr(field, "alias", None) or name
+            path = f"{at}/{key}"
+            found += unwritten(getattr(parsed, name), document[key], path) if key in document else [path]
+        return found
+    if isinstance(parsed, dict) and isinstance(document, dict):
+        return [p for k, v in parsed.items() if str(getattr(k, "value", k)) in document for p in unwritten(v, document[str(getattr(k, "value", k))], f"{at}/{getattr(k, 'value', k)}")]
+    if isinstance(parsed, list | tuple) and isinstance(document, list):
+        return [p for n, (v, part) in enumerate(zip(parsed, document)) for p in unwritten(v, part, f"{at}/{n}")]
+    return []
+
+
+def probe(
+    records: dict[str, object],
+    source: str = "",
+    allow: dict[str, Any] | None = None,
+    written_seen: set[str] | None = None,
+) -> list[str]:
     allow = allow or {}
+    current = frozenset(str(r) for r in allow.get("currentWritten", ()))
     preserved = frozenset((str(d), str(f)) for d, f in allow.get("preserved", ()))
     independent = frozenset(str(r) for r in allow.get("independentRoots", ()))
     newly_tolerant = frozenset(str(r) for r in allow.get("newlyTolerant", ()))
@@ -205,11 +234,20 @@ def probe(records: dict[str, object], source: str = "", allow: dict[str, Any] | 
             found.append(f"{name}: no such model ({_first_line(error)})")
             continue
         stored = record["stored"]
-        if expect == "kept" and attribute.rpartition(".")[2] in newly_tolerant:
+        if current:
+            # The change's own backend, asked only for the `written` evidence of the roots
+            # it makes tolerant: it reads, writes back and sets every field it declares.
+            if expect != "kept" or model not in current or "written" not in record:
+                continue
+            stored = record["written"]
+            if written_seen is not None:
+                written_seen.add(model)
+        elif expect == "kept" and model in newly_tolerant:
             # This release only starts to tolerate unknown fields on this model: what it
-            # writes is what the release before must keep, not fields no release writes.
+            # writes is what the release before must keep, in place of fields no release
+            # writes. The `written` evidence is required of the change (currentWritten).
             if "written" not in record:
-                continue  # synthetic unknown fields only
+                continue  # a record of synthetic unknown fields only
             stored = record["written"]
         read, write = _boundary(module)
         try:
@@ -217,6 +255,9 @@ def probe(records: dict[str, object], source: str = "", allow: dict[str, Any] | 
             written = json.loads(write(parsed))
         except Exception as error:  # any refusal is the finding
             found.append(f"{name}: refused ({_first_line(error)})")
+            continue
+        if current and (stale := unwritten(parsed, stored)):
+            found.append(f"{name}: written is stale, it lacks what this release declares: {_paths(stale)}")
             continue
         if expect == "known" and (fields := unknown(parsed, stored, preserved)):
             found.append(f"{name}: does not know {_paths(fields)}")
@@ -312,11 +353,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     allow = json.loads(args.allow.read_text()) if args.allow is not None else {}
     found: list[str] = []
     knew = True
+    seen: set[str] = set()
     for path in args.records:
         records = json.loads(path.read_text())
-        problems = probe(records, path.name if named else "", allow)
+        problems = probe(records, path.name if named else "", allow, seen)
         found += problems
         knew = knew and not (problems and records.get("expect") == "known")
+    found += [
+        f"no written evidence for newly tolerant root {root}: a \"kept\" record of it with `written`,"
+        " every field this release writes (backend/tests/unit/test_compatibility_probe.py)"
+        for root in sorted(set(map(str, allow.get("currentWritten", ()))) - seen)
+    ]
     if args.items is not None:
         problems = items_probe(args.items, allow)
         found += problems

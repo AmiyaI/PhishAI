@@ -2812,6 +2812,276 @@
       }
     },
     {
+      "model": "phishai.domain.models:Scenario",
+      "what": "every field set, as this release writes it (strict)",
+      "stored": {
+        "id": "stored",
+        "type": "email",
+        "difficulty": 2,
+        "content": {
+          "fromName": "stored",
+          "fromAddress": "stored",
+          "subject": "stored",
+          "body": "stored",
+          "linkText": "stored",
+          "linkUrl": "stored"
+        },
+        "answer": "phishing",
+        "redFlags": [
+          {
+            "category": "lookalike_domain",
+            "evidence": "stored"
+          }
+        ],
+        "explanation": "stored",
+        "organization": {
+          "id": "stored",
+          "slug": "stored"
+        }
+      },
+      "written": {
+        "id": "stored",
+        "type": "email",
+        "difficulty": 2,
+        "content": {
+          "fromName": "stored",
+          "fromAddress": "stored",
+          "subject": "stored",
+          "body": "stored",
+          "linkText": "stored",
+          "linkUrl": "stored"
+        },
+        "answer": "phishing",
+        "redFlags": [
+          {
+            "category": "lookalike_domain",
+            "evidence": "stored"
+          }
+        ],
+        "explanation": "stored",
+        "organization": {
+          "id": "stored",
+          "slug": "stored"
+        }
+      }
+    },
+    {
+      "model": "phishai.domain.profile:LearnerProfile",
+      "what": "every field set, as this release writes it (strict)",
+      "stored": {
+        "version": 1,
+        "totalAttempts": 1,
+        "correctAttempts": 1,
+        "currentStreak": 1,
+        "byType": {
+          "email": {
+            "attempts": 1,
+            "correct": 1,
+            "difficulty": 2,
+            "window": [
+              true
+            ]
+          },
+          "voice": {
+            "attempts": 1,
+            "correct": 1,
+            "difficulty": 2,
+            "window": [
+              true
+            ]
+          },
+          "web": {
+            "attempts": 1,
+            "correct": 1,
+            "difficulty": 2,
+            "window": [
+              true
+            ]
+          }
+        },
+        "indicators": {
+          "lookalike_domain": {
+            "seen": 1,
+            "missed": 1
+          },
+          "suspicious_link": {
+            "seen": 1,
+            "missed": 1
+          },
+          "urgency_or_threat": {
+            "seen": 1,
+            "missed": 1
+          },
+          "credential_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "payment_or_gift_card_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "sender_mismatch": {
+            "seen": 1,
+            "missed": 1
+          },
+          "impersonation": {
+            "seen": 1,
+            "missed": 1
+          },
+          "unexpected_attachment": {
+            "seen": 1,
+            "missed": 1
+          },
+          "too_good_to_be_true": {
+            "seen": 1,
+            "missed": 1
+          },
+          "poor_grammar_or_formatting": {
+            "seen": 1,
+            "missed": 1
+          },
+          "code_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "money_transfer_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "remote_access_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "personal_information_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "callback_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "secrecy_request": {
+            "seen": 1,
+            "missed": 1
+          }
+        },
+        "recent": [
+          {
+            "scenarioId": "stored",
+            "type": "email",
+            "correct": true,
+            "attemptedAt": "2026-11-25T10:00:01Z"
+          }
+        ]
+      },
+      "written": {
+        "version": 1,
+        "totalAttempts": 1,
+        "correctAttempts": 1,
+        "currentStreak": 1,
+        "byType": {
+          "email": {
+            "attempts": 1,
+            "correct": 1,
+            "difficulty": 2,
+            "window": [
+              true
+            ]
+          },
+          "voice": {
+            "attempts": 1,
+            "correct": 1,
+            "difficulty": 2,
+            "window": [
+              true
+            ]
+          },
+          "web": {
+            "attempts": 1,
+            "correct": 1,
+            "difficulty": 2,
+            "window": [
+              true
+            ]
+          }
+        },
+        "indicators": {
+          "lookalike_domain": {
+            "seen": 1,
+            "missed": 1
+          },
+          "suspicious_link": {
+            "seen": 1,
+            "missed": 1
+          },
+          "urgency_or_threat": {
+            "seen": 1,
+            "missed": 1
+          },
+          "credential_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "payment_or_gift_card_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "sender_mismatch": {
+            "seen": 1,
+            "missed": 1
+          },
+          "impersonation": {
+            "seen": 1,
+            "missed": 1
+          },
+          "unexpected_attachment": {
+            "seen": 1,
+            "missed": 1
+          },
+          "too_good_to_be_true": {
+            "seen": 1,
+            "missed": 1
+          },
+          "poor_grammar_or_formatting": {
+            "seen": 1,
+            "missed": 1
+          },
+          "code_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "money_transfer_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "remote_access_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "personal_information_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "callback_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "secrecy_request": {
+            "seen": 1,
+            "missed": 1
+          }
+        },
+        "recent": [
+          {
+            "scenarioId": "stored",
+            "type": "email",
+            "correct": true,
+            "attemptedAt": "2026-11-25T10:00:01Z"
+          }
+        ]
+      }
+    },
+    {
       "model": "phishai.domain.progression.learner:LearnerState",
       "what": "spaced revisits: served items marked as revisits",
       "stored": {
