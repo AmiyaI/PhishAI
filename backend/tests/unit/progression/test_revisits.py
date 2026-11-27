@@ -370,8 +370,9 @@ def _capacity(back: RevisitItems) -> int:
 
 
 def test_a_round_of_revisits_is_revisits_only_and_each_kind_is_a_coin() -> None:
-    """Every item of the round is a revisit, so familiarity separates no item from another, and the kinds are coins as for any round (docs/progression.md,
-    Rounds): the number of genuine items is anything from 0 to the places."""
+    """Every item of the round is a revisit, so familiarity separates no item from another,
+    and the kinds are coins as for any round (docs/progression.md, Rounds): the number of
+    genuine items is anything from 0 to the places."""
     back = _candidates(
         {
             (EMAIL, PHISHING): 6,
