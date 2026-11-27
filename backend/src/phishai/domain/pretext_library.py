@@ -1137,10 +1137,10 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.USE_OFFICIAL_APP,
         "an automated message from the company",
         (
-            "a message that an administrator of the learner's own organization set them up "
-            "on the company's workspace, which the learner had asked their administrator "
-            "for, with one link to accept or activate that opens a page on the company's own "
-            "domain and asks for nothing in the message itself"
+            "a message that an administrator of the learner's own organization invited them "
+            "to its workspace, which the learner had asked their administrator for, with one "
+            "link to accept that opens a page on the company's own domain and asks for "
+            "nothing in the message itself"
         ),
         {_S.ONLINE_ACCOUNT},
         (2, 4),
@@ -1151,11 +1151,11 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         link=True,
         basis=(
-            "GitHub Docs (an invited person receives an email with an invitation link, and the "
-            "invitation expires if it is not accepted); Okta Help (an administrator can send a "
-            "new user an activation email)"
+            'GitHub Docs ("When you invite someone to become a member of your organization, '
+            'the person receives an email with an invitation link"; the invitee clicks the '
+            "link to join; a pending invitation expires after seven days)"
         ),
-        sources=("E63", "E64"),
+        sources=("E63",),
         needs=(_K.ADMIN_INVITATION_EMAIL,),
     ),
     _legit(
@@ -4221,15 +4221,15 @@ PRETEXTS: tuple[Pretext, ...] = (
         placed_by_learner=True,
     ),
     _legit(
-        "voice-learner-calls-app-number-order-address-change",
+        "voice-learner-calls-app-number-order-status",
         _C.VOICE,
         _F.ORDER_PROBLEM,
         _A.NOTHING,
         "the company's customer service line",
         (
             "a call the learner placed to the customer service number the company lists on "
-            "its help pages to ask whether the delivery address of a recent order can still "
-            "be changed"
+            "its help pages to ask about the status of a recent order that has not arrived "
+            "yet"
         ),
         {_S.RETAIL, _S.TRAVEL_AND_DELIVERY_APPS},
         (1, 3),
@@ -4276,14 +4276,14 @@ PRETEXTS: tuple[Pretext, ...] = (
         placed_by_learner=True,
     ),
     _legit(
-        "voice-learner-calls-in-app-help-billing-question",
+        "voice-learner-calls-in-app-help-call",
         _C.VOICE,
-        _F.INVOICE_OR_RENEWAL,
+        _F.CUSTOMER_SUPPORT,
         _A.NOTHING,
         "the company's member support line",
         (
-            "a call the learner started from the Help screen of the company's own app, about "
-            "a question on their plan"
+            "a call the learner started from the Help screen of the company's own app, with "
+            "a question for support"
         ),
         {_S.STREAMING},
         (1, 3),
@@ -4297,7 +4297,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "call is free over Wi-Fi or cellular data)"
         ),
         sources=("V52",),
-        needs=(_K.PHONE_SUPPORT, _K.IN_APP_CALL, _K.SUBSCRIPTION),
+        needs=(_K.PHONE_SUPPORT, _K.IN_APP_CALL),
         placed_by_learner=True,
     ),
     _legit(
@@ -4356,7 +4356,7 @@ PRETEXTS: tuple[Pretext, ...] = (
     _legit(
         "voice-learner-calls-card-number-abroad",
         _C.VOICE,
-        _F.CUSTOMER_SUPPORT,
+        _F.BANK_FRAUD_ALERT,
         _A.CALL_OFFICIAL_NUMBER,
         "the card issuer's customer service line",
         (
@@ -4388,14 +4388,14 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the card issuer's customer service line",
         (
             "a call the learner placed to the number on the back of their card with a "
-            "question about their statement, which begins with a notice that the call is "
-            "recorded"
+            "question about their statement, on a call the issuer records with no option "
+            "to opt out"
         ),
         {_S.BANK},
         (1, 3),
         (
             "the learner placed the call to the number printed on their own card",
-            "a recording notice at the start of a call the learner placed is not a warning sign",
+            "a call the learner placed being recorded is not a warning sign",
         ),
         link=False,
         basis=(
@@ -4427,8 +4427,9 @@ PRETEXTS: tuple[Pretext, ...] = (
         },
         link=False,
         basis=(
-            "IRS Tax Tip 2025-46 (the IRS never asks a taxpayer to pay with a prepaid or gift "
-            "card and does not leave urgent or threatening messages)"
+            "Adapted from IRS Tax Tip 2025-46 (the IRS never asks a taxpayer to pay with a "
+            "prepaid or gift card and does not leave urgent or threatening messages); the "
+            "refund-held story is this entry's own combination"
         ),
         sources=("E16",),
         needs=(_K.TAX_SOFTWARE,),
@@ -4497,8 +4498,9 @@ PRETEXTS: tuple[Pretext, ...] = (
         },
         link=False,
         basis=(
-            "FTC on fake prize scams (shipping, handling and processing fees to claim a prize; "
-            "real prizes are free)"
+            "Adapted from FTC on fake prize scams (shipping, handling and processing fees to "
+            "claim a prize; real prizes are free); the card-points story is this entry's own "
+            "combination"
         ),
         sources=("V47",),
         needs=(_K.REWARDS_POINTS,),
@@ -5238,8 +5240,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's billing page",
         (
             "a page claiming the learner's membership is on hold after a failed charge, which "
-            "asks them to add a new card with the billing address and date of birth to start "
-            "watching again"
+            "asks them to add a new card with the billing address and date of birth to keep "
+            "the membership"
         ),
         {_S.STREAMING},
         (1, 3),
@@ -5289,8 +5291,9 @@ PRETEXTS: tuple[Pretext, ...] = (
         {_I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.TOO_GOOD_TO_BE_TRUE, _I.URGENCY_OR_THREAT},
         link=True,
         basis=(
-            "FTC on fake prize scams (fees for shipping and handling to claim a prize; real "
-            "prizes are free)"
+            "Adapted from FTC on fake prize scams (fees for shipping and handling to claim a "
+            "prize; real prizes are free); the points-shop story is this entry's own "
+            "combination"
         ),
         sources=("V47",),
         needs=(_K.REWARDS_POINTS,),
@@ -6135,11 +6138,11 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's storage settings",
         (
             "the storage page of the learner's own signed-in account, which the learner "
-            "opened to see what uses their space and which lists the plans they could "
-            "choose, with nothing to enter but their own choice"
+            "opened to see how much of their storage is used, with a link to get more "
+            "storage and nothing to enter but their own choice"
         ),
         {_S.ONLINE_ACCOUNT},
-        (1, 3),
+        (1, 2),
         (
             "reached after the learner signed in on their own",
             "the learner chose to look at their storage",
@@ -6162,8 +6165,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's devices page",
         (
             "the devices page in the learner's own account settings, opened by the learner to "
-            "see which devices were recently active and to sign out of one they no longer use, "
-            "with nothing to enter beyond that choice"
+            "see the devices signed in to their account and to remove or sign out one they "
+            "no longer use, with nothing to enter beyond that choice"
         ),
         {_S.ONLINE_ACCOUNT, _S.STREAMING},
         (2, 4),
@@ -6191,22 +6194,24 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's service status page",
         (
             "the company's public status page, which the learner opened by typing its address "
-            "after the service seemed slow, listing each service as operational or affected "
-            "with the latest incident updates, and nothing to sign in to or enter"
+            "after the service seemed slow, showing whether the company has any ongoing "
+            "incident and its recent incidents with their updates, and nothing to sign in to "
+            "or enter"
         ),
         {_S.ONLINE_ACCOUNT},
-        (1, 3),
+        (1, 2),
         (
             "the learner opened it on their own, by a typed or saved address",
-            "lists services and incident updates only",
+            "shows incidents and their updates only",
             "asks for no password, code or payment, and no sign in",
         ),
         link=True,
         basis=(
             "Dropbox status page (component statuses, incident updates and optional "
             "subscriptions by email, text or Slack); Okta status page (incident records with "
-            "status and audience); Box Support (a status page for ongoing issues); Google "
-            "Workspace Status Dashboard (a status for each service and an incident history)"
+            "status and audience); Box status page (component statuses and past incidents "
+            "with updates); Google Workspace Status Dashboard (a status for each service and "
+            "an incident history)"
         ),
         sources=("P61", "P62", "P63", "P64"),
         needs=(_K.STATUS_PAGE,),
@@ -6238,7 +6243,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "IRS, not about the tax software's"
         ),
         sources=("P58", "E50"),
-        needs=(_K.TAX_SOFTWARE,),
+        needs=(_K.TAX_SOFTWARE, _K.EFILE_STATUS_PAGE),
     ),
     _legit(
         "web-sharing-manage-access-own-account",
@@ -6252,7 +6257,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "enter but their own choice"
         ),
         {_S.ONLINE_ACCOUNT},
-        (1, 3),
+        (1, 2),
         (
             "reached after the learner signed in on their own",
             "the learner chose to review who has access",
@@ -6265,32 +6270,6 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("P57",),
         needs=(_K.SHARING_ACCESS_PAGE,),
-    ),
-    _legit(
-        "web-booking-checkout-pays-inside-platform",
-        _C.WEB,
-        _F.TRAVEL_BOOKING,
-        _A.USE_OFFICIAL_APP,
-        "the travel service's checkout",
-        (
-            "the checkout of a booking the learner started in the service's own app, where "
-            "the payment is made in that checkout, with no request to pay by transfer or "
-            "outside the service"
-        ),
-        {_S.TRAVEL_AND_DELIVERY_APPS},
-        (2, 4),
-        (
-            "reached from a booking the learner started in the app",
-            "the payment is taken in the service's own checkout",
-            "no request to pay by wire, bank transfer or outside the service",
-        ),
-        link=True,
-        basis=(
-            "Airbnb Help Center (payments for bookings stay on the Airbnb platform; a request "
-            "to pay outside it may be fraudulent)"
-        ),
-        sources=("P53",),
-        needs=(_K.PAYMENTS_ON_PLATFORM, _K.BOOKINGS),
     ),
     # SMS, phishing
     _phish(

@@ -102,10 +102,12 @@ class Capability(StrEnum):
     ACCOUNT_RECOVERY = "account_recovery"  # a recovery process that emails about requests
     ACCOUNT_STATUS = "account_status"  # removed posts and reviews on an account status page
     # One behaviour each, from the page that says it (read 2026-11-27).
-    ADMIN_INVITATION_EMAIL = "admin_invitation_email"  # an administrator's invite or activation
+    ADMIN_INVITATION_EMAIL = "admin_invitation_email"  # an administrator's invitation email
     STORAGE_PLAN_PAGE = "storage_plan_page"  # a signed-in page to see storage and get more
     SHARING_ACCESS_PAGE = "sharing_access_page"  # a signed-in page listing who has access
-    PAYMENTS_ON_PLATFORM = "payments_on_platform"  # bookings are paid for on its own platform
+    # a signed-in screen showing a filed return as pending, accepted or rejected, with
+    # emails when the status changes
+    EFILE_STATUS_PAGE = "efile_status_page"
     TECH_SUPPORT_LINE = "tech_support_line"  # a phone line for its website or forms not working
     IN_APP_CALL = "in_app_call"  # a support call started from the Help screen of its app
     LOCKED_ACCOUNT_CALL = "locked_account_call"  # a locked account is reset by calling
@@ -580,10 +582,6 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.WORK_ACCOUNTS: (
                 "https://help.okta.com/en-us/content/topics/security/mfa/mfa-factors.htm"
             ),
-            # read 2026-11-27: an administrator can "send a user activation email".
-            _K.ADMIN_INVITATION_EMAIL: (
-                "https://help.okta.com/en-us/content/topics/users-groups-profiles/usgp-add-users.htm"
-            ),
         },
         "github": {
             _K.AI_PLAN: "https://docs.github.com/en/copilot/concepts/billing/individual-plans",
@@ -884,6 +882,11 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.TWO_STEP: (
                 "https://quickbooks.intuit.com/learn-support/en-us/intuit-account-settings/turn-on-or-turn-off-two-step-verification/00/185808"
             ),
+            # read 2026-11-27: "you'll see its status on the Tax Home screen of your account";
+            # "We'll also send you emails letting you know when your e-file status changes."
+            _K.EFILE_STATUS_PAGE: (
+                "https://ttlc.intuit.com/turbotax-support/en-us/help-article/electronic-filing/check-e-file-status/L9XhHDPtD_US_en_US"
+            ),
         },
         "steam": {
             _K.EMAIL_SIGNIN_CODES: "https://help.steampowered.com/en/faqs/view/06B0-26E6-2CF8-254C",
@@ -949,8 +952,6 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.PASSWORD_SIGNIN: "https://www.airbnb.com/help/article/3530",
             _K.PHONE_SUPPORT: "https://www.airbnb.com/help/article/4237",
             _K.TWO_STEP: "https://www.airbnb.com/help/article/2842",
-            # read 2026-11-27: payments for bookings "must" stay "on the Airbnb platform".
-            _K.PAYMENTS_ON_PLATFORM: "https://www.airbnb.com/help/article/2799",
         },
         "doordash": {
             _K.EMAIL_VERIFICATION_CODES: (

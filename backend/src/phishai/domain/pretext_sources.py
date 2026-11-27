@@ -233,14 +233,13 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         # USPS FAQ, "Scams & Scheme Alerts" (vishing: impostors posing as Postal Inspectors),
         # undated (read 2026-11-24).
         "V50": "https://faq.usps.com/articles/Knowledge/Scams-Scheme-Alerts",
-        # GitHub Docs, "Inviting users to join your organization" (an invitation email with a
-        # link, which expires after seven days), undated (read 2026-11-27).
+        # GitHub Docs, "Inviting users to join your organization", undated (read 2026-11-27,
+        # again with the docs page itself): "When you invite someone to become a member of
+        # your organization, the person receives an email with an invitation link." and "To
+        # join the organization, the invitee clicks the invitation link in the email."
         "E63": (
             "https://docs.github.com/en/organizations/managing-membership-in-your-organization/inviting-users-to-join-your-organization"
         ),
-        # Okta Help, "Add users manually" (an optional activation email to the new user),
-        # undated (read 2026-11-27).
-        "E64": "https://help.okta.com/en-us/content/topics/users-groups-profiles/usgp-add-users.htm",
         # TurboTax Support, "How do I check my e-file status?" (pending, accepted or rejected;
         # the Tax Home screen; emails on status changes), undated (read 2026-11-27).
         "P58": (
@@ -259,9 +258,9 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         "P61": "https://status.dropbox.com",
         # Okta status page (incident records and uptime history), read 2026-11-27.
         "P62": "https://status.okta.com",
-        # Box Support, "Box Status" (a status page for ongoing issues at status.box.com),
-        # undated (read 2026-11-27).
-        "P63": "https://support.box.com/hc/en-us/articles/24153084493715-Box-Status",
+        # Box status page (component statuses, past incidents with updates, subscriptions),
+        # read 2026-11-27.
+        "P63": "https://status.box.com",
         # Google Workspace Status Dashboard (a status for each of 35 services, an incident
         # history), read 2026-11-27.
         "P64": "https://www.google.com/appsstatus/dashboard/",
@@ -271,17 +270,15 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         # Dropbox Help, the device list and remote sign-out ("Your devices are listed under
         # Devices"), undated (read 2026-11-27).
         "P66": "https://help.dropbox.com/security/device-list-remote-sign-out",
-        # GitHub Docs, "Viewing and managing your sessions" ("view and revoke your active
-        # sessions"), undated (read 2026-11-27).
+        # GitHub Docs, "Viewing and managing your sessions", undated (read 2026-11-27, again
+        # with the docs page itself): "You can view a list of devices that have logged into
+        # your account, and revoke any sessions that you don't recognize."
         "P67": (
             "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/viewing-and-managing-your-sessions"
         ),
         # Zoom Support, the devices and sessions where an account is signed in ("sign out
         # from individual or multiple devices"), undated (read 2026-11-27).
         "P68": "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0077145",
-        # Airbnb Help Center, "Pricing and payment transparency" (payments stay on the
-        # platform; a request to pay outside it may be fraudulent), undated (read 2026-11-27).
-        "P53": "https://www.airbnb.com/help/article/2799",
         # Google Drive Help, checking and getting more storage (the signed-in account's
         # storage page and Google One), undated (read 2026-11-27).
         "P56": "https://support.google.com/drive/answer/6374270",
