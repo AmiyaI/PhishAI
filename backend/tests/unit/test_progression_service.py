@@ -511,9 +511,10 @@ def test_overlapping_fills_charge_once_and_add_one_item(
 def test_a_fill_whose_storage_fails_after_the_charge_still_answers_and_is_not_paid_twice(
     store: FakeProgressionStore, clock: Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Review of the itemsNeeded fix: nothing is read after the charge, so the storage
-    failing once the model has answered (busy, throttled) cannot turn a paid, published
-    fill into an error that makes the site pay for the same need again."""
+    """Review of the itemsNeeded fix: no response-building read follows a successful
+    publication, so the storage failing once the model has answered (busy, throttled)
+    cannot turn a paid, published fill into an error that makes the site pay for the same
+    need again."""
     quota, generator = Quota(), Generator()
     service = _filling(store, clock, quota, generator)
     _one_short(store)
