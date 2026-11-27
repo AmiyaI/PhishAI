@@ -131,23 +131,38 @@ test('a visitor who scrolls the static page before the app starts stays where th
   expect(await page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(500)
 })
 
-test('a signed in visitor sees Open the app from the first paint, and nothing in the header moves when the app starts', async ({ page }) => {
+test('a signed in visitor sees Open the app from the first paint, and nothing in the header moves when the app starts', async ({ page }, testInfo) => {
+  // A phone keeps the account link in the menu, so only the wide bar shows its wording.
+  const wide = !testInfo.project.name.startsWith('phone')
   await signIn(page)
   const release = await holdMainBundle(page)
   await page.goto('/', { waitUntil: 'commit' })
   const header = page.getByRole('banner')
-  await expect(header.getByRole('link', { name: 'Open the app' }).first()).toBeVisible()
-  await expect(header.getByRole('link', { name: 'Sign in' }).first()).toBeHidden()
-  const place = async () => header.getByRole('link', { name: 'Try the demo' }).first().boundingBox()
-  const before = await place()
+  if (wide) {
+    await expect(header.getByRole('link', { name: 'Open the app' }).first()).toBeVisible()
+    await expect(header.getByRole('link', { name: 'Sign in' }).first()).toBeHidden()
+  }
+  // Where every visible control of the header is (a phone shows fewer of them, in the bar).
+  const places = async () =>
+    header.locator('a, button').evaluateAll((elements) =>
+      elements
+        .map((element) => element.getBoundingClientRect())
+        .filter((box) => box.width > 0 && box.height > 0)
+        .map((box) => [box.x, box.y, box.width, box.height]),
+    )
+  await expect(header.getByRole('link', { name: 'PhishAI home' })).toBeVisible()
+  const before = await places()
   release()
   await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible()
   await page.waitForTimeout(800)
-  const after = await place()
-  expect(before).not.toBeNull()
-  expect(Math.abs((after?.x ?? 0) - (before?.x ?? 99))).toBeLessThan(1)
-  expect(Math.abs((after?.y ?? 0) - (before?.y ?? 99))).toBeLessThan(1)
-  await expect(header.getByRole('link', { name: 'Open the app' }).first()).toBeVisible()
+  const after = await places()
+  // A few pixels are the web font arriving; the swap of Sign in for Open the app moved the bar by about 22.
+  expect(before.length).toBeGreaterThan(1)
+  expect(after).toHaveLength(before.length)
+  for (const [index, box] of before.entries()) {
+    for (const [axis, value] of box.entries()) expect(Math.abs((after[index]?.[axis] ?? Number.NaN) - value), `control ${String(index)} axis ${String(axis)}`).toBeLessThan(4)
+  }
+  if (wide) await expect(header.getByRole('link', { name: 'Open the app' }).first()).toBeVisible()
 })
 
 test("the footer year is the visitor's, without a mismatch", async ({ page }) => {
