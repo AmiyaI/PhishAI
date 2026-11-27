@@ -615,8 +615,9 @@ each kind right, counted where revisits never reach (`History.new_run`, `None`
 until the first revisit of a kind enters the record, when it is set from the
 record's trailing run of right answers; a new answer then moves it, a
 revisit never does). A record made clean by revisits over a shorter new run
-shows 87 (`capped`; the release that serves revisits names the reason in the
-contract). Direction holds: a right
+shows 87 with the cap reason `new_answers_needed` (the first release of revisits adds it to
+the open `CapReason` enum, contract 1.10.0; the counts behind it, `missing.newPhishing` and
+`newGenuine`, come with the second). Direction holds: a right
 answer never lowers the score and a wrong one never raises it, whichever
 kind of answer (`test_revisit_records.py`).
 

@@ -926,7 +926,7 @@ export interface components {
             historyBarMet: boolean;
             /** @description The module shows less than its record alone scores: 87 for a clean record (see `capReasons`), or 79 while the history condition is unmet. */
             capped: boolean;
-            /** @description What stands between the module and Mastered now, in this order: `record_not_full` (fewer than 8 of a kind), `recent_mistakes` (a wrong answer still in the record), `harder_items_needed` (fewer than 2 right answers to medium or hard items of a kind), `open_fix_its`, `history_below_bar`, `answers_pending` (the open round still holds items of the module). Empty when nothing does. */
+            /** @description What stands between the module and Mastered now, in this order: `record_not_full` (fewer than 8 of a kind), `recent_mistakes` (a wrong answer still in the record), `harder_items_needed` (fewer than 2 right answers to medium or hard items of a kind), `new_answers_needed` (1.10.0: once spaced revisits entered the record, fewer than the last 8 new first answers of a kind right), `open_fix_its`, `history_below_bar`, `answers_pending` (the open round still holds items of the module). Empty when nothing does. */
             capReasons: components["schemas"]["CapReason"][];
             /** @description The counts behind `capReasons`, per kind. */
             missing: {
@@ -956,7 +956,7 @@ export interface components {
          * @description Open (x-open-enum) - a later release adds reasons (a refresh that is due); show an unknown one generically.
          * @enum {string}
          */
-        CapReason: ("record_not_full" | "recent_mistakes" | "harder_items_needed" | "open_fix_its" | "history_below_bar" | "answers_pending") | (string & Record<never, never>);
+        CapReason: ("record_not_full" | "recent_mistakes" | "harder_items_needed" | "new_answers_needed" | "open_fix_its" | "history_below_bar" | "answers_pending") | (string & Record<never, never>);
         /**
          * @description `wrong`: answered wrongly. `unanswered`: left unanswered when its round closed. `review`: a miss that was waiting for review when modules were introduced. Open (x-open-enum).
          * @enum {string}
