@@ -20,9 +20,9 @@ test.beforeEach(async ({ page }) => {
   await mockApi(page)
 })
 
-/** Watches the page's audio: every AudioContext it makes, and every level a fade is aimed at. Installed before the page loads. */
+/** Watches the page's audio: every AudioContext it makes, every level a fade is aimed at, and every resume, suspend and close asked for. Installed before the page loads. */
 function spyOnAudio() {
-  const log = { contexts: [] as AudioContext[], targets: [] as number[], resumes: [] as boolean[] }
+  const log = { contexts: [] as AudioContext[], targets: [] as number[], resumes: [] as boolean[], suspends: 0, closes: 0 }
   Object.assign(window, { audioLog: log })
   const Native = window.AudioContext
   window.AudioContext = class extends Native {
@@ -37,39 +37,103 @@ function spyOnAudio() {
     log.resumes.push(navigator.userActivation.isActive)
     return resume.call(this)
   }
+  const suspend: (this: AudioContext) => Promise<void> = Reflect.get(AudioContext.prototype, 'suspend')
+  AudioContext.prototype.suspend = function (this: AudioContext) {
+    log.suspends += 1
+    return suspend.call(this)
+  }
+  const close: (this: AudioContext) => Promise<void> = Reflect.get(AudioContext.prototype, 'close')
+  AudioContext.prototype.close = function (this: AudioContext) {
+    log.closes += 1
+    return close.call(this)
+  }
   const aim: (this: AudioParam, target: number, start: number, constant: number) => AudioParam = Reflect.get(AudioParam.prototype, 'setTargetAtTime')
   AudioParam.prototype.setTargetAtTime = function (target: number, start: number, constant: number) {
     log.targets.push(target)
     return aim.call(this, target, start, constant)
   }
 }
-type AudioLog = { contexts: AudioContext[]; targets: number[]; resumes: boolean[] }
+type AudioLog = { contexts: AudioContext[]; targets: number[]; resumes: boolean[]; suspends: number; closes: number }
 const states = (page: Page) => page.evaluate(() => (window as unknown as { audioLog: AudioLog }).audioLog.contexts.map((context) => context.state))
 const aimed = (page: Page) => page.evaluate(() => (window as unknown as { audioLog: AudioLog }).audioLog.targets)
+const calls = (page: Page) => page.evaluate(() => ({ resumes: (window as unknown as { audioLog: AudioLog }).audioLog.resumes, suspends: (window as unknown as { audioLog: AudioLog }).audioLog.suspends, closes: (window as unknown as { audioLog: AudioLog }).audioLog.closes }))
 
-const resumed = (page: Page) => page.evaluate(() => (window as unknown as { audioLog: AudioLog }).audioLog.resumes)
+/** Whether this browser can take an AudioContext to running here (a press makes one): not on a machine without a sound device, as in CI's Firefox. */
+const devices = new Map<string, boolean>()
+async function audioDevice(page: Page): Promise<boolean> {
+  const name = page.context().browser()?.browserType().name() ?? ''
+  const known = devices.get(name)
+  if (known !== undefined) return known
+  // In a context of its own: no fake clock, and nothing of the page under test is counted.
+  const browser = page.context().browser()
+  if (!browser) return false
+  const probeContext = await browser.newContext()
+  const probe = await probeContext.newPage()
+  await probe.setContent('<!doctype html><body style="margin:0;height:100vh"></body>')
+  // The listener is in place before the press, then the press, then what it found.
+  await probe.evaluate(() => {
+    Object.assign(window, {
+      probed: new Promise<boolean>((resolve) => {
+        addEventListener(
+          'click',
+          () => {
+            const context = new AudioContext()
+            context.resume().then(
+              () => {
+                setTimeout(() => {
+                  const ok = context.state === 'running'
+                  void context.close()
+                  resolve(ok)
+                }, 400)
+              },
+              () => {
+                resolve(false)
+              },
+            )
+          },
+          { once: true },
+        )
+      }),
+    })
+  })
+  await probe.mouse.click(2, 2)
+  const answer = probe.evaluate(() => (window as unknown as { probed: Promise<boolean> }).probed)
+  const ok = await Promise.race([
+    answer,
+    new Promise<boolean>((resolve) =>
+      setTimeout(() => {
+        resolve(false)
+      }, 4000),
+    ),
+  ])
+  await probeContext.close()
+  devices.set(name, ok)
+  return ok
+}
+
+type Audio = 'playing' | 'asleep' | 'closed'
 
 /**
- * Lets the page's clock run in small steps until the audio states are what is expected (the audio sleeps after its fade, by a timer of
- * the page). Firefox on a machine without a sound device (CI) cannot take a context to running, so there it is held to what it can do:
- * one context, started by a resume inside a press.
+ * Lets the page's clock run in small steps until the audio is as expected (it sleeps after its fade, by a timer of the page).
+ * With a sound device the context's own state is checked. Without one (CI's Firefox cannot take a context to running) what remains
+ * a fact of the lifecycle is checked by the calls the page makes: a resume inside a press to play, a suspend asked for after the
+ * fade to sleep (`since` is how many were asked for before), a close asked for on closing.
  */
-async function expectStates(page: Page, expected: string[]) {
-  if (page.context().browser()?.browserType().name() !== 'chromium') {
-    await pass(page, 2000)
-    const made = await states(page)
-    expect(made.length).toBe(expected.length)
-    if (expected.includes('running')) expect(await resumed(page)).toContain(true)
-    if (expected.includes('closed')) expect(made.every((state) => state === 'closed' || state === 'suspended')).toBe(true)
-    return
-  }
+async function expectAudio(page: Page, expected: Audio, since = 0) {
+  const device = await audioDevice(page)
   await expect
     .poll(async () => {
       await pass(page, 500)
-      return states(page)
+      const made = await states(page)
+      const asked = await calls(page)
+      if (device) return made.join() === { playing: 'running', asleep: 'suspended', closed: 'closed' }[expected]
+      if (expected === 'playing') return made.length === 1 && asked.resumes.includes(true)
+      if (expected === 'asleep') return asked.suspends > since
+      return asked.closes > 0
     })
-    .toEqual(expected)
+    .toBe(true)
 }
+const suspended = async (page: Page) => (await calls(page)).suspends
 
 async function shot(page: Page, name: string) {
   const out = process.env.FOCUS_SHOTS
@@ -87,9 +151,30 @@ async function open(page: Page, path = '/app/analyze'): Promise<{ dock: Locator;
   return { dock, panel }
 }
 
-/** Moves the page's clock on, running the timers that fall due as a page awake would. */
+/**
+ * Lets the page's own ticks catch up with the clock: a tick reads the timer, and a change goes through the lock and is shown a
+ * moment later, so the next tick is set only after that; a few short steps, each after a real pause, let it find a phase that ended.
+ */
+async function catchUp(page: Page) {
+  for (let step = 0; step < 3; step++) {
+    await page.waitForTimeout(60)
+    await page.clock.runFor(1100)
+  }
+}
+
+/**
+ * Moves the page's clock on: it jumps (the timers due fire once, at the new time), then the page's ticks catch up. Stepping a long
+ * time through every tick would need the page to render between each, which a fake clock does not wait for.
+ */
 async function pass(page: Page, ms: number) {
-  await page.clock.runFor(ms)
+  await page.clock.fastForward(ms)
+  await catchUp(page)
+}
+
+/** The clock jumps (a sleep): the page's next ticks find what ended. */
+async function jump(page: Page, ms: number | string) {
+  await page.clock.fastForward(ms)
+  await catchUp(page)
 }
 
 test.describe('the focus timer', () => {
@@ -152,6 +237,8 @@ test.describe('the focus timer', () => {
   test('hands over to a break by itself, says so politely, and asks for nothing', async ({ page }) => {
     const { dock, panel } = await open(page)
     await panel.getByRole('button', { name: 'Start' }).click()
+    // The press goes through the lock and is shown a moment later: the clock moves on only after that.
+    await expect(dock).toHaveAttribute('data-focus-dock', 'running')
     await pass(page, 25 * MINUTE + 2000)
     await expect(dock).toHaveAttribute('data-focus-dock', 'running')
     await expect(dock).toHaveAccessibleName(/^Focus timer, Short break, /)
@@ -168,21 +255,24 @@ test.describe('the focus timer', () => {
   })
 
   test('a long break follows the fourth focus block, and a laptop that slept for hours finds the same place', async ({ page }) => {
-    const { panel } = await open(page)
+    const { dock, panel } = await open(page)
     await panel.getByRole('button', { name: 'Start' }).click()
+    await expect(dock).toHaveAttribute('data-focus-dock', 'running')
     for (let block = 1; block < 4; block++) {
       await pass(page, 30 * MINUTE + 1000)
+      await expect(dock).toHaveAttribute('data-focus-dock', 'ready')
       await panel.getByRole('button', { name: 'Start' }).click()
+      await expect(dock).toHaveAttribute('data-focus-dock', 'running')
     }
     await pass(page, 25 * MINUTE + 2000)
     await expect(panel.getByText('Long break', { exact: true }).first()).toBeVisible()
     // Slept through the long break and more: the clock jumps, the next block waits.
-    await page.clock.fastForward('04:00:00')
+    await jump(page, '04:00:00')
     await expect(page.getByRole('navigation', { name: 'App' }).getByRole('button', { name: /^Focus timer/ })).toHaveAttribute('data-focus-dock', 'ready')
     await expect(panel.getByText('Block 1 of 4')).toBeVisible()
   })
 
-  test('two tabs are one timer: a press in one is the other, and nothing is counted twice', async ({ page, context }) => {
+  test('two live tabs are one timer: presses in either are both, a Pause and a Reset made together are none lost, and nothing is counted twice', async ({ page, context }) => {
     const { dock, panel } = await open(page)
     const other = await context.newPage()
     await mockApi(other)
@@ -193,27 +283,46 @@ test.describe('the focus timer', () => {
     await expect(dock).toHaveAttribute('data-focus-dock', 'running')
     await expect(otherDock).toHaveAttribute('data-focus-dock', 'running')
     await otherDock.click()
-    await other.getByRole('region', { name: 'Focus timer' }).getByRole('button', { name: 'Pause' }).click()
+    const otherPanel = other.getByRole('region', { name: 'Focus timer' })
+    await otherPanel.getByRole('button', { name: 'Pause' }).click()
     await expect(dock).toHaveAttribute('data-focus-dock', 'paused')
-    // Both tabs derive the same phase change from the same stored state.
     await panel.getByRole('button', { name: 'Resume' }).click()
     await expect(otherDock).toHaveAttribute('data-focus-dock', 'running')
-    // The other tab is closed and the phase runs out in this one (a few seconds ago by then, so its chime is due); a tab opened afterwards finds the very same break.
+    // Remaining time is the same in both, to the second.
+    const shown = async (target: Page) => (await target.getByRole('region', { name: 'Focus timer' }).getByRole('timer', { name: 'Time left' }).textContent())?.trim()
+    await pass(page, 3000)
+    await expect.poll(async () => (await shown(page)) === (await shown(other))).toBe(true)
+    // A Pause in one tab and a Reset in the other, pressed at the same moment: whichever the lock grants first, the Reset is not lost.
+    await Promise.all([panel.getByRole('button', { name: 'Pause' }).click(), otherPanel.getByRole('button', { name: 'Reset the timer to the first focus block' }).click()])
+    const read = (target: Page) =>
+      target.evaluate((key) => JSON.parse(window.localStorage.getItem(key) ?? 'null') as { timer: { seq: number; phase: string; endsAt: number | null }; chimed: number; owner: string | null } | null, KEYS.state)
+    await expect.poll(async () => (await read(page))?.timer.seq).toBe(2)
+    await expect(dock).toHaveAttribute('data-focus-dock', 'ready')
+    await expect(otherDock).toHaveAttribute('data-focus-dock', 'ready')
+    expect((await read(page))?.timer).toMatchObject({ seq: 2, phase: 'focus', endsAt: null })
+    // Lengths set in one are the other's at its next press (they are one stored value).
+    await panel.getByText('Lengths').click()
+    await panel.getByLabel('Short break', { exact: true }).fill('9')
+    await panel.getByLabel('Short break', { exact: true }).blur()
+    await expect.poll(async () => (await read(other)) !== null && (await other.evaluate((key) => (JSON.parse(window.localStorage.getItem(key) ?? '{}') as { lengths: { short: number } }).lengths.short, KEYS.state))).toBe(9)
+    await otherPanel.getByRole('button', { name: 'Skip to the next phase' }).click()
+    await expect(otherPanel.getByRole('timer', { name: 'Time left' })).toHaveText('09:00')
+    // The phase runs out in the tab that is open (the other is closed first, as the browser context has one fake clock that moves its tabs one after the other); a tab opened afterwards finds the very same break.
+    await otherPanel.getByRole('button', { name: 'Reset the timer to the first focus block' }).click()
+    await panel.getByRole('button', { name: 'Start' }).click()
+    await expect(dock).toHaveAttribute('data-focus-dock', 'running')
     await other.close()
-    await page.clock.fastForward(25 * MINUTE + 2000)
+    await jump(page, 25 * MINUTE + 2000)
     await expect(dock).toHaveAccessibleName(/^Focus timer, Short break, /, { timeout: 15_000 })
-    await expect(page.locator('[data-focus-status]')).toHaveText('Focus done. Short break started, 5 minutes.')
+    await expect(page.locator('[data-focus-status]')).toHaveText('Focus done. Short break started, 9 minutes.')
     const late = await context.newPage()
     await mockApi(late)
     await late.goto('/app/progress')
     await expect(late.getByRole('navigation', { name: 'App' }).getByRole('button', { name: /^Focus timer, Short break, / })).toBeVisible({ timeout: 15_000 })
-    // One phase change, not two: the stored state is phase 2 (never 3, which two tabs each counting would make), and it is the break both show.
-    const read = (target: Page) =>
-      target.evaluate((key) => JSON.parse(window.localStorage.getItem(key) ?? 'null') as { seq: number; phase: string; auto: boolean } | null, KEYS.timer)
-    expect(await read(page)).toMatchObject({ seq: 2, phase: 'short', auto: true })
-    expect(await read(late)).toMatchObject({ seq: 2, phase: 'short' })
-    // The chime for it was claimed once. (Two tabs deriving the same end at once, and the claim between them, are tested in useFocusTimer.monotonic.test.tsx and storage.test.ts: the fake clock of a browser context moves its tabs one after the other, which a real clock does not.)
-    await expect.poll(() => page.evaluate((key) => window.localStorage.getItem(key), KEYS.notified), { timeout: 15_000 }).toBe('2')
+    // One phase change, not two: after the Reset (4) the break is phase 5, never 6; and its chime was claimed once, in the same write.
+    expect((await read(page))?.timer).toMatchObject({ seq: 5, phase: 'short' })
+    expect((await read(late))?.timer.seq).toBe(5)
+    expect((await read(page))?.chimed).toBe(5)
   })
 
   test('never interrupts a round: the end of a phase leaves the round as it was', async ({ page }) => {
@@ -224,6 +333,7 @@ test.describe('the focus timer', () => {
     const dock = page.getByRole('navigation', { name: 'App' }).getByRole('button', { name: /^Focus timer/ })
     await dock.click()
     await page.getByRole('region', { name: 'Focus timer' }).getByRole('button', { name: 'Start' }).click()
+    await expect(dock).toHaveAttribute('data-focus-dock', 'running')
     await page.keyboard.press('Escape')
     await pass(page, 25 * MINUTE + 2000)
     await expect(dock).toHaveAccessibleName(/Short break/)
@@ -266,27 +376,28 @@ test.describe('the focus timer', () => {
 
   test('the sound follows the timer through the real controls: in on Start, out and asleep on Pause and Skip, closed on sign out, with the title cleaned up', async ({ page }) => {
     await page.addInitScript(spyOnAudio)
-    // Firefox on a machine without a sound device cannot run a context: there the levels the fades aim at are not reached (see expectStates).
-    const real = test.info().project.name !== 'firefox-focus-timer'
+    const device = await audioDevice(page)
     const { panel } = await open(page)
     await panel.getByRole('switch', { name: 'Focus sound' }).click()
-    // Turned on with no phase running: the audio is made in the press and goes back to sleep, and nothing is aimed at a level.
-    await expectStates(page, ['suspended'])
-    if (real) expect(await aimed(page)).not.toContain(1)
+    // Turned on with no phase running: the audio is made in the press and goes back to sleep, and no level is aimed at.
+    await expectAudio(page, 'asleep')
+    if (device) expect(await aimed(page)).not.toContain(1)
     await panel.getByRole('button', { name: 'Start' }).click()
-    await expectStates(page, ['running'])
-    if (real) expect(await aimed(page)).toContain(1)
+    await expectAudio(page, 'playing')
+    if (device) expect(await aimed(page)).toContain(1)
+    let before = await suspended(page)
     await panel.getByRole('button', { name: 'Pause' }).click()
-    await expectStates(page, ['suspended'])
-    if (real) expect(await aimed(page)).toContain(0)
+    await expectAudio(page, 'asleep', before)
+    if (device) expect(await aimed(page)).toContain(0)
     await panel.getByRole('button', { name: 'Resume' }).click()
-    await expectStates(page, ['running'])
+    await expectAudio(page, 'playing')
+    before = await suspended(page)
     await panel.getByRole('button', { name: 'Skip to the next phase' }).click()
-    await expectStates(page, ['suspended'])
+    await expectAudio(page, 'asleep', before)
     // Back to a running focus phase, then out of the app.
     await panel.getByRole('button', { name: 'Skip to the next phase' }).click()
     await panel.getByRole('button', { name: 'Start' }).click()
-    await expectStates(page, ['running'])
+    await expectAudio(page, 'playing')
     await expect(page).toHaveTitle(/^\d\d:\d\d Focus · /)
     if (test.info().project.name.startsWith('phone')) {
       await page.keyboard.press('Escape')
@@ -297,36 +408,40 @@ test.describe('the focus timer', () => {
     }
     await expect(page).toHaveURL(/\/$/)
     // Silent: the audio is closed, not only quiet. The title has no timer in it. The learner's focus entries are gone with the session.
-    await expectStates(page, ['closed'])
+    await expectAudio(page, 'closed')
     await expect(page).not.toHaveTitle(/^\d\d:\d\d/)
     expect(await page.evaluate((prefix) => Object.keys(window.localStorage).filter((key) => key.startsWith(prefix)), `phishai-sound:${DANA.sub}:`)).toEqual([])
   })
 
-  test('only one tab sounds: the one pressed in last, and the other falls silent and asleep', async ({ page, context }) => {
+  test('only one tab sounds: the one pressed in last, and the other falls silent and asleep, and says so', async ({ page, context }) => {
     await page.addInitScript(spyOnAudio)
-    const { panel } = await open(page)
+    const { dock, panel } = await open(page)
     await panel.getByRole('switch', { name: 'Focus sound' }).click()
     await panel.getByRole('button', { name: 'Start' }).click()
-    await expectStates(page, ['running'])
+    await expect(dock).toHaveAttribute('data-focus-dock', 'running')
+    await expectAudio(page, 'playing')
     const other = await context.newPage()
     await other.addInitScript(spyOnAudio)
     await mockApi(other)
     await other.goto('/app/progress')
-    await expect(other.getByRole('navigation', { name: 'App' }).getByRole('button', { name: /^Focus timer, Focus, / })).toBeVisible()
-    // The learner is in the other tab and presses there: it takes the sound, this one is silenced.
-    const owner = (target: Page) => target.evaluate((key) => window.localStorage.getItem(key), KEYS.owner)
+    const otherDock = other.getByRole('navigation', { name: 'App' }).getByRole('button', { name: /^Focus timer, Focus, / })
+    await expect(otherDock).toBeVisible()
+    const owner = (target: Page) => target.evaluate((key) => (JSON.parse(window.localStorage.getItem(key) ?? 'null') as { owner: string | null } | null)?.owner ?? null, KEYS.state)
     const here = await owner(page)
+    expect(here).not.toBeNull()
+    // The learner is in the other tab and presses there: it takes the sound, this one is silenced and says so.
+    const before = await suspended(page)
     await other.mouse.click(4, 400)
     await expect.poll(() => owner(other)).not.toBe(here)
-    const there = await owner(other)
-    await expectStates(other, ['running'])
-    await expectStates(page, ['suspended'])
+    await expectAudio(other, 'playing')
+    await expectAudio(page, 'asleep', before)
+    await expect(panel.getByText('The sound is off in this tab. Press anywhere here, or Start, and it plays in this tab instead.')).toBeVisible()
     // And back: a press here takes it again.
+    const beforeOther = await suspended(other)
     await page.mouse.click(4, 400)
     await expect.poll(() => owner(page)).toBe(here)
-    expect(there).not.toBe(here)
-    await expectStates(page, ['running'])
-    await expectStates(other, ['suspended'])
+    await expectAudio(page, 'playing')
+    await expectAudio(other, 'asleep', beforeOther)
   })
 
   test('the header does not shift: the control keeps its width while it loads, runs and pauses', async ({ page }) => {

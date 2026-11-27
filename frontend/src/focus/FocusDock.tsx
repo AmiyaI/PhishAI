@@ -1,6 +1,7 @@
 import { TimerIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useFeedback } from '../reward/sound/soundStore.ts'
+import { createFocusStore, type Env, type FocusStore } from './store.ts'
 import { FocusPanel } from './FocusPanel.tsx'
 import { PHASE_NAME, formatClock } from './timer.ts'
 import { useFocusSound } from './useFocusSound.ts'
@@ -8,6 +9,8 @@ import { useFocusTimer } from './useFocusTimer.ts'
 import { useFocusTitle } from './useFocusTitle.ts'
 
 type Props = {
+  /** What the timer runs on: the browser's own, unless a test replaces it. */
+  env?: Env
   /** The signed in account's id: the timer and its settings are this learner's, on this device. */
   owner: string
   /** The phone menu is open and covers the page: the panel closes under it. */
@@ -23,15 +26,17 @@ type Props = {
  *
  * Lazily loaded with the signed in layout, so the landing page's first load never carries it.
  */
-export function FocusDock({ owner, menuOpen }: Props) {
+export function FocusDock({ owner, menuOpen, env }: Props) {
+  // The learner's timer, as one value that changes only inside a lock (store.ts); made once per learner, cancelled when the dock goes.
+  const [store] = useState<FocusStore>(() => (env ? createFocusStore(owner, env) : createFocusStore(owner)))
   const feedback = useFeedback()
   // The phase chime is a reward sound step played at its own setting: nothing sounds unless the learner turned Sound on (SoundProvider reads it as it plays).
   const chime = useCallback(() => {
     feedback?.play('tick', 0)
   }, [feedback])
-  const timer = useFocusTimer(owner, chime)
+  const timer = useFocusTimer(store, chime)
   const { timer: state, status, left } = timer
-  const sound = useFocusSound(owner, status === 'running' && state.phase === 'focus')
+  const sound = useFocusSound(owner, store, status === 'running' && state.phase === 'focus')
   const active = status !== 'ready'
   useFocusTitle(active ? `${formatClock(left)} ${PHASE_NAME[state.phase]}${status === 'paused' ? ' (paused)' : ''}` : null)
 

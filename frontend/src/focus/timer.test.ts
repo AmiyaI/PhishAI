@@ -3,7 +3,8 @@ import {
   DEFAULT_LENGTHS,
   LIMITS,
   clampLengths,
-  newer,
+  holdBack,
+  MAX_HOLD,
   formatClock,
   initialTimer,
   parseTimer,
@@ -176,36 +177,35 @@ describe('a clock that jumps', () => {
   })
 })
 
-describe('a timer only moves forward', () => {
-  it('orders states by phase first, then by change within it', () => {
-    const a = run(initialTimer(L))
-    expect(newer(a, initialTimer(L))).toBe(true)
-    expect(newer(initialTimer(L), a)).toBe(false)
-    expect(newer(a, a)).toBe(false)
-    expect(newer(skip(initialTimer(L), L, T0), a)).toBe(true)
+describe('what a clock set back does to a running phase', () => {
+  it('holds it for as long as the clock went back, up to MAX_HOLD in all', () => {
+    const running = run(initialTimer(L))
+    const held = holdBack(running, 2 * MIN)
+    expect(held.endsAt).toBe((running.endsAt ?? 0) - 2 * MIN)
+    expect(held.held).toBe(2 * MIN)
+    const more = holdBack(held, 10 * MIN)
+    expect(more.held).toBe(MAX_HOLD)
+    expect(holdBack(more, MIN)).toBe(more)
   })
 
-  it('every press is a later state; a derived rollover is the same state in every tab', () => {
-    const running = run(initialTimer(L))
-    const paused = pause(running, T0 + MIN)
-    expect(newer(paused, running)).toBe(true)
-    expect(newer(start(paused, T0 + 2 * MIN), paused)).toBe(true)
-    const a = settle(running, T0 + 26 * MIN, L).timer
-    const b = settle(running, T0 + 26 * MIN + 700, L).timer
-    expect(a).toEqual(b)
-    expect(newer(a, running)).toBe(true)
-    expect(a).toMatchObject({ auto: true, since: T0 + 25 * MIN })
-  })
-
-  it('a clock set back that moves the end of a phase makes a later state of that phase', () => {
-    const running = run(initialTimer(L))
-    const moved = settle(running, T0 - 60 * MIN, L).timer
-    expect(newer(moved, running)).toBe(true)
+  it('does nothing to a phase that is not running, or for a clock that did not go back', () => {
+    const waiting = initialTimer(L)
+    expect(holdBack(waiting, MIN)).toBe(waiting)
+    const running = run(waiting)
+    expect(holdBack(running, 0)).toBe(running)
+    expect(holdBack(running, -5)).toBe(running)
   })
 
   it('a press is not a handover: skip and reset are told by their own words, not as a phase that ran out', () => {
     expect(skip(run(initialTimer(L)), L, T0 + 5).auto).toBe(false)
     expect(reset(run(initialTimer(L)), L, T0 + 5)).toMatchObject({ auto: false, since: T0 + 5 })
+  })
+
+  it('a phase that ran out is auto, from the moment it ended', () => {
+    const a = settle(run(initialTimer(L)), T0 + 26 * MIN, L).timer
+    const b = settle(run(initialTimer(L)), T0 + 26 * MIN + 700, L).timer
+    expect(a).toEqual(b)
+    expect(a).toMatchObject({ auto: true, since: T0 + 25 * MIN, held: 0 })
   })
 })
 

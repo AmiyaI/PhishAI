@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readSetting, readStoredSetting, storeSetting } from '../reward/sound/soundStore.ts'
 import type { Player } from './ambient.ts'
 import { RETIRE_AFTER } from './fades.ts'
-import { focusKeys, isAmbientOwner, readMix, takeAmbientOwner, writeMix, type Mix, type SoundKind } from './storage.ts'
+import { ownerShared } from './shared.ts'
+import { focusKeys, readMix, writeMix, type Mix, type SoundKind } from './storage.ts'
+import type { FocusStore } from './store.ts'
 
 type AmbientModule = typeof import('./ambient.ts')
 
@@ -17,6 +19,8 @@ export type FocusSound = {
   mix: Mix
   unsaved: boolean
   unavailable: boolean
+  /** This tab is the one the sound comes from (the one pressed in last). False while the sound is on and another tab has it, or none does since the owner closed: one press here takes it. */
+  owned: boolean
   /** Turns it on or off. Call it from the press itself: turning it on starts the audio there, as browsers require. False when turning it on could not be saved. */
   setOn: (on: boolean) => boolean
   setKind: (kind: SoundKind) => void
@@ -50,12 +54,13 @@ const importAmbient = () => import('./ambient.ts')
  * (Start, or Resume), makes or resumes it. The synthesiser (ambient.ts) is its own chunk, fetched
  * only once the sound is on.
  */
-export function useFocusSound(owner: string, playing: boolean): FocusSound {
+export function useFocusSound(owner: string, store: FocusStore, playing: boolean): FocusSound {
   const keys = useMemo(() => focusKeys(owner), [owner])
   const [on, setOnState] = useState(() => readSetting(keys.ambient))
   const [mix, setMixState] = useState(() => readMix(keys))
   const [unsaved, setUnsaved] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
+  const [owned, setOwned] = useState(() => store.owns())
   const playingNow = useRef(playing)
   const mixNow = useRef(mix)
   const context = useRef<AudioContext | null>(null)
@@ -78,18 +83,28 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
   const soundsNow = useCallback((): boolean => {
     // Read first, playing or not, so the switch always shows what is stored.
     const allowed = consented()
-    return playingNow.current && allowed && isAmbientOwner(keys)
-  }, [consented, keys])
+    return playingNow.current && allowed && store.owns()
+  }, [consented, store])
+
+  const applyRef = useRef<() => void>(() => undefined)
+  /** This tab takes the sound: a transition inside the lock, so two tabs never both hold it. Played once it is granted. */
+  const claim = useCallback(() => {
+    if (store.owns()) return
+    void store.transact((state) => ({ state: ownerShared(state, store.tab) })).then((done) => {
+      if (!done) return
+      setOwned(store.owns())
+      applyRef.current()
+    })
+  }, [store])
 
   /** Starts, adjusts or fades out the sound to match what is wanted right now. Whenever nothing should sound, the audio is also suspended once the fade is over: a page that is quiet holds no running audio. */
   const apply = useCallback(() => {
-    // The setting is read every time, playing or not, so the switch always shows what is stored.
     if (!soundsNow()) {
       player.current?.stop()
       sleep.current ??= setTimeout(() => {
         sleep.current = null
         const audio = context.current
-        if (audio?.state === 'running' && !soundsNow()) void audio.suspend().catch(() => undefined)
+        if (audio && audio.state !== 'closed' && !soundsNow()) void audio.suspend().catch(() => undefined)
       }, RETIRE_AFTER * 1000 + 50)
       return
     }
@@ -99,6 +114,9 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
     }
     if (context.current?.state === 'running') player.current?.start(mixNow.current.kind, mixNow.current.volume)
   }, [soundsNow])
+  useEffect(() => {
+    applyRef.current = apply
+  }, [apply])
 
   const load = useCallback((): Promise<AmbientModule | null> => {
     loading.current ??= importAmbient().then(
@@ -151,8 +169,12 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
   useEffect(() => {
     if (!on) return
     const press = () => {
-      // A press is the learner saying where they are: this tab sounds, every other falls silent.
-      takeAmbientOwner(keys)
+      // A press is the learner saying where they are: this tab sounds, every other falls silent. The audio is not put to sleep under a press that may be about to start a phase (it is, again, after this press, if nothing starts).
+      if (sleep.current !== null) {
+        clearTimeout(sleep.current)
+        sleep.current = null
+      }
+      claim()
       if (context.current?.state !== 'running' || !player.current) void unlock()
       else apply()
     }
@@ -161,12 +183,15 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
     return () => {
       for (const name of events) window.removeEventListener(name, press, { capture: true })
     }
-  }, [on, keys, unlock, apply])
+  }, [on, claim, unlock, apply])
 
   // The setting is read again while it plays, when another tab changes it, and when this page is shown again.
   useEffect(() => {
     const changed = (event: StorageEvent) => {
-      if (event.key === keys.ambient || event.key === keys.owner || event.key === null) apply()
+      if (event.key === keys.ambient || event.key === keys.state || event.key === null) {
+        setOwned(store.owns())
+        apply()
+      }
       if (event.key === keys.mix || event.key === null) {
         const next = readMix(keys)
         mixNow.current = next
@@ -186,7 +211,7 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
       document.removeEventListener('visibilitychange', returned)
       if (check !== null) window.clearInterval(check)
     }
-  }, [keys, playing, apply])
+  }, [keys, store, playing, apply])
 
   // Leaving the app (signing out unmounts this): silence at once and close the audio.
   useEffect(
@@ -207,23 +232,23 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
       setOnState(taken)
       setUnsaved(next && !saved)
       if (taken) {
-        takeAmbientOwner(keys)
+        claim()
         void unlock()
       }
       else apply()
       return !next || saved
     },
-    [keys, unlock, apply],
+    [keys, claim, unlock, apply],
   )
 
   const choose = useCallback(
     (next: Mix) => {
-      takeAmbientOwner(keys)
+      claim()
       mixNow.current = next
       setMixState(next)
       writeMix(keys, next)
     },
-    [keys],
+    [keys, claim],
   )
   const setKind = useCallback(
     (kind: SoundKind) => {
@@ -238,5 +263,5 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
     [choose],
   )
 
-  return { on, mix, unsaved, unavailable, setOn, setKind, setVolume }
+  return { on, mix, unsaved, unavailable, owned, setOn, setKind, setVolume }
 }

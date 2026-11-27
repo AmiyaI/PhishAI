@@ -444,30 +444,45 @@ e2e/            Playwright specs and API mocks
   8 (`timer.ts` `LIMITS`). **Timekeeping**: `timer.ts` is a pure state machine
   over timestamps. A running phase stores when it ends and what is left is that
   minus the clock now, so a throttled background tab, sleep and a reload find
-  the right time and nothing drifts. **One rule, a timer only moves forward**
-  (`timer.ts` `newer`: a later phase, or a later change within one): a tab's own
-  state is replaced only by a later state, so a clock set back cannot bring back
-  a phase that is over or lengthen the one running (the phase's end moves with
-  the clock, so time left never grows without a press; after a reload nothing
-  remembers the old reading, and the phase is held to its own length), and a
-  write that fails (storage full or blocked) cannot undo a press: the page keeps
-  its state and stores it again as soon as storage takes it. A focus phase that
-  ends starts its break by itself (a passive prompt: nothing opens, nothing is
-  asked, no modal), and a break that ends leaves the next focus block waiting for
-  Start, which is also the press the browser needs before it allows sound.
-  **Two tabs**: the state stored under the learner's per account key
-  (`phishai-sound:<id>:focus-timer`) is shared; a tab re-reads it, and the
-  lengths, before it acts and when storage changes, and acts by writing a whole
-  later state, so the last press anywhere wins. A phase that ran out is settled
-  into the state and stored only if storage has nothing later, every tab deriving
-  the very same state from the same stored one (nothing is counted, so nothing is
-  counted twice). Only the chime and the sound have one owner each. The chime:
-  the first tab to claim the phase's end rings it, under a Web Lock (a token
-  written and read back where there are none; no chime where the claim cannot be
-  made), and only if the end was within 15 seconds, so a laptop waking up is told
-  but not rung. The sound: the tab the learner last pressed in (any press takes
-  it); every other tab falls silent when it reads the change.
-  Without storage the timer works in the tab and the panel says so. The phase
+  the right time and nothing drifts. **Two tabs, one atomic primitive**: everything
+  the tabs share is ONE stored value (`shared.ts`: the phase, the lengths, the last
+  clock reading, the last phase rung, which tab may sound, a write counter) under
+  the learner's per account key (`phishai-sound:<id>:focus-state`), and every change
+  to it (a press, a phase that ran out, a clock correction, the chime claim, a
+  change of owner, new lengths) is a pure transition applied INSIDE one Web Lock
+  per learner (`store.ts`): read the stored value, apply the function, write the
+  result. localStorage alone has no atomic read, change and write, so nothing writes
+  outside the lock, and no two tabs' changes can interleave: each applies to the
+  value the last left. The tick reads without the lock and takes it only when a
+  transition would change something (a phase ended, the clock moved back, a value
+  is waiting to be stored). A request still waiting when a tab goes (unmount,
+  sign out, another account) is cancelled, and a granted one checks it is still
+  wanted before it writes, so nothing is written, rung or brought back for a
+  learner who has gone. **Clock set back**: the clock reading any tab last settled
+  with is part of the shared value, so the first tab to see an earlier reading
+  holds the running phase back by as much, inside the lock, and moves the reading:
+  a tab that comes after finds nothing left to correct, and what is left never
+  grows without a press. The hold is bounded at 5 minutes for a phase; a clock
+  that keeps running backward gives the rest back, never more than the phase's own
+  length (after a reload the same cap applies). A set back of under 5 seconds is
+  not noticed (the reading is renewed at most that often). A finished phase is
+  never brought back, and no counter can pass 1,000,000,000 (a value past it
+  reads as absent and the timer starts afresh). A focus phase that ends starts its
+  break by itself (a passive prompt: nothing opens, nothing is asked, no modal),
+  and a break that ends leaves the next focus block waiting for Start, which is
+  also the press the browser needs before it allows sound. The chime is claimed in
+  the same transition that ends the phase (`chimed`): the tab that ended it, within
+  15 seconds, rings it; a tab that only reads the new phase says it and does not
+  ring. The sound is the tab pressed in last (`owner`, set by every press); the
+  tabs that are not it fall silent, say so in the panel, and one press takes it
+  over, so when the owner tab closes the others stay silent until a press. A write
+  that fails (storage full or blocked) cannot undo a press: the page keeps its
+  state and stores it again, lengths included (it is one value), as soon as storage
+  takes it. **Where the browser has no Web Locks nothing is emulated**: the timer is
+  the tab's own (in the tab's own sessionStorage, so it survives a reload and
+  nothing else sees it), each tab rings for its own timer, the sound is always the
+  tab's, and the panel says so.
+  Without usable storage the timer works in the tab and the panel says so. The phase
   change is said through a polite live region; the optional chime is a reward
   sound (`feedback.play('tick')`), so it follows the Sound setting and nothing
   sounds unless the learner turned that on. No notification permission is

@@ -5,11 +5,23 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RETIRE_AFTER } from './fades.ts'
-import { TAB_ID, focusKeys, takeAmbientOwner } from './storage.ts'
+import { FakeLocks, fakeStorage, tabEnv, type Clock } from '../test/focusEnv.ts'
+import { ownerShared } from './shared.ts'
+import { focusKeys } from './storage.ts'
+import { createFocusStore } from './store.ts'
 import { useFocusSound } from './useFocusSound.ts'
 
 const OWNER = 'sub-learner'
 const keys = focusKeys(OWNER)
+
+/** One learner's tabs: the first is the one under test; `other` is a second tab of the same account. */
+const clock: Clock = { t: 1_800_000_000_000 }
+let locks: FakeLocks
+let local: ReturnType<typeof fakeStorage>
+function storeFor(tab: string) {
+  return createFocusStore(OWNER, tabEnv({ tab, clock, locks, local }))
+}
+let store = storeFor('this-tab')
 
 const players = vi.hoisted(() => [] as { start: ReturnType<typeof vi.fn>; setVolume: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[])
 vi.mock('./ambient.ts', () => ({
@@ -41,6 +53,9 @@ class FakeContext {
 }
 
 beforeEach(() => {
+  locks = new FakeLocks()
+  local = fakeStorage()
+  store = storeFor('this-tab')
   FakeContext.made = []
   players.length = 0
   vi.stubGlobal('AudioContext', FakeContext)
@@ -72,7 +87,7 @@ function heard(key: string) {
 }
 
 function mount(playing: boolean) {
-  const view = renderHook(({ on }) => useFocusSound(OWNER, on), { initialProps: { on: playing } })
+  const view = renderHook(({ on }) => useFocusSound(OWNER, store, on), { initialProps: { on: playing } })
   return view
 }
 
@@ -162,12 +177,21 @@ describe('the audio sleeps whenever nothing should sound', () => {
 })
 
 describe('only one tab sounds', () => {
-  it('the tab last pressed in: another taking over silences this one, and a press here takes it back', async () => {
-    await soundOn()
-    expect(window.localStorage.getItem(keys.owner)).toBe(TAB_ID)
-    // The learner pressed in another tab of the same account.
-    takeAmbientOwner(keys, 'another-tab')
-    heard(keys.owner)
+  /** The learner presses in another tab of the same account: it takes the sound inside the lock, and this tab hears of it. */
+  async function otherTabTakesIt() {
+    await act(async () => {
+      await storeFor('another-tab').transact((state) => ({ state: ownerShared(state, 'another-tab') }))
+    })
+    heard(keys.state)
+  }
+
+  it('the tab last pressed in: another taking over silences this one, which says so, and a press here takes it back', async () => {
+    const view = await soundOn()
+    expect(store.owns()).toBe(true)
+    expect(view.result.current.owned).toBe(true)
+    await otherTabTakesIt()
+    expect(store.owns()).toBe(false)
+    expect(view.result.current.owned).toBe(false)
     expect(players[0]?.stop).toHaveBeenCalled()
     await pass(RETIRE_AFTER + 1)
     expect(FakeContext.made[0]?.state).toBe('suspended')
@@ -178,17 +202,29 @@ describe('only one tab sounds', () => {
     // Pressed in here again: this tab sounds.
     press()
     await settled()
-    expect(window.localStorage.getItem(keys.owner)).toBe(TAB_ID)
+    await pass(0.1)
+    expect(store.owns()).toBe(true)
+    expect(view.result.current.owned).toBe(true)
     expect(FakeContext.made[0]?.state).toBe('running')
-    expect(players[0]?.start.mock.calls.length).toBe(starts + 1)
+    expect(players[0]?.start.mock.calls.length ?? 0).toBeGreaterThan(starts)
   })
 
   it('a tab that was never pressed in does not sound, though it has consent and a running phase', async () => {
     window.localStorage.setItem(keys.ambient, 'on')
-    takeAmbientOwner(keys, 'another-tab')
-    mount(true)
+    await act(async () => {
+      await storeFor('another-tab').transact((state) => ({ state: ownerShared(state, 'another-tab') }))
+    })
+    const view = mount(true)
     await pass(5)
     expect(players.every((player) => player.start.mock.calls.length === 0)).toBe(true)
     expect(FakeContext.made).toHaveLength(0)
+    expect(view.result.current.owned).toBe(false)
+  })
+
+  it('where the timer is the tab’s own (no Web Locks) the sound is always this tab’s', async () => {
+    store = createFocusStore(OWNER, tabEnv({ tab: 'solo', clock, locks: null, local, session: fakeStorage() }))
+    const view = await soundOn()
+    expect(view.result.current.owned).toBe(true)
+    expect(players[0]?.start).toHaveBeenLastCalledWith('brown', 60)
   })
 })

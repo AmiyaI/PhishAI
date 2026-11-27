@@ -1,15 +1,21 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFakeAuth, TEST_USER } from '../test/fakeAuth.ts'
+import { FakeLocks } from '../test/focusEnv.ts'
 import { renderApp } from '../test/render.tsx'
 import { focusKeys } from './storage.ts'
 import { titled } from './useFocusTitle.ts'
 
 const keys = focusKeys(TEST_USER.userId)
 
+// jsdom has no Web Locks: the browser's are replaced, so the timer is shared as it is in a real browser.
+beforeEach(() => {
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: new FakeLocks() })
+})
 afterEach(() => {
   vi.useRealTimers()
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined })
 })
 
 async function openTimer(path = '/app/analyze') {
@@ -128,7 +134,7 @@ describe('the focus timer in the header', () => {
     await user.type(focus, '50')
     await user.tab()
     expect(within(panel).getByRole('timer', { name: 'Time left' })).toHaveTextContent('50:00')
-    expect(JSON.parse(window.localStorage.getItem(keys.lengths) ?? '{}')).toMatchObject({ focus: 50 })
+    expect(JSON.parse(window.localStorage.getItem(keys.state) ?? '{}')).toMatchObject({ lengths: { focus: 50 } })
   })
 
   it('is off for sound until turned on, keeps the choice per learner, and says when it could not', async () => {
@@ -171,6 +177,19 @@ describe('the focus timer in the header', () => {
     await waitFor(() => {
       expect(sound).toHaveAttribute('aria-checked', 'false')
     })
+  })
+
+  it('says plainly that each tab keeps its own timer where the browser cannot share it', async () => {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined })
+    const { panel } = await openTimer()
+    expect(within(panel).getByText('This browser cannot share the timer between tabs, so each tab keeps its own.')).toBeInTheDocument()
+    expect(window.localStorage.getItem(keys.state)).toBeNull()
+  })
+
+  it('names, for the length fields, what a new length does: now for a phase not started, the next phase otherwise', async () => {
+    const { user, panel } = await openTimer()
+    await user.click(within(panel).getByText('Lengths'))
+    expect(within(panel).getByText(/takes effect now for a phase that has not started, and from the next phase for one that has/)).toBeInTheDocument()
   })
 
   it('says it keeps no history and counts for nothing, and offers no score', async () => {

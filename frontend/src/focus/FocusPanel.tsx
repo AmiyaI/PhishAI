@@ -81,7 +81,7 @@ type Props = {
  * inert, focus is never taken, and it opens only when the learner presses the header control.
  */
 export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
-  const { timer: state, status, left, lengths, persisted } = timer
+  const { timer: state, status, left, lengths, persisted, shared } = timer
   const soundHeading = useId()
   const volumeId = useId()
   const share = state.total > 0 ? 1 - left / state.total : 0
@@ -177,6 +177,9 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
           </>
         )}
         <p className="caption-5 text-ink-muted">Plays only while a focus phase is running, and fades in and out. Even the loudest setting is gentle.</p>
+        {sound.on && !sound.owned && (
+          <p className="caption-5 text-ink-muted">The sound is off in this tab. Press anywhere here, or Start, and it plays in this tab instead.</p>
+        )}
         {sound.unsaved && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_UNSAVED}</p>}
         {sound.unavailable && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_UNAVAILABLE}</p>}
       </div>
@@ -192,11 +195,12 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
           <LengthField name="short" label="Short break" unit="minutes" value={lengths.short} onCommit={(value) => { timer.setLengths({ ...lengths, short: value }) }} />
           <LengthField name="long" label="Long break" unit="minutes" value={lengths.long} onCommit={(value) => { timer.setLengths({ ...lengths, long: value }) }} />
           <LengthField name="every" label="Long break after" unit="blocks" value={lengths.every} onCommit={(value) => { timer.setLengths({ ...lengths, every: value }) }} />
-          <p className="caption-5 focus-span text-ink-muted">A new length applies from the next phase.</p>
+          <p className="caption-5 focus-span text-ink-muted">A new length takes effect now for a phase that has not started, and from the next phase for one that has.</p>
         </div>
       </details>
 
-      {!persisted && <p className="caption-5 text-ink-muted">This browser could not keep the timer, so it runs in this tab only.</p>}
+      {!persisted && <p className="caption-5 text-ink-muted">This browser could not keep the timer, so it runs in this tab only until it can.</p>}
+      {!shared && <p className="caption-5 text-ink-muted">This browser cannot share the timer between tabs, so each tab keeps its own.</p>}
       <p className="caption-5 text-ink-muted">A simple timer. It keeps no history and counts for nothing in your progress.</p>
     </section>
   )
