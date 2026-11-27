@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Calibration } from '../api/types.ts'
-import { calibrationLine, calibrationRatesLine, calibrationSample, otherXpLine, formatDay, freezeLine, percent, roundStatusNote, score, streakChangeLine, streakStatusLine } from './copy.ts'
+import { calibrationLine, calibrationRatesLine, calibrationSample, otherXpLine, formatDay, freezeLine, percent, roundCallsLine, roundStatusNote, score, streakChangeLine, streakStatusLine } from './copy.ts'
 
 const calibration = (over: Partial<Calibration> = {}): Calibration => ({ hits: 3, misses: 1, falseAlarms: 0, correctRejections: 4, ...over })
 
@@ -41,10 +41,29 @@ describe('progression copy', () => {
   })
 
   it('puts the lean in one sentence, and says how to see it before there is one', () => {
-    expect(calibrationLine(calibration())).toMatch(/Answer both/)
+    expect(calibrationLine(calibration())).toBe('Your lean shows once you have answered both phishing and real messages.')
     expect(calibrationLine(calibration({ bias: 'cautious' }))).toMatch(/^You lean cautious/)
     expect(calibrationLine(calibration({ bias: 'balanced' }))).toMatch(/^You lean neither way/)
     expect(calibrationLine(calibration({ bias: 'trusting' }))).toMatch(/^You lean trusting/)
+  })
+
+  it('says what has been seen, never what to do, while the lean waits on a kind of message a round may not hold', () => {
+    const none = { hits: 0, misses: 0, falseAlarms: 0, correctRejections: 0 }
+    const onlyPhishing = calibrationLine({ ...none, hits: 2, misses: 1 })
+    const onlyReal = calibrationLine({ ...none, correctRejections: 3 })
+    expect(onlyPhishing).toBe('So far you have answered only phishing messages. Your lean shows once you have answered some real ones too.')
+    expect(onlyReal).toBe('So far you have answered only real messages. Your lean shows once you have answered some phishing ones too.')
+    expect(calibrationLine(none)).toBe('Your lean shows once you have answered both phishing and real messages.')
+    for (const line of [onlyPhishing, onlyReal, calibrationLine(none)]) expect(line).not.toMatch(/^Answer/)
+  })
+
+  it('reads a round of one kind plainly, and a round with no answers not at all', () => {
+    const none = { hits: 0, misses: 0, falseAlarms: 0, correctRejections: 0 }
+    expect(roundCallsLine({ ...none, hits: 3, misses: 5 })).toMatch(/^This round had only phishing messages, so it says nothing about how you treat real ones\./)
+    expect(roundCallsLine({ ...none, correctRejections: 8 })).toMatch(/^This round had only real messages, so it says nothing about how you treat phishing\./)
+    expect(roundCallsLine(none)).toBeNull()
+    // A mixed round keeps the lean's own sentence.
+    expect(roundCallsLine(calibration({ bias: 'balanced' }))).toBe(calibrationLine(calibration({ bias: 'balanced' })))
   })
 
   it('says nothing about accuracy in the lean, so poor but symmetric results are not praised', () => {

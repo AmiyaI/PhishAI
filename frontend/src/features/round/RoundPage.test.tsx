@@ -194,6 +194,30 @@ describe('a round', () => {
     expect(screen.getByRole('button', { name: 'Next round' })).toBeEnabled()
   })
 
+  it.each([
+    ['only phishing', { hits: 4, misses: 4, falseAlarms: 0, correctRejections: 0, hitRate: 0.5, falseAlarmRate: undefined, bias: undefined }, ['Phishing caught: 4 of 8'], /This round had only phishing messages, so it says nothing about how you treat real ones\./, /Real messages cleared/],
+    ['only real messages', { hits: 0, misses: 0, falseAlarms: 3, correctRejections: 5, hitRate: undefined, falseAlarmRate: 0.375, bias: undefined }, ['Real messages cleared: 5 of 8'], /This round had only real messages, so it says nothing about how you treat phishing\./, /Phishing caught/],
+  ] as const)('reads a round with %s without a mix it did not have', async (_, calibration, shown, sentence, absent) => {
+    roundServer({ open: roundWith({ answered: 8 }), summary: summaryOf({ right: 5, calibration }) })
+    renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    const stage = await screen.findByRole('region', { name: 'Round complete' })
+    const called = within(stage).getByRole('region', { name: 'How you called it' })
+    for (const line of shown) expect(called).toHaveTextContent(line)
+    expect(called).toHaveTextContent(sentence)
+    expect(called).not.toHaveTextContent(absent)
+    expect(called).not.toHaveTextContent(/Answer both/)
+    expect(within(called).getAllByRole('listitem')).toHaveLength(1)
+  })
+
+  it('shows no calls block for a round with no answers to read', async () => {
+    roundServer({ open: roundWith({ answered: 8 }), summary: summaryOf({ right: 0, status: 'abandoned', calibration: { hits: 0, misses: 0, falseAlarms: 0, correctRejections: 0, hitRate: undefined, falseAlarmRate: undefined, bias: undefined } }) })
+    renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    const stage = await screen.findByRole('region', { name: 'Round complete' })
+    expect(within(stage).queryByRole('region', { name: 'How you called it' })).toBeNull()
+  })
+
   it('explains a round that did not count', async () => {
     roundServer({ open: roundWith({ answered: 8 }), summary: summaryOf({ status: 'too_few_fresh', right: 6 }) })
     renderRound()
