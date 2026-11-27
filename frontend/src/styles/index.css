@@ -507,6 +507,10 @@
     opacity: 0;
     transform: rotate(-90deg) scale(0.8);
   }
+  /* The saved theme is applied right after a prerendered page loads (src/theme/theme.tsx): no swap animation for that. */
+  .theme-icon[data-settled='false'] {
+    transition: none;
+  }
 
   /*
    * Fixed to the viewport, full width, with centred content (the site header): while the scroll
@@ -845,6 +849,11 @@
   .reveal[data-revealed='false'] {
     opacity: 0;
     transform: translateY(calc(var(--spacing) * 8));
+  }
+  /* The prerendered pages hold their content hidden for the reveal; without scripts (no data-motion, which theme-init.js sets) it simply shows. */
+  :root:not([data-motion]) .reveal[data-revealed='false'] {
+    opacity: 1;
+    transform: none;
   }
 
   /* Content that arrives after an action: a result, an error, a new scenario. */

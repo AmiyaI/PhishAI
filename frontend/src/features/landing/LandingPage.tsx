@@ -2,8 +2,8 @@ import { ArrowClockwiseIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ErrorInfo, type ReactNode, type RefObject } from 'react'
 import { useLocation } from 'react-router'
 import { observeInView } from '../../motion/inView.ts'
-import { Canonical } from '../../site/Canonical.tsx'
 import { HeroStage } from './HeroStage.tsx'
+import { renderingPrerenderedContent } from '../../site/hydration.ts'
 import { useScrollInput } from './settledScroll.ts'
 
 /** The sections after the hero, as a chunk of their own. A new call fetches it again after a failure. */
@@ -18,7 +18,8 @@ const loadBelowTheFold = async () => ({ default: (await import('./BelowTheFold.t
  */
 function useBelowTheFold(placeholder: RefObject<HTMLDivElement | null>): boolean {
   const { hash } = useLocation()
-  const [wanted, setWanted] = useState(false)
+  // Prerendered pages already contain these sections (the build renders them), so the first render includes them too.
+  const [wanted, setWanted] = useState(renderingPrerenderedContent)
   useEffect(() => {
     if (wanted) return
     let cancelled = false
@@ -118,8 +119,6 @@ export function LandingPage() {
   const pending = <div ref={placeholder} aria-busy="true" className="below-the-fold-pending" />
   return (
     <>
-      <title>PhishAI · Learn to spot phishing by email, phone and web</title>
-      <Canonical path="/" />
       <HeroStage />
       {wanted ? (
         <BelowTheFoldBoundary

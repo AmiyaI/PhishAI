@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { Link, Outlet, ScrollRestoration } from 'react-router'
+import { useClientState, useEndHydration } from '../site/hydration.ts'
+import { Link, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { hasStoredSession } from '../auth/storedSession.ts'
 import { useAuth } from '../auth/useAuth.ts'
 import { hero } from '../features/landing/content.ts'
+import { Seo } from '../site/seo/Seo.tsx'
 import { Footer } from './Footer.tsx'
 import { SiteHeader, type NavItem } from './SiteHeader.tsx'
 import { SkipLink, SkipMotion } from './SkipLink.tsx'
@@ -12,17 +14,25 @@ const ITEMS: readonly NavItem[] = [
   { label: 'FAQ', to: '/#faq', section: true },
 ]
 
+/** Ends the hydration window once the page around it has hydrated (src/site/hydration.ts). */
+function HydrationEnd() {
+  useEndHydration()
+  return null
+}
+
 /** Public pages: landing, sign in, legal and not found. */
 export function SiteLayout() {
   const { state } = useAuth()
+  const { pathname } = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
   // While the session is read (Amplify loads after the first paint), show the link a stored
   // session suggests, so a signed in visitor's header does not flip from Sign in.
-  const [storedSession] = useState(hasStoredSession)
+  const [storedSession] = useClientState(hasStoredSession, false)
   const signedIn = state.status === 'signed-in' || (state.status === 'loading' && storedSession)
 
   return (
     <>
+      <Seo />
       <SkipLink />
       <SkipMotion />
       <SiteHeader
@@ -51,6 +61,8 @@ export function SiteLayout() {
           <Outlet />
         </main>
         <Footer />
+        {/* The landing page's sections hydrate after the layout; they end it themselves (BelowTheFold.tsx). */}
+        {pathname !== '/' && <HydrationEnd />}
       </div>
       <ScrollRestoration />
     </>

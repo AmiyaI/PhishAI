@@ -180,7 +180,10 @@ the first visit itself, held and failing, is tested without it
 with its own stylesheet (`src/styles/sections.css`), fetched once the hero
 has painted and the page has loaded, or sooner when the visitor scrolls
 toward it or the address names one of its sections (`LandingPage.tsx`), so
-none of it competes with the first paint on a slow phone. If it fails to
+none of it competes with the first paint on a slow phone. (In the built site
+the sections are also in the prerendered HTML, below; the browser hydrates them
+when their chunk arrives, so the same chunk loads at once on a prerendered
+landing page, and the first paint no longer waits for any script.) If it fails to
 load, the hero stays and a note offers to try again or reload. When it
 arrives it applies the router's scroll decision again (the saved position on
 Back, Forward or reload, otherwise the named section) and holds it while the
@@ -188,6 +191,39 @@ layout settles (`settledScroll.ts`). `scripts/hosting.test.ts` fails if `index.h
 an inline script, event handler or style, or if the policy allows
 `'unsafe-inline'` or `'unsafe-eval'` for scripts; `e2e/csp.spec.ts` loads the
 built site under the deployed policy and fails on any violation.
+
+## Prerendering, search and AI crawlers
+
+`vite build` also writes the public pages as HTML (`scripts/prerender.ts`,
+run by a plugin in `vite.config.ts` after the bundle): the app's own routes and
+components are rendered with `react-dom/static` (`src/prerender/entry.tsx`) and
+written from the shell as `index.html` (home), `privacy.html`, `terms.html`,
+`sign-in.html`, `sign-up.html` or `waitlist.html`, `confirm.html` and
+`forgot-password.html`, each with its own title, description, canonical, Open
+Graph and robots tags. `app.html` is the shell for the signed in app and
+`404.html` for unknown addresses. The browser hydrates the page it was served
+(`src/main.tsx`); an address with no prerendered page renders from scratch, as
+before. Values only the browser knows (saved theme, motion choice, stored
+session) start from the build's default on the hydrating render and are read
+right after (`src/site/hydration.ts`).
+
+- `src/site/seo/pages.ts` is the one list of public pages (title, description,
+  whether it may be listed). `scripts/seo.test.ts` fails if it and the router
+  disagree. A new public route needs an entry there.
+- `<Seo />` (in `SiteLayout`) renders the tags and structured data for the
+  current address, from `head.ts` and `structuredData.ts`; the build writes the
+  same tags into the files. Pages no longer set their own title or canonical.
+- `robots.txt`, and in production `sitemap.xml` and `llms.txt`, are written
+  into the build from the page list and `src/site/seo/crawlers.ts` (the one
+  list of crawlers and why each is allowed). Only `VITE_ENVIRONMENT=prod` is
+  indexable: every other build says `noindex` on every page and
+  `Disallow: /` in robots.txt, beside the `X-Robots-Tag` header
+  (`PHISHAI_ROBOTS_TAG`).
+- `vite preview` serves the built site by the Amplify rules in
+  `../infra/hosting.tf` (`scripts/rewrites.ts`), so the end to end suite
+  (`e2e/seo.spec.ts` among it) sees what the hosting serves.
+- Why this design, the crawler policy, the structured data and what was left
+  out, with the sources read: `../docs/discoverability.md`.
 
 ## How it is put together
 

@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs'
 import { relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
-import { isRewrittenToIndex, readSpaRewrite } from '../scripts/hosting.ts'
+import { readRewrites, serve } from '../scripts/rewrites.ts'
 import { CONTACT_EMAIL } from '../src/site/contact.ts'
 import { expectAccessible, expectNoHorizontalOverflow, mockApi } from './support.ts'
 
@@ -95,14 +95,18 @@ for (const [path, heading] of [
 // The site these tests run against, as vite build wrote it (playwright.config.ts).
 const BUILT_SITE = fileURLToPath(new URL('../.e2e/accounts/', import.meta.url))
 
-test('Amplify serves every file the build publishes as itself, not as the app', () => {
-  const rule = readSpaRewrite()
+test('Amplify serves every file the build publishes as itself, and each page from its own file', () => {
+  const rules = readRewrites()
   const paths = readdirSync(BUILT_SITE, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => `/${relative(BUILT_SITE, `${entry.parentPath}/${entry.name}`)}`)
   expect(paths).toContain('/voiceovers/demo-voice-01.mp3')
-  // index.html is the rewrite target itself.
-  expect(paths.filter((path) => path !== '/index.html' && isRewrittenToIndex(rule, path))).toEqual([])
+  expect(paths).toContain('/privacy.html')
+  const files = new Set(paths)
+  expect(paths.filter((path) => serve(rules, files, path).file !== path)).toEqual([])
+  expect(serve(rules, files, '/privacy')).toEqual({ file: '/privacy.html', status: 200 })
+  expect(serve(rules, files, '/app/progress')).toEqual({ file: '/app.html', status: 200 })
+  expect(serve(rules, files, '/a-link-that-does-not-exist')).toEqual({ file: '/404.html', status: 404 })
 })
 
 test('the How it works line joins the first and last numbers, and no preview cuts its red flag', async ({ page }) => {

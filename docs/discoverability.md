@@ -1,0 +1,283 @@
+# Discoverability: search engines, answer engines and AI assistants
+
+How phishai.co is made findable and quotable, what it relies on, and what it
+leaves out because the evidence is not there. Every source below was read
+on **2026-11-27** (the date this page was written; re-read before relying on
+a detail, these pages change). Where a source was only available through a
+summary, or only through press coverage, it says so.
+
+## What the site does
+
+| Need | How | Where |
+|---|---|---|
+| A crawler that runs no JavaScript gets the content | The public pages are rendered to HTML at build time and the app hydrates them | `frontend/scripts/prerender.ts`, `frontend/src/prerender/entry.tsx`, `frontend/src/main.tsx` |
+| Unique title, description, canonical, Open Graph and Twitter tags per page | One page list builds the tags for the build and for the running app | `frontend/src/site/seo/pages.ts`, `head.ts`, `Seo.tsx` |
+| Structured data that matches the visible page | JSON-LD built from the same copy the page shows | `frontend/src/site/seo/structuredData.ts` |
+| robots.txt, sitemap.xml, llms.txt per environment | Generated at build from the page list and the crawler list | `frontend/src/site/seo/files.ts`, `crawlers.ts` |
+| A preview is never indexed | `noindex` in a header and a meta tag, `Disallow: /` in robots.txt | `customHttp.yml`, `files.ts`, `head.ts` |
+| A real 404 for an unknown address | Amplify's documented custom 404 rule | `infra/hosting.tf`, `frontend/src/site/seo/pages.ts` |
+| A plain answer near the top of the home page | "What is PhishAI?" section | `frontend/src/features/landing/content.ts` (`about`) |
+
+### Prerendering: the choice
+
+Before this change every address returned the same empty shell
+(`<div id="root"></div>` and a script), so a crawler that does not run
+JavaScript saw no content and no per page tags. Google renders JavaScript
+but says server side or static rendering with hydration is "still a great
+idea" because it is faster and not every bot runs scripts; it calls dynamic
+rendering "a workaround and not a recommended solution". Social scrapers
+(Open Graph) and most AI assistants' fetchers do not run scripts at all.
+
+Chosen: **build time prerendering with the app's own components, hydrated in
+the browser.** The public pages are a fixed, small list that never depends on
+the visitor, so static files are the cheapest, fastest (CDN cached) form, and
+no server runtime is added to Amplify Hosting.
+
+Alternatives and why not:
+
+- *Server side rendering on request.* Needs a runtime Amplify's static hosting
+  here does not have, for pages that never change between builds.
+- *A framework (Next.js, React Router framework mode, vike).* Replaces the
+  router, build and deploy of a working app to render eight pages.
+- *A prerender service or headless browser snapshot (react-snap style).* Runs
+  the app in a browser at build time, slower and more fragile than
+  `react-dom/static`, and Google calls the request time variant a workaround.
+- *Dynamic rendering (a different page for bots).* Google's own guidance
+  advises against it.
+- *Leave it client side and rely on Google's renderer.* Leaves social cards,
+  Bing, assistants and every non rendering fetcher with an empty page.
+
+How it works: `vite build` writes the app's shell. A plugin then builds
+`src/prerender/entry.tsx` for Node, renders each public route with
+`react-router`'s static handler and `react-dom/static` (every lazily loaded
+section included, so the FAQ is in the HTML), and writes one file per page from
+the shell: `index.html` (home), `privacy.html`, `terms.html`, `sign-in.html`,
+`sign-up.html` or `waitlist.html`, `confirm.html`, `forgot-password.html`.
+`app.html` is the shell for the signed in app (`noindex`) and `404.html` the
+shell for unknown addresses. The browser hydrates a page only when it was
+written for the address it was served at; any other address (the 404 page, the
+app) is rendered from scratch, as the site always did. Nothing about what a
+signed in learner sees changes. Visitors with a saved theme, motion setting or
+stored session get the build's defaults on the very first render and their
+own right after (`src/site/hydration.ts`), so hydration never mismatches.
+
+Hosting: Amplify serves `/privacy` from `privacy.html` with no redirect
+(its documented clean URL rule), `/app/...` from `app.html` with a 200, and
+anything else with the status 404 and `404.html`. That replaces the old single
+rule that answered every unknown address with 200 and the shell, which a search
+engine treats as a soft 404. The rules are in `infra/hosting.tf` and are applied
+only at the production cutover (an owner step); `frontend/scripts/spa-rewrite.test.ts`
+evaluates them against the files the build ships and `vite preview` serves the
+built site by the same rules, so the end to end suite runs against them.
+
+### Address policy
+
+One canonical host (`VITE_SITE_URL`, https://phishai.co) and no trailing
+slash on pages other than the home page; the canonical tag, the sitemap and
+every internal link use that form. `/privacy/` is not a page (it answers 404),
+so there is no second address for the same content. The www host and the apex
+are both attached to the production branch (`infra/README.md`, Hosting); which
+one is canonical is the host in `VITE_SITE_URL`, and the owner decides whether
+the other redirects (see the owner steps in the pull request).
+
+## Crawler policy
+
+PhishAI wants to be found and cited by search engines and assistants, and the
+public pages hold only marketing copy and legal pages, so every documented
+search, answer and assistant crawler is allowed, and so are the training
+crawlers (nothing private is on a crawlable page). Every group disallows the
+signed in app. The list is one data file, `frontend/src/site/seo/crawlers.ts`;
+robots.txt is generated from it and `frontend/scripts/seo.test.ts` fails when
+this table and the file disagree. A preview environment sends
+`User-agent: *` / `Disallow: /` (and `noindex`).
+
+A robots.txt group applies to a crawler only if it names it, and a crawler that
+matches a named group ignores the `*` group (RFC 9309), which is why each group
+repeats the app's `Disallow` rules.
+
+| User agent | Operator | Purpose | Policy | Reason |
+|---|---|---|---|---|
+| `*` | any | all other crawlers | allow, except `/app/` | Search engines such as Google and Bing are covered by `*`; they publish no separate token we need. |
+| `OAI-SearchBot` | OpenAI | search | allow | Lists the site in ChatGPT search; OpenAI recommends allowing it to appear there. |
+| `ChatGPT-User` | OpenAI | assistant | allow | Fetches a page when a ChatGPT user asks. OpenAI notes robots.txt may not apply to it. |
+| `GPTBot` | OpenAI | training | allow | Lets OpenAI models know what PhishAI is. |
+| `Claude-SearchBot` | Anthropic | search | allow | Indexes pages for Claude's search answers. |
+| `Claude-User` | Anthropic | assistant | allow | Fetches a page when a Claude user asks. |
+| `ClaudeBot` | Anthropic | training | allow | Lets Claude models know what PhishAI is. |
+| `PerplexityBot` | Perplexity | search | allow | Perplexity says it surfaces and links sites and is not used for foundation model training. |
+| `Perplexity-User` | Perplexity | assistant | allow | User requested fetch; Perplexity says it generally ignores robots.txt. |
+| `Google-Extended` | Google | training opt out token | allow | A token only (no fetcher): controls Gemini training and grounding; it has no effect on Search ranking or AI Overviews. |
+| `Applebot` | Apple | search | allow | Siri, Spotlight and Safari suggestions. |
+| `Applebot-Extended` | Apple | training opt out token | allow | A token only: use of Applebot data for Apple model training. |
+| `DuckAssistBot` | DuckDuckGo | assistant | allow | Real time answers with citations; stated not used for training. |
+| `Amazonbot` | Amazon | training | allow | Improves Amazon services such as Alexa answers. |
+| `CCBot` | Common Crawl | training | allow | The public archive many tools and models are built on. |
+| `Meta-ExternalAgent` | Meta | training | allow | Lets Meta AI know what PhishAI is. Link previews use `facebookexternalhit`, which is not blocked. |
+| `Bytespider` | ByteDance | training | **disallow** | No operator documentation of its purpose or its robots.txt behaviour could be found. robots.txt alone is not a control for a crawler reported to ignore it; the owner can add a rule at the edge if it ever matters. |
+
+Honest limits: a robots.txt entry is a request, not access control. Fetchers
+started by a person (ChatGPT-User, Perplexity-User, Meta-ExternalFetcher) are
+documented to be able to ignore it. Google AI Overviews and AI Mode need no
+special markup or file: Google says a page only has to be indexed and eligible
+for a snippet, and AI Overviews follow Googlebot's controls, not Google-Extended.
+
+## Structured data
+
+JSON-LD, which Google recommends, written into the page body next to the
+content it describes (Google reads it from the head or the body). A JSON-LD
+block is data, not script: the Content-Security-Policy's `script-src 'self'`
+is unchanged and `frontend/e2e/csp.spec.ts` loads the built pages under the
+deployed policy and fails on any violation.
+
+| Page | Types | Why |
+|---|---|---|
+| Home | `Organization` (name, url, logo 1024 by 1024, contact email), `WebSite`, `WebApplication` (free, category `EducationalApplication`, the six feature titles as `featureList`), `FAQPage` | Names the publisher and the product in the vocabulary assistants and search engines parse. Every value is text on the page. |
+| Privacy, Terms | `BreadcrumbList` (Home, page) | Two item trail, as Google's breadcrumb guide requires at least two items with positions. |
+| Others | none | Nothing to describe. |
+
+What was left out, deliberately:
+
+- **`aggregateRating` / `review`.** Google's software application feature needs
+  one; PhishAI has no real ratings and does not invent them, so the product
+  block gives no Google rich result. It is still read by other consumers.
+- **`SearchAction` (sitelinks search box).** Google no longer shows it and the
+  site has no search.
+- **`HowTo`, `Speakable`, `Course`.** Not supported for this content or not
+  shown; no markup for the sake of markup.
+
+`FAQPage`: Google's FAQ rich result stopped appearing on 2026-05-07 and its
+documentation was removed, so the markup earns no Google rich result. It is kept
+because the FAQ is visible on the page, the markup matches it exactly, it is
+harmless, and other parsers may read it. Whether Bing or assistants use it is
+unproven (Microsoft's statement that schema helps its LLM features was only
+seen in press coverage). Nothing relies on it.
+
+## Answer engine readiness
+
+- One `h1` (the home page headline), then `h2` sections in reading order.
+- "What is PhishAI?" directly after the first screen: a one paragraph
+  definition (what it is, who it is for, what you do) and four plain facts (what
+  it trains, the channels, that the demo is free with no account, what it does
+  not do). It is also the summary line of `llms.txt`.
+- Questions as headings with the answer in the next sentence: the FAQ.
+- No claim beyond what the code does. In particular PhishAI trains recognition;
+  it never claims to reduce real world click rates (`AGENTS.md`, Product rules).
+- Public contact: admin@phishai.co (`frontend/src/site/contact.ts`).
+
+## llms.txt: the honest status
+
+`llms.txt` (https://llmstxt.org/, proposed 2024-09-03) is a Markdown file at
+the site root: a required H1, an optional quote, and lists of links. As of the
+reading date:
+
+- Google says Search does not use it (its AI optimization guide lists it among
+  things not to bother with) and that AI Overviews need no special files.
+- No major AI vendor documents that its crawler or assistant reads it. Anthropic's
+  crawler page does not mention it. Vendors publishing their own `llms.txt` for
+  their developer docs is not evidence that their crawlers use anyone else's.
+- A large vendor study of server logs (Ahrefs, 137,210 domains, May 2026) found
+  most files got no requests and most requests came from SEO audit tools, not
+  AI crawlers. Several other figures circulate only through search snippets and
+  were not verified, so they are not used here.
+
+The file is generated because it is free, harmless and useful to developer
+tools and agents as a curated link index. It is **not** presented as a ranking
+or citation lever, and nothing in the site depends on it.
+
+## Left out on purpose
+
+- **Keyword meta tag, `changefreq`, `priority`, sitemap `lastmod` of the build
+  time.** Ignored by Google and Bing, or misleading. `lastmod` is omitted
+  because the build time is not when the content changed; Bing recommends an
+  accurate `lastmod`, so add one when the content has a real modified date.
+- **`crawl-delay`.** Not supported by Google, Applebot or Amazonbot.
+- **Hidden text, doorway pages or per query variations.** Google names these
+  scaled content abuse.
+- **IndexNow.** It needs a public key file and a submission step on every
+  deploy, which means new deploy credentials and tooling; the sitemap and a
+  Bing Webmaster Tools submission cover the same need for a site with seven
+  pages. Reconsider if pages become frequent.
+
+## Performance
+
+Measured with the repository's own Playwright and `PerformanceObserver` setup
+(`frontend/e2e/hero.spec.ts` uses the same observers) on a production build,
+4x CPU throttling, 80 ms added latency, five runs, median:
+
+| | before | after |
+|---|---|---|
+| Phone, first and largest contentful paint | 764 ms | 556 ms |
+| Phone, layout shift | 0 | 0 |
+| Desktop, first contentful paint | 780 ms | 544 ms |
+| Desktop, largest contentful paint | 780 ms | 768 ms |
+| Desktop, layout shift | 0.0033 | 0.0033 |
+
+Thresholds Google publishes for "good": LCP at most 2.5 s, INP at most 200 ms,
+CLS at most 0.1. Hydration can raise blocking time (web.dev notes it can hurt
+INP); the hero is the largest paint and now comes from the HTML, and the
+sections below it hydrate when their chunk arrives.
+
+## Sources
+
+Read on 2026-11-27.
+
+Google Search Central:
+1. https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics
+2. https://developers.google.com/search/docs/crawling-indexing/javascript/dynamic-rendering
+3. https://developers.google.com/search/docs/appearance/structured-data/search-gallery
+4. https://developers.google.com/search/docs/appearance/structured-data/faqpage
+5. https://developers.google.com/search/docs/appearance/structured-data/sd-policies
+6. https://developers.google.com/search/docs/appearance/structured-data/software-app
+7. https://developers.google.com/search/docs/appearance/structured-data/organization
+8. https://developers.google.com/search/docs/appearance/structured-data/breadcrumb
+9. https://developers.google.com/search/docs/appearance/site-names
+10. https://developers.google.com/search/docs/appearance/title-link
+11. https://developers.google.com/search/docs/appearance/snippet
+12. https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag
+13. https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls
+14. https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap
+15. https://developers.google.com/search/docs/crawling-indexing/robots/robots_txt
+16. https://developers.google.com/search/docs/crawling-indexing/http-network-errors
+17. https://developers.google.com/search/docs/appearance/ai-features
+18. https://developers.google.com/search/docs/fundamentals/ai-optimization-guide
+19. https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers
+
+Web performance:
+20. https://web.dev/articles/vitals
+21. https://web.dev/articles/rendering-on-the-web
+
+Bing and IndexNow:
+22. https://www.indexnow.org/documentation
+23. https://blogs.bing.com/webmaster/July-2025/Keeping-Content-Discoverable-with-Sitemaps-in-AI-Powered-Search
+24. https://www.bing.com/webmasters/help/webmaster-guidelines-30fba23a (only a topic list could be read; treated as unread)
+
+Standards and vocabularies:
+25. https://www.rfc-editor.org/rfc/rfc9309
+26. https://schema.org/Organization
+27. https://schema.org/WebSite
+28. https://schema.org/SoftwareApplication
+29. https://schema.org/FAQPage
+30. https://schema.org/BreadcrumbList
+31. https://ogp.me/
+32. https://llmstxt.org/
+
+Crawler documentation:
+33. https://developers.openai.com/api/docs/bots (GPTBot, OAI-SearchBot, ChatGPT-User)
+34. https://support.claude.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler (ClaudeBot, Claude-User, Claude-SearchBot)
+35. https://docs.perplexity.ai/guides/bots (PerplexityBot, Perplexity-User)
+36. https://support.apple.com/en-us/119829 (Applebot, Applebot-Extended)
+37. https://developers.facebook.com/docs/sharing/webmasters/web-crawlers (Meta-ExternalAgent, facebookexternalhit)
+38. https://commoncrawl.org/ccbot
+39. https://developer.amazon.com/amazonbot
+40. https://duckduckgo.com/duckduckgo-help-pages/results/duckassistbot
+
+Hosting:
+41. https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html (custom 404 page, clean URLs, SPA rule)
+42. https://docs.aws.amazon.com/amplify/latest/userguide/redirects.html
+
+Press coverage only (not primary, not relied on): reports that Google's John
+Mueller said no AI system uses `llms.txt`, and of Microsoft saying schema helps
+Copilot. X's card documentation could not be read (its pages returned errors),
+so the Twitter card tags follow the long standing `summary_large_image`
+convention and fall back to the Open Graph tags. Bytespider's documentation
+could not be found.

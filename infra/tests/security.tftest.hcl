@@ -1155,28 +1155,29 @@ run "hosting_app_is_wired_to_the_stack" {
     error_message = "Build environment variables must be the monorepo app root, the site origin, the audio media origins, the API and Cognito settings from this stack, the environment, the sign up mode and the robots tag; the web build (amplify.yml) fails if any is missing."
   }
 
-  # Amplify's documented single page app rule (Redirects for single page web
-  # apps), extended with avif and mp3.
+  # The site's rewrites: the signed in app's shell for /app (client side
+  # routed), then the documented custom 404 page for any address without a
+  # file. The public pages are files (frontend/scripts/prerender.ts) and need
+  # no rule; frontend/scripts/spa-rewrite.test.ts checks the shipped files.
   assert {
     condition = [for r in aws_amplify_app.site[0].custom_rule : { source = r.source, target = r.target, status = r.status }] == [
       {
-        source = "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp|avif|mp3)$)([^.]+$)/>"
-        target = "/index.html"
+        source = "/app/"
+        target = "/app.html"
         status = "200"
       },
+      {
+        source = "/app/<*>"
+        target = "/app.html"
+        status = "200"
+      },
+      {
+        source = "/<*>"
+        target = "/404.html"
+        status = "404"
+      },
     ]
-    error_message = "The only rewrite must be the documented single page app rule: a 200 rewrite to index.html for paths without a static file extension."
-  }
-
-  # A 200 rewrite applies even where a file exists, so every static file type
-  # the site ships must be excluded from it, or that file is answered with
-  # index.html (frontend/scripts/spa-rewrite.test.ts checks the shipped files).
-  assert {
-    condition = length(setsubtract(
-      ["css", "js", "json", "map", "txt", "png", "jpg", "gif", "svg", "ico", "webp", "avif", "woff", "woff2", "ttf", "mp3"],
-      split("|", one(regex("\\(\\?!\\(([a-z0-9|]+)\\)\\$\\)", one(aws_amplify_app.site[0].custom_rule).source))),
-    )) == 0
-    error_message = "The single page app rewrite must exclude every static extension the site ships (css, js, json, map, txt, png, jpg, gif, svg, ico, webp, avif, woff, woff2, ttf, mp3), so those files are served as files and not as index.html."
+    error_message = "The rewrites must be, in order: /app/ and everything under it answered with app.html (200), then any address without a file answered with 404.html (404)."
   }
 
   assert {

@@ -1,20 +1,21 @@
-// The site's single page app rewrite (custom_rule in infra/hosting.tf) sends
-// client side routes to index.html with a 200 and must serve every file the
-// site ships as itself. Amplify applies a 200 rewrite even when a file exists
-// at the path, so a shipped file type missing from the rule's exclusions comes
-// back as index.html (a demo recording would then fail to play). The rule is
-// evaluated here exactly as Amplify reads it.
-import { readFileSync, readdirSync } from 'node:fs'
+// The site's hosting rewrites (the custom_rule blocks in infra/hosting.tf) against what the
+// build ships. Every public page is a file the build prerenders (scripts/prerender.ts) and
+// the hosting serves as itself; the signed in app (any address under /app) gets app.html;
+// any other address answers 404 with 404.html. Amplify applies a 200 rewrite even where a
+// file exists, so no 200 rule may cover a file the site ships. The rules are evaluated here
+// as Amplify documents them (scripts/rewrites.ts).
+import { readdirSync, readFileSync } from 'node:fs'
 import { extname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { isRewrittenToIndex, readSpaRewrite } from './hosting.ts'
+import { PUBLIC_PAGES, pageFile } from '../src/site/seo/pages.ts'
+import { readRewrites, serve } from './rewrites.ts'
 
-const rule = readSpaRewrite()
+const rules = readRewrites()
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url))
 const SRC = fileURLToPath(new URL('../src/', import.meta.url))
 
-function files(root: string): string[] {
+function filesOf(root: string): string[] {
   return readdirSync(root, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => `${entry.parentPath}/${entry.name}`)
@@ -23,46 +24,70 @@ function files(root: string): string[] {
 /** Source files Vite compiles into the bundle (js and css); everything else in src is copied as an asset. */
 const COMPILED = new Set(['.ts', '.tsx', '.css'])
 
-// What vite build writes besides public/: hashed scripts and styles, and the
-// fonts and images that source files import, under /assets.
+// What vite build writes besides public/: hashed scripts and styles, and the fonts and images
+// that source files import, under /assets.
 const bundled = ['/assets/index-AbCd1234.js', '/assets/index-AbCd1234.css', '/assets/geist-latin-wght-normal-AbCd1234.woff2']
-// A README beside source files documents them and is never imported, so Vite
-// never ships it; the test below keeps that true.
+// A README beside source files documents them and is never imported, so Vite never ships it.
 const isDocumentation = (path: string) => path.endsWith('/README.md')
-const imported = files(SRC)
+const imported = filesOf(SRC)
   .filter((path) => !COMPILED.has(extname(path)) && !/\.test\.|\/test\//.test(path) && !isDocumentation(path))
   .map((path) => `/assets/${relative(SRC, path).replaceAll('/', '-').replace(/(\.[^.]+)$/, '-AbCd1234$1')}`)
-const published = files(PUBLIC).map((path) => `/${relative(PUBLIC, path)}`)
+const published = filesOf(PUBLIC).map((path) => `/${relative(PUBLIC, path)}`)
+// What the prerender step writes (scripts/prerender.ts).
+const written = ['/app.html', '/404.html', '/robots.txt', '/sitemap.xml', '/llms.txt', ...PUBLIC_PAGES.map((page) => `/${pageFile(page.path)}`)]
+const shipped = new Set([...published, ...bundled, ...imported, ...written])
 
-describe('single page app rewrite in infra/hosting.tf', () => {
-  it('is the documented Amplify rule: a 200 rewrite to index.html', () => {
-    expect(rule.target).toBe('/index.html')
-    expect(rule.status).toBe('200')
+describe('hosting rewrites in infra/hosting.tf', () => {
+  it('are the signed in app shell under /app, then the custom 404 page, in that order', () => {
+    expect(rules).toEqual([
+      { source: '/app/', target: '/app.html', status: '200' },
+      { source: '/app/<*>', target: '/app.html', status: '200' },
+      { source: '/<*>', target: '/404.html', status: '404' },
+    ])
   })
 
-  it.each(['/', '/app', '/app/train', '/app/analyze', '/app/progress', '/app/progress/', '/sign-up', '/privacy', '/index.html'])('serves the app for %s', (path) => {
-    expect(isRewrittenToIndex(rule, path)).toBe(true)
+  it('rewrite only to files the build writes', () => {
+    for (const rule of rules) expect(shipped, rule.target).toContain(rule.target)
   })
 
-  it('ships no documentation: no source file imports a README', () => {
-    const sources = files(SRC).filter((path) => COMPILED.has(extname(path)))
-    const importsMarkdown = sources.filter((path) => /from ['"][^'"]*\.md(?:\?[^'"]*)?['"]|import\(['"][^'"]*\.md/.test(readFileSync(path, 'utf8')))
-    expect(importsMarkdown).toEqual([])
-    expect(files(SRC).some(isDocumentation)).toBe(true)
+  it.each(PUBLIC_PAGES.map((page) => [page.path, `/${pageFile(page.path)}`]))('serves the prerendered page for %s from %s', (path, file) => {
+    expect(serve(rules, shipped, path)).toEqual({ file, status: 200 })
   })
+
+  it.each(['/app', '/app/', '/app/train', '/app/analyze', '/app/progress', '/app/progress/', '/app/round'])('serves the app shell for %s', (path) => {
+    const served = serve(rules, shipped, path)
+    expect(served.status).toBe(200)
+    expect(served.file).toBe('/app.html')
+  })
+
+  it.each(['/a-link-that-does-not-exist', '/privacy/extra', '/sign-ins', '/application', '/missing/file.mp3', '/assets/missing-AbCd1234.js', '/.env'])(
+    'answers %s with the 404 page and status 404',
+    (path) => {
+      expect(serve(rules, shipped, path)).toEqual({ file: '/404.html', status: 404 })
+    },
+  )
 
   it('has public files to check, including the demo recordings', () => {
     expect(published).toContain('/voiceovers/demo-voice-01.mp3')
   })
 
-  it.each([...published, ...bundled, ...imported])('serves %s as a file', (path) => {
-    expect(isRewrittenToIndex(rule, path)).toBe(false)
+  it.each([...published, ...bundled, ...imported, '/robots.txt', '/sitemap.xml', '/llms.txt', '/index.html'])('serves %s as a file', (path) => {
+    expect(serve(rules, shipped, path)).toEqual({ file: path, status: 200 })
   })
 
-  it.each(['mp3', 'avif', 'webp', 'png', 'jpg', 'svg', 'ico', 'woff2', 'js', 'css', 'json', 'txt'])(
-    'answers a missing .%s with 404, not with the app',
-    (extension) => {
-      expect(isRewrittenToIndex(rule, `/missing/file.${extension}`)).toBe(false)
-    },
-  )
+  it('never covers a shipped file with a 200 rewrite', () => {
+    for (const path of shipped) {
+      const served = serve(rules, shipped, path)
+      expect(served.file, path).not.toBeNull()
+      // The only files that are not themselves are the pages of an address without an extension, and the app shell.
+      if (served.file !== path) expect(extname(path), path).toBe('')
+    }
+  })
+
+  it('ships no documentation: no source file imports a README', () => {
+    const sources = filesOf(SRC).filter((path) => COMPILED.has(extname(path)))
+    const importsMarkdown = sources.filter((path) => /from ['"][^'"]*\.md(?:\?[^'"]*)?['"]|import\(['"][^'"]*\.md/.test(readFileSync(path, 'utf8')))
+    expect(importsMarkdown).toEqual([])
+    expect(filesOf(SRC).some(isDocumentation)).toBe(true)
+  })
 })

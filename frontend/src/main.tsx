@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import { createBrowserRouter } from 'react-router'
+import { createRoot, hydrateRoot } from 'react-dom/client'
+import { createBrowserRouter, matchRoutes, type RouteObject } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { AppErrorBoundary } from './app/AppErrorBoundary.tsx'
 import { installChunkReload } from './app/chunkReload.ts'
@@ -11,6 +11,7 @@ import { routes } from './app/routes.tsx'
 import { lazyAuthService } from './auth/lazyAuth.ts'
 import { ConfigError, parseEnv, type AppConfig } from './config/env.ts'
 import { rememberArrivalSource } from './features/waitlist/source.ts'
+import { startHydration } from './site/hydration.ts'
 import './styles/index.css'
 
 installChunkReload()
@@ -19,7 +20,33 @@ rememberArrivalSource(window.location.search)
 
 const container = document.getElementById('root')
 if (!container) throw new Error('index.html is missing the #root element.')
-const root = createRoot(container)
+// The build wrote this page's HTML into #root (scripts/prerender.ts) and named its address.
+// Hydrate it when the page was written for this address; any other address (the 404 page, a
+// path under /app) has nothing to hydrate, so the app renders it from scratch.
+const prerenderedPath = container.dataset['prerendered']
+const hydrating = prerenderedPath !== undefined && prerenderedPath === normalizedPath(window.location.pathname)
+if (!hydrating) {
+  // The build's head tags for a page the app renders from scratch: the app writes its own (scripts/prerender.ts).
+  for (const tag of document.head.querySelectorAll('[data-seo]')) tag.remove()
+}
+const root = hydrating ? null : createRoot(container)
+
+function normalizedPath(pathname: string): string {
+  return pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+}
+
+/**
+ * Loads the lazily loaded routes the address matches before the first render, so the router
+ * is ready at once and the first render is the page the build wrote, not a loading state.
+ */
+async function loadMatchedRoutes(list: RouteObject[]) {
+  for (const match of matchRoutes(list, window.location) ?? []) {
+    const route = match.route
+    if (!route.lazy || typeof route.lazy !== 'function') continue
+    const loaded = await route.lazy()
+    Object.assign(route, { ...loaded, lazy: undefined })
+  }
+}
 
 let config: AppConfig | null = null
 try {
@@ -28,7 +55,7 @@ try {
   if (!(error instanceof ConfigError)) throw error
   // Fail closed: show what is misconfigured instead of running half configured.
   console.error(error)
-  root.render(<ConfigErrorScreen message={error.message} />)
+  ;(root ?? createRoot(container)).render(<ConfigErrorScreen message={error.message} />)
 }
 
 if (config) {
@@ -36,8 +63,12 @@ if (config) {
   // render: the first session read fetches it (lazyAuth.ts), while public pages paint.
   const authConfig = config.auth
   const auth = authConfig ? lazyAuthService(async () => (await import('./auth/amplify.ts')).createAmplifyAuth(authConfig)) : null
+  if (hydrating) {
+    startHydration()
+    await loadMatchedRoutes(routes)
+  }
   const router = createBrowserRouter(routes)
-  root.render(
+  const app = (
     <StrictMode>
       <AppErrorBoundary>
         <AppProviders
@@ -51,6 +82,8 @@ if (config) {
           <RouterProvider router={router} />
         </AppProviders>
       </AppErrorBoundary>
-    </StrictMode>,
+    </StrictMode>
   )
+  if (root) root.render(app)
+  else hydrateRoot(container, app)
 }

@@ -4,7 +4,7 @@
 // on a wide, short window reaches far past the screen's height and an
 // element in plain view never counts as seen. These margins are pixels,
 // worked out from the window's height and worked out again when it resizes.
-import { useEffect, useState, type RefObject } from 'react'
+import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react'
 
 /** How far the watched area reaches past the top and bottom of the window, as shares of its height: negative pulls the edge in, positive pushes it out. */
 export type ViewMargin = { top?: number | undefined; bottom?: number | undefined }
@@ -46,8 +46,18 @@ export function observeInView(element: Element, margin: ViewMargin, onChange: (e
  * nothing waits on it, and while `skip` is true (the element shows its final
  * state anyway).
  */
+const subscribeNever = () => () => undefined
+
 export function useSeenOnce(element: RefObject<Element | null>, margin: ViewMargin, skip = false): boolean {
-  const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined')
+  // Read through useSyncExternalStore so the prerendered page (scripts/prerender.ts) and the first
+  // hydrating render both say "not seen"; the stylesheet shows the content without scripts.
+  const unobservable = useSyncExternalStore(
+    subscribeNever,
+    () => typeof IntersectionObserver === 'undefined',
+    () => false,
+  )
+  const [watched, setSeen] = useState(false)
+  const seen = watched || unobservable
   const { top, bottom } = margin
   useEffect(() => {
     const target = element.current

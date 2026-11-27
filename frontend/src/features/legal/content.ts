@@ -85,7 +85,7 @@ export const privacy: LegalDocument = {
 export const terms: LegalDocument = {
   title: 'Terms',
   path: '/terms',
-  description: 'The rules for using PhishAI.',
+  description: 'The rules for using PhishAI: acceptable use, accounts, daily limits, company names and logos in scenarios, and how to ask a question.',
   updated: '25 November 2026',
   intro: 'PhishAI exists to help people recognize phishing. By using it you agree to these terms.',
   sections: [

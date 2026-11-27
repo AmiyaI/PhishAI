@@ -3,6 +3,7 @@
 // themselves are pure and tested in stakeBeats.ts; these hooks only read the
 // page.
 import { useCallback, useEffect, useLayoutEffect, useState, type RefObject } from 'react'
+import { useClientState } from '../../site/hydration.ts'
 import { beatForProgress, cardForScroll, pinFits, pinnedProgress } from './stakeBeats.ts'
 
 /**
@@ -36,7 +37,8 @@ type TooTall = { width: number; needed: number }
  * the stage, so it is measured again).
  */
 export function useStakesLayout(still: boolean): [StakesLayout, (tooTall: TooTall) => void] {
-  const [wide, setWide] = useState(() => matches(PIN_QUERY))
+  // The prerendered page shows the static layout (every fact at once); the real one is chosen right after hydration.
+  const [wide, setWide, ready] = useClientState(() => matches(PIN_QUERY), false)
   const [tooTall, setTooTall] = useState<TooTall | null>(null)
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return
@@ -48,7 +50,7 @@ export function useStakesLayout(still: boolean): [StakesLayout, (tooTall: TooTal
     return () => {
       query.removeEventListener('change', onChange)
     }
-  }, [])
+  }, [setWide])
   useEffect(() => {
     if (!tooTall) return
     const onResize = () => {
@@ -62,7 +64,7 @@ export function useStakesLayout(still: boolean): [StakesLayout, (tooTall: TooTal
   const report = useCallback((next: TooTall) => {
     setTooTall(next)
   }, [])
-  if (still) return ['static', report]
+  if (still || !ready) return ['static', report]
   if (!wide) return ['swipe', report]
   return [hasScrollTimelines() && !tooTall ? 'pinned' : 'static', report]
 }

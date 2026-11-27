@@ -1,10 +1,13 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
+import { relative, resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import { parseEnv } from './src/config/env.ts'
 import { routePreloadSource } from './scripts/route-preload.ts'
+import { prerenderSite } from './scripts/prerender.ts'
+import { readRewrites, serve } from './scripts/rewrites.ts'
 import { HERO_PICTURES, HERO_ROUTE } from './src/features/landing/heroPictures.ts'
 import { SITE_ONLY_MEDIA_POLICY, mediaPolicy } from './src/config/mediaPolicy.ts'
 
@@ -120,8 +123,45 @@ function routePreload(): Plugin {
   }
 }
 
+/**
+ * Serves the built site the way Amplify Hosting does (scripts/rewrites.ts, from the rules in
+ * infra/hosting.tf), for vite preview and so for the end to end suite: the prerendered page
+ * of each address, app.html under /app, and 404.html with status 404 for anything else.
+ */
+function amplifyPreview(): Plugin {
+  return {
+    name: 'phishai:amplify-preview',
+    configurePreviewServer(server) {
+      const out = resolve(server.config.root, server.config.build.outDir)
+      const rules = readRewrites()
+      const files = new Set(
+        readdirSync(out, { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile())
+          .map((entry) => `/${relative(out, `${entry.parentPath}/${entry.name}`)}`),
+      )
+      server.middlewares.use((request, response, next) => {
+        const path = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname)
+        const served = serve(rules, files, path)
+        // A file served as itself is the static server's job (types, ranges, caching).
+        if (served.file === path && served.status === 200) {
+          next()
+          return
+        }
+        if (served.file === null) {
+          response.statusCode = 404
+          response.end('Not found')
+          return
+        }
+        response.statusCode = served.status
+        response.setHeader('content-type', served.file.endsWith('.html') ? 'text/html; charset=utf-8' : 'application/octet-stream')
+        response.end(readFileSync(resolve(out, `.${served.file}`)))
+      })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), siteEnvironment(), routePreload()],
+  plugins: [react(), tailwindcss(), siteEnvironment(), routePreload(), prerenderSite(), amplifyPreview()],
   build: {
     // No source maps in the published site.
     sourcemap: false,
