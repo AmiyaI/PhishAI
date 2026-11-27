@@ -33,10 +33,8 @@ The same rules apply to people and to coding agents. Agents also follow
 
 ## Engineering rules
 
-The rules in [AGENTS.md](AGENTS.md) under "How to work here", "Product rules"
-and "Safety" apply to everyone: contract first, the failing test first, root
-cause fixes, no weakened tests or gates, docs updated with the change, and no
-AWS changes or paid calls without the owner's approval.
+The sections "How to work here", "Product rules" and "Safety" of
+[AGENTS.md](AGENTS.md) apply to everyone, people and coding agents alike.
 
 ## Review
 

@@ -58,6 +58,6 @@ site is put together are in `frontend/README.md`. Paths below are relative to
   is in `src/scenario/brand/`; per-company surface overrides are in
   `src/scenario/brand/presentation.ts`, keyed by organization id.
 - `scripts/brand-logos.test.ts` and `scripts/brand-contrast.test.ts` fail on
-  drift from `../backend/tests/fixtures/organizations.json` or a WCAG AA miss
+  drift from `../backend/tests/fixtures/organizations.json` or a WCAG 2.2 AA miss
   in either theme. After a `simple-icons` upgrade run
   `UPDATE_LOGO_BOXES=1 pnpm exec playwright test e2e/logo-boxes.spec.ts --project=desktop-light`.
