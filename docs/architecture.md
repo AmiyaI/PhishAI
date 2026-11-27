@@ -837,7 +837,7 @@ the plan instead of quietly opening or closing sign up. Both environments are
   list is live: nothing sets it from the entries, and neither deletes, purges
   nor TTL lower it. Capacity comes back only by raising `waitlist_max_entries`
   (the owner's configuration). There is no `reset`, `close` or `reopen`,
-  because none can be made race-free with concurrent joins (a reopen during a
+  because the earlier implementation of them raced concurrent joins (a reopen during a
   reset could let an accepted rejoin be deleted, and a reopen and close again
   could write 0 under a new join, fitting three entries under a cap of 2): no
   maintenance writes the count, and the script's only deletes are a removal
@@ -1066,7 +1066,7 @@ which applies the older API first while the newer site is still live.
   the site does not know, is still a `ContractError`.
   `backend/tests/contract/test_contract.py` lists exactly which enums are
   open.
-  - Both enums are open since 1.8.0, and the site reads an unknown code or
+  - `ProblemCode` and `QuotaKind` are open since 1.8.0, and the site reads an unknown code or
     quota kind as a problem without a code, shown by its HTTP status and then
     the generic message, never a `ContractError` (`asProblem` in
     `frontend/src/api/client.ts`, pinned by `client.test.ts`).
@@ -1127,9 +1127,10 @@ which applies the older API first while the newer site is still live.
   only once an item is answered, reading the answer's difficulty. The second
   (the server only) stopped sending a round item's difficulty before its
   answer and composes rounds by channel alone. It merged only after the first
-  was deployed and tabs opened before it were reloaded, and the same order
-  holds for promotion: the first deployed and tabs reloaded before the second
-  reaches `main`. Rolling the second back is
+  was deployed and tabs opened before it were reloaded: an environment that
+  serves sites older than 1.9.0 needs that order. Production's first cutover
+  has no such sites (it replaces the legacy app), so it can take both at
+  once; the stored-record release gates still apply. Rolling the second back is
   safe (the API sends the field again); rolling the first back below 1.9.0
   while the second is live is not.
 - **Rounds composed channel before kind (the second 1.9.0 release) changed no
@@ -1367,10 +1368,10 @@ safe. It detects it:
   them (`expected`, plain JSON, written by the same function of its reader,
   `observe`): `reads` (the quota counts, the waitlist's count and export, the pool's
   descriptors and records, the audio claims, the served sets and every view;
-  the journey file lists them); `writes` (each quota counter consumed at the
+  `backend/tests/stored_items.py` defines them, through `observe`); `writes` (each quota counter consumed at the
   learner's limit and at the global one, both refused, and below both,
   admitted, the limits being the counts the candidate read; and the waitlist,
-  pool and audio writes it lists); and `changed`, every item those writes changed,
+  pool and audio writes defined there); and `changed`, every item those writes changed,
   as stored. The release a rollback returns to runs the same writes, planned
   from the candidate's reads, on the same items, and must return exactly
   those values: every value it reads must equal the expected one; a key

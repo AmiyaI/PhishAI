@@ -454,7 +454,8 @@ up a tier):
 
 These paces assume a fresh round every day. With today's library a learner
 has about 21 fresh rounds at one a day (Known limits, below;
-`freshRoundsLeft` starts at 28 for a new learner and shrinks), so the level 20 column is
+`freshRoundsLeft` first estimates 28 with an empty pool, 29 once all 235
+templates are seeded, and shrinks), so the level 20 column is
 not reachable from fresh rounds alone until spaced revisits or more library
 entries land.
 
@@ -1284,8 +1285,8 @@ item.
   the global `pool` counters still allow today, read now) or
   `out_of_practice`. `freshRoundsLeft` estimates the rounds of new templates
   left for the learner: the new items in channels that hold both kinds, and
-  two for each pair fills could still add, over 8 (28 for a new learner on
-  the library today); usually a few fewer, since a round's coins can use up
+  two for each pair fills could still add, over 8 (for a new learner on the library today, 28 with an empty pool and
+  29 with every template seeded); usually a few fewer, since a round's coins can use up
   a channel's scarcer kind first. Counts only, never per kind. `openRound` (id, open or expired,
   items and answers so far) saves the dashboard a request.
 - **Target and seed.** The pool's target is the catalog: every template
@@ -1608,8 +1609,10 @@ item.
   end (a round of 3 served when 6 cannot be) were not taken: such rounds
   would not count, and a real round stays 6 items or more.
 
-  What moved it (all three at 80 / all three at
-  100 / any 100, before then after):
+  The measurements below used the earlier simulation (each pool item's tier
+  drawn uniformly among its entry's, every company the first one admitted,
+  answers drawn in play order), not the one described above. What moved it
+  (all three at 80 / all three at 100 / any 100, before then after):
 
   | Change | Play | 85 percent | 90 percent | 95 percent |
   |---|---|---|---|---|
