@@ -781,6 +781,450 @@
         "modulesMigrated": true,
         "future0x0": {},
         "future0x1": true
+      },
+      "written": {
+        "version": 1,
+        "totalXp": 1,
+        "ledger": {
+          "day": {
+            "day": "2026-11-26",
+            "endsAt": "2026-11-25T10:00:02Z"
+          },
+          "firstRoundPaid": true,
+          "reviews": 1,
+          "analyses": 1
+        },
+        "streak": {
+          "current": 1,
+          "longest": 1,
+          "day": {
+            "day": "2026-11-26",
+            "endsAt": "2026-11-25T10:00:02Z"
+          },
+          "lastFreezeDay": "2026-11-26"
+        },
+        "skill": {
+          "channels": {
+            "email": {
+              "rating": 0.25,
+              "uncertainty": 0.25,
+              "lastPlayedAt": "2026-11-25T10:00:01Z"
+            },
+            "voice": {
+              "rating": 0.25,
+              "uncertainty": 0.25,
+              "lastPlayedAt": "2026-11-25T10:00:01Z"
+            },
+            "web": {
+              "rating": 0.25,
+              "uncertainty": 0.25,
+              "lastPlayedAt": "2026-11-25T10:00:01Z"
+            }
+          }
+        },
+        "achievements": {
+          "earned": [
+            "first_catch",
+            "clean_round",
+            "steady",
+            "week",
+            "month",
+            "level_head",
+            "no_overreach",
+            "triple_channel",
+            "domain_eye",
+            "cool_under_pressure",
+            "credential_guard",
+            "sender_check",
+            "comeback",
+            "reporter",
+            "certificate_earned"
+          ],
+          "phishingCaught": 1,
+          "cleanRounds": 1,
+          "noOverreachRounds": 1,
+          "longestStreak": 1,
+          "hardLegitimateRun": 1,
+          "bestHardLegitimateRun": 1,
+          "correctByChannel": {
+            "email": 1,
+            "voice": 1,
+            "web": 1
+          },
+          "categoryWindows": {
+            "lookalike_domain": [
+              true
+            ],
+            "suspicious_link": [
+              true
+            ],
+            "urgency_or_threat": [
+              true
+            ],
+            "credential_request": [
+              true
+            ],
+            "payment_or_gift_card_request": [
+              true
+            ],
+            "sender_mismatch": [
+              true
+            ],
+            "impersonation": [
+              true
+            ],
+            "unexpected_attachment": [
+              true
+            ],
+            "too_good_to_be_true": [
+              true
+            ],
+            "poor_grammar_or_formatting": [
+              true
+            ],
+            "code_request": [
+              true
+            ],
+            "money_transfer_request": [
+              true
+            ],
+            "remote_access_request": [
+              true
+            ],
+            "personal_information_request": [
+              true
+            ],
+            "callback_request": [
+              true
+            ],
+            "secrecy_request": [
+              true
+            ]
+          },
+          "legitimateWindow": [
+            true
+          ],
+          "onceWeak": [
+            "lookalike_domain",
+            "suspicious_link",
+            "urgency_or_threat",
+            "credential_request",
+            "payment_or_gift_card_request",
+            "sender_mismatch",
+            "impersonation",
+            "unexpected_attachment",
+            "too_good_to_be_true",
+            "poor_grammar_or_formatting",
+            "code_request",
+            "money_transfer_request",
+            "remote_access_request",
+            "personal_information_request",
+            "callback_request",
+            "secrecy_request"
+          ],
+          "analyses": 1,
+          "certificatesPassed": 1
+        },
+        "byChannel": {
+          "email": {
+            "answered": 1,
+            "correct": 1
+          },
+          "voice": {
+            "answered": 1,
+            "correct": 1
+          },
+          "web": {
+            "answered": 1,
+            "correct": 1
+          }
+        },
+        "byCategory": {
+          "lookalike_domain": {
+            "seen": 1,
+            "caught": 1
+          },
+          "suspicious_link": {
+            "seen": 1,
+            "caught": 1
+          },
+          "urgency_or_threat": {
+            "seen": 1,
+            "caught": 1
+          },
+          "credential_request": {
+            "seen": 1,
+            "caught": 1
+          },
+          "payment_or_gift_card_request": {
+            "seen": 1,
+            "caught": 1
+          },
+          "sender_mismatch": {
+            "seen": 1,
+            "caught": 1
+          },
+          "impersonation": {
+            "seen": 1,
+            "caught": 1
+          },
+          "unexpected_attachment": {
+            "seen": 1,
+            "caught": 1
+          },
+          "too_good_to_be_true": {
+            "seen": 1,
+            "caught": 1
+          },
+          "poor_grammar_or_formatting": {
+            "seen": 1,
+            "caught": 1
+          },
+          "code_request": {
+            "seen": 1,
+            "caught": 1
+          },
+          "money_transfer_request": {
+            "seen": 1,
+            "caught": 1
+          },
+          "remote_access_request": {
+            "seen": 1,
+            "caught": 1
+          },
+          "personal_information_request": {
+            "seen": 1,
+            "caught": 1
+          },
+          "callback_request": {
+            "seen": 1,
+            "caught": 1
+          },
+          "secrecy_request": {
+            "seen": 1,
+            "caught": 1
+          }
+        },
+        "recentCalls": [
+          {
+            "answer": "phishing",
+            "verdict": "phishing"
+          }
+        ],
+        "timeZone": "stored",
+        "timeZoneSetAt": "2026-11-25T10:00:01Z",
+        "servedCount": 1,
+        "openRound": {
+          "round": {
+            "id": "stored",
+            "items": [
+              {
+                "item": {
+                  "id": "stored",
+                  "templateId": "stored",
+                  "channel": "email",
+                  "answer": "phishing",
+                  "tier": 2,
+                  "categories": [
+                    "lookalike_domain",
+                    "suspicious_link",
+                    "urgency_or_threat",
+                    "credential_request",
+                    "payment_or_gift_card_request",
+                    "sender_mismatch",
+                    "impersonation",
+                    "unexpected_attachment",
+                    "too_good_to_be_true",
+                    "poor_grammar_or_formatting",
+                    "code_request",
+                    "money_transfer_request",
+                    "remote_access_request",
+                    "personal_information_request",
+                    "callback_request",
+                    "secrecy_request"
+                  ],
+                  "use": "practice",
+                  "organization": "stored",
+                  "generation": 1,
+                  "checked": "stored",
+                  "premise": "stored",
+                  "rejected": "stored"
+                },
+                "fresh": true
+              }
+            ],
+            "openedAt": "2026-11-25T10:00:01Z",
+            "expiresAt": "2026-11-25T10:00:02Z"
+          },
+          "answers": {
+            "stored": {
+              "verdict": "phishing",
+              "secondsTaken": 0.25,
+              "answeredAt": "2026-11-25T10:00:01Z",
+              "xp": 1,
+              "module": {
+                "module": "email",
+                "scoreBefore": 1,
+                "scoreAfter": 1,
+                "statusBefore": "not_shown",
+                "statusAfter": "not_shown",
+                "counted": true,
+                "fixItOpened": true,
+                "fixItCleared": true
+              }
+            }
+          },
+          "xpAtOpen": 1,
+          "corrections": {
+            "stored": {
+              "attempts": 1,
+              "correctedAt": "2026-11-25T10:00:01Z"
+            }
+          },
+          "check": {
+            "fixItId": "stored",
+            "similarId": "stored",
+            "contrastId": "stored"
+          }
+        },
+        "reviews": [
+          {
+            "itemId": "stored",
+            "missedAt": "2026-11-25T10:00:01Z",
+            "outcome": {
+              "verdict": "phishing",
+              "correct": true,
+              "xp": 1,
+              "at": "2026-11-25T10:00:01Z"
+            },
+            "attempts": 1,
+            "wrongLoggedOn": {
+              "day": "2026-11-26",
+              "endsAt": "2026-11-25T10:00:02Z"
+            }
+          }
+        ],
+        "modules": {
+          "email": {
+            "phishing": [
+              {
+                "itemId": "stored",
+                "tier": 2,
+                "correct": true,
+                "at": "2026-11-25T10:00:01Z"
+              }
+            ],
+            "genuine": [
+              {
+                "itemId": "stored",
+                "tier": 2,
+                "correct": true,
+                "at": "2026-11-25T10:00:01Z"
+              }
+            ],
+            "phishingHistory": {
+              "answered": 1,
+              "correct": 1,
+              "harderCorrect": 1
+            },
+            "genuineHistory": {
+              "answered": 1,
+              "correct": 1,
+              "harderCorrect": 1
+            },
+            "status": "not_shown",
+            "firstProficientAt": "2026-11-25T10:00:01Z",
+            "masteredAt": "2026-11-25T10:00:02Z",
+            "lastEvidenceAt": "2026-11-25T10:00:03Z"
+          },
+          "voice": {
+            "phishing": [
+              {
+                "itemId": "stored",
+                "tier": 2,
+                "correct": true,
+                "at": "2026-11-25T10:00:01Z"
+              }
+            ],
+            "genuine": [
+              {
+                "itemId": "stored",
+                "tier": 2,
+                "correct": true,
+                "at": "2026-11-25T10:00:01Z"
+              }
+            ],
+            "phishingHistory": {
+              "answered": 1,
+              "correct": 1,
+              "harderCorrect": 1
+            },
+            "genuineHistory": {
+              "answered": 1,
+              "correct": 1,
+              "harderCorrect": 1
+            },
+            "status": "not_shown",
+            "firstProficientAt": "2026-11-25T10:00:01Z",
+            "masteredAt": "2026-11-25T10:00:02Z",
+            "lastEvidenceAt": "2026-11-25T10:00:03Z"
+          },
+          "web": {
+            "phishing": [
+              {
+                "itemId": "stored",
+                "tier": 2,
+                "correct": true,
+                "at": "2026-11-25T10:00:01Z"
+              }
+            ],
+            "genuine": [
+              {
+                "itemId": "stored",
+                "tier": 2,
+                "correct": true,
+                "at": "2026-11-25T10:00:01Z"
+              }
+            ],
+            "phishingHistory": {
+              "answered": 1,
+              "correct": 1,
+              "harderCorrect": 1
+            },
+            "genuineHistory": {
+              "answered": 1,
+              "correct": 1,
+              "harderCorrect": 1
+            },
+            "status": "not_shown",
+            "firstProficientAt": "2026-11-25T10:00:01Z",
+            "masteredAt": "2026-11-25T10:00:02Z",
+            "lastEvidenceAt": "2026-11-25T10:00:03Z"
+          }
+        },
+        "fixIts": [
+          {
+            "id": "stored",
+            "module": "email",
+            "kind": "phishing",
+            "templateId": "stored",
+            "cause": "wrong",
+            "roundId": "stored",
+            "verdict": "phishing",
+            "openedAt": "2026-11-25T10:00:01Z",
+            "notBefore": {
+              "day": "2026-11-26",
+              "endsAt": "2026-11-25T10:00:02Z"
+            },
+            "seenAt": "2026-11-25T10:00:02Z",
+            "seenBy": "acknowledged",
+            "failedAttempts": 1,
+            "lastFailedAt": "2026-11-25T10:00:03Z"
+          }
+        ],
+        "answerLogCount": 1,
+        "moduleEventCount": 1,
+        "modulesMigrated": true
       }
     },
     {
@@ -1691,6 +2135,126 @@
           ]
         },
         "future0x0": "held"
+      },
+      "written": {
+        "round": {
+          "id": "stored",
+          "items": [
+            {
+              "item": {
+                "id": "stored",
+                "templateId": "stored",
+                "channel": "email",
+                "answer": "phishing",
+                "tier": 2,
+                "categories": [
+                  "lookalike_domain",
+                  "suspicious_link",
+                  "urgency_or_threat",
+                  "credential_request",
+                  "payment_or_gift_card_request",
+                  "sender_mismatch",
+                  "impersonation",
+                  "unexpected_attachment",
+                  "too_good_to_be_true",
+                  "poor_grammar_or_formatting",
+                  "code_request",
+                  "money_transfer_request",
+                  "remote_access_request",
+                  "personal_information_request",
+                  "callback_request",
+                  "secrecy_request"
+                ],
+                "use": "practice",
+                "organization": "stored",
+                "generation": 1,
+                "checked": "stored",
+                "premise": "stored",
+                "rejected": "stored"
+              },
+              "fresh": true
+            }
+          ],
+          "openedAt": "2026-11-25T10:00:01Z",
+          "expiresAt": "2026-11-25T10:00:02Z"
+        },
+        "answers": {
+          "stored": {
+            "verdict": "phishing",
+            "secondsTaken": 0.25,
+            "answeredAt": "2026-11-25T10:00:01Z",
+            "xp": 1,
+            "module": {
+              "module": "email",
+              "scoreBefore": 1,
+              "scoreAfter": 1,
+              "statusBefore": "not_shown",
+              "statusAfter": "not_shown",
+              "counted": true,
+              "fixItOpened": true,
+              "fixItCleared": true
+            }
+          }
+        },
+        "summary": {
+          "roundId": "stored",
+          "status": "counts",
+          "closedAt": "2026-11-25T10:00:01Z",
+          "xp": {
+            "answers": 1,
+            "completionBonus": 1,
+            "firstRoundBonus": 1,
+            "total": 1
+          },
+          "totalXp": 1,
+          "level": {
+            "level": 2,
+            "title": "stored",
+            "totalXp": 1,
+            "xpIntoLevel": 1,
+            "xpForNextLevel": 1,
+            "xpToNextLevel": 1,
+            "fraction": 0.25
+          },
+          "levelsGained": [
+            1
+          ],
+          "calibration": {
+            "hits": 1,
+            "misses": 1,
+            "falseAlarms": 1,
+            "correctRejections": 1,
+            "hitRate": 0.25,
+            "falseAlarmRate": 0.25,
+            "bias": "cautious"
+          },
+          "streak": {
+            "change": "extended",
+            "days": 1,
+            "longest": 1,
+            "frozenDay": "2026-11-26",
+            "milestone": 1
+          },
+          "achievementsEarned": [
+            {
+              "id": "first_catch",
+              "name": "stored",
+              "criterion": "stored",
+              "earned": true
+            }
+          ]
+        },
+        "corrections": {
+          "stored": {
+            "attempts": 1,
+            "correctedAt": "2026-11-25T10:00:01Z"
+          }
+        },
+        "check": {
+          "fixItId": "stored",
+          "similarId": "stored",
+          "contrastId": "stored"
+        }
       }
     },
     {
@@ -1931,6 +2495,24 @@
         "seconds": 0.25,
         "rulesVersion": 2,
         "future0x0": 1041.4057359610226
+      },
+      "written": {
+        "roundId": "stored",
+        "itemId": "stored",
+        "templateId": "stored",
+        "module": "email",
+        "kind": "phishing",
+        "tier": 2,
+        "phase": "first",
+        "verdict": "phishing",
+        "correct": true,
+        "new": true,
+        "counted": true,
+        "attempt": 2,
+        "fixItId": "stored",
+        "at": "2026-11-25T10:00:01Z",
+        "seconds": 0.25,
+        "rulesVersion": 2
       }
     },
     {
@@ -1993,6 +2575,20 @@
             "k0": 0
           }
         ]
+      },
+      "written": {
+        "kind": "status_changed",
+        "module": "email",
+        "at": "2026-11-25T10:00:01Z",
+        "score": 1,
+        "status": "not_shown",
+        "previousStatus": "not_shown",
+        "passMark": 2,
+        "rulesVersion": 2,
+        "roundId": "stored",
+        "itemId": "stored",
+        "fixItId": "stored",
+        "contrastItemId": "stored"
       }
     },
     {
@@ -2069,6 +2665,37 @@
         "rejected": "stored",
         "future0x0": 0.25,
         "future0x1": ""
+      },
+      "written": {
+        "id": "stored",
+        "templateId": "stored",
+        "channel": "email",
+        "answer": "phishing",
+        "tier": 2,
+        "categories": [
+          "lookalike_domain",
+          "suspicious_link",
+          "urgency_or_threat",
+          "credential_request",
+          "payment_or_gift_card_request",
+          "sender_mismatch",
+          "impersonation",
+          "unexpected_attachment",
+          "too_good_to_be_true",
+          "poor_grammar_or_formatting",
+          "code_request",
+          "money_transfer_request",
+          "remote_access_request",
+          "personal_information_request",
+          "callback_request",
+          "secrecy_request"
+        ],
+        "use": "practice",
+        "organization": "stored",
+        "generation": 1,
+        "checked": "stored",
+        "premise": "stored",
+        "rejected": "stored"
       }
     },
     {
@@ -2120,6 +2747,14 @@
         "token": "stored",
         "expiresAt": "2026-11-25T10:00:01Z",
         "future0x0": "held"
+      },
+      "written": {
+        "templateId": "stored",
+        "verdict": "phishing",
+        "channel": "email",
+        "tier": 2,
+        "token": "stored",
+        "expiresAt": "2026-11-25T10:00:01Z"
       }
     },
     {
@@ -2150,6 +2785,13 @@
         "correct": true,
         "attemptedAt": "2026-11-25T10:00:01Z",
         "future0x0": 18446744073709551617
+      },
+      "written": {
+        "scenarioId": "stored",
+        "type": "email",
+        "verdict": "phishing",
+        "correct": true,
+        "attemptedAt": "2026-11-25T10:00:01Z"
       }
     },
     {
@@ -2167,6 +2809,276 @@
         "attempted_at": {
           "newer": "attempted_at-0"
         }
+      }
+    },
+    {
+      "model": "phishai.domain.models:Scenario",
+      "what": "every field set, as this release writes it (strict)",
+      "stored": {
+        "id": "stored",
+        "type": "email",
+        "difficulty": 2,
+        "content": {
+          "fromName": "stored",
+          "fromAddress": "stored",
+          "subject": "stored",
+          "body": "stored",
+          "linkText": "stored",
+          "linkUrl": "stored"
+        },
+        "answer": "phishing",
+        "redFlags": [
+          {
+            "category": "lookalike_domain",
+            "evidence": "stored"
+          }
+        ],
+        "explanation": "stored",
+        "organization": {
+          "id": "stored",
+          "slug": "stored"
+        }
+      },
+      "written": {
+        "id": "stored",
+        "type": "email",
+        "difficulty": 2,
+        "content": {
+          "fromName": "stored",
+          "fromAddress": "stored",
+          "subject": "stored",
+          "body": "stored",
+          "linkText": "stored",
+          "linkUrl": "stored"
+        },
+        "answer": "phishing",
+        "redFlags": [
+          {
+            "category": "lookalike_domain",
+            "evidence": "stored"
+          }
+        ],
+        "explanation": "stored",
+        "organization": {
+          "id": "stored",
+          "slug": "stored"
+        }
+      }
+    },
+    {
+      "model": "phishai.domain.profile:LearnerProfile",
+      "what": "every field set, as this release writes it (strict)",
+      "stored": {
+        "version": 1,
+        "totalAttempts": 1,
+        "correctAttempts": 1,
+        "currentStreak": 1,
+        "byType": {
+          "email": {
+            "attempts": 1,
+            "correct": 1,
+            "difficulty": 2,
+            "window": [
+              true
+            ]
+          },
+          "voice": {
+            "attempts": 1,
+            "correct": 1,
+            "difficulty": 2,
+            "window": [
+              true
+            ]
+          },
+          "web": {
+            "attempts": 1,
+            "correct": 1,
+            "difficulty": 2,
+            "window": [
+              true
+            ]
+          }
+        },
+        "indicators": {
+          "lookalike_domain": {
+            "seen": 1,
+            "missed": 1
+          },
+          "suspicious_link": {
+            "seen": 1,
+            "missed": 1
+          },
+          "urgency_or_threat": {
+            "seen": 1,
+            "missed": 1
+          },
+          "credential_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "payment_or_gift_card_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "sender_mismatch": {
+            "seen": 1,
+            "missed": 1
+          },
+          "impersonation": {
+            "seen": 1,
+            "missed": 1
+          },
+          "unexpected_attachment": {
+            "seen": 1,
+            "missed": 1
+          },
+          "too_good_to_be_true": {
+            "seen": 1,
+            "missed": 1
+          },
+          "poor_grammar_or_formatting": {
+            "seen": 1,
+            "missed": 1
+          },
+          "code_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "money_transfer_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "remote_access_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "personal_information_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "callback_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "secrecy_request": {
+            "seen": 1,
+            "missed": 1
+          }
+        },
+        "recent": [
+          {
+            "scenarioId": "stored",
+            "type": "email",
+            "correct": true,
+            "attemptedAt": "2026-11-25T10:00:01Z"
+          }
+        ]
+      },
+      "written": {
+        "version": 1,
+        "totalAttempts": 1,
+        "correctAttempts": 1,
+        "currentStreak": 1,
+        "byType": {
+          "email": {
+            "attempts": 1,
+            "correct": 1,
+            "difficulty": 2,
+            "window": [
+              true
+            ]
+          },
+          "voice": {
+            "attempts": 1,
+            "correct": 1,
+            "difficulty": 2,
+            "window": [
+              true
+            ]
+          },
+          "web": {
+            "attempts": 1,
+            "correct": 1,
+            "difficulty": 2,
+            "window": [
+              true
+            ]
+          }
+        },
+        "indicators": {
+          "lookalike_domain": {
+            "seen": 1,
+            "missed": 1
+          },
+          "suspicious_link": {
+            "seen": 1,
+            "missed": 1
+          },
+          "urgency_or_threat": {
+            "seen": 1,
+            "missed": 1
+          },
+          "credential_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "payment_or_gift_card_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "sender_mismatch": {
+            "seen": 1,
+            "missed": 1
+          },
+          "impersonation": {
+            "seen": 1,
+            "missed": 1
+          },
+          "unexpected_attachment": {
+            "seen": 1,
+            "missed": 1
+          },
+          "too_good_to_be_true": {
+            "seen": 1,
+            "missed": 1
+          },
+          "poor_grammar_or_formatting": {
+            "seen": 1,
+            "missed": 1
+          },
+          "code_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "money_transfer_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "remote_access_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "personal_information_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "callback_request": {
+            "seen": 1,
+            "missed": 1
+          },
+          "secrecy_request": {
+            "seen": 1,
+            "missed": 1
+          }
+        },
+        "recent": [
+          {
+            "scenarioId": "stored",
+            "type": "email",
+            "correct": true,
+            "attemptedAt": "2026-11-25T10:00:01Z"
+          }
+        ]
       }
     },
     {

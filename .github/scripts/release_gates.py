@@ -152,9 +152,10 @@ SCHEMA_RULE = (
     "A change to stored data whose meaning the release a rollback returns to would"
     " mishandle ships in two releases: a reading release, which reads and correctly handles"
     " the new data but writes none, then a writing release, after the reading one is on"
-    " main and serving. An acknowledgement lets three changes through in one release: an"
+    " main and serving. An acknowledgement lets four changes through in one release: an"
     " optional field added to a tolerant model (the release before must keep it whole, and"
-    " the statement says why ignoring it is correct); a new root model that is an"
+    " the statement says why ignoring it is correct); a strict model made tolerant (the"
+    " release before is asked for what this one writes of it, not for unknown fields); a new root model that is an"
     " independent item type (independentRoots: its items in a key space the release before"
     " never reads); and a limit widened for reading only (readsOnly: this release writes"
     " nothing beyond the old bound, and its tests check its writers). Anything else (a new"
@@ -347,12 +348,73 @@ def additive_fields(previous: Snapshot, candidate: Snapshot, name: str) -> list[
     return added
 
 
+def _extra(snapshot: Snapshot, name: str) -> str | None:
+    definition = snapshot.get("definitions", {}).get(name)
+    return definition.get("x-config", {}).get("extra") if isinstance(definition, Mapping) else None
+
+
+# Keys whose values are data, never schema: a pointer-like string in them is no reference.
+_DATA = frozenset({"default", "const", "enum", "examples", "example", "description", "title"})
+# Keys whose values map a name to a schema: the names are data, the values schemas.
+_SCHEMA_MAPS = frozenset({"properties", "patternProperties", "$defs", "definitions", "dependentSchemas"})
+
+
+def _refs(schema: object) -> Iterator[str]:
+    """The definitions a schema refers to: its real `$ref` entries, found structurally in
+    schema positions, never a string in a default, enum, const, example or description."""
+    if isinstance(schema, list):
+        for part in schema:
+            yield from _refs(part)
+    elif isinstance(schema, dict):
+        for key, value in schema.items():
+            if key == "$ref" and isinstance(value, str):
+                yield value.removeprefix("#/$defs/")
+            elif key in _SCHEMA_MAPS and isinstance(value, dict):
+                for part in value.values():
+                    yield from _refs(part)
+            elif key not in _DATA:
+                yield from _refs(value)
+
+
+def _reachable(snapshot: Snapshot, name: str) -> set[str]:
+    """`name` and every definition its fields refer to, at any depth."""
+    seen: set[str] = set()
+    todo = [name]
+    while todo:
+        current = todo.pop()
+        if current not in seen:
+            seen.add(current)
+            todo += _refs(snapshot.get("definitions", {}).get(current, {}))
+    return seen
+
+
+def newly_tolerant_roots(previous: Snapshot, candidate: Snapshot) -> list[str]:
+    """The stored roots the release before reads strictly that this change makes tolerant
+    (the root or a model nested in it, a definition both snapshots hold, goes from
+    refusing unknown fields to allowing them), by their qualified name (`module:Class`). A reading release does this
+    and writes nothing new: the release before is asked to read what this one writes, never
+    unknown fields this one has no field to write (compat_probe.py, `newlyTolerant`)."""
+    newly = {
+        name
+        for name in candidate.get("definitions", {})
+        if _extra(candidate, name) == "allow" and _extra(previous, name) not in (None, "allow")
+    }
+    return sorted(
+        {
+            root
+            for root, name in candidate.get("roots", {}).items()
+            if root in previous.get("roots", {}) and newly & _reachable(candidate, name)
+        }
+    )
+
+
 def allowances(previous: Snapshot, candidate: Snapshot, entry: Mapping[str, Any]) -> dict[str, Any]:
     """What an acknowledgement lets the round trip and the raw-items probe accept, for the
     probe (compat_probe.py --allow): the optional fields added to tolerant models among the
     definitions it names (checked as kept whole, not as known), the independent roots it
     declares (not instantiated; their key space checked apart from the release's), and the
-    differences in meaning it lists."""
+    differences in meaning it lists, and the roots this change makes tolerant (probed with
+    what this release writes of them, not with synthetic unknown fields)."""
     preserved = [
         [name, field]
         for name in entry.get("changed", ())
@@ -362,6 +424,7 @@ def allowances(previous: Snapshot, candidate: Snapshot, entry: Mapping[str, Any]
     return {
         "preserved": preserved,
         "independentRoots": sorted(entry.get("independentRoots") or ()),
+        "newlyTolerant": newly_tolerant_roots(previous, candidate),
         "probeDifferences": sorted(entry.get("probeDifferences") or ()),
     }
 
@@ -667,6 +730,7 @@ def _probe_gate(repo: Path, gate: Gate, base: str, held: str, python_in: PythonI
         # this change is what the next one rolls back to, so it must keep the records itself.
         found += [f"release gate {gate.id}: {held} {p}" for p in run_probe(repo, "HEAD", files, python_in, items=gate.items)]
         return found
+    tolerated: set[str] = set()
     for commit in dict.fromkeys(targets):
         allow = None
         if gate.schema is not None:
@@ -675,6 +739,16 @@ def _probe_gate(repo: Path, gate: Gate, base: str, held: str, python_in: PythonI
         found += [
             f"release gate {gate.id}: {held} {p}"
             for p in run_probe(repo, commit, files, python_in, items=gate.items, allow=allow)
+        ]
+        tolerated |= set((allow or {}).get("newlyTolerant", ()))
+    if tolerated:
+        # What the release before is asked to read of a root this change makes tolerant is
+        # the change's own `written` evidence, so the change's own backend must show it is
+        # present and current: it reads it, writes it back whole and finds it sets every
+        # field the models declare (a fixture generated before the last edit is stale).
+        found += [
+            f"release gate {gate.id}: {held} {p}"
+            for p in run_probe(repo, "HEAD", files, python_in, allow={"currentWritten": sorted(tolerated)})
         ]
     return found
 

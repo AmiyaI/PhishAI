@@ -15,6 +15,8 @@ installing the release's lockfile, is what CI adds):
 - a new independent item type (ExportReceipt, under its own key space): passes when
   acknowledged, fails when not, and fails acknowledged when its key space meets one the
   release reads;
+- a strict root made tolerant (LearnerProfile, the reading release): passes when
+  acknowledged, and fails when the same release also writes a new field;
 - a new field on a strict model, and a removed field: fail even acknowledged, saying so.
 """
 
@@ -92,6 +94,53 @@ def _receipt(sort: str) -> list[Edit]:
         ),
     ]
 
+
+# LearnerProfile and its nested stored models become tolerant (the reading release the
+# architecture documents), moving the root from persisted.STRICT to persisted.TOLERANT.
+TOLERANT_PROFILE: list[Edit] = [
+    (
+        PROFILE,
+        "from pydantic import",
+        "from phishai.domain.stored import StoredModel\nfrom pydantic import",
+    ),
+    *[
+        (PROFILE, f"class {name}(DomainModel):", f"class {name}(StoredModel):")
+        for name in ("TypeProgress", "IndicatorStats", "AttemptRecord", "LearnerProfile")
+    ],
+    (
+        PERSISTED,
+        "    LearnerProfile: (\n"
+        '        "the legacy learner profile\'s module is inside the content-rules fingerprint"\n'
+        '        " (phishai.domain.content_rules): making it tolerant moves the pin"\n'
+        "    ),\n",
+        "",
+    ),
+    (PERSISTED, "    Attempt,\n)", "    Attempt,\n    LearnerProfile,\n)"),
+]
+# The same, and the release also writes a new field in the same release.
+TOLERANT_PROFILE_WRITING: list[Edit] = [
+    *TOLERANT_PROFILE,
+    (
+        PROFILE,
+        "    recent: tuple[AttemptRecord, ...] = Field(default=(), max_length=MAX_RECENT)\n",
+        "    recent: tuple[AttemptRecord, ...] = Field(default=(), max_length=MAX_RECENT)\n"
+        "    hints: bool = True\n",
+    ),
+]
+
+# Only a model nested in the strict LearnerProfile becomes tolerant: its root stays strict.
+TOLERANT_NESTED: list[Edit] = [
+    TOLERANT_PROFILE[0],
+    (PROFILE, "class TypeProgress(DomainModel):", "class TypeProgress(StoredModel):"),
+]
+TOLERANT_NESTED_WRITING: list[Edit] = [
+    *TOLERANT_NESTED,
+    (
+        PROFILE,
+        "    window: tuple[bool, ...] = ()\n",
+        "    window: tuple[bool, ...] = ()\n    streak: int = 0\n",
+    ),
+]
 
 STRICT_FIELD: list[Edit] = [
     (
@@ -300,6 +349,36 @@ def _with_and_without(root: Path, case: Case) -> None:
     case.runs["not acknowledged"] = _gate(root, base)
 
 
+def _tampered(how: Callable[[dict[str, Any]], None]) -> Callable[[Path, Case], None]:
+    """The change acknowledged and its records generated, then the committed
+    future-records.json edited by `how` (a fixture missing or out of date), as a change
+    committed with a stale fixture would be."""
+
+    def run(root: Path, case: Case) -> None:
+        base = _release(root)
+        _change(root, case.edits, case.declare, base)
+        path = root / "api" / "compatibility" / "future-records.json"
+        document = json.loads(path.read_text())
+        how(document)
+        path.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+        _git(root, "add", "--all")
+        _git(root, "commit", "--quiet", "--message", "the fixture edited")
+        case.runs["acknowledged"] = _gate(root, base)
+
+    return run
+
+
+def _strip_written(document: dict[str, Any]) -> None:
+    for record in document["records"]:
+        record.pop("written", None)
+
+
+def _stale_written(document: dict[str, Any]) -> None:
+    for record in document["records"]:
+        if record["model"].endswith(":LearnerProfile"):
+            record.get("written", {}).pop("hints", None)
+
+
 CASES: dict[str, tuple[Case, Callable[[Path, Case], None]]] = {
     "tier, read only": (Case(TIER, _reads_only), _tier),
     "tier, not declared read only": (Case(TIER, _plain), _tier),
@@ -308,6 +387,28 @@ CASES: dict[str, tuple[Case, Callable[[Path, Case], None]]] = {
     "independent item type, under a key the release reads": (
         Case(_receipt("PROFILE"), _independent),
         _with_and_without,
+    ),
+    "strict root made tolerant": (Case(TOLERANT_PROFILE, _plain), _with_and_without),
+    "strict root made tolerant, writing a new field": (
+        Case(TOLERANT_PROFILE_WRITING, _plain),
+        _with_and_without,
+    ),
+    "strict root, nested model made tolerant": (Case(TOLERANT_NESTED, _plain), _with_and_without),
+    "strict root, nested model made tolerant, writing a new nested field": (
+        Case(TOLERANT_NESTED_WRITING, _plain),
+        _with_and_without,
+    ),
+    "strict root made tolerant, removing a field": (
+        Case([*TOLERANT_PROFILE, *REMOVED_FIELD], _plain),
+        _with_and_without,
+    ),
+    "strict root made tolerant, no written evidence": (
+        Case(TOLERANT_PROFILE_WRITING, _plain),
+        _tampered(_strip_written),
+    ),
+    "strict root made tolerant, stale written evidence": (
+        Case(TOLERANT_PROFILE_WRITING, _plain),
+        _tampered(_stale_written),
     ),
     "field on a strict model": (Case(STRICT_FIELD, _plain), _with_and_without),
     "removed field": (Case(REMOVED_FIELD, _plain), _with_and_without),
@@ -372,6 +473,53 @@ def test_an_item_type_under_a_key_the_release_reads_is_not_independent(
 ) -> None:
     found = cases["independent item type, under a key the release reads"].runs["acknowledged"]
     assert _has(found, "ExportReceipt is stored under USER# PROFILE", "meets USER# PROFILE"), found
+
+
+def test_a_strict_root_made_tolerant_passes_once_acknowledged(cases: dict[str, Case]) -> None:
+    """The reading release of a strict model: raw items and behaviour are the release
+    before's, and only the model's tolerance changes. The release before is not asked to
+    keep unknown fields this release never writes."""
+    case = cases["strict root made tolerant"]
+    assert case.runs["acknowledged"] == []
+    found = case.runs["not acknowledged"]
+    assert _has(found, "Nothing acknowledges it."), found
+
+
+def test_a_strict_root_made_tolerant_that_also_writes_a_field_still_fails(
+    cases: dict[str, Case],
+) -> None:
+    found = cases["strict root made tolerant, writing a new field"].runs["acknowledged"]
+    assert _has(found, "LearnerProfile", "refused"), found
+    assert not _has(found, "Nothing acknowledges it."), found
+
+
+def test_only_a_nested_model_made_tolerant_is_probed_with_what_the_root_writes(
+    cases: dict[str, Case],
+) -> None:
+    """The root stays strict, so its records are the full-field `written` documents, and
+    the release that writes a new nested field is refused by the release before."""
+    assert cases["strict root, nested model made tolerant"].runs["acknowledged"] == []
+    name = "strict root, nested model made tolerant, writing a new nested field"
+    found = cases[name].runs["acknowledged"]
+    assert _has(found, "LearnerProfile", "refused"), found
+    assert not _has(found, "Nothing acknowledges it."), found
+
+
+def test_an_acknowledged_tolerance_and_removal_is_refused_by_the_probe_itself(
+    cases: dict[str, Case],
+) -> None:
+    found = cases["strict root made tolerant, removing a field"].runs["acknowledged"]
+    assert _has(found, "PROGRESSION state: not written back as stored"), found
+    assert not _has(found, "Nothing acknowledges it."), found
+
+
+def test_written_evidence_must_be_there_and_current_for_the_gate_to_pass(
+    cases: dict[str, Case],
+) -> None:
+    missing = cases["strict root made tolerant, no written evidence"].runs["acknowledged"]
+    assert _has(missing, "no written evidence for newly tolerant root", "LearnerProfile"), missing
+    stale = cases["strict root made tolerant, stale written evidence"].runs["acknowledged"]
+    assert _has(stale, "written is stale", "/hints"), stale
 
 
 @pytest.mark.parametrize(
