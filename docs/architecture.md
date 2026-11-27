@@ -152,7 +152,10 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   the same scenario), so starting, answering and completing a round never
   call a model. The pool's target is the catalog: every template (pretext
   library entry the generator can plan, 235 today) published once, since a learner meets each
-  template once and items are never used up. The one-time seed
+  template once and items are never used up, and then up to three live items of
+  each (a revisit variant: another item of the premise about another company its
+  entry admits, 413 more with today's library, 104 of them voice), so a premise a
+  learner met can come back (`docs/progression.md`, Spaced revisits). The one-time seed
   (`backend/scripts/seed_practice_pool.py`) publishes all of it and renders
   the clip of every voice item (65 today), under its own call cap, never the
   daily quota. After that, a scheduled filler (owner's decision, 2026-11-24;
@@ -216,7 +219,10 @@ facts reject, 15 of them voice; about 55 together, 17 or 18 voice): about
 calls), at most 8.34 over the sampled company draws (159 fills, 52 clips;
 hard ceiling 17.72 for 211 calls). Content revalidation can withdraw more,
 so the worst case is the full seed, 11.34 (235 fills, 65 clips; hard ceiling
-25.20 for 300 calls). The dry run,
+25.20 for 300 calls). The revisit variants (spaced revisits; every template is
+published before any variant) are 413 fills and 104 clips more, **19.06 US
+dollars** (hard ceiling 43.43 for 517 calls): a separate run of the seed, after
+the owner approves the spend. The dry run,
 after the free `--backfill`, gives the exact figures. The 13 dev templates
 no longer in the catalog (11 retired, 1 alias, 1 live entry no company that
 plays voice fits) are never published or voiced again (`docs/progression.md`,
@@ -1172,6 +1178,23 @@ which applies the older API first while the newer site is still live.
   deployed and tabs opened before it are reloaded. Rolling the second back is
   safe (the API sends the field again); rolling the first back below 1.9.0
   while the second is live is not.
+- **1.10.0 (spaced revisits) ships in two releases.** The first reads the
+  stored shapes a revisit leaves and writes none (Stored records, below); the
+  second, contract 1.10.0, is additive over 1.9.0 and turns the feature on: a
+  `revisit` member (`Revisit`: `lastSeenOn`, `daysSinceSeen`) on a graded answer
+  result and on an answer record of the export, `revisit` on a module record's
+  answer, `nextRevisitAt` on `Practice`, `new_answers_needed` on the open
+  `CapReason` enum and `newPhishing`, `newGenuine` on a module's `missing`. No
+  new operation, request field or problem code: a revisit is a round item like
+  any other, so a site built before 1.10.0 plays a round of revisits without
+  knowing them (it shows each as an ordinary message; `ready` with
+  `freshRoundsLeft` 0 is a state it already handles). It merges only after the
+  first is deployed. **Rollback** of the second goes to the first, which reads
+  and scores every record the second wrote (and keeps what it does not know);
+  what differs is only the cap reason `new_answers_needed`, which the first
+  names too, and rules the second logs as version 2. Rolling the first back
+  below its own release, once a learner has been served a revisit, leaves
+  records the earlier release keeps whole but would score as ordinary items.
 - **Rounds composed channel before kind (the second 1.9.0 release) changed no
   stored field.** A round's items, answers and records are stored as before; the
   rule that chooses them and when a round counts changed. The release before it
@@ -1539,9 +1562,11 @@ The three waiting changes, planned this way:
   journey (`tests/stored_items_journey.py`) stores one learner's revisit round
   through the adapter, so the raw items show the release before every shape
   release two writes. Acknowledged as step one in `api/release-gates.json`.
-  Release two, after release one serves: rounds start serving revisits; the
-  snapshot is unchanged. Any new answer phase or event kind for a revisit is in
-  release one too (there is none).
+  Release two (contract 1.10.0), after release one serves: rounds start serving
+  revisits, and the filler stocks the variants that make them possible; the
+  snapshot is unchanged, which the gate shows against release one. Any new
+  answer phase or event kind for a revisit is in release one too (there is
+  none).
 - **Content quality's scenario fields (`structure`, `reviewed`).** First the
   content-rules fingerprint is narrowed to the content modules, so that
   changing `Scenario`'s module no longer moves it. Release one: `Scenario`
@@ -1649,12 +1674,12 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Learner progression | `USER#<sub>` | `PROGRESSION` | One versioned item: total XP, the day's ledger, streak, hidden skill estimate (JSON text, so its float ratings survive), achievement stats, accuracy tallies, the last 40 (answer, verdict) pairs, time zone, served count, the open round with its answers (and its corrections, and for a fix-it check which fix-it and items it checks), up to 30 misses to review, per module the record (8 + 8 item ids with tier and right or wrong), history counts, status and dates, the open fix-its (item ids and days; one per template met at most, so the library bounds them) and the two log counts (ids only throughout). |
 | Answer log page | `USER#<sub>` | `ANSWERS#<n>` | Entries 25n to 25n + 24 of the learner's answer log, as a list of JSON text: every first answer, correction, item left unanswered and review, with ids, verdict, tier, module, flags, time and rules version; no scenario text. Appended in the event's transaction, conditioned on the page holding exactly the entries before (so none is written twice or over another), never edited, kept as long as the account. A full page is about 9 KB (`LOG_PAGE`, 25 entries; `tests/adapters` pins the worst case). |
 | Module event page | `USER#<sub>` | `MODULEEVENTS#<n>` | Entries 25n to 25n + 24 of the module event log, the same way: each status change and fix-it opened, seen, failed or cleared, with the score and status after it, the pass mark it was decided under and the rules version. |
-| Served set page | `USER#<sub>` | `SERVED#<n>` | String sets `ids` and `templates` of the learner's served items 2,000n to 2,000n + 1,999, forever, so an item is fresh exactly when neither set holds it, and `templateDays` (`<templateId>@<UTC date>` for each serving), kept for spaced revisits; nothing reads it yet. |
+| Served set page | `USER#<sub>` | `SERVED#<n>` | String sets `ids` and `templates` of the learner's served items 2,000n to 2,000n + 1,999, forever, so an item is fresh exactly when neither set holds it, and `templateDays` (`<templateId>@<UTC date>` for each serving), which spaced revisits read for when a premise was last met (with `ids` and the pool's descriptors for its items and companies, so revisits store nothing new in it). |
 | Closed round | `USER#<sub>` | `ROUND#<roundId>` | The round, its answers and its summary, so a retried completion or answer returns what was recorded. TTL 30 days after it closed. |
 | Pool index | `POOL#<use>` | `INDEX` | `count` of descriptors in the pool (`use` is `practice`; `assessment` is reserved for certificate forms), `rev`, advanced by every pool write, and `pending`, the fills in progress (template, cell, token, expiry) as JSON text. A fill reserves its template and cell here, conditioned on `rev`, before it is paid. |
 | Pool index page | `POOL#<use>` | `INDEX#<n>` | Descriptors 500n to 500n + 499 (id, template, channel, answer, tier, red flag categories, use), appended in order. |
 | Pool scenario | `POOL#<use>` | `ITEM#<scenarioId>` | The full scenario with its answer and its descriptor. Shared by every learner; no TTL. |
-| Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>`, then `TEMPLATE#<templateId>#<n>` | One per generation of the template (`PoolItem.generation`: 0 for the first item, n for the replacement published after n items of it were withdrawn): `itemId` of the one item that may have that generation, and `indexed` once it is in the index; put with `attribute_not_exists` when the item is published or parked (publishing a parked item requires the claim to name it), so each generation is published once. |
+| Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>`, then `TEMPLATE#<templateId>#<n>` | One per generation of the template (`PoolItem.generation`: 0 for the first item, n for the item published when the pool held n of it: a replacement after withdrawn ones, or a revisit variant about another company, up to `pool.ITEMS_PER_TEMPLATE`, 3, live items a template): `itemId` of the one item that may have that generation, and `indexed` once it is in the index; put with `attribute_not_exists` when the item is published or parked (publishing a parked item requires the claim to name it), so each generation is published once. |
 | Parked pool items | `POOL#<use>` | `PARKED` | String set `items` of the descriptors of paid items stored but not yet indexed because the index stayed contended. Parking is one transaction with the scenario and its template claim, so a parked item is part of the pool as read and its template stays claimed; the next fill or filler run indexes it. |
 | Waitlist entry | `WAITLIST` | `ENTRY#<normalised email>` | Of the address's first admitted join: `joinedOn` (its UTC day), `consentVersion`, `source` (empty when none) and `expiresAt` 365 days after the start of that day (TTL), none of which a repeat changes; and `revision`, a random value every admitted join replaces (purge deletes only the exported revision). Updated by every admitted join of its address, in one transaction with the count. |
 | Waitlist count | `WAITLIST` | `COUNT` | `count` of admitted joins, conditioned below `WAITLIST_MAX_ENTRIES`, and nothing else. Only joins write it, and it never falls (`backend/scripts/waitlist.py` only reads it). Never below the entries stored. No TTL. |

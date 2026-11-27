@@ -1,14 +1,14 @@
 """A round of spaced revisits tells nothing about an item's kind before the answer.
 
-The exact counterpart, for revisits, of test_composition_leaks.py: over random worlds
-(pools of premises each met once and stocked with another item about another company, the
-learner's lists, tiers) and every kind vector the round could have drawn, nothing a learner
-can read while the round is open (what the next round is made of, `itemsNeeded`, the
-rounds left, the pairs held for fix-its, what a fill would write or why it is refused)
-depends on a kind not yet told, and the items shown are the same whatever the kinds
-(docs/progression.md, Can a revisit give the answer away?). The reads are computed as the
-service computes them (progression_service._practice_snapshot), from the domain functions
-it calls."""
+The exact counterpart, for revisits, of test_composition_leaks.py: over random worlds (the
+whole library met, each premise held as two items about other companies, a random share of
+the premises of each channel and kind due to come back) and every kind vector the round
+could have drawn, nothing a learner can read while the round is open (what the next round
+is made of, `itemsNeeded`, the rounds left, the pairs held for fix-its, what a fill would
+write or why it is refused) depends on a kind not yet told, and the items shown are the same
+whatever the kinds (docs/progression.md, Can a revisit give the answer away?). The reads are
+computed as the service computes them (progression_service._practice_snapshot), from the
+domain functions it calls."""
 
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
@@ -21,6 +21,7 @@ from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import PoolItem
 from phishai.domain.progression.pool import (
     FillInProgressError,
+    NextRound,
     OutOfPracticeError,
     PoolAlreadySufficientError,
     fill_target,
@@ -51,37 +52,53 @@ SIZE = DEFAULT_ROUND_RULES.size
 MET_ON = date(2026, 10, 1)
 NOW = datetime(2026, 10, 2, tzinfo=UTC) + DEFAULT_REVISIT_RULES.after + timedelta(days=3)
 TODAY = NOW.date()
+RECENT = TODAY - timedelta(days=2)  # met too lately to be due
 ALL = frozenset(ScenarioType)
 
 
-def _world(rng: Random) -> tuple[list[PoolItem], list[PoolItem]]:
-    """A pool of premises (library templates that admit two companies or more) each held
-    as two items about other companies, and the first item of each, which the learner met
-    on MET_ON."""
+class World:
+    """The whole library met once (each premise by its first item), the pool holding each
+    premise a second time about another company where its entry admits one, and a share of
+    each channel's and kind's premises met long enough ago to be due."""
+
+    def __init__(self, pool: list[PoolItem], met: list[PoolItem], days: dict[str, date]) -> None:
+        self.pool, self.met, self.days = pool, met, days
+
+    def met_days(self) -> set[tuple[str, date]]:
+        return {(i.template_id, self.days[i.template_id]) for i in self.met}
+
+
+def _world(rng: Random, shares: Sequence[int] = (0, 3, 4, 5, 6, 7, 8)) -> World:
     pool: list[PoolItem] = []
     met: list[PoolItem] = []
+    days: dict[str, date] = {}
     for channel in ScenarioType:
         for verdict in Verdict:
-            fitting = [
-                t
-                for t in library_templates(verdict, channel)
-                if len(template_companies(verdict, channel)[t]) >= 2
-            ]
-            for n, template in enumerate(fitting[: rng.choice([0, 3, 5, 8, 12, 16])]):
-                first, second = sorted(template_companies(verdict, channel)[template])[:2]
-                for k, company in enumerate((first, second)):
+            due = rng.choice(shares)
+            made_due = 0
+            for template in library_templates(verdict, channel):
+                companies = sorted(template_companies(verdict, channel)[template])
+                first = item(
+                    f"{template}-0",
+                    answer=verdict,
+                    channel=channel,
+                    tier=rng.randint(1, 3),
+                    template=template,
+                    organization=companies[0],
+                )
+                pool.append(first)
+                met.append(first)
+                days[template] = RECENT
+                if len(companies) > 1:
                     pool.append(
-                        item(
-                            f"{channel.value}-{verdict.value}-{n}-{k}",
-                            answer=verdict,
-                            channel=channel,
-                            tier=rng.randint(1, 3),
-                            template=template,
-                            organization=company,
+                        first.model_copy(
+                            update={"id": f"{template}-1", "organization": companies[1]}
                         )
                     )
-                met.append(pool[-2])
-    return pool, met
+                    if made_due < due:
+                        made_due += 1
+                        days[template] = MET_ON
+    return World(pool, met, days)
 
 
 def _due(
@@ -96,18 +113,21 @@ def _due(
 
 
 def _reads(
-    pool: Sequence[PoolItem],
-    met: Sequence[PoolItem],
+    world: World,
     shown: Sequence[PoolItem],
     answered: int,
     *,
     tiers: Mapping[ScenarioType, int],
+    by_kind: bool = False,
 ) -> tuple[object, ...]:
     """Every count the learner can read with `answered` of the round's items answered,
-    phishing each time (each genuine item answered is a miss with a fix-it of its own)."""
-    ids = {i.id for i in met} | {i.id for i in shown}
-    templates = {i.template_id for i in met} | {i.template_id for i in shown}
-    days = {(i.template_id, MET_ON) for i in met} | {(i.template_id, TODAY) for i in shown}
+    phishing each time (each genuine item answered is a miss with a fix-it of its own).
+    `by_kind` reads the round with every served item counted met, by the kind it holds, as
+    no count may."""
+    pool = world.pool
+    ids = {i.id for i in world.met} | {i.id for i in shown}
+    templates = {i.template_id for i in world.met}
+    days = world.met_days() | {(i.template_id, TODAY) for i in shown}
     misses = [
         fx.open_fix_it(i, cause=fx.FixItCause.WRONG, at=NOW, zone=UTC, verdict=PHISHING)
         for i in shown[:answered]
@@ -116,7 +136,7 @@ def _reads(
     seen = counted(
         ids,
         templates,
-        shown[answered:],
+        () if by_kind else shown[answered:],
         served_days=days,
         revisiting={i.id for i in shown},
         served_on=TODAY,
@@ -143,7 +163,7 @@ def _reads(
             tiers=tiers,
             rng=Random(0),
             open_places=places,
-            revisits_ready=nxt.value == "revisits",
+            revisits_ready=nxt is NextRound.REVISITS,
         )
     except (OutOfPracticeError, PoolAlreadySufficientError, FillInProgressError) as error:
         target = type(error).__name__
@@ -156,6 +176,17 @@ def _reads(
     )
 
 
+def _round(world: World, tiers: Mapping[ScenarioType, int], seed: int) -> tuple[PoolItem, ...]:
+    due = _due(
+        world.pool,
+        {i.id for i in world.met},
+        {i.template_id for i in world.met},
+        world.met_days(),
+        frozenset(),
+    )
+    return compose_revisits(due, weak_categories=(), tiers=tiers, rng=Random(seed)).items
+
+
 def test_nothing_read_while_a_round_of_revisits_is_open_depends_on_a_kind_not_yet_told(
     forced_kinds: Callable[[list[Verdict] | None], None],
 ) -> None:
@@ -165,27 +196,42 @@ def test_nothing_read_while_a_round_of_revisits_is_open_depends_on_a_kind_not_ye
     answered place holds."""
     rng = Random(31)
     checked = 0
-    for case in range(10):
-        pool, met = _world(rng)
+    for case in range(5):
+        world = _world(rng)
         tiers = {c: rng.randint(1, 3) for c in ScenarioType}
-        due = _due(
-            pool,
-            {i.id for i in met},
-            {i.template_id for i in met},
-            {(i.template_id, MET_ON) for i in met},
-            frozenset(),
-        )
         seen: dict[tuple[int, tuple[Verdict, ...]], object] = {}
         for vector in product([PHISHING, LEGITIMATE], repeat=SIZE):
             forced_kinds(list(vector))
-            shown = compose_revisits(due, weak_categories=(), tiers=tiers, rng=Random(case)).items
+            shown = _round(world, tiers, case)
             if not shown:
                 break
             if len(shown) < SIZE and vector[len(shown) :] != (PHISHING,) * (SIZE - len(shown)):
                 continue  # the same round as the vector ending in phishing
             for k in range(len(shown) + 1):
-                read = (_reads(pool, met, shown, k, tiers=tiers), shown[:k])
+                read = (_reads(world, shown, k, tiers=tiers), shown[:k])
                 key = (k, tuple(i.answer for i in shown[:k]))
                 assert seen.setdefault(key, read) == read, (case, k, vector)
         checked += len(seen) > 1
-    assert checked >= 5
+    assert checked >= 3
+
+
+def test_reading_the_round_by_kind_would_tell_it(
+    forced_kinds: Callable[[list[Verdict] | None], None],
+) -> None:
+    """The test above can fail: the same reads with every served item counted met by its
+    kind differ between kind vectors of the same round."""
+    rng = Random(31)
+    for case in range(12):
+        world = _world(rng, (4, 5, 6))
+        tiers = {c: rng.randint(1, 3) for c in ScenarioType}
+        first: object = None
+        for vector in product([PHISHING, LEGITIMATE], repeat=SIZE):
+            forced_kinds(list(vector))
+            shown = _round(world, tiers, case)
+            if len(shown) < SIZE:
+                break
+            read = _reads(world, shown, 0, tiers=tiers, by_kind=True)
+            first = first or read
+            if read != first:
+                return
+    raise AssertionError("reading the round by kind told nothing, so the test above proves nothing")

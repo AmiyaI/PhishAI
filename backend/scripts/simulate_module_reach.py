@@ -1,5 +1,5 @@
 """Simulate how far learners get in each module on the library as it is, before and after
-rounds were composed cell before kind.
+rounds were composed cell before kind, and with and without spaced revisits.
 
 Free and local: no AWS, no model. Each simulated learner plays through the real rules
 (phishai.domain.progression: the round composer, the items held back for fix-it checks,
@@ -17,7 +17,13 @@ Rules (`--rules`):
   kind by a coin of its own, then the item nearest the learner's tier);
 - before: the composer before it (compose_by_class below, kept here only to replay it:
   the split of 3 to 5 genuine items drawn first, then each class's items by tier, a round
-  served whenever it holds 3 of each class).
+  served whenever it holds 3 of each class);
+- revisits: today's composer, and spaced revisits (docs/progression.md, Spaced revisits)
+  once no round of new items can be made: the pool the filler builds stocks each template's
+  revisit variants too (pool.stock_target, plan_variant); a premise comes back 21 days after
+  the learner last met it, about another company, in a round of revisits only; a miss opens a
+  fix-it whose check takes a returning pair when no new pair is left; the learner keeps
+  coming back (one round a day) while a premise can still come due.
 
 Paired: whether a learner's first answer to an item is right is drawn once per learner and
 item (`_Streams`), so the same learner answers the same item the same way under both rule
@@ -41,7 +47,10 @@ Ways to play (`--way`):
 - late-ack: one round a day, and no explanation seen until no round can be made;
 - never-ack: one round a day, no explanation ever seen: no check can start.
 
-Prints, per rules, way and accuracy, the share of learners who reach Proficient (80) and
+Memory (`--recall`): the share of premises a learner remembers the answer of when one
+comes back (a remembered revisit is answered right, in a round and in a returning check). A
+guesser remembers every premise (the strongest play there is). Prints, per rules, way and
+accuracy, the share of learners who reach Proficient (80) and
 Mastered (100) in each module, in all three and in any, the share left below 80 in some
 module, the templates never met when the learner stopped (new practice a one-sided cell
 kept from them), and what still stood between each module and Mastered.
@@ -59,7 +68,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from fractions import Fraction
 from functools import cache
@@ -72,18 +81,29 @@ from phishai.domain.pretexts import never_calls_organizations
 from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression import modules as md
-from phishai.domain.progression.items import MAX_TIER, PoolItem, tier_for_difficulty
+from phishai.domain.progression.items import MAX_TIER, PoolItem, Revisit, tier_for_difficulty
 from phishai.domain.progression.pool import (
     claim_generation,
     plan_fill,
     plan_template,
+    plan_variant,
     stock_target,
     template_catalog,
     unavailable_templates,
 )
-from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, compose_round
+from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, compose_revisits, compose_round
 from phishai.domain.progression.skill import preferred_tiers
-from phishai.domain.progression.standing import NewItems, current_premise, new_to_learner
+from phishai.domain.progression.standing import (
+    NO_REVISITS,
+    NewItems,
+    RevisitItems,
+    current_premise,
+    new_to_learner,
+    premises_seen,
+    revisit_moments,
+    revisits_for_learner,
+    without_templates,
+)
 
 # Midnight and a half: a same-day learner's rounds, 35 minutes apart, all fit in the day.
 START = datetime(2026, 12, 1, 0, 30, tzinfo=UTC)
@@ -106,6 +126,7 @@ class Way(StrEnum):
 class Rules(StrEnum):
     AFTER = "after"
     BEFORE = "before"
+    REVISITS = "revisits"  # after, and spaced revisits once no round of new items can be made
 
 
 class Player(StrEnum):
@@ -117,27 +138,35 @@ class Player(StrEnum):
 
 
 @cache
-def filler_pool(seed: str) -> tuple[PoolItem, ...]:
+def filler_pool(seed: str, variants: bool = False) -> tuple[PoolItem, ...]:
     """The practice pool the seed and the scheduled filler build (pool.stock_target until
     it has nothing left to make): one item of every template, each planned by the real
     planner (plan_fill), so its company and tier are ones its entry admits, drawn as a fill
     draws them. An item's red flag categories are its entry's (a generated scenario's are
-    drawn from them). Every item is live."""
+    drawn from them). Every item is live. With `variants`, the filler goes on once every
+    template is published: each template's revisit variants (plan_variant), about other
+    companies its entry admits."""
     rng = Random(f"pool:{seed}")  # noqa: S311 (a printed seed makes a run reproducible)
     pool: list[PoolItem] = []
     while (target := stock_target(pool, (), rng=rng)) is not None:
-        plan = plan_fill(
-            target,
-            weak_categories=(),
-            unavailable=unavailable_templates(pool, ()),
-            seen_templates=(),
-            rng=rng,
-            today=None,
-        )
+        if target.template_id is not None and not variants:
+            break  # the first item of every template is the pool the rules before had
+        if target.template_id is None:
+            plan = plan_fill(
+                target,
+                weak_categories=(),
+                unavailable=unavailable_templates(pool, ()),
+                seen_templates=(),
+                rng=rng,
+                today=None,
+            )
+        else:
+            plan = plan_variant(target, pool, rng=rng)
         template = plan_template(plan)
+        generation = claim_generation(pool, template)
         pool.append(
             PoolItem(
-                id=f"sim-{template}",
+                id=f"sim-{template}" if not generation else f"sim-{template}-{generation}",
                 template_id=template,
                 channel=plan.scenario_type,
                 answer=plan.verdict,
@@ -148,7 +177,7 @@ def filler_pool(seed: str) -> tuple[PoolItem, ...]:
                     else ()
                 ),
                 organization=plan.organization.id,
-                generation=claim_generation(pool, template),
+                generation=generation,
                 checked=CONTENT_RULES,
                 premise=current_premise(template),
             )
@@ -316,6 +345,8 @@ class Reach:
     census: list[Counter[tuple[ScenarioType, str | None, Verdict]]] = field(default_factory=list)
     round_answers_right: int = 0
     round_answers: int = 0
+    revisits: int = 0  # spaced revisits served, in rounds and in returning checks
+    returning_checks: int = 0
 
 
 @dataclass
@@ -327,16 +358,59 @@ class _Learner:
     player: Player = Player.HONEST
     way: Way = Way.DAILY
     keep_rounds: bool = False
+    recall: float = 0.0  # the share of premises whose answer a returning story brings back
     state: ln.LearnerState = field(default_factory=ln.LearnerState)
     seen_ids: set[str] = field(default_factory=set)
     seen_templates: set[str] = field(default_factory=set)
+    served_days: set[tuple[str, date]] = field(default_factory=set)
+    now: datetime = START
     reach: Reach = field(default_factory=Reach)
     day: int = 0
     played: int = 0  # rounds of either kind, for their ids
+    _returning: frozenset[str] = frozenset()  # the revisits of the round being played
+
+    @property
+    def revisiting(self) -> bool:
+        return self.rules is Rules.REVISITS
+
+    def due(self, modules: frozenset[ScenarioType]) -> RevisitItems:
+        """The revisits the learner may be served now, in these modules (standing)."""
+        if not self.revisiting:
+            return NO_REVISITS
+        by_id = {i.id: i for i in self.pool}
+        return revisits_for_learner(
+            self.pool,
+            self.seen_ids,
+            premises_seen(self.pool, self.seen_ids, self.seen_templates, self.served_days),
+            now=self.now,
+            modules=modules,
+            in_view=ln.templates_in_view(self.state, by_id),
+        )
+
+    def revisits_to_come(self) -> bool:
+        """Whether time alone can still bring a premise back."""
+        if not self.revisiting:
+            return False
+        by_id = {i.id: i for i in self.pool}
+        return bool(
+            revisit_moments(
+                self.pool,
+                self.seen_ids,
+                premises_seen(self.pool, self.seen_ids, self.seen_templates, self.served_days),
+                after=self.now,
+                modules=frozenset(ScenarioType),
+                in_view=ln.templates_in_view(self.state, by_id),
+            )
+        )
 
     def held(self) -> dict[str, fx.CheckPair]:
         fresh = new_to_learner(self.pool, self.seen_ids, self.seen_templates)
-        return fx.holds(self.state.fix_its, fresh, preferred_tiers(self.state.skill))
+        return fx.holds(
+            self.state.fix_its,
+            fresh,
+            preferred_tiers(self.state.skill),
+            returning=self.due(frozenset(ScenarioType)),
+        )
 
     def ready_checks(self, now: datetime) -> list[tuple[fx.FixIt, fx.CheckPair]]:
         held = self.held()
@@ -363,10 +437,12 @@ class _Learner:
                 self.state, _ = ln.acknowledge_fix_it(self.state, fix_it.id, at)
         self.state = self.state.drained()[0]
 
-    def round_items(self) -> tuple[PoolItem, ...] | None:
-        """An ordinary round's items, never one held for a check; None when no round that
-        counts can be made."""
-        held = fx.held_items(self.held())
+    def round_items(self) -> tuple[tuple[PoolItem, ...], Mapping[str, Revisit]] | None:
+        """An ordinary round's items, never one held for a check, and which of them are
+        spaced revisits (a round of them only, when no round of new items can be made);
+        None when no round that counts can be made."""
+        held_pairs = self.held()
+        held = fx.held_items(held_pairs)
         fresh = new_to_learner(
             self.pool,
             self.seen_ids | {i.id for i in held},
@@ -383,12 +459,19 @@ class _Learner:
         if items and self.keep_rounds:
             self.reach.rounds_served.append(items)
             self.reach.census.append(Counter((i.channel, i.organization, i.answer) for i in fresh))
-        return items or None
+        if items or not self.revisiting:
+            return (items, {}) if items else None
+        held_templates = {i.template_id for i in held}
+        back = without_templates(self.due(ln.revisit_modules(self.state)), held_templates)
+        plan = compose_revisits(back, weak_categories=weak, tiers=tiers, rng=self.streams.compose)
+        return (plan.items, plan.revisits) if plan.items else None
 
     def _right(self, item: PoolItem, seen: Sequence[PoolItem], size: int, *, check: bool) -> bool:
         """Whether the first answer to `item` is right, given the items of its round (of
         `size`) already answered (their grades are shown)."""
         coin = self.streams.chance(item.id)
+        if item.id in self._returning and self.remembers(item):
+            return True  # a returning story brings its answer back
         if self.player is Player.HONEST:
             return coin < self.accuracy
         if check and seen:  # the pair holds one of each kind: the opposite of the first
@@ -405,6 +488,14 @@ class _Learner:
         )
         return guess is item.answer
 
+    def remembers(self, item: PoolItem) -> bool:
+        """Whether this learner remembers the answer of the premise `item` is a revisit of:
+        a guesser remembers every one, the others the share `recall` of them, the same
+        premises however the rules play out."""
+        if self.player is Player.GUESSER:
+            return True
+        return self.streams.chance(f"recall:{item.template_id}") < self.recall
+
     def play_round(
         self,
         items: Sequence[PoolItem],
@@ -412,10 +503,14 @@ class _Learner:
         *,
         check: ln.FixItCheckOf | None = None,
         abandon: bool = False,
+        revisits: Mapping[str, Revisit] | None = None,
     ) -> datetime:
         """Play one round from `now`; returns when it ended."""
         self.state, _ = ln.prepare_start(self.state, None, now)
-        served = ln.serve(items, self.seen_ids, self.seen_templates)
+        served = ln.serve(items, self.seen_ids, self.seen_templates, revisits)
+        self._returning = frozenset(revisits or ())
+        self.reach.revisits += len(self._returning)
+        self.served_days |= {(i.template_id, now.date()) for i in items}
         round_id = f"round-{self.played:04d}"
         self.played += 1
         self.state, _ = ln.start(
@@ -473,7 +568,8 @@ class _Learner:
             fix_it_id=fix_it.id, similar_id=pair.similar.id, contrast_id=pair.contrast.id
         )
         self.reach.checks += 1
-        at = self.play_round(items, now, check=of)
+        self.reach.returning_checks += pair.returning
+        at = self.play_round(items, now, check=of, revisits=pair.revisits)
         if all(f.id != fix_it.id for f in self.state.fix_its):
             self.reach.checks_cleared += 1
         return at
@@ -507,24 +603,27 @@ def play(learner: _Learner) -> Reach:
         now = START + timedelta(days=day)
         if learner.way is not Way.SAME_DAY:
             now += SESSION_HOUR
+        learner.now = now
         for fix_it, _ in learner.ready_checks(now):
             pair = learner.held().get(fix_it.id)  # an earlier check today may take an item
             if pair is not None:
                 now = learner.check(fix_it, pair, now) + timedelta(minutes=1)
-        while (items := learner.round_items()) is not None:
+        while (planned := learner.round_items()) is not None:
+            items, marks = planned
             abandon = (
                 learner.way is Way.ABANDONED
                 and learner.streams.chance(f"abandon:{learner.played}") < ABANDON_SHARE
             )
-            ended = learner.play_round(items, now, abandon=abandon)
+            ended = learner.play_round(items, now, abandon=abandon, revisits=marks)
             learner.reach.rounds += 1
             if learner.way is not Way.SAME_DAY or day > 0:
                 break
             now = max(now + SAME_DAY_GAP, ended + timedelta(minutes=1))
+            learner.now = now
         else:
             if learner.way is Way.LATE_ACK:
                 learner.acknowledge(now)
-            if not learner.can_ever_check():
+            if not learner.can_ever_check() and not learner.revisits_to_come():
                 return learner.stop()
     return learner.stop()
 
@@ -538,19 +637,22 @@ class Job:
     way: Way
     accuracy: float
     keep_rounds: bool = False
+    recall: float = 0.0
 
 
 def run(job: Job) -> Reach:
-    """One learner's play, on pool learner mod POOLS of the seed."""
+    """One learner's play, on pool learner mod POOLS of the seed (with the revisit variants
+    stocked when the rules have revisits)."""
     return play(
         _Learner(
-            pool=filler_pool(f"{job.seed}:{job.learner % POOLS}"),
+            pool=filler_pool(f"{job.seed}:{job.learner % POOLS}", job.rules is Rules.REVISITS),
             accuracy=job.accuracy,
             streams=_Streams(job.seed, job.learner),
             rules=job.rules,
             player=job.player,
             way=job.way,
             keep_rounds=job.keep_rounds,
+            recall=job.recall,
         )
     )
 
@@ -690,6 +792,10 @@ HEADER = [
     "any 80",
     "any 100",
     "below 80 in some",
+    *(f"stuck {m.value}" for m in md.MODULES),
+    "revisits",
+    "returning checks",
+    "fix-its left",
     "never met",
     "round answers right",
 ]
@@ -701,7 +807,9 @@ def row(job: Job, results: Sequence[Reach]) -> list[str]:
     answers = sum(r.round_answers for r in results)
     cells = [
         job.rules.value,
-        job.player.value,
+        job.player.value
+        if job.recall == 0 or job.player is Player.GUESSER
+        else f"{job.player.value} (recalls {job.recall:.0%})",
         job.way.value,
         f"{job.accuracy:.0%}" if job.player is Player.HONEST else "blind",
         f"{statistics.median(r.rounds for r in results):.0f}",
@@ -718,6 +826,10 @@ def row(job: Job, results: Sequence[Reach]) -> list[str]:
         _share(sum(bool(r.proficient) for r in results), n),
         _share(sum(bool(r.mastered) for r in results), n),
         _share(sum(len(r.proficient) < len(md.MODULES) for r in results), n),
+        *(_share(sum(m not in r.proficient for r in results), n) for m in md.MODULES),
+        f"{sum(r.revisits for r in results) / n:.0f}",
+        f"{sum(r.returning_checks for r in results) / n:.1f}",
+        _share(sum(bool(r.stranded) for r in results), n),
         f"{sum(r.never_met for r in results) / n:.1f}",
         _share(sum(r.round_answers_right for r in results), answers),
     ]
@@ -735,6 +847,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     parser.add_argument(
         "--player", choices=[p.value for p in Player], nargs="+", default=["honest", "guesser"]
+    )
+    parser.add_argument(
+        "--recall",
+        type=float,
+        nargs="+",
+        default=[0.0],
+        help="the share of premises an honest learner remembers when one comes back (rows "
+        "with the revisits rules)",
     )
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--audit", action="store_true", help="also print the answer-leak audit")
@@ -758,11 +878,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     _out("|" + "---|" * len(HEADER))
     blocked: list[str] = []
     rows = [
-        Job(args.seed, 0, rules, Player(player), Way(way), accuracy)
+        Job(args.seed, 0, rules, Player(player), Way(way), accuracy, recall=recall)
         for player in args.player
         for way in args.way
         for accuracy in (args.accuracy if player == Player.HONEST else [HALF])
         for rules in rule_sets
+        for recall in (
+            args.recall if player == Player.HONEST and rules is Rules.REVISITS else [0.0]
+        )
     ]
     with ProcessPoolExecutor(max_workers=args.workers) as executor:
 
@@ -773,7 +896,15 @@ def main(argv: Sequence[str] | None = None) -> None:
 
         for spec in rows:
             jobs = [
-                Job(spec.seed, n, spec.rules, spec.player, spec.way, spec.accuracy)
+                Job(
+                    spec.seed,
+                    n,
+                    spec.rules,
+                    spec.player,
+                    spec.way,
+                    spec.accuracy,
+                    recall=spec.recall,
+                )
                 for n in range(args.learners)
             ]
             results = every(jobs)

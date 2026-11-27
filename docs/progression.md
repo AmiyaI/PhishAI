@@ -190,10 +190,16 @@ fix-it checks counted as seen: Fix-its below), so a round never serves a
 held item, a withdrawn or unverified one, or an alias of an entry the
 learner met; the composer takes them as a type only that function returns,
 so the type checker proves every caller read them through it. A template
-counts once, by its smallest id (`standing.one_per_template`; the pool holds
-one servable item of a template, so this decides nothing in practice).
+counts once, by its smallest id (`standing.one_per_template`; a template's
+revisit variants, stocked for spaced revisits, are never new to a learner who
+met the template, and a learner who has not meets one item of it).
 Adding an item to the pool never shrinks a round (property tested). The same
 pool, inputs and seed give the same plan.
+
+Once no round of new items can be made, a round of **spaced revisits** is
+composed by this same composition from the premises due to come back (Spaced
+revisits, below): `rounds.compose_revisits` and `compose_round` are one
+function over different items, so every property above holds for both.
 
 The exact proofs (`test_composition_leaks.py`): over random pool states,
 one-sided channels included, every one of the 256 kind vectors gives the
@@ -438,8 +444,8 @@ up a tier):
 
 These paces assume a fresh round every day. With today's library a learner
 has at most 29 fresh rounds (Known limits, below), so the level 20 column is
-not reachable from fresh rounds alone until spaced revisits or more library
-entries land.
+not reachable from fresh rounds alone; revisits add rounds (Spaced revisits)
+and more library entries add fresh ones.
 
 ## Daily streak (`streak.py`)
 
@@ -585,10 +591,8 @@ Mastered needs the history condition too (the proposal names it for
 Proficient), and the caps are applied after the score, so a clean record with
 an open fix-it or too few harder answers never shows 100.
 
-**Answers to spaced revisits (reading release; nothing serves one yet).** A
-served item can carry `revisit`: its premise was met before and this is
-another item of it (the release that serves them comes after this one has been
-deployed, and `docs/architecture.md`, Stored records, says why in two steps).
+**Answers to spaced revisits** (Spaced revisits, below). A served item can
+carry `revisit`: its premise was met before and this is another item of it.
 Its first answer enters the record as a new item's does (XP, skill, tallies,
 the round's status, a fix-it when wrong), flagged `revisit` in the record and
 the answer log, and never the history: the history bar and the harder answers
@@ -597,10 +601,10 @@ each kind right, counted where revisits never reach (`History.new_run`, `None`
 until the first revisit of a kind enters the record, when it is set from the
 record's trailing run of right answers; a new answer then moves it, a
 revisit never does). A record made clean by revisits over a shorter new run
-shows 87 (`capped`; the release that serves revisits names the reason in the
-contract). Direction holds: a right
-answer never lowers the score and a wrong one never raises it, whichever
-kind of answer (`test_revisit_records.py`).
+shows 87 with the cap reason `new_answers_needed` (and `missing.newPhishing`
+and `newGenuine` say how many right new answers of each kind are still
+needed). Direction holds: a right answer never lowers the score and a wrong
+one never raises it, whichever kind of answer (`test_revisit_records.py`).
 
 **Worked example** (pinned by `test_modules.py`). Sam's last 8 phishing
 emails: 7 caught, 1 missed; 6 genuine emails so far: 5 cleared, 1 flagged.
@@ -711,6 +715,23 @@ limits, below). Holds are computed from the state and the pool on every
 read, so they never move between two reads and never point at an item that
 can no longer be served.
 
+**A fix-it with no new pair left is held a returning pair** (`fixits.holds`):
+the learner has used up its module's new items of a kind, and without this a
+mistake made once nothing new is left (a missed revisit above all) could never
+be cleared. It is two spaced revisits (`standing.revisits_for_learner`, any
+module's premises, last met at least three weeks ago, at companies not met for
+them, never on the learner's lists, so never the fix-it's own premise nor
+another open fix-it's), one similar and one of the other kind, chosen by the
+same rules, counted as new pairs are (a module holds as many returning pairs as
+the fewer of its two kinds, less what an open round's places take), and held
+from the first moment, so a pair never moves between two reads. A check takes
+two new items or a returning pair, never one of each (`learner.start` refuses
+both a mixed pair and the fix-it's own premise); a check of revisits is a check
+in every other way, so its answers enter nothing, not even the history. Rounds
+never serve a premise held here. The supply is finite, as for new items:
+once a module has neither a new nor a returning pair left, its fix-it waits for
+content (Spaced revisits, What revisits cost Mastered, below).
+
 **Similar** is a new item of the same module and kind, never of the same
 template. Preferred, in order: the same ask (for phishing, the request red
 flag the scenario must flag; for genuine, what it asks: nothing, use the
@@ -739,7 +760,7 @@ graded, or closed unanswered and can never be answered for credit) and a
 | `see_why` | the first step is not done |
 | `waiting` | a check pair is held; the check opens at the end of the learner day of the mistake or the last failed try, and 8 hours or more after it |
 | `ready` | a check can start now |
-| `waiting_for_content` | seen, but no pair is left for the learner in the pool (no new item of its module and kind, or none of the other kind); it waits for the library to grow |
+| `waiting_for_content` | seen, but no pair is left for the learner now (no new pair, and no returning pair of spaced revisits due); it waits for the library to grow or for premises to come due |
 
 `fixIts.ready` (getProgression) and `practice.fixItChecksReady` count exactly
 the fix-its whose check can start now, so the API never says a fix-it is
@@ -754,6 +775,200 @@ The review list is unchanged in this release: a miss is still queued for
 review and a correct review still earns its XP. Reviews never close a
 fix-it (the answer was shown; `test_learner_modules.py` pins it); the next
 release turns them into unscored revisits.
+
+## Spaced revisits (`standing.py`)
+
+The owner's decision: keep the pass mark at 80, and let a learner who has used
+up the library keep earning it with spaced revisits. The library is finite
+(235 templates), and before revisits a learner who ran out of it below 80
+stayed there for good (Known limits, below). Revisits are also retrieval
+practice: a premise met weeks ago, met again in another guise, is a real test
+of what was learned.
+
+A **revisit** is a premise (a library entry, the template) the learner met at
+least three weeks before, served again as **another pool item about another
+company**, in a **round of revisits only**, once no round of new items can be
+made for them.
+
+**What may come back** (`standing.revisits_for_learner`, the one rule, beside
+`new_to_learner`; both apply the same servable rule, `_servable_practice`).
+A pool item is a revisit for the learner now when all of these hold, and the
+composer takes only the type this function returns (`RevisitItems`):
+
+- It is servable as a new item would be: a practice item, not withdrawn or
+  unverified, so never an alias's or a retired entry's item (The shared pool,
+  below).
+- Its premise was met, an alias met counting as the entry it repeats
+  (`canonical_template`), and the item itself was never served to the
+  learner. However the premise was first met (the first published item, or a
+  variant stocked later), every item of it the learner was served counts.
+- No item of the premise the learner met was about its company. When one of
+  them names no company (or the pool holds no descriptor of an item they
+  were served), nothing can be ruled out and no item qualifies (fail
+  closed).
+- The premise was met at most twice so far, by any of its items, in rounds or
+  fix-it checks (`RevisitRules.per_premise`, 2: a premise is met three times
+  at most).
+- The premise was last met, by any item, at least 21 days before
+  (`RevisitRules.after`), counted from the end of the UTC date of that serve
+  (`revisit_due_at`): at least 21 days and at most 22 after it.
+- It is not on the learner's lists: no open fix-it and no pending review of
+  the premise. A fix-it shows its item with the answer and a review can be
+  answered to see it, so a premise there would be answered by looking it up.
+- In a round, its module's history holds at least 16 new answers of each kind
+  (`RevisitRules.history_min`, `learner.revisit_modules`; Why these numbers,
+  below). A fix-it check with no new pair left may take a returning pair in
+  any module (Fix-its, above).
+
+**When a round of revisits comes** (`pool.next_round`, the one answer).
+Only when no round of new items can be made for the learner, now or once fills
+land (a learner is never served an old premise where a new one could be
+made). The same answer is read by `startRound`, the practice status and
+`itemsNeeded`, fill admission and the fix-it holds, and, while a round is open,
+by the counts a learner can read (`standing.counted`), so none of them can say
+something another contradicts: `ready` exactly when a round of new items or of
+revisits starts, `preparing` exactly while a fill's worth is missing,
+`out_of_practice` otherwise (with `nextRevisitAt` when time alone can bring a
+round: the first of the moments more revisits come due at which the whole read,
+the pairs held for fix-it checks included, says a round can start then). A fill
+while a round of revisits can start is refused as sufficient
+(`PoolAlreadySufficientError`), not as out of practice.
+
+**How a round of revisits is composed** (`rounds.compose_revisits`): exactly as
+any round is (Rounds, above), from the revisits one per premise: each place's
+channel first, then its kind by a coin of its own, then the item at the
+learner's tier. A channel offering one kind only holds no place, so which kind
+is due more of, or at all, in a channel never shifts a place's odds. The round
+is revisits only, so familiarity is the same for every item of it.
+
+**How a revisit counts.** Its XP, the round's status (a round of revisits is
+a real round, with its bonus and streak day), the skill estimate,
+achievements and tallies, and the module's record, as a new item's first
+answer; a miss (or an item left unanswered when the round closes) opens a
+fix-it and joins the review list, like any miss. Three exceptions, so that
+what memory can do is bounded:
+
+- **Never the module's history**: the history bar that 80 needs and the
+  harder answers that 100 needs are earned on items new to the learner.
+- **Never the new answers 100 needs**: 100 also needs the last 8 new first
+  answers of each kind right, counted where revisits never reach
+  (`History.new_run`, Modules, above). A right answer never lowers it and a
+  wrong one never raises it, so the direction rule holds (the property tests
+  in `test_revisit_records.py` draw new answers and revisits in any order).
+- **A fix-it check takes revisits only as a returning pair**, two of them,
+  and only when no new pair is left (Fix-its, above). A check's answers enter
+  nothing but the fix-it, as before.
+
+The record says which answers were revisits (`RecordAnswer.revisit`), the
+answer log and the records export carry `revisit` (the UTC date the premise
+was last met and the days since, "N days ago" by calendar date), and answers
+are logged under rules version 2. The label is told only once the item is
+graded (`RoundAnswerResult.revisit`).
+
+**What is stored.** Read by the release before this one (Stored records,
+Two-step changes): `revisit` on served items and answer log entries,
+`revisit` on a module record's answers and `newRun` in a module's history,
+each left out of the stored record while unset, so a learner never served a
+revisit is stored exactly as before. When a premise was last met comes from
+the served pages' `templateDays`, which items and companies from the served
+`ids` and the pool's descriptors, and how often it was met from how many of
+its items were served. A premise with an open fix-it is never revisited, so
+the open fix-its stay at most one per template.
+
+**Time.** The wait is a duration, not a count of learner days: memory fades in
+elapsed time, and a count of learner days can be up to 34 in 30 days for a
+client that changes zones (Time, above). It runs from the end of a UTC date,
+the precision the served pages keep, so no zone the client sends can move it.
+
+**The pool.** A revisit needs another item of the template about another
+company, so the pool's target grows: every template first, then up to
+`pool.ITEMS_PER_TEMPLATE` (3) live items of each, one per company its entry
+admits (`pool.variants_left`, `plan_variant`). The scheduled filler and the
+seed publish every template before any variant. With today's library that is
+413 more items (104 of them calls, each with its clip, and the
+cost estimate the seed's dry run prints); 20 templates admit one company and
+can never be revisited, 17 admit two and come back once. Revisits serve
+nothing until variants exist, and a learner waits for them as for any content.
+
+### Can a revisit give the answer away?
+
+**The invariant:** given everything a learner can observe before answering
+(the round's composition, each item's channel, which stories feel familiar,
+when and where a returning story appears, the home caption and the counts the
+API reports), the chance that a returning item is phishing is a coin's,
+whatever is due. What a learner remembers of a particular premise is the
+residual risk, bounded below; the company and the text an item shows are its
+content, which carries for a returning item what it carries for any item.
+
+How the design meets it:
+
+- **A round with a revisit is revisits only.** Familiarity is the same for
+  every item of the round, so it says nothing about any one of them.
+- **Kinds are coins, after the channels, whatever is due.** The composition is
+  the one every round has (above), so a module with one kind due holds no
+  place, the layout of a round (its channels) is the same for what is due and
+  for its mirror with every kind swapped, seed for seed, and a place's item
+  depends on its channel, its slot and its own kind alone.
+- **The difficulty is not shown before the answer** (Rounds): a returning
+  story's tier, which a pool whose kinds sit at different tiers could let tell
+  the kind (a constructed pool in which "Hard means phishing" was right 800 of
+  800 times, found in review), is told only with the answer, in a round of
+  revisits as in any.
+- **When a round of revisits comes depends on how many are due of both kinds
+  together** (channels holding both kinds), never on which kind.
+- **The counts read while a round is open never depend on a kind not yet
+  told**: its unanswered revisit places count as still due to come back, by
+  channel (`standing.counted`), and take one item of each kind of their channel
+  and the pair their item's fix-it would hold.
+- **The label comes only with the grade**, and the caption says only that
+  rounds now bring back stories met weeks before, which every item of such a
+  round is.
+- **No list holds the answer**: premises on an open fix-it or a pending review
+  are not revisited.
+
+The tests are of the invariant, not of a field: the exact one over every kind
+vector of a round of revisits, random worlds and every count, hold and fill
+decision a learner can read (`test_revisit_leaks.py`, with a control that reads
+the round by kind and is told), an adversary that knows the learner's whole
+history and the serving rules (the kind due more of in the item's module, the
+kind due fewer of, or always phishing) right half the time within four standard
+deviations over 900 composed rounds (`test_revisits.py`) and through the
+service (`test_progression_revisits_service.py`).
+
+**Returning a story as its opposite-verdict counterpart**, so that a familiar
+story could be either kind, is not possible with the library as it is: an entry
+fixes its verdict, and the library pairs no entry with an entry of the same
+story and the other verdict. A contrast (Fix-its) shares only a broad story
+family, which a learner does not take for the same story, and an item of it is
+a new item, served as new. Paired entries (one story, both verdicts, as
+content) would make it possible; an owner decision on content.
+
+**The residual risk, measured.** A learner who remembers the answer shown for
+every premise (or keeps notes: the records export lists their answers) is
+right on every revisit. What bounds what that buys: the history bar is over
+new items only, so a memorising guesser shows at most 79; revisits come only
+in a module whose history holds 16 new answers of each kind; 100 needs the last
+8 new answers of each kind right, so remembered premises can clear a record's
+old mistakes and, through returning checks, its fix-its, but not make a 100 the
+learner's new answers did not earn. The memoriser rows below measure it.
+
+### Why these numbers
+
+@@SIM@@
+
+### What revisits cost Mastered, and what they leave
+
+A missed revisit opens a fix-it like any miss; its check takes a new pair
+while one is left and a returning pair after (Fix-its, above), so it can be
+cleared while premises are left to return. The supply is finite: a returning
+pair uses premises the module's learner can meet only three times, so a learner
+who misses a great deal can still end with a fix-it no pair is left for
+(`waiting_for_content`, the same limit as before revisits, for fewer learners:
+the tables' last column). 100 also needs the last 8 new first answers of each
+kind right, which a learner who has used up the library cannot change any more:
+a module whose new answers ended with a mistake shows at most 87 until the
+library grows. That is the price of Mastered meaning "proved on material never
+seen".
 
 ## Rounds left open
 
@@ -1190,9 +1405,9 @@ What the approved proposal has that this release does not build, and why:
 - **The presented-item rule** (Rounds left open, above): required before the
   site turns corrections on, since it needs the site to present items one at
   a time.
-- **Learners who exhaust the library below 80** stay there (Known limits,
-  above, has the figures). Spaced revisits, counted as fresh evidence, are
-  the planned way out.
+- **Learners who exhaust the library below 80** no longer stay there: spaced
+  revisits count as fresh evidence (Spaced revisits, above, has the figures).
+  What remains of it is in Known limits.
 - **Company weights alike for both kinds** of a channel, so the company tells
   nothing beyond the never-calls lane (Rounds, The company; Known limits has
   the work list and why the composer does not do it); a library and planner
@@ -1431,8 +1646,8 @@ item.
   `createPoolItemAudio`, counting one `audio` unit; later requests by anyone
   are free.
 - **Served days.** Each served page also records `<template>@<UTC date>` for
-  every template a round served (`templateDays`), so spaced revisits can be
-  built without a migration. Nothing reads it yet.
+  every template a round served (`templateDays`), which spaced revisits read
+  (Spaced revisits, above).
 
 ### Known limits today
 
@@ -1584,8 +1799,8 @@ item.
   232 items at about 85 percent, mostly tiers 1 and 2, earn roughly 2,200 to
   3,000 XP (levels 12 to 15 of 20); only a learner right on every item at
   tier 3 with every round bonus (about 5,200 XP) reaches level 20. Reviews
-  and analyses add a little. The ladder becomes reachable as spaced revisits or more library
-  entries land; neither is in this release.
+  and analyses add a little. Spaced revisits add rounds that pay XP (Spaced revisits);
+  the later levels are reached as they and more library entries land.
 - **The streak** extends only on a round that counts, so it stops at
   `out_of_practice` too.
 - **Reaching 100 in a module.** `backend/scripts/simulate_module_reach.py`
