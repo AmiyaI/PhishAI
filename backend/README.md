@@ -389,7 +389,7 @@ it; the Terraform tests check the stack against the same file.
   compiles it for up to about 90 seconds (cached 24 hours from first access)
   and advises a client read timeout of at least 120 seconds; this function's
   read timeout is shorter, so such a request can time out and is a 502
-  `upstream_error`, never a 500 (it counts against the quota once counted).
+  `upstream_error`, never a 500.
   The client may retry; AWS does not say whether compilation continues after a
   client times out.
   The one regeneration of rejected output goes through its own single attempt

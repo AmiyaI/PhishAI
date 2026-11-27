@@ -14,6 +14,6 @@
   Claude Code.
 - A gitignored `CLAUDE.local.md` exists only in the worktree where it was
   created. To share personal notes across worktrees, keep them in a file under
-  `~/.claude/` and import that file from each worktree's `CLAUDE.local.md`. Claude Code asks
-  you once to approve that import because it points outside the repository; if
-  you decline, the import stays disabled.
+  `~/.claude/` and import that file from each worktree's `CLAUDE.local.md`.
+  Claude Code asks you once to approve that import because it points outside
+  the repository; if you decline, the import stays disabled.

@@ -1106,7 +1106,9 @@ which applies the older API first while the newer site is still live.
   **Rollback:** the progression item and closed round records that 1.7.0
   writes carry fields 1.6.0 refuses (its models forbid unknown fields), so
   once 1.7.0 has served learners, rolling the API back to 1.6.0 breaks those
-  learners' progression requests until it is rolled forward again. Production never ran 1.6.0 or 1.7.0: the release with
+  learners' progression requests until it is rolled forward again. On dev,
+  roll forward rather than back (the owner's decision). Production never ran
+  1.6.0 or 1.7.0: the release with
   tolerant readers (Stored records, below) is on `dev` before either can reach
   `main`, and the release gate holds `main` to it, so the first release of
   this backend in production already reads and keeps what later ones store.

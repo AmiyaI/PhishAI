@@ -1485,8 +1485,8 @@ item.
     premise when dev's pool was seeded (`progression/seeded.py`, every entry
     of the library at commit 053ed12, the only library such items came
     from; a template it lacks is stamped unknown, which matches no entry),
-    so the comparison above withdraws those whose entry changed since.. The function never reads stored scenarios
-    for any of this.
+    so the comparison above withdraws those whose entry changed since. The
+    function never reads stored scenarios for any of this.
   - *The backfill's floor, a second guard.* A channel whose live items a
     learner has not met are all of one answer gives that answer away to
     that learner. The round composition prevents that for every learner; a global count
