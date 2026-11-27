@@ -10243,28 +10243,28 @@
    "entries": {
     "L": [
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-01-c2\",\"templateId\":\"tpl-email-payment-unauthorized-account\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:34:30Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-01-c2\",\"templateId\":\"tpl-email-payment-unauthorized-account\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:34:30Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-02\",\"templateId\":\"tpl-email-code-confirm-on-page\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:34:45Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-02\",\"templateId\":\"tpl-email-code-confirm-on-page\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:34:45Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-02-c1\",\"templateId\":\"tpl-email-job-offer-details\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:35:00Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-02-c1\",\"templateId\":\"tpl-email-job-offer-details\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:35:00Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-02-c2\",\"templateId\":\"tpl-email-prize-reply-gift-card-fee\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:35:15Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-02-c2\",\"templateId\":\"tpl-email-prize-reply-gift-card-fee\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:35:15Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-04-c2\",\"templateId\":\"tpl-email-password-reset-requested\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":2,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:35:30Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-04-c2\",\"templateId\":\"tpl-email-password-reset-requested\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":2,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:35:30Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-voice-05\",\"templateId\":\"tpl-voice-interview-scheduling-call\",\"module\":\"voice\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:35:45Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-voice-05\",\"templateId\":\"tpl-voice-interview-scheduling-call\",\"module\":\"voice\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:35:45Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-voice-01\",\"templateId\":\"tpl-voice-account-disable-code\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:36:00Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-voice-01\",\"templateId\":\"tpl-voice-account-disable-code\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:36:00Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-01-c1\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:36:15Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-01-c1\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:36:15Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      }
     ]
    },
@@ -10279,28 +10279,28 @@
    "entries": {
     "L": [
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:34:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-01-c2\",\"fixItId\":\"demo-email-01-c2\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:34:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-01-c2\",\"fixItId\":\"demo-email-01-c2\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:34:45Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-02\",\"fixItId\":\"demo-email-02\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:34:45Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-02\",\"fixItId\":\"demo-email-02\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:35:00Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-02-c1\",\"fixItId\":\"demo-email-02-c1\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:35:00Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-02-c1\",\"fixItId\":\"demo-email-02-c1\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:35:15Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-02-c2\",\"fixItId\":\"demo-email-02-c2\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:35:15Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-02-c2\",\"fixItId\":\"demo-email-02-c2\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:35:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-04-c2\",\"fixItId\":\"demo-email-04-c2\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:35:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-04-c2\",\"fixItId\":\"demo-email-04-c2\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"voice\",\"at\":\"2026-11-25T22:35:45Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-voice-05\",\"fixItId\":\"demo-voice-05\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"voice\",\"at\":\"2026-11-25T22:35:45Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-voice-05\",\"fixItId\":\"demo-voice-05\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"voice\",\"at\":\"2026-11-25T22:36:00Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-voice-01\",\"fixItId\":\"demo-voice-01\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"voice\",\"at\":\"2026-11-25T22:36:00Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-voice-01\",\"fixItId\":\"demo-voice-01\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:36:15Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-01-c1\",\"fixItId\":\"demo-email-01-c1\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:36:15Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-01-c1\",\"fixItId\":\"demo-email-01-c1\",\"contrastItemId\":null}"
      }
     ]
    },
@@ -10387,73 +10387,73 @@
    "entries": {
     "L": [
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:00:15Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:00:15Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-05-c2\",\"templateId\":\"tpl-email-maintenance-notice\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:00:30Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-05-c2\",\"templateId\":\"tpl-email-maintenance-notice\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:00:30Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-02-c1\",\"templateId\":\"tpl-email-job-offer-details\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:00:45Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-02-c1\",\"templateId\":\"tpl-email-job-offer-details\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:00:45Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-02-c2\",\"templateId\":\"tpl-email-prize-reply-gift-card-fee\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:01:00Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-02-c2\",\"templateId\":\"tpl-email-prize-reply-gift-card-fee\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:01:00Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-01\",\"templateId\":\"tpl-email-account-closure-reply-id\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:01:15Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-01\",\"templateId\":\"tpl-email-account-closure-reply-id\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:01:15Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-voice-02\",\"templateId\":\"tpl-voice-account-hacked-password\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:01:30Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-voice-02\",\"templateId\":\"tpl-voice-account-hacked-password\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:01:30Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-voice-05-c1\",\"templateId\":\"tpl-voice-learner-calls-bill-number-charge-question\",\"module\":\"voice\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:01:45Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-voice-05-c1\",\"templateId\":\"tpl-voice-learner-calls-bill-number-charge-question\",\"module\":\"voice\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:01:45Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-01-c1\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:02:00Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-01-c1\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:02:00Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"correction\",\"verdict\":\"phishing\",\"correct\":false,\"new\":true,\"counted\":false,\"attempt\":1,\"fixItId\":null,\"at\":\"2026-11-23T22:02:00Z\",\"seconds\":null,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"correction\",\"verdict\":\"phishing\",\"correct\":false,\"new\":true,\"counted\":false,\"attempt\":1,\"fixItId\":null,\"at\":\"2026-11-23T22:02:00Z\",\"seconds\":null,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"correction\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":false,\"attempt\":2,\"fixItId\":null,\"at\":\"2026-11-23T22:02:00Z\",\"seconds\":null,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"correction\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":false,\"attempt\":2,\"fixItId\":null,\"at\":\"2026-11-23T22:02:00Z\",\"seconds\":null,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":null,\"itemId\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"review\",\"verdict\":\"phishing\",\"correct\":false,\"new\":false,\"counted\":false,\"attempt\":1,\"fixItId\":null,\"at\":\"2026-11-23T22:02:00Z\",\"seconds\":null,\"rulesVersion\":2}"
+      "S": "{\"roundId\":null,\"itemId\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"review\",\"verdict\":\"phishing\",\"correct\":false,\"new\":false,\"counted\":false,\"attempt\":1,\"fixItId\":null,\"at\":\"2026-11-23T22:02:00Z\",\"seconds\":null,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":null,\"itemId\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"review\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":false,\"counted\":false,\"attempt\":2,\"fixItId\":null,\"at\":\"2026-11-23T22:02:00Z\",\"seconds\":null,\"rulesVersion\":2}"
+      "S": "{\"roundId\":null,\"itemId\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"review\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":false,\"counted\":false,\"attempt\":2,\"fixItId\":null,\"at\":\"2026-11-23T22:02:00Z\",\"seconds\":null,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000002\",\"itemId\":\"demo-email-01-c2\",\"templateId\":\"tpl-email-payment-unauthorized-account\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":false,\"attempt\":null,\"fixItId\":\"demo-email-05-c1\",\"at\":\"2026-11-24T22:02:15Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000002\",\"itemId\":\"demo-email-01-c2\",\"templateId\":\"tpl-email-payment-unauthorized-account\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":false,\"attempt\":null,\"fixItId\":\"demo-email-05-c1\",\"at\":\"2026-11-24T22:02:15Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000002\",\"itemId\":\"demo-email-05\",\"templateId\":\"tpl-email-blocked-signin-attempt\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":false,\"attempt\":null,\"fixItId\":\"demo-email-05-c1\",\"at\":\"2026-11-24T22:02:30Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000002\",\"itemId\":\"demo-email-05\",\"templateId\":\"tpl-email-blocked-signin-attempt\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":false,\"attempt\":null,\"fixItId\":\"demo-email-05-c1\",\"at\":\"2026-11-24T22:02:30Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-email-04-c1\",\"templateId\":\"tpl-email-job-application-received\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":2,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:02:45Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-email-04-c1\",\"templateId\":\"tpl-email-job-application-received\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":2,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:02:45Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-email-04-c2\",\"templateId\":\"tpl-email-password-reset-requested\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":2,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:03:00Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-email-04-c2\",\"templateId\":\"tpl-email-password-reset-requested\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":2,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:03:00Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-05\",\"templateId\":\"tpl-voice-interview-scheduling-call\",\"module\":\"voice\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"unanswered\",\"verdict\":null,\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:32:30Z\",\"seconds\":null,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-05\",\"templateId\":\"tpl-voice-interview-scheduling-call\",\"module\":\"voice\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"unanswered\",\"verdict\":null,\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:32:30Z\",\"seconds\":null,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-02-c1\",\"templateId\":\"tpl-voice-device-account-code-readout\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"unanswered\",\"verdict\":null,\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:32:30Z\",\"seconds\":null,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-02-c1\",\"templateId\":\"tpl-voice-device-account-code-readout\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"unanswered\",\"verdict\":null,\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:32:30Z\",\"seconds\":null,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-01-c1\",\"templateId\":\"tpl-voice-parcel-seized-inspector-threat\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"unanswered\",\"verdict\":null,\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:32:30Z\",\"seconds\":null,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-01-c1\",\"templateId\":\"tpl-voice-parcel-seized-inspector-threat\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"unanswered\",\"verdict\":null,\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:32:30Z\",\"seconds\":null,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-01-c2\",\"templateId\":\"tpl-voice-read-back-code\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"unanswered\",\"verdict\":null,\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:32:30Z\",\"seconds\":null,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-01-c2\",\"templateId\":\"tpl-voice-read-back-code\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"unanswered\",\"verdict\":null,\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:32:30Z\",\"seconds\":null,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-04-c2\",\"templateId\":\"tpl-voice-bank-confirms-no-money-needed\",\"module\":\"voice\",\"kind\":\"legitimate\",\"tier\":2,\"phase\":\"unanswered\",\"verdict\":null,\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:32:30Z\",\"seconds\":null,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-04-c2\",\"templateId\":\"tpl-voice-bank-confirms-no-money-needed\",\"module\":\"voice\",\"kind\":\"legitimate\",\"tier\":2,\"phase\":\"unanswered\",\"verdict\":null,\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:32:30Z\",\"seconds\":null,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-email-03\",\"templateId\":\"tpl-email-calendar-autodebit-warning\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":3,\"phase\":\"unanswered\",\"verdict\":null,\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:32:30Z\",\"seconds\":null,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-email-03\",\"templateId\":\"tpl-email-calendar-autodebit-warning\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":3,\"phase\":\"unanswered\",\"verdict\":null,\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:32:30Z\",\"seconds\":null,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000004\",\"itemId\":\"demo-web-04-c1\",\"templateId\":\"tpl-web-clickfix-human-check\",\"module\":\"web\",\"kind\":\"phishing\",\"tier\":3,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:34:15Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000004\",\"itemId\":\"demo-web-04-c1\",\"templateId\":\"tpl-web-clickfix-human-check\",\"module\":\"web\",\"kind\":\"phishing\",\"tier\":3,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:34:15Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      }
     ]
    },
@@ -10536,37 +10536,37 @@
    "entries": {
     "L": [
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-23T22:00:15Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-05-c1\",\"fixItId\":\"demo-email-05-c1\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-23T22:00:15Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-05-c1\",\"fixItId\":\"demo-email-05-c1\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"fix_it_seen\",\"module\":\"email\",\"at\":\"2026-11-23T22:02:00Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-05-c1\",\"fixItId\":\"demo-email-05-c1\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_seen\",\"module\":\"email\",\"at\":\"2026-11-23T22:02:00Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"itemId\":\"demo-email-05-c1\",\"fixItId\":\"demo-email-05-c1\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"fix_it_cleared\",\"module\":\"email\",\"at\":\"2026-11-24T22:02:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000002\",\"itemId\":\"demo-email-05\",\"fixItId\":\"demo-email-05-c1\",\"contrastItemId\":\"demo-email-01-c2\"}"
+      "S": "{\"kind\":\"fix_it_cleared\",\"module\":\"email\",\"at\":\"2026-11-24T22:02:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000002\",\"itemId\":\"demo-email-05\",\"fixItId\":\"demo-email-05-c1\",\"contrastItemId\":\"demo-email-01-c2\"}"
      },
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:02:45Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-email-04-c1\",\"fixItId\":\"demo-email-04-c1\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:02:45Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-email-04-c1\",\"fixItId\":\"demo-email-04-c1\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"status_changed\",\"module\":\"email\",\"at\":\"2026-11-25T22:03:00Z\",\"score\":25,\"status\":\"in_progress\",\"previousStatus\":\"not_shown\",\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-email-04-c2\",\"fixItId\":null,\"contrastItemId\":null}"
+      "S": "{\"kind\":\"status_changed\",\"module\":\"email\",\"at\":\"2026-11-25T22:03:00Z\",\"score\":25,\"status\":\"in_progress\",\"previousStatus\":\"not_shown\",\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-email-04-c2\",\"fixItId\":null,\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"voice\",\"at\":\"2026-11-25T22:32:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-05\",\"fixItId\":\"demo-voice-05\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"voice\",\"at\":\"2026-11-25T22:32:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-05\",\"fixItId\":\"demo-voice-05\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"voice\",\"at\":\"2026-11-25T22:32:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-02-c1\",\"fixItId\":\"demo-voice-02-c1\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"voice\",\"at\":\"2026-11-25T22:32:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-02-c1\",\"fixItId\":\"demo-voice-02-c1\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"voice\",\"at\":\"2026-11-25T22:32:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-01-c1\",\"fixItId\":\"demo-voice-01-c1\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"voice\",\"at\":\"2026-11-25T22:32:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-01-c1\",\"fixItId\":\"demo-voice-01-c1\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"voice\",\"at\":\"2026-11-25T22:32:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-01-c2\",\"fixItId\":\"demo-voice-01-c2\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"voice\",\"at\":\"2026-11-25T22:32:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-01-c2\",\"fixItId\":\"demo-voice-01-c2\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"voice\",\"at\":\"2026-11-25T22:32:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-04-c2\",\"fixItId\":\"demo-voice-04-c2\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"voice\",\"at\":\"2026-11-25T22:32:30Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-voice-04-c2\",\"fixItId\":\"demo-voice-04-c2\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:32:30Z\",\"score\":15,\"status\":\"in_progress\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-email-03\",\"fixItId\":\"demo-email-03\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:32:30Z\",\"score\":15,\"status\":\"in_progress\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000003\",\"itemId\":\"demo-email-03\",\"fixItId\":\"demo-email-03\",\"contrastItemId\":null}"
      }
     ]
    },
@@ -11147,40 +11147,40 @@
    "entries": {
     "L": [
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000006\",\"itemId\":\"demo-email-01\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:00:15Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000006\",\"itemId\":\"demo-email-01\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:00:15Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000006\",\"itemId\":\"demo-email-02\",\"templateId\":\"tpl-email-job-offer-details\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:00:30Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000006\",\"itemId\":\"demo-email-02\",\"templateId\":\"tpl-email-job-offer-details\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:00:30Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000006\",\"itemId\":\"demo-email-03\",\"templateId\":\"tpl-email-device-id-locked\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":3,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:00:45Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000006\",\"itemId\":\"demo-email-03\",\"templateId\":\"tpl-email-device-id-locked\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":3,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:00:45Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000006\",\"itemId\":\"demo-email-04\",\"templateId\":\"tpl-email-job-application-received\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":2,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:01:00Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000006\",\"itemId\":\"demo-email-04\",\"templateId\":\"tpl-email-job-application-received\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":2,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:01:00Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000006\",\"itemId\":\"demo-email-05\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:01:15Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000006\",\"itemId\":\"demo-email-05\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:01:15Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000006\",\"itemId\":\"demo-voice-01\",\"templateId\":\"tpl-voice-parcel-seized-inspector-threat\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:01:30Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000006\",\"itemId\":\"demo-voice-01\",\"templateId\":\"tpl-voice-parcel-seized-inspector-threat\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-23T22:01:30Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-email-01-c1\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":false,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-12-15T22:00:15Z\",\"seconds\":15.0,\"rulesVersion\":2,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-email-01-c1\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":false,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-12-15T22:00:15Z\",\"seconds\":15.0,\"rulesVersion\":1,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-email-02-c1\",\"templateId\":\"tpl-email-job-offer-details\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":false,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-12-15T22:00:30Z\",\"seconds\":15.0,\"rulesVersion\":2,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-email-02-c1\",\"templateId\":\"tpl-email-job-offer-details\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":false,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-12-15T22:00:30Z\",\"seconds\":15.0,\"rulesVersion\":1,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-email-03-c1\",\"templateId\":\"tpl-email-device-id-locked\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":3,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":false,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-12-15T22:00:45Z\",\"seconds\":15.0,\"rulesVersion\":2,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-email-03-c1\",\"templateId\":\"tpl-email-device-id-locked\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":3,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":false,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-12-15T22:00:45Z\",\"seconds\":15.0,\"rulesVersion\":1,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-email-04-c1\",\"templateId\":\"tpl-email-job-application-received\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":2,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":false,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-12-15T22:01:00Z\",\"seconds\":15.0,\"rulesVersion\":2,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-email-04-c1\",\"templateId\":\"tpl-email-job-application-received\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":2,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":false,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-12-15T22:01:00Z\",\"seconds\":15.0,\"rulesVersion\":1,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":false,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-12-15T22:01:15Z\",\"seconds\":15.0,\"rulesVersion\":2,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":false,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-12-15T22:01:15Z\",\"seconds\":15.0,\"rulesVersion\":1,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}}"
      },
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-voice-01-c1\",\"templateId\":\"tpl-voice-parcel-seized-inspector-threat\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":false,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-12-15T22:01:30Z\",\"seconds\":15.0,\"rulesVersion\":2,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-voice-01-c1\",\"templateId\":\"tpl-voice-parcel-seized-inspector-threat\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":false,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-12-15T22:01:30Z\",\"seconds\":15.0,\"rulesVersion\":1,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}}"
      }
     ]
    },
@@ -11195,10 +11195,10 @@
    "entries": {
     "L": [
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-12-15T22:00:15Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-email-01-c1\",\"fixItId\":\"demo-email-01-c1\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-12-15T22:00:15Z\",\"score\":null,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-email-01-c1\",\"fixItId\":\"demo-email-01-c1\",\"contrastItemId\":null}"
      },
      {
-      "S": "{\"kind\":\"status_changed\",\"module\":\"email\",\"at\":\"2026-12-15T22:01:15Z\",\"score\":41,\"status\":\"in_progress\",\"previousStatus\":\"not_shown\",\"passMark\":80,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-email-05-c1\",\"fixItId\":null,\"contrastItemId\":null}"
+      "S": "{\"kind\":\"status_changed\",\"module\":\"email\",\"at\":\"2026-12-15T22:01:15Z\",\"score\":41,\"status\":\"in_progress\",\"previousStatus\":\"not_shown\",\"passMark\":80,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"itemId\":\"demo-email-05-c1\",\"fixItId\":null,\"contrastItemId\":null}"
      }
     ]
    },
@@ -11348,7 +11348,7 @@
    "entries": {
     "L": [
      {
-      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-01-c2\",\"templateId\":\"tpl-email-payment-unauthorized-account\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:34:30Z\",\"seconds\":15.0,\"rulesVersion\":2}"
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-01-c2\",\"templateId\":\"tpl-email-payment-unauthorized-account\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:34:30Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      }
     ]
    },
@@ -12372,7 +12372,7 @@
    "entries": {
     "L": [
      {
-      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:34:30Z\",\"score\":0,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":1,\"rulesVersion\":2,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-01-c2\",\"fixItId\":\"demo-email-01-c2\",\"contrastItemId\":null}"
+      "S": "{\"kind\":\"fix_it_opened\",\"module\":\"email\",\"at\":\"2026-11-25T22:34:30Z\",\"score\":0,\"status\":\"not_shown\",\"previousStatus\":null,\"passMark\":1,\"rulesVersion\":1,\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-01-c2\",\"fixItId\":\"demo-email-01-c2\",\"contrastItemId\":null}"
      }
     ]
    },
@@ -13472,7 +13472,7 @@
       "firstProficientAt": null,
       "masteredAt": null,
       "lastEvidenceAt": "2026-11-25T22:32:30+00:00",
-      "rulesVersion": 2
+      "rulesVersion": 1
      },
      {
       "module": "voice",
@@ -13551,7 +13551,7 @@
       "firstProficientAt": null,
       "masteredAt": null,
       "lastEvidenceAt": "2026-11-25T22:32:30+00:00",
-      "rulesVersion": 2
+      "rulesVersion": 1
      },
      {
       "module": "web",
@@ -13598,7 +13598,7 @@
       "firstProficientAt": null,
       "masteredAt": null,
       "lastEvidenceAt": "2026-11-25T22:34:15+00:00",
-      "rulesVersion": 2
+      "rulesVersion": 1
      }
     ],
     "fixIts": {
@@ -13967,7 +13967,7 @@
      "generatedAt": "2026-11-25T22:36:15+00:00",
      "statement": "PhishAI practice records. A module score says how this learner judged PhishAI's recent practice items in that channel, phishing and genuine alike. It is a recognition score on training items, not a measure of how anyone handles real messages, and it is not a certification.",
      "passMark": 80,
-     "rulesVersion": 2,
+     "rulesVersion": 1,
      "modules": [
       {
        "module": "email",
@@ -14047,7 +14047,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:00:15+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 0
       },
       {
@@ -14066,7 +14066,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:00:30+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 1
       },
       {
@@ -14085,7 +14085,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:00:45+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 2
       },
       {
@@ -14104,7 +14104,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:01:00+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 3
       },
       {
@@ -14123,7 +14123,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:01:15+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 4
       },
       {
@@ -14142,7 +14142,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:01:30+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 5
       },
       {
@@ -14161,7 +14161,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:01:45+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 6
       },
       {
@@ -14180,7 +14180,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:02:00+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 7
       },
       {
@@ -14199,7 +14199,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:02:00+00:00",
        "seconds": null,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 8
       },
       {
@@ -14218,7 +14218,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:02:00+00:00",
        "seconds": null,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 9
       },
       {
@@ -14237,7 +14237,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:02:00+00:00",
        "seconds": null,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 10
       },
       {
@@ -14256,7 +14256,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:02:00+00:00",
        "seconds": null,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 11
       },
       {
@@ -14275,7 +14275,7 @@
        "fixItId": "demo-email-05-c1",
        "at": "2026-11-24T22:02:15+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 12
       },
       {
@@ -14294,7 +14294,7 @@
        "fixItId": "demo-email-05-c1",
        "at": "2026-11-24T22:02:30+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 13
       },
       {
@@ -14313,7 +14313,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:02:45+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 14
       },
       {
@@ -14332,7 +14332,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:03:00+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 15
       },
       {
@@ -14351,7 +14351,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:32:30+00:00",
        "seconds": null,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 16
       },
       {
@@ -14370,7 +14370,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:32:30+00:00",
        "seconds": null,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 17
       },
       {
@@ -14389,7 +14389,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:32:30+00:00",
        "seconds": null,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 18
       },
       {
@@ -14408,7 +14408,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:32:30+00:00",
        "seconds": null,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 19
       },
       {
@@ -14427,7 +14427,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:32:30+00:00",
        "seconds": null,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 20
       },
       {
@@ -14446,7 +14446,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:32:30+00:00",
        "seconds": null,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 21
       },
       {
@@ -14465,7 +14465,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:34:15+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 22
       }
      ],
@@ -14478,7 +14478,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000001",
        "itemId": "demo-email-05-c1",
        "fixItId": "demo-email-05-c1",
@@ -14493,7 +14493,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000001",
        "itemId": "demo-email-05-c1",
        "fixItId": "demo-email-05-c1",
@@ -14508,7 +14508,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000002",
        "itemId": "demo-email-05",
        "fixItId": "demo-email-05-c1",
@@ -14523,7 +14523,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
        "itemId": "demo-email-04-c1",
        "fixItId": "demo-email-04-c1",
@@ -14538,7 +14538,7 @@
        "status": "in_progress",
        "previousStatus": "not_shown",
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
        "itemId": "demo-email-04-c2",
        "fixItId": null,
@@ -14553,7 +14553,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
        "itemId": "demo-voice-05",
        "fixItId": "demo-voice-05",
@@ -14568,7 +14568,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
        "itemId": "demo-voice-02-c1",
        "fixItId": "demo-voice-02-c1",
@@ -14583,7 +14583,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
        "itemId": "demo-voice-01-c1",
        "fixItId": "demo-voice-01-c1",
@@ -14598,7 +14598,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
        "itemId": "demo-voice-01-c2",
        "fixItId": "demo-voice-01-c2",
@@ -14613,7 +14613,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
        "itemId": "demo-voice-04-c2",
        "fixItId": "demo-voice-04-c2",
@@ -14628,7 +14628,7 @@
        "status": "in_progress",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
        "itemId": "demo-email-03",
        "fixItId": "demo-email-03",
@@ -15290,7 +15290,7 @@
       "firstProficientAt": null,
       "masteredAt": null,
       "lastEvidenceAt": "2026-11-25T22:36:15+00:00",
-      "rulesVersion": 2
+      "rulesVersion": 1
      },
      {
       "module": "voice",
@@ -15344,7 +15344,7 @@
       "firstProficientAt": null,
       "masteredAt": null,
       "lastEvidenceAt": "2026-11-25T22:36:00+00:00",
-      "rulesVersion": 2
+      "rulesVersion": 1
      },
      {
       "module": "web",
@@ -15384,7 +15384,7 @@
       "firstProficientAt": null,
       "masteredAt": null,
       "lastEvidenceAt": null,
-      "rulesVersion": 2
+      "rulesVersion": 1
      }
     ],
     "fixIts": {
@@ -15989,7 +15989,7 @@
      "generatedAt": "2026-11-25T22:36:15+00:00",
      "statement": "PhishAI practice records. A module score says how this learner judged PhishAI's recent practice items in that channel, phishing and genuine alike. It is a recognition score on training items, not a measure of how anyone handles real messages, and it is not a certification.",
      "passMark": 80,
-     "rulesVersion": 2,
+     "rulesVersion": 1,
      "modules": [
       {
        "module": "email",
@@ -16069,7 +16069,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:34:30+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 0
       },
       {
@@ -16088,7 +16088,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:34:45+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 1
       },
       {
@@ -16107,7 +16107,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:35:00+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 2
       },
       {
@@ -16126,7 +16126,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:35:15+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 3
       },
       {
@@ -16145,7 +16145,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:35:30+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 4
       },
       {
@@ -16164,7 +16164,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:35:45+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 5
       },
       {
@@ -16183,7 +16183,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:36:00+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 6
       },
       {
@@ -16202,7 +16202,7 @@
        "fixItId": null,
        "at": "2026-11-25T22:36:15+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 7
       }
      ],
@@ -16215,7 +16215,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
        "itemId": "demo-email-01-c2",
        "fixItId": "demo-email-01-c2",
@@ -16230,7 +16230,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
        "itemId": "demo-email-02",
        "fixItId": "demo-email-02",
@@ -16245,7 +16245,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
        "itemId": "demo-email-02-c1",
        "fixItId": "demo-email-02-c1",
@@ -16260,7 +16260,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
        "itemId": "demo-email-02-c2",
        "fixItId": "demo-email-02-c2",
@@ -16275,7 +16275,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
        "itemId": "demo-email-04-c2",
        "fixItId": "demo-email-04-c2",
@@ -16290,7 +16290,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
        "itemId": "demo-voice-05",
        "fixItId": "demo-voice-05",
@@ -16305,7 +16305,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
        "itemId": "demo-voice-01",
        "fixItId": "demo-voice-01",
@@ -16320,7 +16320,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
        "itemId": "demo-email-01-c1",
        "fixItId": "demo-email-01-c1",
@@ -16683,7 +16683,7 @@
       "firstProficientAt": null,
       "masteredAt": null,
       "lastEvidenceAt": "2026-12-15T22:01:15+00:00",
-      "rulesVersion": 2
+      "rulesVersion": 1
      },
      {
       "module": "voice",
@@ -16735,7 +16735,7 @@
       "firstProficientAt": null,
       "masteredAt": null,
       "lastEvidenceAt": "2026-12-15T22:01:30+00:00",
-      "rulesVersion": 2
+      "rulesVersion": 1
      },
      {
       "module": "web",
@@ -16775,7 +16775,7 @@
       "firstProficientAt": null,
       "masteredAt": null,
       "lastEvidenceAt": null,
-      "rulesVersion": 2
+      "rulesVersion": 1
      }
     ],
     "fixIts": {
@@ -16889,7 +16889,7 @@
      "generatedAt": "2026-11-25T22:36:15+00:00",
      "statement": "PhishAI practice records. A module score says how this learner judged PhishAI's recent practice items in that channel, phishing and genuine alike. It is a recognition score on training items, not a measure of how anyone handles real messages, and it is not a certification.",
      "passMark": 80,
-     "rulesVersion": 2,
+     "rulesVersion": 1,
      "modules": [
       {
        "module": "email",
@@ -16969,7 +16969,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:00:15+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 0
       },
       {
@@ -16988,7 +16988,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:00:30+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 1
       },
       {
@@ -17007,7 +17007,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:00:45+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 2
       },
       {
@@ -17026,7 +17026,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:01:00+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 3
       },
       {
@@ -17045,7 +17045,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:01:15+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 4
       },
       {
@@ -17064,7 +17064,7 @@
        "fixItId": null,
        "at": "2026-11-23T22:01:30+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "seq": 5
       },
       {
@@ -17083,7 +17083,7 @@
        "fixItId": null,
        "at": "2026-12-15T22:00:15+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "revisit": {
         "lastSeenOn": "2026-11-23",
         "daysSinceSeen": 22
@@ -17106,7 +17106,7 @@
        "fixItId": null,
        "at": "2026-12-15T22:00:30+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "revisit": {
         "lastSeenOn": "2026-11-23",
         "daysSinceSeen": 22
@@ -17129,7 +17129,7 @@
        "fixItId": null,
        "at": "2026-12-15T22:00:45+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "revisit": {
         "lastSeenOn": "2026-11-23",
         "daysSinceSeen": 22
@@ -17152,7 +17152,7 @@
        "fixItId": null,
        "at": "2026-12-15T22:01:00+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "revisit": {
         "lastSeenOn": "2026-11-23",
         "daysSinceSeen": 22
@@ -17175,7 +17175,7 @@
        "fixItId": null,
        "at": "2026-12-15T22:01:15+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "revisit": {
         "lastSeenOn": "2026-11-23",
         "daysSinceSeen": 22
@@ -17198,7 +17198,7 @@
        "fixItId": null,
        "at": "2026-12-15T22:01:30+00:00",
        "seconds": 15.0,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "revisit": {
         "lastSeenOn": "2026-11-23",
         "daysSinceSeen": 22
@@ -17215,7 +17215,7 @@
        "status": "not_shown",
        "previousStatus": null,
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000007",
        "itemId": "demo-email-01-c1",
        "fixItId": "demo-email-01-c1",
@@ -17230,7 +17230,7 @@
        "status": "in_progress",
        "previousStatus": "not_shown",
        "passMark": 80,
-       "rulesVersion": 2,
+       "rulesVersion": 1,
        "roundId": "0d5e1a2b-0000-4000-8000-000000000007",
        "itemId": "demo-email-05-c1",
        "fixItId": null,

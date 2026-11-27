@@ -2036,7 +2036,7 @@ components:
           description: The fix-it whose check served this item.
         at: { type: string, format: date-time }
         seconds: { type: number, minimum: 0, description: 'Measured by the server, for first answers.' }
-        rulesVersion: { type: integer, minimum: 1, description: 'The scoring rules the answer was decided under: 2 from 1.10.0 (spaced revisits count).' }
+        rulesVersion: { type: integer, minimum: 1 }
         revisit:
           $ref: '#/components/schemas/Revisit'
           description: Present when the item was served as a spaced revisit (1.10.0); `new` is then false and, in a round, a first answer's `counted` true.

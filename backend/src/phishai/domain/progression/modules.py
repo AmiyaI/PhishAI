@@ -61,9 +61,7 @@ from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import Count, PoolItem, Tier, when_unset
 from phishai.domain.stored import StoredModel, revised
 
-# Stored with every answer and module event; raise it when a rule changes. 2: spaced
-# revisits enter the record as new items do, and never the history.
-RULES_VERSION = 2
+RULES_VERSION = 1  # stored with every answer and module event; raise it when a rule changes
 RECORD_SIZE = 8
 
 MODULE_NAMES: dict[ScenarioType, str] = {

@@ -43,6 +43,46 @@ def test_the_pool_is_the_one_the_filler_builds() -> None:
     assert SIM.filler_pool("1:0") is pool  # built once per seed
 
 
+def test_the_pool_with_variants_stocks_each_template_up_to_three_about_other_companies() -> None:
+    """The pool the filler builds once every template is published goes on with each
+    template's revisit variants (413 more items with today's library), and the pool without
+    them is the one the rules before had, item for item."""
+    first = SIM.filler_pool("1:0")
+    full = SIM.filler_pool("1:0", True)
+    assert full[: len(first)] == first
+    assert len(full) - len(first) == 413
+    by_template: dict[str, list[Any]] = {}
+    for item in full:
+        by_template.setdefault(item.template_id, []).append(item)
+    assert all(
+        len({i.organization for i in items}) == len(items) <= 3 for items in by_template.values()
+    )
+    assert len({i.id for i in full}) == len(full)
+
+
+def test_a_learner_under_the_revisits_rules_is_served_returning_stories_after_the_library() -> None:
+    """The same learner (same pool seed, same answers to every new item) plays on after the
+    library is used up: revisits come three weeks after each premise was last met, in rounds
+    of revisits that count, and a returning pair clears the fix-its no new pair is left for."""
+    before = _run(2, 0.9)
+    after = _run(2, 0.9, rules=SIM.Rules.REVISITS)
+    assert before.revisits == 0
+    assert after.revisits > 100
+    assert after.rounds > before.rounds + 10
+    assert after.stranded <= before.stranded
+    assert set(after.proficient) >= set(before.proficient)
+
+
+def test_a_guesser_who_remembers_every_premise_still_reaches_nothing() -> None:
+    """The strongest blind play (a coin on new items, every revisit remembered, checks by the
+    opposite of the first answer's grade) never reaches 80 in any module, as without
+    revisits: the history bar is over new items, which memory cannot lift."""
+    for learner in range(3):
+        reach = _run(learner, 0.5, rules=SIM.Rules.REVISITS, player=SIM.Player.GUESSER)
+        assert reach.revisits >= 0
+        assert not reach.proficient
+
+
 def test_a_perfect_learner_masters_every_module_however_they_play() -> None:
     """Never wrong, so only a round left halfway opens fix-its (for its unanswered items),
     and their checks clear them: every way of playing reaches 100 everywhere."""
@@ -64,8 +104,9 @@ def test_a_careful_learner_clears_fix_its_through_checks_on_later_days() -> None
 
 def test_a_round_left_halfway_is_settled_and_play_goes_on() -> None:
     learner = SIM._Learner(pool=SIM.filler_pool("1:1"), accuracy=1.0, streams=SIM._Streams(1, 4))
-    items = learner.round_items()
-    assert items is not None
+    planned = learner.round_items()
+    assert planned is not None
+    items, _ = planned
     learner.play_round(items, SIM.START, abandon=True)
     assert learner.state.open_round is None  # settled at its expiry
     unanswered = len(items) - len(items) // 2

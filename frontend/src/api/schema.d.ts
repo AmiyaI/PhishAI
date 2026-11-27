@@ -1101,7 +1101,6 @@ export interface components {
             at: string;
             /** @description Measured by the server, for first answers. */
             seconds?: number;
-            /** @description The scoring rules the answer was decided under: 2 from 1.10.0 (spaced revisits count). */
             rulesVersion: number;
             /** @description Present when the item was served as a spaced revisit (1.10.0); `new` is then false and, in a round, a first answer's `counted` true. */
             revisit?: components["schemas"]["Revisit"];

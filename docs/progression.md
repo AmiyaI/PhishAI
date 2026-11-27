@@ -878,9 +878,9 @@ what memory can do is bounded:
 
 The record says which answers were revisits (`RecordAnswer.revisit`), the
 answer log and the records export carry `revisit` (the UTC date the premise
-was last met and the days since, "N days ago" by calendar date), and answers
-are logged under rules version 2. The label is told only once the item is
-graded (`RoundAnswerResult.revisit`).
+was last met and the days since, "N days ago" by calendar date; the rules
+version stays 1, since an answer's `revisit` already says which rules applied).
+The label is told only once the item is graded (`RoundAnswerResult.revisit`).
 
 **What is stored.** Read by the release before this one (Stored records,
 Two-step changes): `revisit` on served items and answer log entries,

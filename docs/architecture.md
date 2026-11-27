@@ -1153,7 +1153,7 @@ which applies the older API first while the newer site is still live.
   first is deployed. **Rollback** of the second goes to the first, which reads
   and scores every record the second wrote (and keeps what it does not know);
   what differs is only the cap reason `new_answers_needed`, which the first
-  names too, and rules the second logs as version 2. Rolling the first back
+  does not name (a module whose new run is short shows 87 in both). Rolling the first back
   below its own release, once a learner has been served a revisit, leaves
   records the earlier release keeps whole but would score as ordinary items.
 - **Rounds composed channel before kind (the second 1.9.0 release) changed no
