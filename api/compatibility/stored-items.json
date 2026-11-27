@@ -17084,6 +17084,10 @@
        "at": "2026-12-15T22:00:15+00:00",
        "seconds": 15.0,
        "rulesVersion": 1,
+       "revisit": {
+        "lastSeenOn": "2026-11-23",
+        "daysSinceSeen": 22
+       },
        "seq": 6
       },
       {
@@ -17103,6 +17107,10 @@
        "at": "2026-12-15T22:00:30+00:00",
        "seconds": 15.0,
        "rulesVersion": 1,
+       "revisit": {
+        "lastSeenOn": "2026-11-23",
+        "daysSinceSeen": 22
+       },
        "seq": 7
       },
       {
@@ -17122,6 +17130,10 @@
        "at": "2026-12-15T22:00:45+00:00",
        "seconds": 15.0,
        "rulesVersion": 1,
+       "revisit": {
+        "lastSeenOn": "2026-11-23",
+        "daysSinceSeen": 22
+       },
        "seq": 8
       },
       {
@@ -17141,6 +17153,10 @@
        "at": "2026-12-15T22:01:00+00:00",
        "seconds": 15.0,
        "rulesVersion": 1,
+       "revisit": {
+        "lastSeenOn": "2026-11-23",
+        "daysSinceSeen": 22
+       },
        "seq": 9
       },
       {
@@ -17160,6 +17176,10 @@
        "at": "2026-12-15T22:01:15+00:00",
        "seconds": 15.0,
        "rulesVersion": 1,
+       "revisit": {
+        "lastSeenOn": "2026-11-23",
+        "daysSinceSeen": 22
+       },
        "seq": 10
       },
       {
@@ -17179,6 +17199,10 @@
        "at": "2026-12-15T22:01:30+00:00",
        "seconds": 15.0,
        "rulesVersion": 1,
+       "revisit": {
+        "lastSeenOn": "2026-11-23",
+        "daysSinceSeen": 22
+       },
        "seq": 11
       }
      ],
