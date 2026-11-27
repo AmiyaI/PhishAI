@@ -16,7 +16,7 @@ import { claimArrival, handOffFocus, placeFocus } from '../components/focusHando
  * nothing otherwise (a focused heading is read out itself).
  */
 export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
-  const { pathname } = useLocation()
+  const { pathname, hash } = useLocation()
   // A page load or a history step leaves focus to the browser; a link followed (push or replace) into a layout that was not mounted yet is a route change.
   const arrivedByNavigation = useNavigationType() !== NavigationType.Pop
   const previous = useRef<string | null>(arrivedByNavigation ? null : pathname)
@@ -34,6 +34,19 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
       // Headings of the signed in pages carry tabIndex -1 and no outline; any other still takes focus.
       if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1
       placeFocus(heading)
+    }
+    // A link to a place on the page (`#achievements`) that is already drawn: the scroll to it is the navigation's, and the page's heading must not take focus and scroll away from it.
+    let id = hash.slice(1)
+    try {
+      id = decodeURIComponent(id)
+    } catch {
+      // A malformed escape names the id as written.
+    }
+    if (id) {
+      // The place may not be drawn yet (the page is still loading its data): either way the scroll to it is the navigation's, so focus goes to the main region without scrolling, never to the heading.
+      const target = document.getElementById(id)
+      if (!target || !region.contains(target)) region.focus({ preventScroll: true })
+      return
     }
     const heading = region.querySelector<HTMLElement>('h1')
     if (heading) {
@@ -66,6 +79,6 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
       // The next navigation supersedes this one: what it had to say goes with it.
       setLate('')
     }
-  }, [pathname, main])
+  }, [pathname, hash, main])
   return late
 }

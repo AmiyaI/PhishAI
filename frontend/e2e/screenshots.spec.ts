@@ -197,6 +197,7 @@ test('round moments', async ({ page }, testInfo) => {
   // The miss was on a hard one: the heading says "a hard one" to a screen reader, and a plain sentence follows the outcome.
   await expect(page.getByRole('heading', { level: 1, name: /^Message 4 of 8\s*,\s*a hard one$/ })).toBeVisible()
   await expect(page.getByText('This was one of the harder ones.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Hard', { exact: true })).toHaveCount(0)
   await page.waitForTimeout(600)
   await capture(page, 'round-miss', project)
   // An achievement earned in the round: the summary reveals its badge large, with its volume, once formed.

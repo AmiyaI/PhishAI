@@ -32,12 +32,14 @@ import { answeredCount } from './roundState.ts'
  * outcome's own sentence under it), not a colour.
  */
 function HardTag({ missed }: { missed: boolean }) {
+  // After a miss the sentence under the outcome says it once, in kind words (HardMissLine); the heading keeps the fact for a screen reader only, with no pill beside "Not quite".
+  if (missed) return <span className="sr-only">, a hard one</span>
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 caption-3 text-ink">
       <MountainsIcon aria-hidden size={14} weight="bold" className="text-accent-ink" />
       <span aria-hidden>Hard</span>
-      {/* One text with its comma, so the heading is heard as "Message 3 of 8, Hard". After a miss it is a fact about the message, "a hard one", never the bare word beside "Not quite". */}
-      <span className="sr-only">{missed ? ', a hard one' : ', Hard'}</span>
+      {/* One text with its comma, so the heading is heard as "Message 3 of 8, Hard". */}
+      <span className="sr-only">, Hard</span>
     </span>
   )
 }

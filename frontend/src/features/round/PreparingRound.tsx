@@ -1,12 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useReducer, useRef } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { describeDailyReset } from '../../api/resetTime.ts'
-import { ApiError } from '../../api/client.ts'
+import { ApiError, SessionChangedError } from '../../api/client.ts'
 import { describeError, quotaResetMessage, type ErrorCopy } from '../../api/errorMessage.ts'
-import type { Practice } from '../../api/types.ts'
+import type { Practice, Progression } from '../../api/types.ts'
 import { queryKeys } from '../../api/queryKeys.ts'
 import { useApi } from '../../api/useApi.ts'
+import { ReadInterruptedError, useSessionGuard } from '../../api/useSessionMutation.ts'
 import { useSignedInUser } from '../../auth/useAuth.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import type { FocusClaim } from '../../components/focusHandoff.ts'
@@ -45,6 +46,26 @@ export function PreparingRound({ practice, claim, onReady, onOutOfPractice }: Pr
   const changed = useProgressionChanged()
   const [state, dispatch] = useReducer(fillReducer, practice, (initial) => startFilling(initial.itemsNeeded, initial.fillsAvailable))
   const inFlight = useRef(false)
+  const rechecking = useRef(false)
+  const sameSession = useSessionGuard()
+  /**
+   * The practice block from a progression read that STARTED after what it follows (a fill): any
+   * progression request already in flight was sent before the write and can carry the count from
+   * before it, so it is cancelled, and only a newer successful update is an answer (the safeguards
+   * `useSessionMutation` reads with). Never a read joined to an older request: that could say a
+   * round is still short (a second paid fill) or ready when it is not.
+   */
+  const readPractice = useCallback(async (): Promise<Practice> => {
+    const key = queryKeys.progression(userId)
+    await queryClient.cancelQueries({ queryKey: key })
+    const before = queryClient.getQueryState(key)?.dataUpdateCount ?? 0
+    await queryClient.query({ queryKey: key, queryFn: () => api.getProgression(), staleTime: 0 })
+    if (!sameSession()) throw new SessionChangedError('The session ended while the pool was being checked.')
+    const read = queryClient.getQueryState<Progression>(key)
+    if (read?.status !== 'success' || read.data === undefined || read.dataUpdateCount <= before) throw new ReadInterruptedError('The read was cancelled before it answered.')
+    return read.data.practice
+  }, [api, queryClient, sameSession, userId])
+  const [checking, setChecking] = useState(false)
   const alive = useRef(true)
 
   // Whatever led here is gone: focus the screen's heading, unless the learner moved focus or
@@ -74,7 +95,7 @@ export function PreparingRound({ practice, claim, onReady, onOutOfPractice }: Pr
       // is read from the server after each fill, never taken from the fill's own answer, which
       // can lag after a fully wrong round: the read is also what Home and Progress now show.
       try {
-        const { practice } = await queryClient.query({ queryKey: queryKeys.progression(userId), queryFn: () => api.getProgression(), staleTime: 0 })
+        const practice = await readPractice()
         inFlight.current = false
         if (alive.current) dispatch({ type: 'filled', itemsNeeded: practice.itemsNeeded, fillsAvailable: practice.fillsAvailable })
       } catch (error) {
@@ -84,7 +105,7 @@ export function PreparingRound({ practice, claim, onReady, onOutOfPractice }: Pr
         if (alive.current) dispatch({ type: 'unread', error })
       }
     })()
-  }, [api, changed, queryClient, userId, state.status, state.made, state.busy])
+  }, [api, changed, readPractice, state.status, state.made, state.busy])
 
   // A busy answer is waited out for its Retry-After.
   useEffect(() => {
@@ -120,12 +141,19 @@ export function PreparingRound({ practice, claim, onReady, onOutOfPractice }: Pr
   }
   // After a read that failed: read what is still needed again before writing anything more.
   const recheck = () => {
+    // One read at a time: the button is disabled while it runs, and a second press that still gets through (a ref is set before any render) is ignored.
+    if (rechecking.current) return
+    rechecking.current = true
+    setChecking(true)
     void (async () => {
       try {
-        const { practice } = await queryClient.query({ queryKey: queryKeys.progression(userId), queryFn: () => api.getProgression(), staleTime: 0 })
+        const practice = await readPractice()
         if (alive.current) dispatch({ type: 'checked', itemsNeeded: practice.itemsNeeded, fillsAvailable: practice.fillsAvailable })
       } catch (error) {
         if (alive.current) dispatch({ type: 'unread', error })
+      } finally {
+        rechecking.current = false
+        if (alive.current) setChecking(false)
       }
     })()
   }
@@ -195,7 +223,7 @@ export function PreparingRound({ practice, claim, onReady, onOutOfPractice }: Pr
         <ErrorMessage
           error={{ message: 'A new message was written, but PhishAI could not check how many more are needed. Nothing was lost.', reference: state.error instanceof ApiError ? (state.error.requestId ?? null) : null }}
           action={
-            <button type="button" className="btn btn-secondary btn-sm" onClick={recheck}>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={checking} aria-busy={checking} onClick={recheck}>
               Try again
             </button>
           }

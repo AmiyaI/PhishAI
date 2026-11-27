@@ -2,8 +2,9 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw/http'
 import { describe, expect, it } from 'vitest'
+import { queryKeys } from '../api/queryKeys.ts'
 import { deferred } from '../test/deferred.ts'
-import { createFakeAuth } from '../test/fakeAuth.ts'
+import { createFakeAuth, TEST_USER } from '../test/fakeAuth.ts'
 import { API_URL } from '../test/fixtures.ts'
 import { regularLearner } from '../test/progression.ts'
 import { renderApp } from '../test/render.tsx'
@@ -199,5 +200,19 @@ describe('focus on a route change in the app', () => {
     await screen.findByRole('heading', { level: 1, name: 'Level 3 · Observer' })
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(document.activeElement).toBe(main)
+  })
+
+  it('leaves a link to a place on the page to the scroll: the heading does not take focus from `#achievements` (a newly mounted layout included)', async () => {
+    const { router, queryClient } = renderApp('/privacy', { auth: createFakeAuth({ signedIn: true }) })
+    // The progression cached, so the page is drawn with its sections in the commit that shows it.
+    queryClient.setQueryData(queryKeys.progression(TEST_USER.userId), regularLearner)
+    await screen.findByRole('heading', { level: 1 })
+    await act(() => router.navigate('/app/progress#achievements'))
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Progress' })
+    await screen.findByRole('region', { name: 'Achievements' })
+    expect(heading).not.toHaveFocus()
+    // Without a hash the heading still takes focus.
+    await act(() => router.navigate('/app/review'))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Review' })).toHaveFocus()
   })
 })
