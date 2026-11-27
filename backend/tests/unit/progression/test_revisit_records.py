@@ -286,3 +286,37 @@ def test_a_revisit_left_unanswered_is_scored_wrong_and_never_enters_the_history(
     unanswered = [e for e in state.outbox.answers if e.phase is AnswerPhase.UNANSWERED]
     assert len(unanswered) == 7
     assert all(isinstance(e, AnswerEntry) and e.revisit == MARK for e in unanswered)
+
+
+def test_remembered_revisits_can_lift_a_record_that_a_history_exactly_at_the_bar_carries() -> None:
+    """PINNED current behaviour (the second review's reproduction), so a later rule change
+    is deliberate: the score shows at most 79 only while the history bar is unmet, and a
+    history of 16 new answers of each kind (right, right, right, wrong, four times) clears
+    it exactly. The record scores 50; two rounds of remembered, right revisits (four of
+    each kind a round) take it to 75 and then 87, Proficient, with no new answer and so
+    no change to the history (docs/progression.md, The residual risk)."""
+    record = md.ModuleRecord()
+    n = 0
+    for _ in range(4):
+        for correct in (True, True, True, False):
+            for kind in (PHISHING, LEGITIMATE):
+                n += 1
+                record = _enter(record, n, kind, correct=correct)
+    assessed = md.assess(record, 0)
+    assert assessed.score == 50
+    assert assessed.history_bar_met
+    history = (record.phishing_history, record.genuine_history)
+    scores = []
+    for _ in range(2):
+        for _ in range(4):
+            for kind in (PHISHING, LEGITIMATE):
+                n += 1
+                record = _enter(record, n, kind, correct=True, revisit=True)
+        scores.append(md.assess(record, 0))
+    assert [a.score for a in scores] == [75, 87]
+    assert scores[-1].status_now is md.ModuleStatus.PROFICIENT
+    assert (record.phishing_history.answered, record.genuine_history.answered) == (16, 16)
+    assert (record.phishing_history.correct, record.genuine_history.correct) == (
+        history[0].correct,
+        history[1].correct,
+    )
