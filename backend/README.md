@@ -303,7 +303,8 @@ it; the Terraform tests check the stack against the same file.
   their own limit is still refused once the global limit is reached. The answer
   is 429 `quota_exceeded` with `Retry-After` set to the seconds until the UTC
   day rolls over, and a `quota` member naming the limit that refused it
-  (`kind` `model` or `audio`, `scope` `user` or `global`). A transaction cancelled only by contention (another one in
+  (`kind` one of `model`, `audio`, `pool` or `waitlist`, an open enum, so
+  clients accept values they do not know; `scope` `user` or `global`). A transaction cancelled only by contention (another one in
   flight on the same counter, or throttling while the table scales) is retried
   a few times with jittered backoff; contention that outlasts the retries, or a
   transaction throttled past the SDK's own retries, is a 503
@@ -384,9 +385,13 @@ it; the Terraform tests check the stack against the same file.
   retry would pay twice for one counted call and double the spend ceiling the
   global quotas set. Throttling, transient faults, timeouts and dropped
   connections are a 502; access or validation errors are a 500 and are logged.
-  The first request for a new structured output schema can take Bedrock much
-  longer while it compiles the grammar (cached for 24 hours); such a request
-  times out and is a 502 `upstream_error` the client may retry, never a 500.
+  AWS says the first request with a schema whose grammar is not cached
+  compiles it for up to about 90 seconds (cached 24 hours from first access)
+  and advises a client read timeout of at least 120 seconds; this function's
+  read timeout is shorter, so such a request can time out and is a 502
+  `upstream_error`, never a 500.
+  The client may retry; AWS does not say whether compilation continues after a
+  client times out.
   The one regeneration of rejected output goes through its own single attempt
   client with a 10 second read timeout and starts only within 13 seconds of
   the first call, so both calls end inside the same 25 second budget.
