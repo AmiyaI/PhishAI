@@ -59,7 +59,7 @@ from phishai.domain.models import Scenario, ScenarioType, Verdict
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression import pool
-from phishai.domain.progression.items import ItemUse, PoolItem, tier_for_difficulty
+from phishai.domain.progression.items import ItemUse, PoolItem, Revisit, tier_for_difficulty
 from phishai.domain.progression.pool import Reservation, pool_item
 from phishai.domain.progression.records import AnswerEntry, ModuleEvent
 from phishai.ports import LearnerWrite
@@ -76,6 +76,7 @@ BOUNDARY_POOL = ItemUse.ASSESSMENT  # boundary reservations, apart from what rou
 SCENARIOS = {s.id: s for s in load_demo_pool()}
 ZONE = "America/New_York"
 ROUNDS = [f"0d5e1a2b-0000-4000-8000-{n:012d}" for n in range(1, 20)]
+REVISIT_USER = "8d1f6a2e-0000-4000-8000-0000000000a3"
 GENERATED = [f"5c0ffee0-0000-4000-8000-a{n:011d}" for n in range(1, 5)]
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 DESCRIPTION = (
@@ -365,6 +366,102 @@ def _learner_a(api: Api) -> None:
     api.clock[0] += timedelta(minutes=31)
     fourth = _ids(_start(api, ROUNDS[3], corrections=True))
     _answer(api, ROUNDS[3], fourth[0], _truth(fourth[0]))
+
+
+def _pooled(scenario: Scenario, copy: int) -> PoolItem:
+    """The pool descriptor of the demo scenario's copy (as _seed_pool stores it), under the
+    template of the scenario's second copy whichever copy it is: two items of one premise."""
+    copy_ = scenario if copy == 0 else scenario.model_copy(update={"id": f"{scenario.id}-c{copy}"})
+    return pool_item(copy_, demo_template(scenario, 1), PRACTICE)
+
+
+def _revisit_learner(repo: DynamoRepository) -> None:
+    """What the release that serves spaced revisits writes, which this release writes none
+    of (nothing marks an item as a revisit yet): a learner who met six premises, then three
+    weeks later is served other items of them as a round of revisits, misses one and has the
+    round closed. Written through the adapter from the domain's own events, as the service
+    writes them, so the release before is shown every shape a revisit leaves: `revisit` on
+    served items, in the closed round and in the answer log, `revisit` in a module's record
+    and `newRun` in its history."""
+    scenarios = list(SCENARIOS.values())[:6]
+    first = [_pooled(s, 0) for s in scenarios]
+    again = [_pooled(s, 1) for s in scenarios]
+    state = ln.LearnerState(time_zone=ZONE)
+    version = 0
+    clock = NOW
+
+    def save(pending: ln.LearnerState, *, served: Sequence[PoolItem], served_from: int) -> None:
+        nonlocal state, version
+        answers_from, events_from = pending.answer_log_count, pending.module_event_count
+        stored, outbox = pending.drained()
+        stored = stored.model_copy(update={"version": version + 1})
+        record = closed[0] if closed else None
+        repo.save_learner(
+            REVISIT_USER,
+            LearnerWrite(
+                state=stored,
+                expected_version=version,
+                served=tuple(served),
+                served_from=served_from,
+                served_on=clock.date() if served else None,
+                closed=record,
+                closed_expires_at=(
+                    record.summary.closed_at + timedelta(days=1) if record is not None else None
+                ),
+                answers=outbox.answers,
+                answers_from=answers_from,
+                events=outbox.events,
+                events_from=events_from,
+            ),
+        )
+        state, version = stored, version + 1
+
+    # Day one: six new items, all right, the round closed (its record holds six answers).
+    closed: list[Any] = []
+    state, _ = ln.start(state, ln.serve(first, set(), set()), round_id=ROUNDS[5], now=clock)
+    for n, item in enumerate(first):
+        state, _ = ln.answer(
+            state,
+            round_id=ROUNDS[5],
+            item_id=item.id,
+            verdict=item.answer,
+            now=clock + timedelta(seconds=15 * (n + 1)),
+        )
+    state, record = ln.close_open_round(state, clock + timedelta(minutes=5))
+    closed.append(record)
+    save(state, served=first, served_from=0)
+    # Three weeks on: other items of those premises, as revisits; the first one missed.
+    clock = NOW + timedelta(days=22)
+    closed.clear()
+    seen_ids = {i.id for i in first}
+    seen_templates = {i.template_id for i in first}
+    marks = {
+        i.id: Revisit(last_seen_on=NOW.date(), days_since_seen=(clock.date() - NOW.date()).days)
+        for i in again
+    }
+    served_from = state.served_count
+    state, _ = ln.start(
+        state,
+        ln.serve(again, seen_ids, seen_templates, revisits=marks),
+        round_id=ROUNDS[6],
+        now=clock,
+    )
+    for n, item in enumerate(again):
+        verdict = (
+            item.answer
+            if n
+            else (Verdict.LEGITIMATE if item.answer is Verdict.PHISHING else Verdict.PHISHING)
+        )
+        state, _ = ln.answer(
+            state,
+            round_id=ROUNDS[6],
+            item_id=item.id,
+            verdict=verdict,
+            now=clock + timedelta(seconds=15 * (n + 1)),
+        )
+    state, record = ln.close_open_round(state, clock + timedelta(minutes=5))
+    closed.append(record)
+    save(state, served=again, served_from=served_from)
 
 
 def _learner_b(api: Api) -> None:
@@ -1062,6 +1159,7 @@ def journey(dynamodb: Any) -> Journey:
         _seed_pool(repo)
         _learner_a(api)
         _learner_b(api)
+        _revisit_learner(repo)
         _attempts(api, repo)
         _claims(api, repo)
         _pool_writes(api, repo)
@@ -1072,7 +1170,7 @@ def journey(dynamodb: Any) -> Journey:
         "description": DESCRIPTION,
         "expect": si.EXPECT,
         "now": api.clock[0].astimezone(UTC).isoformat(),
-        "viewers": [USER, OTHER_USER],
+        "viewers": [USER, OTHER_USER, REVISIT_USER],
         "layout": si.layout_description(),
         "items": [si.encode_item(i) for i in scan(dynamodb)],
     }

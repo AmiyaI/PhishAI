@@ -70,7 +70,7 @@ def test_the_journey_touches_every_persisted_model() -> None:
     seen = {type(m) for d in si.documents(items) for m in si.models_in(si.read(d))}
     missing = sorted(m.__qualname__ for m in persisted.persisted_models() - seen)
     assert not missing, f"the journey stores no {', '.join(missing)}: add a step that does"
-    assert len(persisted.persisted_models()) == 45
+    assert len(persisted.persisted_models()) == 46
 
 
 def test_the_journey_runs_every_adapter_method_that_writes() -> None:

@@ -319,7 +319,11 @@ def test_the_probe_holds_back_an_enum_value_added_in_one_step(tmp_path: Path) ->
 
 
 def test_the_probe_holds_back_a_model_added_in_one_step(tmp_path: Path) -> None:
-    record = {"model": "phishai.domain.progression.learner:Revisit", "what": "", "stored": {}}
+    record = {
+        "model": "phishai.domain.progression.learner:NoSuchStoredModel",
+        "what": "",
+        "stored": {},
+    }
     ran = _probe(_write(tmp_path, [record], "known"), SRC)
     assert ran.returncode == 1
     assert "no such model" in ran.stdout
@@ -338,9 +342,10 @@ def test_a_records_file_must_say_what_it_expects(tmp_path: Path) -> None:
 
 FUTURE_SEED = 20261126
 # Fields of the three changes that showed the need, as such a release might store them:
-# module scores (1.7.0) are in progression-1.7.0.json; spaced revisits mark a served item;
+# module scores (1.7.0) are in progression-1.7.0.json; spaced revisits mark a served item
+# (this release reads the mark, the next writes it);
 # content quality records a review on its pool descriptor.
-_REVISIT = {"revisit": {"of": "round-1", "dueOn": "2026-12-01", "interval": 7}}
+_REVISIT = {"revisit": {"lastSeenOn": "2026-11-01", "daysSinceSeen": 22}}
 _QUALITY = {
     "structure": {"beats": ["pretext", "ask", "deadline"], "version": 2},
     "reviewed": {"by": "rubric-3", "at": "2026-11-25T10:00:00Z", "passed": True},
@@ -360,7 +365,7 @@ def _future_built() -> dict[str, Any]:
     state = next(r for r in sample_records() if isinstance(r, ln.LearnerState) and r.open_round)
     revisits = storage_document(state)
     for served in revisits["openRound"]["round"]["items"][:2]:
-        served.update(_REVISIT)
+        served.update(_REVISIT, fresh=False)  # a revisit's premise was met before
     records.append((state, revisits, "spaced revisits: served items marked as revisits"))
     pool = item("pool-quality", categories=(IndicatorCategory.CODE_REQUEST,))
     records.append((pool, storage_document(pool) | _QUALITY, "content quality: a reviewed item"))

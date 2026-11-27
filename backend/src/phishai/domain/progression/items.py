@@ -14,6 +14,7 @@ measured. Speed is never judged (a quick expert is not penalised); the time is k
 feedback and validated here, so a negative, infinite or NaN time is refused.
 """
 
+from datetime import date
 from enum import StrEnum
 from typing import Annotated, Self
 
@@ -86,6 +87,26 @@ class PoolItem(StoredModel):
     # code), which withdraws it and frees its template for a replacement; None when it
     # passed.
     rejected: Text | None = None
+
+
+def when_unset(value: object) -> bool:
+    """Whether a field added after 1.7.0 still holds its default (None or False), so it is
+    left out of the stored record (Field exclude_if): a learner whom the field never applied
+    to is stored exactly as the release before stores them (docs/architecture.md, Stored
+    records)."""
+    return value is None or value is False
+
+
+class Revisit(StoredModel):
+    """What makes a served item a spaced revisit (docs/progression.md, Spaced revisits): a
+    premise the learner met before, served again as another item about another company, at
+    least the revisit wait after they last met any item of it. `last_seen_on` is the UTC
+    date they were last served an item of the premise (the precision the served pages keep)
+    and `days_since_seen` the whole days from that date to this serve. Told to the learner
+    only once the item is graded."""
+
+    last_seen_on: date
+    days_since_seen: Count
 
 
 class AnsweredItem(DomainModel):
