@@ -756,7 +756,6 @@ _AUTOMATED_ENTRIES = frozenset(
         "email-tax-refund-protected-file",
         "email-travel-expense-review",
         "email-voicemail-play-signin",
-        "email-workspace-invitation-from-admin",
         "email-x-buyer-message-waiting",
         "email-x-item-purchase-receipt",
         "email-x-payment-received-notice",

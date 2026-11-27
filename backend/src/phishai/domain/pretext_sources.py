@@ -233,13 +233,6 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         # USPS FAQ, "Scams & Scheme Alerts" (vishing: impostors posing as Postal Inspectors),
         # undated (read 2026-11-24).
         "V50": "https://faq.usps.com/articles/Knowledge/Scams-Scheme-Alerts",
-        # GitHub Docs, "Inviting users to join your organization", undated (read 2026-11-27,
-        # again with the docs page itself): "When you invite someone to become a member of
-        # your organization, the person receives an email with an invitation link." and "To
-        # join the organization, the invitee clicks the invitation link in the email."
-        "E63": (
-            "https://docs.github.com/en/organizations/managing-membership-in-your-organization/inviting-users-to-join-your-organization"
-        ),
         # TurboTax Support, "How do I check my e-file status?" (pending, accepted or rejected;
         # the Tax Home screen; emails on status changes), undated (read 2026-11-27).
         "P58": (

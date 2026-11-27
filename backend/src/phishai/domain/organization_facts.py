@@ -102,7 +102,6 @@ class Capability(StrEnum):
     ACCOUNT_RECOVERY = "account_recovery"  # a recovery process that emails about requests
     ACCOUNT_STATUS = "account_status"  # removed posts and reviews on an account status page
     # One behaviour each, from the page that says it (read 2026-11-27).
-    ADMIN_INVITATION_EMAIL = "admin_invitation_email"  # an administrator's invitation email
     STORAGE_PLAN_PAGE = "storage_plan_page"  # a signed-in page to see storage and get more
     # a page listing who has access to a file, where the owner can remove access
     SHARING_ACCESS_PAGE = "sharing_access_page"
@@ -613,10 +612,6 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
             _K.WORK_ACCOUNTS: (
                 "https://docs.github.com/en/enterprise-cloud@latest/admin/managing-iam/understanding-iam-for-enterprises/about-enterprise-managed-users"
-            ),
-            # read 2026-11-27: "the person receives an email with an invitation link".
-            _K.ADMIN_INVITATION_EMAIL: (
-                "https://docs.github.com/en/organizations/managing-membership-in-your-organization/inviting-users-to-join-your-organization"
             ),
         },
         "facebook": {

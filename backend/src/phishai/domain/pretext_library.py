@@ -1131,31 +1131,6 @@ PRETEXTS: tuple[Pretext, ...] = (
     # Added so that no company's name says much about the answer: an invitation the learner
     # expected, for the work-account companies that had mostly phishing emails.
     _legit(
-        "email-workspace-invitation-from-admin",
-        _C.EMAIL,
-        _F.ACCOUNT_SECURITY,
-        _A.NOTHING,
-        "an automated message from the company",
-        (
-            "a message that an administrator of the learner's own organization invited them "
-            "to its workspace, which the learner had asked their administrator for"
-        ),
-        {_S.ONLINE_ACCOUNT},
-        (2, 4),
-        (
-            "the learner asked their administrator for access beforehand",
-            "names the organization the learner works with",
-        ),
-        link=False,
-        basis=(
-            'GitHub Docs ("When you invite someone to become a member of your organization, '
-            'the person receives an email with an invitation link"; the invitee clicks the '
-            "link to join; a pending invitation expires after seven days)"
-        ),
-        sources=("E63",),
-        needs=(_K.ADMIN_INVITATION_EMAIL,),
-    ),
-    _legit(
         "email-password-reset-requested",
         _C.EMAIL,
         _F.ACCOUNT_RECOVERY,

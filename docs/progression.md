@@ -289,27 +289,26 @@ not a leak, and it is 1.5 percent of the items served (right 100 percent of
 the time). The rest is an artefact of how often the library's entries and
 weights give each company to each kind: guessing every other item's kind
 from its company with the library's frequencies per kind and channel
-(learned from 12 other pools) is right 54.8 percent of the time in simulated
-play (54.0 to 55.6 over seeds 1 to 3, 300 learners each, one round a day;
-54.1 on every item outside the never-calls lane), down from 57.9 (56.3 to
+(learned from 12 other pools) is right 55.7 percent of the time in simulated
+play (54.8 to 57.1 over seeds 1 to 3, 300 learners each, one round a day;
+55.1 on every item outside the never-calls lane), down from 57.9 (56.3 to
 58.8) on the 235-template library. Over whole pools (every template once)
 the figures depend on the pools drawn, a few points either way: the three the
-test reads (`filler_pool("1:0")` to `"1:2"`) give 52.5 for emails, 53.3 for
+test reads (`filler_pool("1:0")` to `"1:2"`) give 52.0 for emails, 53.3 for
 calls and 54.3 for sign-in pages (55.7, 64.3 and 56.2 before). Means over
 `filler_pool("1:0")` to `"1:23"`, with the library's frequencies learned from
-`filler_pool("library:0")` to `"library:11"`, give 52.3, 54.5 and 54.2 (54.1,
-61.0 and 55.8 before); over `"1:0"` to `"1:119"` they give 52.3, 54.7 and 54.3
-(53.9, 62.2 and 57.2 before). The email difference (1.6 points over 120
-pools) is small against the spread between pools and between versions of
-this change (53.6 to 52.3 depending on one entry), so emails are not claimed
-as improved; calls and pages are. These rose about a point in play, and three
-points for emails and pages, when entries were narrowed to the companies
-their story fits (an in-game giveaway is a game company's, not a social
-network's): fewer companies share each phishing story, so the company says a
-little more. 19 entries, each only about the companies whose own page (read
-2026-11-27) says what it asserts (genuine calls the learner placed to a
-number a company publishes, genuine pages the learner reached on their own,
-and phishing for the companies that had only genuine ones), lowered it.
+`filler_pool("library:0")` to `"library:11"`, give 52.1, 54.0 and 54.1 (54.1,
+61.0 and 55.8 before); over `"1:0"` to `"1:119"` they give 53.3, 54.5 and 54.3
+(53.9, 62.2 and 57.2 before). This change adds no email entry, so the email
+differences are sampling noise, and the gain is in calls and pages. These
+rose about a point in play, and three points for emails and pages, when
+entries were narrowed to the companies their story fits (an in-game giveaway
+is a game company's, not a social network's): fewer companies share each
+phishing story, so the company says a little more. 18 entries, each only
+about the companies whose own page (read 2026-11-27) says what it asserts
+(genuine calls the learner placed to a number a company publishes, genuine
+pages the learner reached on their own, and phishing for the companies that
+had only genuine ones), lowered it.
 More genuine entries per company lower it further (the work
 list below). Using it
 takes mining the public
@@ -469,7 +468,7 @@ up a tier):
 
 These paces assume a fresh round every day. With today's library a learner
 has about 23 fresh rounds at one a day (Known limits, below;
-`freshRoundsLeft` first estimates 31 with an empty pool, 31 once all 254
+`freshRoundsLeft` first estimates 30 with an empty pool, 31 once all 253
 templates are seeded, and shrinks), so the level 20 column is
 not reachable from fresh rounds alone until spaced revisits or more library
 entries land.
@@ -1205,8 +1204,8 @@ item.
   practice with no count to update. The catalog is what the generator can
   plan (`generation.plannable`, below), so a retired or alias entry, or one
   no company that plays its channel fits, is not in it. With the library
-  today that is 254 templates: 130 phishing (51 email, 39 voice, 40 web) and
-  124 legitimate (50, 36, 38); text message entries are data only.
+  today that is 253 templates: 130 phishing (51 email, 39 voice, 40 web) and
+  123 legitimate (49, 36, 38); text message entries are data only.
 - **Template ids are stored, so the id rules are binding.** Since the pool
   reached dev, template ids live in its database: each pool item's
   descriptor and its permanent `TEMPLATE#<id>` claims, and every learner's
@@ -1222,7 +1221,7 @@ item.
   still hold both kinds for them. So the scarcer kind of each channel is the
   limit, and when a round's coins use up a channel's scarcer kind the rest of
   that channel is never served: about 23 rounds at one a day (median, 90
-  percent right), with 26 of the 254 templates never met when the learner
+  percent right), with 26 of the 253 templates never met when the learner
   stops (7 under the rules before, which served whatever was left), after
   which starting answers `out_of_practice` until entries are added. This is the price of never serving a story whose answer the
   learner already knows and never letting anything shown tell an answer; a
@@ -1255,7 +1254,7 @@ item.
   widens until it holds four families and shares two with the other
   answer). Windows overlap, so most templates belong to two or three cells:
   phishing email 36, 45 and 44 templates for tiers 1 to 3, voice 19, 30 and
-  30, web 32, 40 and 38; legitimate email 47, 49 and 49, voice 30, 30 and
+  30, web 32, 40 and 38; legitimate email 46, 48 and 48, voice 30, 30 and
   34, web 35, 36 and 36. An item is published once, in one cell. The pool is
   stocked, read and filled by cell. Over each cell's templates at 50/50, the
   kind of story and whether there is a link guess the answer 58 to 67
@@ -1300,7 +1299,7 @@ item.
   the global `pool` counters still allow today, read now) or
   `out_of_practice`. `freshRoundsLeft` estimates the rounds of new templates
   left for the learner: the new items in channels that hold both kinds, and
-  two for each pair fills could still add, over 8 (for a new learner on the library today, 31 with an empty pool and
+  two for each pair fills could still add, over 8 (for a new learner on the library today, 30 with an empty pool and
   31 with every template seeded); usually a few fewer, since a round's coins can use up
   a channel's scarcer kind first. Counts only, never per kind. `openRound` (id, open or expired,
   items and answers so far) saves the dashboard a request.
@@ -1390,29 +1389,29 @@ item.
 
 - **Fresh rounds per learner.** A template is served to a learner once, ever,
   and only while its channel holds both kinds for them. With the current
-  library (254 templates: 130 phishing, 124 genuine) that is about 23 rounds
+  library (253 templates: 130 phishing, 123 genuine) that is about 23 rounds
   at one a day, after which the learner is `out_of_practice` until entries
   are added. `freshRoundsLeft` shows the estimate as it shrinks; withdrawn
   items (below) are not in it, their replacements are.
 - **Templates a learner never meets.** When a channel's scarcer kind runs out
   for a learner, the rest of the channel is never served to them: on average
-  26 templates when a learner stops (90 percent right, one round a day; 26.2,
-  26 to 27 over seeds; 9.1 under the rules before, 9 on every seed; 37 had the
-  tier been a cell too, seed 1, on the 235-template library). On that library
-  they were 28 (27 in the first round of review: phishing 19.5, of which calls
-  7.8, sign-in pages 6.6 and emails 5.1, and genuine 7.3). Two parts: the
-  library's surplus of phishing, which the 19 new entries took from 11
-  templates (123 against 112: 5 calls, 4 sign-in pages and 2 emails) to 6
-  (130 against 124: one email, three calls, two pages), and the coins, which
-  empty one kind of a channel before the other (in a channel of n of each,
-  about the square root of n is left). What shrinks it now: more entries
-  overall (the coins' share shrinks as channels grow), and genuine templates
-  where phishing still leads (one email, three calls, two sign-in pages).
+  26 templates when a learner stops (90 percent right, one round a day; 26.0,
+  26 on every seed; 9.9 under the rules before, 9 to 11; 37 had the tier been
+  a cell too, seed 1, on the 235-template library). On that library they were
+  28 (27 in the first round of review: phishing 19.5, of which calls 7.8,
+  sign-in pages 6.6 and emails 5.1, and genuine 7.3). Two parts: the library's
+  surplus of phishing, which the 18 new entries took from 11 templates (123
+  against 112: 5 calls, 4 sign-in pages and 2 emails) to 7 (130 against 123:
+  two emails, three calls, two pages), and the coins, which empty one kind of
+  a channel before the other (in a channel of n of each, about the square root
+  of n is left). What shrinks it now: more entries overall (the coins' share
+  shrinks as channels grow), and genuine templates where phishing still leads
+  (two emails, three calls, two sign-in pages).
 - **The company** tells the answer partly by design (a call about a company
   that never phones is phishing, the lesson of those calls, 1.6 percent of
   items) and partly by how often the library gives each company to each kind
-  (54.1 percent right on every other item from the company alone with the
-  library's frequencies, 57.0 before the 19 entries of 2026-11-27; Rounds
+  (55.1 percent right on every other item from the company alone with the
+  library's frequencies, 57.0 before the 18 entries of 2026-11-27; Rounds
   has the figures, pinned by tests). The
   composer could close it, at a cost no learner should pay. Measured (300
   learners each, seeds 1 to 3, means; one round a day, the library adversary
@@ -1421,8 +1420,8 @@ item.
 
   | Composition | Company adversary | 90 percent | 85 percent | 95 percent | Rounds |
   |---|---|---|---|---|---|
-  | today: channel, coin, slots (254 templates) | 54.8 (54.0 to 55.6) | 85 / 25 / 15% / 26 | 43 / 4 / 57% / 24 | 99 / 79 / 1% / 28 | 23 |
-  | the same on the 235 templates before the 19 entries | 57.0 (54.9 to 58.9) | 80 / 20 / 20% / 28 | 38 / 3 / 62% / 26 | 99 / 74 / 1% / 29 | 21 |
+  | today: channel, coin, slots (253 templates) | 55.7 (54.8 to 57.1) | 85 / 26 / 15% / 26 | 43 / 2 / 57% / 24 | 99 / 77 / 1% / 28 | 23 |
+  | the same on the 235 templates before the 18 entries | 57.0 (54.9 to 58.9) | 80 / 20 / 20% / 28 | 38 / 3 / 62% / 26 | 99 / 74 / 1% / 29 | 21 |
   | the company before the kind: each place a cell of channel and company holding both kinds | 49.9 (49.7 to 50.2), and the never-calls lane is never served: it holds one kind | 13 / 1 / 87% / 145 | 2 / 0 / 98% / 137 | 42 / 9 / 58% / 152 | 9 |
   | the company drawn after the coin with one weight for both kinds (companies holding both kinds in the channel; the lane kept) | 50.7 (50.1 to 51.0) | 13 / 1 / 87% / 144 | 3 / 0 / 97% / 136 | 44 / 9 / 56% / 151 | 9 |
 
@@ -1438,32 +1437,33 @@ item.
   between the kinds (a snapshot, which goes stale with each library entry).
   Measured on 40 pools (`filler_pool("library:0")` to `"library:39"`), both
   directions (a company is listed when one kind is 2x or more the other's),
-  before the 19 entries of 2026-11-27, then now:
+  before the 18 entries of 2026-11-27, then now:
   - Emails, leaning phishing: Chase 2.8x, Twitch 2.2x, Zoom 2.1x, GitHub
-    2.1x, McAfee 2.0x, Okta 2.0x, then Chase 2.2x and Zoom 2.0x; leaning
-    genuine: Spotify 2.8x and FedEx 2.1x, then Ticketmaster 3.0x (new) and
-    Spotify 2.5x. Only one email entry was added (a workspace invitation, for
-    GitHub, the one company whose page says it): the pages read for the other
-    email stories were about appearance (which sender addresses are real),
-    which the product does not teach, or could not be fetched (UPS's page
-    refused automated reading, Zoom's help article rendered no text), so the
-    emails of Twitch, Zoom, Chase and Norton are still to do.
+    2.1x, McAfee 2.0x, Okta 2.0x, then Chase 2.4x, Zoom 2.1x and Robinhood
+    2.1x; leaning genuine: Spotify 2.8x and FedEx 2.1x, then Ticketmaster 2.6x
+    and Spotify 2.2x. No email entry is in this change. The one written (a
+    workspace invitation) was withdrawn: GitHub's page describes an invitation
+    with a link, and no page read says where that link leads, so it needs a
+    page stating where the invitation link leads. The pages read for the
+    other email stories were about appearance (which sender addresses are
+    real), which the product does not teach, or could not be fetched (UPS's
+    page refused automated reading, Zoom's help article rendered no text), so
+    the emails of Twitch, Zoom, Chase and Norton are still to do.
   - Calls, leaning phishing: Norton 3.7x, Target 3.2x, Amazon 3.1x, Apple
-    2.7x, DoorDash 2.5x, USPS 2.1x, American Express 2.0x, then Norton 2.9x
-    and Amazon 2.5x; leaning genuine: Intuit 4.6x and Robinhood 2.4x, then
-    none. Amazon and Norton stay on the list: no page that could be read says
-    what a genuine call to either does, and a genuine Norton entry was
-    withdrawn for that reason. The never-calls lane (Coinbase, Google,
+    2.7x, DoorDash 2.5x, USPS 2.1x, American Express 2.0x, then Norton 3.0x,
+    Amazon 2.3x and Airbnb 2.0x; leaning genuine: Intuit 4.6x and Robinhood
+    2.4x, then none. Amazon and Norton stay on the list: no page that could be
+    read says what a genuine call to either does, and a genuine Norton entry
+    was withdrawn for that reason. The never-calls lane (Coinbase, Google,
     Spotify calls) is phishing by design.
   - Sign-in pages, leaning phishing: Okta 8.4x, Google 4.0x, Coinbase 2.4x,
-    AT&T 2.1x, then Okta 2.7x, Twitch 2.3x (new), Coinbase 2.3x, Robinhood
-    2.0x (new) and AT&T 2.0x; leaning genuine: Steam 3.8x, Bank of America
-    3.6x, Chase 3.6x, DoorDash 2.2x and TikTok 2.0x, then DoorDash 2.3x. A
-    pool of 40 draws moves each ratio a little, so a company near 2x comes and
-    goes between runs. Twelve of the new templates are about one company only
-    (a number or a page only that company's own page supports); each of those
-    companies still has the other kind in the channel, so the company alone is
-    no tell.
+    AT&T 2.1x, then Okta 2.6x, Twitch 2.3x (new), Coinbase 2.2x and AT&T
+    2.1x; leaning genuine: Steam 3.8x, Bank of America 3.6x, Chase 3.6x,
+    DoorDash 2.2x and TikTok 2.0x, then DoorDash 2.3x. A pool of 40 draws
+    moves each ratio a little, so a company near 2x comes and goes between
+    runs. Eleven of the new templates are about one company only (a number or
+    a page only that company's own page supports); each of those companies
+    still has the other kind in the channel, so the company alone is no tell.
 - **Withdrawn pool items.** The library can stop standing behind an item it
   once published: its entry was retired (its premise was found wrong or no
   company was confirmed to do it), made an alias of another entry, no longer
@@ -1562,8 +1562,8 @@ item.
   whose answers count for the fix-it only, settlement) on a pool built the
   way the seed and the filler build it (`pool.stock_target`, then
   `plan_fill`, the real planner, so each item's company and tier is one its
-  entry admits: 256 templates, Email 51 phishing / 50 genuine, Phone calls
-  39 / 38, Sign-in pages 40 / 38). Each learner day starts with a check for
+  entry admits: 253 templates, Email 51 phishing / 49 genuine, Phone calls
+  39 / 36, Sign-in pages 40 / 38). Each learner day starts with a check for
   every ready fix-it, then plays rounds, until no round can be made and no
   fix-it can ever be checked. Learners are paired: whether a first answer to
   an item is right is drawn once per learner and item, so "before" and
@@ -1582,21 +1582,21 @@ item.
 
   | Play | Right | Email | Phone calls | Sign-in pages | All 80 | All 100 | Any 100 | Checks cleared | Never met |
   |---|---|---|---|---|---|---|---|---|---|
-  | one round a day | 85 percent | 84 / 39% | 70 / 30% | 73 / 27% | 43% | 4% | 65% | 72% | 24 |
-  | one round a day | 90 percent | 97 / 70% | 93 / 60% | 95 / 57% | 85% | 25% | 95% | 81% | 26 |
-  | one round a day | 95 percent | 100 / 95% | 100 / 91% | 100 / 91% | 99% | 79% | 100% | 90% | 28 |
-  | all rounds on day 1 | 85 percent | 86 / 5% | 74 / 4% | 80 / 5% | 51% | 0% | 14% | 72% | 21 |
-  | all rounds on day 1 | 90 percent | 99 / 18% | 94 / 18% | 95 / 18% | 88% | 0% | 44% | 81% | 23 |
-  | all rounds on day 1 | 95 percent | 100 / 55% | 100 / 57% | 100 / 57% | 99% | 17% | 92% | 90% | 26 |
-  | a day, 1 in 20 left halfway | 85 percent | 76 / 31% | 61 / 23% | 62 / 21% | 30% | 2% | 55% | 72% | 24 |
-  | a day, 1 in 20 left halfway | 90 percent | 94 / 63% | 86 / 52% | 88 / 47% | 73% | 18% | 88% | 81% | 26 |
-  | a day, 1 in 20 left halfway | 95 percent | 100 / 90% | 98 / 82% | 98 / 81% | 96% | 62% | 99% | 90% | 27 |
-  | a day, "see why" late | 85 percent | 86 / 4% | 74 / 5% | 80 / 5% | 52% | 0% | 14% | 72% | 21 |
-  | a day, "see why" late | 90 percent | 99 / 19% | 94 / 18% | 95 / 18% | 88% | 0% | 46% | 81% | 23 |
-  | a day, "see why" late | 95 percent | 100 / 56% | 100 / 58% | 100 / 55% | 99% | 17% | 94% | 90% | 26 |
-  | a day, "see why" never | 85 percent | 86 / 2% | 74 / 2% | 80 / 2% | 52% | 0% | 6% | none | 78 |
-  | a day, "see why" never | 90 percent | 99 / 8% | 94 / 7% | 95 / 7% | 88% | 0% | 20% | none | 64 |
-  | a day, "see why" never | 95 percent | 100 / 29% | 100 / 33% | 100 / 28% | 99% | 3% | 67% | none | 48 |
+  | one round a day | 85 percent | 83 / 36% | 69 / 30% | 75 / 25% | 43% | 2% | 67% | 72% | 24 |
+  | one round a day | 90 percent | 98 / 72% | 92 / 58% | 94 / 60% | 85% | 26% | 94% | 81% | 26 |
+  | one round a day | 95 percent | 100 / 96% | 99 / 91% | 100 / 89% | 99% | 77% | 100% | 90% | 28 |
+  | all rounds on day 1 | 85 percent | 87 / 5% | 72 / 6% | 78 / 5% | 49% | 0% | 15% | 73% | 20 |
+  | all rounds on day 1 | 90 percent | 98 / 18% | 93 / 20% | 96 / 19% | 88% | 1% | 46% | 81% | 24 |
+  | all rounds on day 1 | 95 percent | 100 / 54% | 100 / 56% | 100 / 54% | 100% | 16% | 92% | 90% | 27 |
+  | a day, 1 in 20 left halfway | 85 percent | 74 / 28% | 60 / 25% | 66 / 22% | 32% | 1% | 57% | 72% | 24 |
+  | a day, 1 in 20 left halfway | 90 percent | 94 / 60% | 85 / 48% | 88 / 50% | 72% | 18% | 86% | 81% | 26 |
+  | a day, 1 in 20 left halfway | 95 percent | 100 / 90% | 98 / 81% | 98 / 80% | 97% | 60% | 99% | 91% | 27 |
+  | a day, "see why" late | 85 percent | 86 / 5% | 72 / 6% | 78 / 5% | 48% | 0% | 16% | 73% | 21 |
+  | a day, "see why" late | 90 percent | 98 / 18% | 94 / 21% | 96 / 18% | 88% | 1% | 47% | 81% | 24 |
+  | a day, "see why" late | 95 percent | 100 / 53% | 100 / 57% | 100 / 54% | 100% | 16% | 91% | 90% | 27 |
+  | a day, "see why" never | 85 percent | 86 / 3% | 72 / 3% | 78 / 2% | 48% | 0% | 7% | none | 78 |
+  | a day, "see why" never | 90 percent | 98 / 7% | 94 / 9% | 96 / 8% | 88% | 0% | 21% | none | 65 |
+  | a day, "see why" never | 95 percent | 100 / 26% | 100 / 32% | 100 / 27% | 100% | 2% | 64% | none | 48 |
 
   **Before and after this rule** (`--rules both`, one round a day; "before"
   replays the composer it replaced, `compose_by_class` in the script, served
@@ -1606,35 +1606,36 @@ item.
 
   | Learner | Before (dev) | Now |
   |---|---|---|
-  | honest, 85 percent | 48 (47 to 49) / 3 (2 to 3) / 52% / 9 | 43 (42 to 44) / 4 (4 to 5) / 57% / 24 |
-  | honest, 90 percent | 88 (87 to 91) / 22 (21 to 23) / 12% / 9 | 85 (84 to 87) / 25 (23 to 26) / 15% / 26 |
-  | honest, 95 percent | 100 (100 to 100) / 84 (83 to 85) / 0% / 9 | 99 (99 to 100) / 79 (79 to 80) / 1% / 28 |
-  | strongest blind guesser | right on 57.7% of round items (57 to 58); 80 in some module 1.2% | right on 49.7% (49 to 50); 80 in some module 0.1% |
+  | honest, 85 percent | 48 (46 to 50) / 3 (2 to 3) / 52% / 9 | 43 (41 to 48) / 2 (2 to 3) / 57% / 24 |
+  | honest, 90 percent | 89 (86 to 90) / 23 (18 to 30) / 11% / 10 | 85 (84 to 85) / 26 (26 to 26) / 15% / 26 |
+  | honest, 95 percent | 100 (100 to 100) / 79 (78 to 81) / 0% / 10 | 99 (99 to 99) / 77 (76 to 79) / 1% / 28 |
+  | strongest blind guesser | right on 57.8% of round items (57 to 58); 80 in some module 1.0% | right on 49.7% (49 to 50); 80 in some module 0.6% |
 
-  Every figure above is on the 254-template library (on the 235 it read 82 /
+  Every figure above is on the 253-template library (on the 235 it read 82 /
   20 / 19% / 12 before and 80 / 20 / 20% / 28 now at 90 percent right). Seeds
-  differ by up to 8 points in the all three at 80 column, so the 3 points
-  between before and now at 90 percent are within sampling.
+  differ by up to 8 points in the all three at 80 column, so the 4 points
+  between before and now at 90 percent are about that spread; fewer fresh
+  rounds (23 against 25) is the visible cost of the composer.
 
   Per module, stuck below 80 at 85 / 90 percent right: Email 15 / 2 before
-  and 16 / 3 now, Phone calls 27 / 6 and 30 / 7, Sign-in pages 23 / 5 and
-  27 / 5.
+  and 17 / 2 now, Phone calls 25 / 6 and 31 / 8, Sign-in pages 24 / 5 and
+  25 / 6.
 
   The strongest blind guesser never reads an item: in a round it answers the
   kind most likely given the grades shown so far (exact, under each rule's
   split), and in a check a coin and then the opposite of the first item's
   grade, so it clears half its checks. Before, the bounded split made it
-  right on 58.4 percent of round items on the 235 templates (57.7 now, the exact
-  figure for full rounds, 139 / 240), enough to reach 80 in some module 1.2
-  percent of the time; now 49.7, a coin (0.1 percent reach 80 in a module, by
+  right on 58.4 percent of round items on the 235 templates (57.8 now, the exact
+  figure for full rounds, 139 / 240), enough to reach 80 in some module 1.0
+  percent of the time; now 49.7, a coin (0.6 percent reach 80 in a module, by
   luck).
 
   The cost to honest learners is the templates a learner never meets: a
   channel's surplus kind once its scarcer kind is used up (Known limits,
-  Templates a learner never meets): 26 instead of 9 (26 to 27 against 9 over
-  seeds). Reach is level with the rules before, within sampling: at 90
-  percent right all three at 80 is 85 (84 to 87) against 88 (87 to 91), and at
-  100 25 against 22. Neither the cells nor the slots move
+  Templates a learner never meets): 26 instead of 10 (26 against 9 to 11 over
+  seeds). Reach is a few points lower at 90 percent right, about the spread
+  between seeds: all three at 80 is 85 (84 to 85) against 89 (86 to 90), and
+  at 100 26 against 23. Neither the cells nor the slots move
   it systematically here: a simulated learner's first answer to an item is
   right with one fixed chance whatever the item's tier, so which items a
   round serves only changes which drawn outcomes fall in which record window
@@ -1678,9 +1679,9 @@ item.
   are needed to push it out, and none are left), and for 11 to 52 percent of
   them a fix-it is open too, its pair used by a failed check with no other
   left. A learner who runs out of library below 80 stays there: at 85
-  percent right, one round a day, 16 percent of learners never reach 80 in
-  Email, 30 percent in Phone calls and 27 percent in Sign-in pages (at 90
-  percent: 3, 7 and 5; under the composer before this rule, 15, 27 and 23,
+  percent right, one round a day, 17 percent of learners never reach 80 in
+  Email, 31 percent in Phone calls and 25 percent in Sign-in pages (at 90
+  percent: 2, 8 and 6; under the composer before this rule, 15, 25 and 24,
   and 2, 6 and 5; means over seeds 1 to 3). Spaced revisits counted as fresh evidence are the
   planned way out (Left for later). A learner who plays everything in one
   sitting has nothing left on later days to push late mistakes out or to
