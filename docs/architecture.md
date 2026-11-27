@@ -36,7 +36,7 @@ Lambda "api" (Python, arm64, reserved concurrency)
    |-- Bedrock Converse: Claude Haiku 4.5 via global inference profile
    |     + Guardrail (Standard tier, cross-Region guardrail profile)
    |-- Polly generative voice -> S3 audio cache -> presigned URL
-   '-- CloudWatch: alarms on errors, throttles, 5xx, failed model calls, pool items unverified
+   '-- CloudWatch: alarms (Monitoring)
 EventBridge schedule -> the same Lambda with a fixed internal event: the
    practice pool filler (no HTTP route; disabled until the owner enables it)
 ```
@@ -53,8 +53,8 @@ own; splitting into several functions later is a packaging change.
 | Lambda durable functions, MicroVMs, Managed Instances | Not used | Durable functions are for multi step workflows, MicroVMs for running untrusted code, Managed Instances for steady high traffic. None applies. |
 | Analyzer design | Deterministic checks first, then one Converse call that explains them. No tool loop, no agent framework | The checks (URL structure, lookalike and mixed script hosts, header mismatches) are pure functions, so there is nothing for a model to decide about running them. Running them unconditionally is cheaper, and their result sets a floor on the verdict that text in the pasted message cannot talk the model out of. |
 | Learner "memory" | DynamoDB profile item updated on each attempt | The adaptive behaviour needs counts per indicator, not conversational memory. |
-| Runtime | `python3.14`, arm64 | Newest generally available Lambda Python runtime. `python3.9` (current) is deprecated. |
-| Model | Claude Haiku 4.5 (`global.anthropic.claude-haiku-4-5-20251001-v1:0`) through the global cross-Region inference profile. The id is the Terraform variable `model_id`, so changing models is a variable change plus a test run | The account cannot invoke the Claude 5 family yet; the owner has to request that access before moving to Claude Haiku 5.5. Haiku 4.5 supports Converse structured output and guardrails, and quality is ample for these tasks. In us-east-1 current Claude models are only reachable through inference profiles. Its model card says end of life no sooner than 2026-10-16, followed by a legacy period of at least six months; the failed model call alarm (Monitoring) reports a retired model. |
+| Runtime | `python3.14`, arm64 | A current Lambda Python runtime on Amazon Linux 2023 (`python3.14` deprecates 2029-06-30 per the Lambda runtimes page, read 2026-11-27); the package is built for it by `backend/scripts/build_lambda.sh`. `python3.9` (current) is deprecated. |
+| Model | Claude Haiku 4.5 (`global.anthropic.claude-haiku-4-5-20251001-v1:0`) through the global cross-Region inference profile. The id is the Terraform variable `model_id`, so changing models is a variable change plus a test run | Haiku 4.5 supports Converse structured output and guardrails, and quality is ample for these tasks. In us-east-1 current Claude models are only reachable through inference profiles. Bedrock's model card (read 2026-11-27) lists it Active with no EOL date; a legacy period of at least six months precedes any EOL. The failed model call alarm (Monitoring) reports a retired model. |
 | Structured output | Converse `outputConfig.textFormat` with a JSON schema, then Pydantic validation | Current Claude models on Bedrock accept `tool_choice` auto and none only, so forcing a tool to get JSON is not available. |
 | Guardrails | Bedrock Guardrail on Converse, content filters on the Standard tier through the US cross-Region guardrail profile (`us.guardrail.v1:0`); pasted user content wrapped in `guardContent` | Blocks misuse of the generator and prompt injection through pasted messages. The Classic tier supports English, French and Spanish only, while pasted phishing arrives in any language, and Standard detects prompt attacks more reliably. Standard evaluates through a guardrail profile, so prompts may be evaluated in us-east-1, us-east-2 or us-west-2; the guardrail itself stays in us-east-1. No extra cost. |
 | API front door | HTTP API | A third of the price of REST APIs with a built in JWT authorizer. It cannot attach AWS WAF, which is accepted because of the cost controls below. |
@@ -197,30 +197,17 @@ month adds a thirtieth). The quotas cap paid model and speech calls only:
 | Monthly ceiling | **about 64 US dollars** | **about 28** |
 
 Both environments together: about 91 US dollars a month, against the one
-account wide 10 dollar budget alert. The one-time seed of an environment
+account wide 10 dollar budget alert. The alert is a notice, not a cap; the
+global quotas of each environment are the caps, and lowering dev's in
+`infra/environments/dev.tfvars` lowers its share. The one-time seed of an environment
 costs at most 235 fills x 2.5 cents (5.88, at most 470 Converse calls) plus
 65 clips x 8.4 cents (5.46): **about 11.34 US dollars**, typically under half (most fills need one call). That estimate pays for each
 item once: a paid call that fails (and a call that timed out may still be
 billed) stops the seed's run, so no item is paid for twice in one run. The
 hard ceiling the seed also prints is its `--max-calls` cap with every call
 billed as a clip, failed ones included: 25.20 US dollars for 300 calls. A
-top-up on a pool seeded from an earlier library pays only for the templates
-it has no live item of: dev, seeded with 158 templates and 49 clips before
-the company capability model, needs 90 new templates and 28 clips plus one
-replacement for each seeded item whose company the facts now reject, whose
-entry's premise changed since the seed, or whose stored content today's
-rules refuse (the 145 seeded templates still in the catalog: 24 changed
-premise, 5 of them voice, and about 39 are expected to name a company the
-facts reject, 15 of them voice; about 55 together, 17 or 18 voice): about
-7.49 US dollars expected (145 fills, 46 clips; hard ceiling 16.04 for 191
-calls), at most 8.34 over the sampled company draws (159 fills, 52 clips;
-hard ceiling 17.72 for 211 calls). Content revalidation can withdraw more,
-so the worst case is the full seed, 11.34 (235 fills, 65 clips; hard ceiling
-25.20 for 300 calls). The dry run,
-after the free `--backfill`, gives the exact figures. The 13 dev templates
-no longer in the catalog (11 retired, 1 alias, 1 live entry no company that
-plays voice fits) are never published or voiced again (`docs/progression.md`,
-Withdrawn pool items). After the seed the pool
+top-up pays only for the templates it has no live item of. The dry run,
+after the free `--backfill`, gives the exact figure. After the seed the pool
 spends only on templates added to the library, on learners who are ahead of
 the pool, and on clips of voice items a learner's fill published; with no
 new entries the filler idles and pays nothing.
@@ -333,7 +320,7 @@ HeadObject per pooled voice item).
 - Errors are returned as RFC 9457 problem details with a request id and no
   internal text.
 - IAM is scoped to the one table (`GetItem`, `PutItem`, `UpdateItem`), the
-  bucket's `audio/` prefix (`GetObject`, `PutObject`), the one guardrail and
+  bucket's `audio/` and `pool-audio/` prefixes (`GetObject`, `PutObject`), the one guardrail and
   its guardrail profile in each destination Region, and for Bedrock the
   configured inference profile plus the foundation model resources it routes
   to, conditioned on `bedrock:InferenceProfileArn` as the AWS inference
@@ -344,7 +331,7 @@ HeadObject per pooled voice item).
   evaluates that check with the HeadObject request's authorization context,
   which has no `s3:prefix` key, so a grant conditioned on the prefix never
   matches and would turn every cache miss into a 403. The bucket holds only
-  `audio/`.
+  `audio/` and `pool-audio/`.
 - `infra/function-contract.json` records what the stack provides to the
   function (environment, table keys and TTL attribute, quota sort key, IAM
   actions, audio URL origin, the failed model call record). The Terraform tests
@@ -450,7 +437,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   code read out). Calls are about the 24 companies confirmed to take or place
   calls (the banks, PayPal, Cash App, Robinhood, FedEx, UPS, USPS,
   Netflix, Apple, Microsoft, Amazon, Target, Etsy, the carriers, Gusto,
-  Intuit, Airbnb, DoorDash, Norton); before this revision 13. Some companies say in their own
+  Intuit, Airbnb, DoorDash, Norton). Some companies say in their own
   words that they never phone about something (`call_statements.py`: Google
   never calls about account security, Coinbase never calls, Spotify has no
   phone support). A share of phishing calls, `NEVER_CALLS_SHARE` (20
@@ -476,8 +463,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   phishing" (fake support callbacks, for one, sit beside real support calls).
   Knowing only the channel and the family, the best guess is right at most 60
   percent of the time for a round that is half phishing, over the channel's
-  templates (email 56.5, calls 57.4, pages 55.8; 71, 78 and 75 before the
-  balancing) and over generated plans with every company that plays the
+  templates (email 56.5, calls 57.4, pages 55.8) and over generated plans with every company that plays the
   channel drawn alike and no targets (55.5, 57.5 and 54.6). For the 70/30 mix,
   always guessing phishing is already right 70 percent of the time, so the
   bound there is that the family adds at most one point to it (it adds at
@@ -494,7 +480,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   (/login, /signin, /auth and the like); only a genuine sign-in page the
   learner opened on their own has a field for the account's password. Over
   templates, "it has a link" alone guesses a half phishing email round right
-  54.0 percent of the time (76 before genuine emails had links), 60.5 with the
+  54.0 percent of the time, 60.5 with the
   family too.
 - **What a learner's plans see.** The measures above average over templates
   or over companies drawn alike. What is measured here is the distribution of
@@ -534,9 +520,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   step of difficulty outside an entry's range halves its weight. No family
   takes more than 30 percent of a window (40 when it is aimed at the
   learner's targets, or an equal share where a company has fewer families):
-  before, the one story every company shares (a job application received)
-  was 32 percent of all emails at difficulty 1 and over half of some
-  companies' first genuine emails; now at difficulty 1 and 2 at most 25.2
+  at difficulty 1 and 2 at most 25.2
   percent of emails, 27.1 of calls and 28.7 of pages (19.7, 37.0 and 36.4
   with a new learner's targets, which aim at the channel's first indicators),
   and a third for any company. A phishing premise that can show one of the
@@ -618,12 +602,9 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   `--write` adds registered names to
   `backend/src/phishai/data/registered_attacker_domains.txt`, which
   construction redraws around and `check_attacker_host` (the demo pool's
-  rule too) refuses. The last check (2026-11-24, by RDAP; one server's
-  quota ran out mid-run, so its 825 names were looked up again shortly
-  after) found none of the 2,943 names (2,936 and the 7 demo domains)
-  registered and none unclear, so the list is empty. That run predates the
-  check of the answer's body, so the next one, before release, is the first
-  that counts only RDAP's own not-found answers as free.
+  rule too) refuses. Run `backend/scripts/check_attacker_domains.py` before each release; names
+  it finds registered go to `registered_attacker_domains.txt`. The check is a
+  snapshot: a name can be registered later.
   What this does not do: it is a snapshot. Anyone can register one of these
   names after the check, including someone who reads this public repository
   to find them, and the next run only finds it then. So a scenario can, now
@@ -849,20 +830,19 @@ the plan instead of quietly opening or closing sign up. Both environments are
   is listed (`backend/tests/api/test_join_waitlist_privacy.py`, property
   tests over seeded request sequences near the cap, with every maintenance
   operation in between).
-- **Maintenance never feeds membership back into the count.** Round one let
-  the owner's `recount` set the count to the addresses stored, and `delete`
-  take one off per entry it found: after either, the next answer near the
-  cap again told whether a probed address had been listed (Codex reproduced
-  it across a recount). So the count only rises while the list is live:
-  nothing sets it from the entries, and neither deletes, purges nor TTL lower
-  it. Capacity comes back only by raising `waitlist_max_entries` (the
-  owner's configuration). Round two added a full `reset` of a closed list;
-  Codex showed it raced joins (a reopen during it let an accepted rejoin be
-  deleted, and a reopen and close again let it write 0 under a new join,
-  fitting three entries under a cap of 2), so round three removed it with
-  `close` and `reopen`: no maintenance writes the count, and the script's
-  only deletes are a removal request and an export's own entries at their
-  exported revisions, each safe while joins arrive. The cost: repeats, the
+- **Maintenance never feeds membership back into the count.** A `recount`
+  that set the count to the addresses stored, or a `delete` that took one off
+  per entry it found, would let the next answer near the cap again tell
+  whether a probed address had been listed. So the count only rises while the
+  list is live: nothing sets it from the entries, and neither deletes, purges
+  nor TTL lower it. Capacity comes back only by raising `waitlist_max_entries`
+  (the owner's configuration). There is no `reset`, `close` or `reopen`,
+  because the earlier implementation of them raced concurrent joins (a reopen during a
+  reset could let an accepted rejoin be deleted, and a reopen and close again
+  could write 0 under a new join, fitting three entries under a cap of 2): no
+  maintenance writes the count, and the script's only deletes are a removal
+  request and an export's own entries at their exported revisions, each safe
+  while joins arrive. The cost: repeats, the
   hidden field and deleted or expired entries keep their slots for good, so
   the cap must leave room for them, and a new campaign raises the cap by
   its size (the count only rises; `infra/README.md`, Waitlist).
@@ -883,7 +863,7 @@ the plan instead of quietly opening or closing sign up. Both environments are
 - **The network is a keyed hash.** The counter's principal is an
   HMAC-SHA256 of the network under a per environment key, never the
   address. An unkeyed hash of an IPv4 address is reversed by trying all of
-  them (the reviewer recovered one from a /16 in 0.04 seconds). The key is 32
+  them. The key is 32
   random bytes Terraform generates (`random_bytes`, `infra/lambda.tf`), kept
   in the environment's state like the other secrets and passed to the
   function as `WAITLIST_NETWORK_KEY`; no code, output or log carries it, and
@@ -898,8 +878,8 @@ the plan instead of quietly opening or closing sign up. Both environments are
   transaction alone decides a join: the count is read after it for this
   record only, and when that read fails the join is still answered as decided
   and `waitlist count unreadable` is logged, which the same alarm counts
-  (review round four: a committed join was answered 500 and the site said the
-  address was not saved). The site never says what is stored for an address:
+  (otherwise a committed join would be answered 500 and the site would say
+  the address was not saved). The site never says what is stored for an address:
   a refusal (400, 409, 429) speaks of that request only, and every other
   failure says the outcome is unknown and that sending again is safe. Request bodies are
   bounded before they are parsed, on every route, by the largest body each
@@ -953,14 +933,12 @@ the plan instead of quietly opening or closing sign up. Both environments are
   `domain/waitlist.py`; the script prints each deadline), and the email
   service that hosts the mailbox, named in general terms as the one service
   besides AWS that sees an address, may keep deleted mail for a time under
-  its own terms (review round five: the earlier "deleted once that email has
-  been sent" and "never shared" left the sent copies out). The runbook's
+  its own terms. The runbook's
   steps and checklist are in `infra/README.md`, Waitlist. Nothing the request sent is
   logged, not the address, the source or the hidden field: logs carry the
   outcome (admitted, discarded or full, which the privacy page names) and
   counts (`backend/tests/api/test_logs_match_the_privacy_page.py` drives
-  every operation with sentinels and every fixed-list value; round two
-  logged the source, against the page's "never what you sent").
+  every operation with sentinels and every fixed-list value).
 - **Export and removal** are the owner's, with the owner's own credentials,
   by `backend/scripts/waitlist.py` (`count`, `export`, `delete`, `purge`). The function keeps GetItem, PutItem and
   UpdateItem only: it never needs to list the waitlist, and the script's
@@ -968,8 +946,8 @@ the plan instead of quietly opening or closing sign up. Both environments are
   removes one address whatever its revision (a removal request covers every
   join of it). `purge` deletes exactly the entries of one export file, each
   only at its exported revision, so an address that joined again since,
-  however soon (round one compared `joinedAt` in whole seconds and deleted a
-  rejoin in the same second), is kept and it never removes a join the launch
+  however soon (a `joinedAt` compared in whole seconds would delete a rejoin in
+  the same second), is kept and it never removes a join the launch
   email did not reach. None of them writes the count (above).
   The export writes a cell a spreadsheet would read as a formula (starting
   with `=`, `+`, `-`, `@`, a tab or a carriage return) with a leading
@@ -1088,27 +1066,10 @@ which applies the older API first while the newer site is still live.
   the site does not know, is still a `ContractError`.
   `backend/tests/contract/test_contract.py` lists exactly which enums are
   open.
-  - `ProblemCode` and `QuotaKind` were closed through 1.7.0, which, like
-    1.6.0, still added values to them (1.6.0: the codes `pool_exhausted` and
-    `out_of_practice`, the quota kind `pool`; 1.7.0: `corrections_pending`,
-    `attempt_out_of_step` and `open_round_mismatch`), and 1.8.0 both marks
-    them open and adds `signup_open`, `waitlist_full` and `waitlist`. That
-    meets the rule in one release because every site that can receive the new
-    values already accepts unknown ones, for two reasons that each suffice.
-    Every site build has read problems leniently: a code or quota kind the
-    build does not know makes the problem one without a known code, shown by
-    its HTTP status and then the generic message, never a `ContractError`
-    (`asProblem` in `frontend/src/api/client.ts`, unchanged since 1.6.0 and
-    pinned by `client.test.ts`). And the new values are returned only by
-    `joinWaitlist`, which is new in 1.8.0, so a deployed earlier site, which
-    never calls it, cannot receive them. From 1.8.0 a new code or quota kind
-    needs neither argument: the enums are open.
-
-  Over the
-  released 1.5.0, 1.6.0 is additive: it removes and changes nothing 1.5.0
-  has. The removed `pool` member of a problem and the `expired` value of
-  `RoundStatus` changed only within the unreleased 1.6.0 work, before any
-  site used them, so they need no compatibility step.
+  - `ProblemCode` and `QuotaKind` are open since 1.8.0, and the site reads an unknown code or
+    quota kind as a problem without a code, shown by its HTTP status and then
+    the generic message, never a `ContractError` (`asProblem` in
+    `frontend/src/api/client.ts`, pinned by `client.test.ts`).
 - **1.7.0 (module scores, fix-its, the correction phase, records)** is
   additive over 1.6.0: new members on `Progression`, `Round`, `RoundItem`,
   `OpenRound`, `ReviewItem` and the answer result, optional request fields
@@ -1128,9 +1089,7 @@ which applies the older API first while the newer site is still live.
   corrections left as a round without the phase (its first answers, bonus and
   streak day as before 1.7.0). So a 1.6.0 client, which cannot show the
   phase, never receives `corrections_pending`, also when it resumes, through
-  `getCurrentRound`, a round another device started with the flag (an
-  independent review found the earlier rule, keyed on the start alone,
-  stranded that client). A client that sends the flag knows the code. The
+  `getCurrentRound`, a round another device started with the flag. A client that sends the flag knows the code. The
   site will send both from the release that adds the screens; requiring the
   phase of every round waits until no deployed client lacks it. Module scores
   and fix-its are kept for every round, flagged or not, and the first answer
@@ -1148,28 +1107,30 @@ which applies the older API first while the newer site is still live.
   writes carry fields 1.6.0 refuses (its models forbid unknown fields), so
   once 1.7.0 has served learners, rolling the API back to 1.6.0 breaks those
   learners' progression requests until it is rolled forward again. On dev,
-  roll forward instead (the owner accepted this; dev test accounts are reset
-  after the merge). Production never ran 1.6.0 or 1.7.0: the release with
+  roll forward rather than back (the owner's decision). Production never ran
+  1.6.0 or 1.7.0: the release with
   tolerant readers (Stored records, below) is on `dev` before either can reach
   `main`, and the release gate holds `main` to it, so the first release of
   this backend in production already reads and keeps what later ones store.
-  This replaces the planned 1.6.1 compatibility release, which was needed
-  only if 1.6.0 had reached production first. From then on a stored change
+  From then on a stored change
   an older release would mishandle ships in two steps (Stored records,
   below).
-- **1.9.0 (difficulty told after the answer) ships in two releases.** Nothing a
+- **1.9.0 (difficulty told after the answer) shipped in two releases.** Nothing a
   learner sees before answering may tell an item's answer (`docs/progression.md`,
   Rounds), and an item's difficulty is seen before answering, so the API stops
   sending it on a round's item not answered yet and the answer tells it
   instead. A site built before 1.9.0 requires `difficulty` on every scenario
-  and checks each response against that, so the order is what keeps it
-  working. The first release (contract 1.9.0, site and API together) makes
-  `difficulty` optional on a scenario, adds it to a round answer's and a
+  and checks each response against that, so the order is what kept it
+  working. The first release (contract 1.9.0, site and API together) made
+  `difficulty` optional on a scenario, added it to a round answer's and a
   review's result (the API sends both), and the site shows the "Hard" tag
   only once an item is answered, reading the answer's difficulty. The second
-  (the server only) stops sending a round item's difficulty before its answer
-  and composes rounds by channel alone. It merges only after the first is
-  deployed and tabs opened before it are reloaded. Rolling the second back is
+  (the server only) stopped sending a round item's difficulty before its
+  answer and composes rounds by channel alone. It merged only after the first
+  was deployed and tabs opened before it were reloaded: an environment that
+  serves sites older than 1.9.0 needs that order. Production's first cutover
+  has no such sites (it replaces the legacy app), so it can take both at
+  once; the stored-record release gates still apply. Rolling the second back is
   safe (the API sends the field again); rolling the first back below 1.9.0
   while the second is live is not.
 - **Rounds composed channel before kind (the second 1.9.0 release) changed no
@@ -1234,13 +1195,10 @@ which applies the older API first while the newer site is still live.
 ## Stored records
 
 The table outlives every release, and a rollback hands the records a newer
-release stored to an older one. Three changes in one week showed what that
-breaks: 1.7.0's module scores, a `revisit` field on served items (spaced
-revisits) and `structure` and `reviewed` on scenarios and pool items (content
-quality, also inside the learner's rounds and history). Each stored something
-the release before it did not know, and stored models forbade unknown fields,
-so a rollback would have made every learner or pool item written since
-unreadable. Tolerant readers keep the commonest change safe across a
+release stored to an older one. 1.7.0's module scores showed what that
+breaks: they stored something the release before it did not know, and stored
+models forbade unknown fields, so a rollback would have made every learner
+written since unreadable. Tolerant readers keep the commonest change safe across a
 rollback; the release gate's stored-schema snapshot records every change to
 what the models declare, held back until the owner has judged it, and its
 raw-items probe checks that the release before can read, and safely
@@ -1303,9 +1261,9 @@ release keeps and ignores. Anything else an older release reads differently:
 a new enum value or union alternative (refused), a widened limit (a record
 past the old limit refused), a removed field (read back with its default,
 which may mean something else), any field on a strict model (refused). No
-generator of sample records shows all of these reliably (two rounds of
-review found shapes one missed: a union alternative inside a map, a nullable
-alternative, a limit one higher), so the gate does not try to prove a change
+generator of sample records shows all of these reliably (shapes it
+missed include a union alternative inside a map, a nullable alternative, a
+limit one higher), so the gate does not try to prove a change
 safe. It detects it:
 
 - **The snapshot.** `api/compatibility/stored-schema.json` is pydantic's JSON
@@ -1383,12 +1341,8 @@ safe. It detects it:
   encoding (the pool index's `pending` from JSON text to a list), a
   validator that accepts more than the release before. So the candidate
   plays one deterministic journey on moto through the real app, services and
-  adapter (`backend/tests/stored_items_journey.py`: rounds with corrections,
-  completion, reviews wrong then right, a fix-it and its check, several
-  days, an expired round settled, an analysis, attempts and the profile, a
-  generated scenario, audio claims and a takeover, the pool seeded,
-  reserved, released, published, parked, adopted and backfilled, a waitlist
-  join, its repeat, a hidden-field join and the owner's purge), then a
+  adapter (`backend/tests/stored_items_journey.py`, the authoritative list of its
+  steps), then a
   boundary step: a stored record for every numeric and length limit in its
   snapshot, written at its own bound, and for every field a custom validator
   of ours checks, at the longest or largest value that validator accepts
@@ -1402,11 +1356,8 @@ safe. It detects it:
   reader (`backend/tests/stored_items.py`, `read_back`, from that release's
   tree, with its runtime dependencies and its `probe` group, moto): every
   document read and written back as stored; every item read through that
-  release's adapter (the learner, served sets, logs, closed rounds,
-  attempts, the profile, scenarios, quota counters, the pool, the waitlist's
-  count and the owner script's export); the journey's views computed as the
-  API computes them (progression, practice, fix-its, reviews, every page of
-  the records export, the open round, the profile); and a read-modify-write
+  release's adapter; the journey's views computed as the API computes them;
+  and a read-modify-write
   of each kind of document through its write path (the learner's state, the
   profile, the pool index's reservations, a waitlist entry), after which the
   raw table must equal what it was but for what that write changes. Every
@@ -1415,17 +1366,12 @@ safe. It detects it:
   Then **meaning**: the candidate's journey records, beside the items, what
   its own read paths return from them and what its conditional writes do to
   them (`expected`, plain JSON, written by the same function of its reader,
-  `observe`): `reads` (quota counts per kind and scope, the waitlist's count,
-  the owner script's count and export rows, each pool's descriptors with
-  their states, reservations, count and revision, each pool record, each
-  audio claim's holder and expiry, the viewers' served sets and every view:
-  progression, practice, fix-its, reviews, every records page, the open
-  round, progress); `writes` (each quota counter consumed at the learner's
-  limit and at the global one, both refused, and below both, admitted, the
-  limits being the counts the candidate read; a repeat waitlist join at the
-  cap and below it; a fill reserved on the revision read, its template
-  again and a held template, then released; each audio claim taken while
-  held and at its expiry); and `changed`, every item those writes changed,
+  `observe`): `reads` (the quota counts, the waitlist's count and export, the pool's
+  descriptors and records, the audio claims, the served sets and every view;
+  `backend/tests/stored_items.py` defines them, through `observe`); `writes` (each quota counter consumed at the
+  learner's limit and at the global one, both refused, and below both,
+  admitted, the limits being the counts the candidate read; and the waitlist,
+  pool and audio writes defined there); and `changed`, every item those writes changed,
   as stored. The release a rollback returns to runs the same writes, planned
   from the candidate's reads, on the same items, and must return exactly
   those values: every value it reads must equal the expected one; a key
@@ -1521,15 +1467,15 @@ real gate, and the failing cases beside them):
   written. A reading release that only reads a new value passes with an
   acknowledgement that says it is step one, since it stores nothing new.
 
-The three waiting changes, planned this way:
+Planned, not built (revisits, content quality) and built (waitlist), by the same steps:
 
-- **Spaced revisits (`revisit` on served items).** Release one: `ServedItem`
+- **Spaced revisits (`revisit` on served items; planned, not built).** Release one: `ServedItem`
   declares `revisit` (optional, default `None`), and the round, closing and
   history code score an item that carries one as a revisit; no round marks
   one. Acknowledged as step one. Release two, after release one serves:
   rounds start serving revisits; snapshot unchanged. Any new answer phase or
   event kind for a revisit is in release one too.
-- **Content quality's scenario fields (`structure`, `reviewed`).** First the
+- **Content quality's scenario fields (`structure`, `reviewed`; planned, not built).** First the
   content-rules fingerprint is narrowed to the content modules, so that
   changing `Scenario`'s module no longer moves it. Release one: `Scenario`
   and its parts become tolerant (they leave `persisted.STRICT`), declare
@@ -1756,11 +1702,11 @@ api/openapi.yaml   contract; change it before the code
 backend/           Python package, unit and contract tests
 frontend/          React, TypeScript, Vite, Tailwind
 infra/             Terraform (stack, bootstrap, shared function contract)
-docs/              architecture, roadmap, design rules
+docs/              architecture, progression (rounds, XP, modules), roadmap, incidents, design rules
 amplify.yml        Amplify Hosting build (monorepo format)
 customHttp.yml     site response headers (monorepo format)
 .github/workflows  CI and deploy
-.github/scripts    workflow path checks, the site release guard and secret scan tests (run by CI)
+.github/scripts    CI and deploy guards: docs check, release gates and compatibility probe, deploy guards, workflow and secret scan checks, with their tests
 .gitleaks.toml     secret scan allowlist, each entry justified
 ```
 
@@ -1776,14 +1722,8 @@ state, resources, user pool, guardrail, alarms and deploy roles, defined in
 | Site | `https://dev.<app id>.amplifyapp.com` (and `dev.phishai.co` once associated), basic auth, `noindex` | `phishai.co`, `www.phishai.co` |
 | API | `api-dev.phishai.co` | `api.phishai.co` |
 | Limits | lower quotas, throttles and concurrency (`infra/environments/dev.tfvars`) | the defaults above |
-| Worst case paid spend a month at list prices | about 28 US dollars (Cost controls: 15.70 model, 7.56 speech, 4.50 pool) | about 64 US dollars (31.40 model, 12.60 speech, 19.62 pool) |
 
-The two add up: with both environments live the worst case of paid calls is
-about 91 US dollars a month, against the one account wide 10 dollar budget
-alert (request volume is bounded by the route throttles, Cost controls).
-The alert is a notice, not a cap; the global quotas of each environment are
-the caps, and lowering dev's in `infra/environments/dev.tfvars` lowers its
-share.
+Worst case paid spend and the budget alert are in Cost controls.
 
 Work lands in `dev` through pull requests (branch protection requires one
 and the `ci-ok` check on `dev` and `main`; no approval, since one owner

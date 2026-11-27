@@ -2,6 +2,8 @@
 # from the repository root; in a monorepo each app is listed by its appRoot,
 # which must match amplify.yml. frontend/scripts/hosting.test.ts checks the
 # policy, and frontend/e2e/csp.spec.ts loads the built site under it.
+# The pattern '**/*' is the one AWS's monorepo reference example uses (the
+# security headers example on the setting-custom-headers page uses '**').
 #
 # Content-Security-Policy sources:
 #   connect-src  the API (Terraform output api_url) and the Cognito user pool
@@ -15,7 +17,6 @@
 #                origin in VITE_AUDIO_MEDIA_ORIGINS (Terraform output
 #                audio_media_origins). Browsers enforce both, so media plays
 #                from the site and that bucket only.
-# The pattern '**/*' is the documented form for every path.
 #   style-src    'self' is enough: fonts are bundled, nothing loads from a CDN.
 # There is no inline script anywhere: the theme bootstrap is /theme-init.js
 # (in the build, /assets/boot-<hash>.js, the same file with the landing preload).

@@ -9,7 +9,9 @@ API contract is `../api/openapi.yaml`.
 ## Requirements
 
 - Node 24 or newer
-- pnpm 12 (`corepack enable` picks up the version in `package.json`)
+- pnpm 12, the version pinned in `package.json` (`packageManager`). Node 24
+  bundles Corepack, so run `corepack enable`. Node 25 and later do not bundle
+  it: run `npm install -g corepack` first, then `corepack enable`.
 
 ## Commands
 
@@ -23,7 +25,7 @@ API contract is `../api/openapi.yaml`.
 | `pnpm lint` | ESLint with typescript-eslint (strict, type checked) and jsx-a11y |
 | `pnpm test` | Unit and integration tests (Vitest, Testing Library, MSW) |
 | `pnpm test:e2e` | End to end tests (Playwright with axe) against three production builds (accounts, no accounts, waitlist mode) |
-| `pnpm check` | All of the above, in that order |
+| `pnpm check` | typecheck, lint, test, build, then test:e2e, stopping at the first failure |
 | `pnpm generate:api` | Regenerate `src/api/schema.d.ts` from `../api/openapi.yaml` |
 
 Run `pnpm exec playwright install chromium firefox` once before the end to end tests (Firefox runs one project: the landing page without scroll driven animations).
@@ -298,7 +300,7 @@ e2e/            Playwright specs and API mocks
   some brands restrict their use, which the footer and the terms reflect.
   `scripts/brand-logos.test.ts` fails on drift from the backend's list or the
   installed package, `scripts/brand-contrast.test.ts` checks every
-  company's colours against WCAG AA in both themes, and
+  company's colours against WCAG 2.2 AA in both themes, and
   `e2e/brand-contrast.spec.ts` measures what the browser draws. Each logo's view box is
   measured by the browser when the table is generated
   (`src/scenario/brand/logoBoxes.ts`), so nothing parses path data at run
