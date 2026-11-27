@@ -700,7 +700,7 @@ export interface components {
              * @description The UTC date the learner last met any scenario of this premise.
              */
             lastSeenOn: string;
-            /** @description Days from `lastSeenOn` to the UTC date this item was served ("N days ago"); at least 22, since the wait of 21 days runs from the end of `lastSeenOn`. */
+            /** @description Calendar days from `lastSeenOn` to the UTC date this item was served, at least 22 since the wait of 21 days runs from the end of `lastSeenOn`. Date arithmetic fixed when the round began, not elapsed time: a client says "about three weeks ago" from the time elapsed when it shows the line, never an exact count of days. */
             daysSinceSeen: number;
         };
         /** @description What this first answer did to its module. */

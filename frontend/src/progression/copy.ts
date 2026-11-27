@@ -197,9 +197,17 @@ export function practiceReturnsLine(nextRevisitAt: string | null | undefined): s
 }
 
 /** The line under a graded spaced revisit (contract 1.11.0): what it is, never shown before the answer. Its XP, if any, is told as every answer's is. */
-export function revisitLine(revisit: Revisit): string {
-  return `You met this story ${days(revisit.daysSinceSeen)} ago, about another company.`
+export function revisitLine(revisit: Revisit, now: number = Date.now()): string {
+  // `lastSeenOn` is a UTC date and the wait runs from the end of it, so the story was met at least
+  // three weeks ago. The count is bucketed from the time elapsed since the end of that date, read
+  // when the line is shown (never the API's whole-day figure, which is date arithmetic frozen when
+  // the round began), and never said as an exact number of days.
+  const elapsedDays = (now - Date.parse(`${revisit.lastSeenOn}T23:59:59.999Z`)) / DAY_MS
+  const weeks = Math.max(3, Math.round(elapsedDays / 7))
+  return `You met this story about ${weeks === 3 ? 'three' : String(weeks)} weeks ago, about another company.`
 }
+
+const DAY_MS = 86_400_000
 
 /** Under the start button once no new message is left: rounds bring back stories met before. */
 export const REVISIT_ROUNDS_LINE =

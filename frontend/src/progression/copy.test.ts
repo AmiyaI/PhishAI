@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Calibration } from '../api/types.ts'
-import { calibrationLine, calibrationRatesLine, calibrationSample, otherXpLine, formatDay, freezeLine, percent, roundStatusNote, score, streakChangeLine, streakStatusLine } from './copy.ts'
+import { calibrationLine, calibrationRatesLine, calibrationSample, otherXpLine, formatDay, freezeLine, percent, revisitLine, roundStatusNote, score, streakChangeLine, streakStatusLine } from './copy.ts'
 
 const calibration = (over: Partial<Calibration> = {}): Calibration => ({ hits: 3, misses: 1, falseAlarms: 0, correctRejections: 4, ...over })
 
@@ -29,6 +29,21 @@ describe('progression copy', () => {
     expect(streakChangeLine({ change: 'reset', days: 1, longest: 9 })).toBe('A new streak starts today. Your longest so far is 9 days.')
     expect(streakChangeLine({ change: 'already_counted', days: 3, longest: 3 })).toMatch(/already counts/)
     expect(streakChangeLine({ change: 'not_counted', days: 3, longest: 3 })).toMatch(/did not count/)
+  })
+
+  it('says about three weeks for a revisit, from the time elapsed when it is shown, never an exact count', () => {
+    const met = { lastSeenOn: '2026-10-01', daysSinceSeen: 22 }
+    const at = (iso: string) => Date.parse(iso)
+    const three = 'You met this story about three weeks ago, about another company.'
+    // The boundary: the end of the date it was met, 21 days on, and the whole day around it.
+    expect(revisitLine(met, at('2026-10-22T23:59:59.999Z'))).toBe(three)
+    expect(revisitLine(met, at('2026-10-23T00:00:00Z'))).toBe(three)
+    // A midnight crossing (first meeting 23:59Z, shown just after local midnight a day later) changes nothing.
+    expect(revisitLine(met, at('2026-10-24T00:01:00Z'))).toBe(three)
+    // The API's whole-day figure is ignored: the line follows the clock, which moves on while a tab stays open.
+    expect(revisitLine({ ...met, daysSinceSeen: 40 }, at('2026-10-23T00:00:00Z'))).toBe(three)
+    expect(revisitLine(met, at('2026-11-12T00:00:00Z'))).toBe('You met this story about 6 weeks ago, about another company.')
+    expect(revisitLine(met, at('2026-10-23T00:00:00Z'))).not.toMatch(/\d+ days/)
   })
 
   it('reads a local date as the calendar date it names, in any zone', () => {

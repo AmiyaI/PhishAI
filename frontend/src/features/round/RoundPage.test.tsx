@@ -139,7 +139,7 @@ describe('a round', () => {
         const { verdict } = (await request.json()) as { verdict: Verdict }
         const planned = PLANNED[0]
         if (!planned) return problem(404, 'not_found')
-        return HttpResponse.json({ ...gradedAnswer(planned, verdict, regularLearner.totalXp), revisit: { lastSeenOn: '2026-11-01', daysSinceSeen: 23 } })
+        return HttpResponse.json({ ...gradedAnswer(planned, verdict, regularLearner.totalXp), revisit: { lastSeenOn: new Date(Date.now() - 23 * 86_400_000).toISOString().slice(0, 10), daysSinceSeen: 23 } })
       }),
     )
     renderRound()
@@ -147,7 +147,7 @@ describe('a round', () => {
     expect(screen.queryByText(/You met this story/)).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
     await screen.findByRole('heading', { name: 'Correct' })
-    expect(screen.getByText('You met this story 23 days ago, about another company.')).toBeInTheDocument()
+    expect(screen.getByText('You met this story about three weeks ago, about another company.')).toBeInTheDocument()
   })
 
   it('sends one answer however many times the button is pressed', async () => {
