@@ -481,7 +481,7 @@ def test_practice_member_is_documented_for_the_practice_refusals() -> None:
 
 
 def test_spaced_revisits_are_additive_and_the_shapes_the_backend_writes() -> None:
-    """1.10.0: a revisit is said on the graded result, the module record's answer, the
+    """1.11.0: a revisit is said on the graded result, the module record's answer, the
     answer record and the practice status, each optional; never on an unanswered item."""
     revisit = Revisit(last_seen_on=date(2026, 11, 2), days_since_seen=23)
     validate_schema("/components/schemas/Revisit", revisit.model_dump(mode="json"))

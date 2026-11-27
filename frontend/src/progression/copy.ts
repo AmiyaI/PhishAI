@@ -158,7 +158,7 @@ export function reviewXpLine(xpLeft: number, subject: string): string {
 
 /** How long a round is, in items and time. */
 export function roundLengthLine(newMessages = true): string {
-  // Once no round of new messages can be made, rounds bring back stories met before (contract 1.10.0).
+  // Once no round of new messages can be made, rounds bring back stories met before (contract 1.11.0).
   return newMessages
     ? `${String(ROUND_ITEMS)} messages you have not seen before, about ${String(ROUND_ABOUT_MINUTES)} minutes.`
     : `${String(ROUND_ITEMS)} messages, about ${String(ROUND_ABOUT_MINUTES)} minutes.`
@@ -186,7 +186,7 @@ const RETURNS_AT = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numer
 
 /**
  * What brings rounds back once no round of new messages can be made: stories they met come
- * back at `nextRevisitAt` (contract 1.10.0), each about another company, or, when none will,
+ * back at `nextRevisitAt` (contract 1.11.0), each about another company, or, when none will,
  * new messages in the library. Never a promise the API did not make.
  */
 export function practiceReturnsLine(nextRevisitAt: string | null | undefined): string {
@@ -196,7 +196,7 @@ export function practiceReturnsLine(nextRevisitAt: string | null | undefined): s
   return `Stories you have met come back three weeks after you last saw them, each about another company. Your next round can start from ${RETURNS_AT.format(when)}.`
 }
 
-/** The line under a graded spaced revisit (contract 1.10.0): what it is, never shown before the answer. Its XP, if any, is told as every answer's is. */
+/** The line under a graded spaced revisit (contract 1.11.0): what it is, never shown before the answer. Its XP, if any, is told as every answer's is. */
 export function revisitLine(revisit: Revisit): string {
   return `You met this story ${days(revisit.daysSinceSeen)} ago, about another company.`
 }

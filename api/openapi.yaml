@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: PhishAI API
   license: { name: PhishAI Source-Available License, url: 'https://github.com/AmiyaI/PhishAI/blob/main/LICENSE' }
-  version: 1.10.0
+  version: 1.11.0
   description: >
     Source of truth for the contract between the web app and the backend.
     Frontend types are generated from this file and backend responses are
@@ -1366,7 +1366,7 @@ components:
         revisit:
           $ref: '#/components/schemas/Revisit'
           description: >
-            Present exactly when the item was served as a spaced revisit (1.10.0): a premise
+            Present exactly when the item was served as a spaced revisit (1.11.0): a premise
             the learner met at least 21 days before, back as another scenario about another
             company. Its first answer earns XP and enters the module's record (the score),
             but never the history condition for 80 or the new answers 100 needs. Only ever
@@ -1377,7 +1377,7 @@ components:
       type: object
       additionalProperties: false
       description: >
-        What makes an item a spaced revisit (1.10.0). A premise comes back at most twice,
+        What makes an item a spaced revisit (1.11.0). A premise comes back at most twice,
         never as a scenario or company the learner met for it, never while it is on the
         learner's fix-its or reviews, only once no round of new scenarios can be made for
         the learner, and then only in a round of revisits alone, whose kinds follow the
@@ -1409,7 +1409,7 @@ components:
           type: boolean
           description: >
             Whether the answer entered the module's record. Only the first answer to an
-            item new to the learner, or to a spaced revisit (1.10.0), does; a fix-it
+            item new to the learner, or to a spaced revisit (1.11.0), does; a fix-it
             check's answers never do.
         fixItOpened: { type: boolean, description: A wrong answer to a new item opened a fix-it for it. }
         fixItCleared:
@@ -1682,10 +1682,10 @@ components:
             scenarios are needed first; each addPracticePoolItem call generates one (10 to
             30 seconds), as far as `fillsAvailable` allows today. `out_of_practice`: the
             learner has met every scenario that can be made for a class a round needs, and
-            not enough spaced revisits are due for a round of them (1.10.0: `nextRevisitAt`
+            not enough spaced revisits are due for a round of them (1.11.0: `nextRevisitAt`
             says when they are), so no fill helps until then or until scenarios are added
             to the library; reviews of misses and the analyzer still earn XP (`today` in
-            getProgression). From 1.10.0 a learner for whom no round of new scenarios can be
+            getProgression). From 1.11.0 a learner for whom no round of new scenarios can be
             made, now or by fills, is served rounds of spaced revisits, so `ready` can come
             with `freshRoundsLeft` 0.
         itemsNeeded:
@@ -1709,7 +1709,7 @@ components:
             after its channel, between the items of each kind it was given in advance),
             so this counts the scenarios that could stand there. Usually a few fewer, since a
             round's coins can use up one kind of a channel first. 0 when out of practice, and
-            from 1.10.0 also when only spaced revisits are left (`status` says whether one
+            from 1.11.0 also when only spaced revisits are left (`status` says whether one
             is due).
         fixItChecksReady:
           type: integer
@@ -1722,7 +1722,7 @@ components:
           type: string
           format: date-time
           description: >
-            With `out_of_practice` only (1.10.0): the earliest time enough spaced revisits
+            With `out_of_practice` only (1.11.0): the earliest time enough spaced revisits
             come due for a round of them, with the pool and the learner's fix-its and
             reviews as they are now. Absent when none will.
     OpenRound:
@@ -1770,12 +1770,12 @@ components:
       additionalProperties: false
       description: >
         A module's score from its record: the learner's last 8 new phishing and last 8 new
-        genuine first answers in the module's channel, in rounds (from 1.10.0 a spaced
+        genuine first answers in the module's channel, in rounds (from 1.11.0 a spaced
         revisit's first answer enters it too, never the history). Score = 100 x (share of
         phishing caught - share of genuine flagged) x (the smaller count / 8), rounded
         down and never below 0, shown from 4 of each. 100 also needs at least 2 right
         answers to medium or hard items (tier 2 or 3) of each kind in the module's cycle,
-        the last 8 new first answers of each kind right (1.10.0: revisits never count for
+        the last 8 new first answers of each kind right (1.11.0: revisits never count for
         it) and no open fix-it in the module; until then it shows as 87. While the whole
         history (new items' first answers in rounds) does not beat guessing by 0.5 it shows at most 79. The score never
         changes with time; a right first answer never lowers it and a wrong one never
@@ -1842,7 +1842,7 @@ components:
             genuineMistakes: { type: integer, minimum: 0, maximum: 8 }
             harderPhishing: { type: integer, minimum: 0, maximum: 2, description: More right answers to medium or hard phishing items the module needs. }
             harderGenuine: { type: integer, minimum: 0, maximum: 2 }
-            newPhishing: { type: integer, minimum: 0, maximum: 8, description: 'More new phishing first answers right in a row that 100 needs (1.10.0; spaced revisits never count for it).' }
+            newPhishing: { type: integer, minimum: 0, maximum: 8, description: 'More new phishing first answers right in a row that 100 needs (1.11.0; spaced revisits never count for it).' }
             newGenuine: { type: integer, minimum: 0, maximum: 8 }
         openFixIts: { type: integer, minimum: 0 }
         firstProficientAt: { type: string, format: date-time }
@@ -1874,7 +1874,7 @@ components:
         its check can start from the learner's next day, at least 8 hours after the
         mistake (or its last failed check). `ready`: a fix-it check can start now
         (startRound with `fixItCheck`). `waiting_for_content`: seen, but no pair for its
-        check is left for the learner now: no pair of new items, and (1.10.0) no
+        check is left for the learner now: no pair of new items, and (1.11.0) no
         returning pair of spaced revisits due, until the library grows or they come due. Open
         (x-open-enum): a later release adds states; show an unknown one as `waiting`.
     RecordAnswer:
@@ -1884,7 +1884,7 @@ components:
       properties:
         correct: { type: boolean, description: 'Caught, for phishing; cleared, for genuine.' }
         tier: { type: integer, minimum: 1, maximum: 3 }
-        revisit: { type: boolean, description: 'True for a spaced revisit''s first answer (1.10.0); absent otherwise.' }
+        revisit: { type: boolean, description: 'True for a spaced revisit''s first answer (1.11.0); absent otherwise.' }
     FixIt:
       type: object
       additionalProperties: false
@@ -2039,7 +2039,7 @@ components:
         rulesVersion: { type: integer, minimum: 1 }
         revisit:
           $ref: '#/components/schemas/Revisit'
-          description: Present when the item was served as a spaced revisit (1.10.0); `new` is then false and, in a round, a first answer's `counted` true.
+          description: Present when the item was served as a spaced revisit (1.11.0); `new` is then false and, in a round, a first answer's `counted` true.
     AnswerPhase:
       type: string
       enum: [first, correction, unanswered, review]

@@ -103,7 +103,7 @@ export type LearnerSetup = {
   earned?: AchievementId[]
   /** The first fills answer 503 with a Retry-After, as when another request is generating what the learner needs. */
   busyFills?: number
-  /** Every item of the rounds served is a spaced revisit (contract 1.10.0): its graded result says so, as a round of revisits is all revisits. */
+  /** Every item of the rounds served is a spaced revisit (contract 1.11.0): its graded result says so, as a round of revisits is all revisits. */
   revisits?: Revisit
 }
 

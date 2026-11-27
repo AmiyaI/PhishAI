@@ -13,7 +13,7 @@ open pull requests may take the same next version: whichever merges into
 its section here), so a merge that keeps both sections under one heading
 fails that test.
 
-## 1.10.0
+## 1.11.0
 
 - Spaced revisits (release 2 of 2, after the stored shapes were read in
   release 1; docs/progression.md, Spaced revisits): a premise (library entry)
@@ -28,11 +28,22 @@ fails that test.
   as `RecordAnswer.revisit` (a boolean), on a module's record.
 - `Practice.nextRevisitAt`: with `out_of_practice`, when enough revisits come
   due for a round, with `status` `ready` and `freshRoundsLeft` 0 once they do.
-- `CapReason` gains `new_answers_needed` (open enum) and `ModuleScore.missing`
-  `newPhishing` and `newGenuine`: 100 also needs the last 8 new first answers
-  of each kind right.
-- A site built before 1.10.0 ignores each of these and plays a round of
+- `ModuleScore.missing` gains `newPhishing` and `newGenuine`, the counts behind
+  the cap reason `new_answers_needed` that 1.10.0 added: 100 also needs the last
+  8 new first answers of each kind right.
+- A site built before 1.11.0 ignores each of these and plays a round of
   revisits as an ordinary round (docs/architecture.md, Deploys and versions).
+
+## 1.10.0
+
+- `CapReason` gains `new_answers_needed` (an open enum): 100 also needs the
+  last 8 new first answers of each kind right once spaced revisits count, and a
+  module whose record is clean while those answers are not shows 87 with this
+  reason. The first of two releases of spaced revisits: this one reads what a
+  revisit leaves in the stored records and serves none, so the value is
+  returned only once a revisit exists (docs/architecture.md, Stored records,
+  Two-step changes). The second release adds the revisit label and the rest
+  (it takes the next version).
 
 ## 1.9.0
 

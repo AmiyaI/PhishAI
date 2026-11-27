@@ -117,7 +117,7 @@ function stepCopy(step: NextStep, progression: Progression, reviews: number): St
         ),
         extra:
           left === 0 ? (
-            // Ready with no new rounds left: the round is one of spaced revisits (contract 1.10.0).
+            // Ready with no new rounds left: the round is one of spaced revisits (contract 1.11.0).
             <p className="caption-2 text-ink-muted">{REVISIT_ROUNDS_LINE}</p>
           ) : left <= 5 ? (
             <p className="caption-2 text-ink-muted">

@@ -1139,21 +1139,21 @@ which applies the older API first while the newer site is still live.
   once; the stored-record release gates still apply. Rolling the second back is
   safe (the API sends the field again); rolling the first back below 1.9.0
   while the second is live is not.
-- **1.10.0 (spaced revisits) ships in two releases.** The first reads the
+- **1.10.0 and 1.11.0 (spaced revisits) ship in two releases.** The first,
+  contract 1.10.0 (the open `CapReason` value `new_answers_needed`), reads the
   stored shapes a revisit leaves and writes none (Stored records, below); the
-  second, contract 1.10.0, is additive over 1.9.0 and turns the feature on: a
+  second, contract 1.11.0, is additive over 1.10.0 and turns the feature on: a
   `revisit` member (`Revisit`: `lastSeenOn`, `daysSinceSeen`) on a graded answer
   result and on an answer record of the export, `revisit` on a module record's
-  answer, `nextRevisitAt` on `Practice`, `new_answers_needed` on the open
-  `CapReason` enum and `newPhishing`, `newGenuine` on a module's `missing`. No
+  answer, `nextRevisitAt` on `Practice`, `newPhishing`, `newGenuine` on a module's `missing`. No
   new operation, request field or problem code: a revisit is a round item like
-  any other, so a site built before 1.10.0 plays a round of revisits without
+  any other, so a site built before 1.11.0 plays a round of revisits without
   knowing them (it shows each as an ordinary message; `ready` with
   `freshRoundsLeft` 0 is a state it already handles). It merges only after the
   first is deployed. **Rollback** of the second goes to the first, which reads
   and scores every record the second wrote (and keeps what it does not know);
-  what differs is only the cap reason `new_answers_needed`, which the first
-  does not name (a module whose new run is short shows 87 in both). Rolling the first back
+  nothing a record, a score or a cap says differs, since the first names the cap
+  reason too. Rolling the first back
   below its own release, once a learner has been served a revisit, leaves
   records the earlier release keeps whole but would score as ordinary items.
 - **Rounds composed channel before kind (the second 1.9.0 release) changed no
@@ -1502,13 +1502,14 @@ Planned, not built (content quality), in progress (spaced revisits: release one)
   round, closing and record code score an item that carries a revisit as the
   rules say (its first answer counts as a new item's for XP, skill, the module's
   record and a fix-it, and never enters the module's history or `new_run`; 100
-  also needs the last 8 new answers of each kind right, shown as 87 until it
-  does; the cap reason that names it is part of release two's contract); no
-  round marks an item, so nothing is written. The
+  also needs the last 8 new answers of each kind right, shown as 87 with the
+  cap reason `new_answers_needed`, a value of the open `CapReason` enum, contract
+  1.10.0, returned only once a revisit exists); no round marks an item, so
+  nothing is written. The
   journey (`tests/stored_items_journey.py`) stores one learner's revisit round
   through the adapter, so the raw items show the release before every shape
   release two writes. Acknowledged as step one in `api/release-gates.json`.
-  Release two (contract 1.10.0), after release one serves: rounds start serving
+  Release two (contract 1.11.0), after release one serves: rounds start serving
   revisits, and the filler stocks the variants that make them possible; the
   snapshot is unchanged, which the gate shows against release one. Any new
   answer phase or event kind for a revisit is in release one too (there is
