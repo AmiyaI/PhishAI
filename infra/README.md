@@ -1943,7 +1943,8 @@ release:
   tolerant stored model with unknown fields at every depth, also under
   declared fields' Python names, and the fields of spaced revisits and
   content quality, written back with every field unchanged and nothing
-  added). `backend/tests/unit/test_compatibility_probe.py` builds both and
+  added; a root that becomes tolerant in the change is probed with the
+  `written` document of its record, what the change itself writes, instead). `backend/tests/unit/test_compatibility_probe.py` builds both and
   fails when one is stale. A release that refuses a record, does not know a
   field of a known record, or reads one and drops or adds something, fails
   with the file, the record and the paths.

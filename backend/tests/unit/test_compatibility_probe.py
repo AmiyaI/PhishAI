@@ -347,13 +347,23 @@ _QUALITY = {
 }
 
 
+def _written_of(written: dict[str, Any], model: BaseModel, what: str) -> dict[str, Any]:
+    """The `written` document of a root's first record: what this release writes of it. A
+    root that becomes tolerant in a release is probed with this instead of with the unknown
+    fields no release writes (.github/scripts/compat_probe.py, `newlyTolerant`)."""
+    name = f"{type(model).__module__}:{type(model).__name__}"
+    return {"written": written[name]} if what.startswith("every field set") else {}
+
+
 def _future_built() -> dict[str, Any]:
     rng = random.Random(FUTURE_SEED)
     records: list[tuple[BaseModel, dict[str, Any], str]] = []
+    written: dict[str, Any] = {}  # what this release itself writes of a root: every field set
     for root in persisted.TOLERANT:
         full = full_instance(root)
         _, future = with_unknown_fields(full, rng)
         records.append((full, future, "every field set, unknown fields on every model object"))
+        written[f"{type(full).__module__}:{type(full).__name__}"] = storage_document(full)
         records.append(
             (full, with_python_names(full), "unknown fields under declared fields' Python names")
         )
@@ -382,6 +392,7 @@ def _future_built() -> dict[str, Any]:
                 "model": f"{type(model).__module__}:{type(model).__name__}",
                 "what": what,
                 "stored": future,
+                **_written_of(written, model, what),
             }
             for model, future, what in records
         ],
@@ -402,6 +413,10 @@ def test_the_future_records_hold_every_tolerant_model_with_unknown_fields() -> N
         model = _model(record["model"])
         parsed = read_json(model, json.dumps(record["stored"]))
         assert storage_document(parsed) == record["stored"]
+        if "written" in record:  # what this release writes: known whole, no unknown fields
+            again = read_json(model, json.dumps(record["written"]))
+            assert storage_document(again) == record["written"]
+            assert not any(i.__pydantic_extra__ for i in instances(again))
         held |= {type(i) for i in instances(parsed) if i.__pydantic_extra__}
     assert held == set(tolerant_models())
 
@@ -449,6 +464,49 @@ class History(BaseModel):
     def _both(self, handler):
         return handler(self) | {"harder_correct": self.harder_correct}
 """
+
+
+def test_a_newly_tolerant_root_is_probed_with_what_this_release_writes(tmp_path: Path) -> None:
+    """The release before reads the root strictly: it is asked for what this release writes
+    (`written`), not for unknown fields this release never writes; a record with no
+    `written` is skipped, and a written field the release before refuses still fails."""
+    (tmp_path / "stand_in.py").write_text(_STAND_IN.format(extra="forbid"))
+    learner = next(r for r in _records() if r["model"].endswith(":LearnerState"))
+    synthetic = {
+        **learner,
+        "model": "stand_in:LearnerState",
+        "stored": {"version": 1, "totalXp": 3},
+    }
+    allow = tmp_path / "allow.json"
+    allow.write_text(json.dumps({"newlyTolerant": ["LearnerState"]}))
+
+    def run(*records: dict[str, Any]) -> subprocess.CompletedProcess[str]:
+        path = _write(tmp_path, list(records), "kept")
+        return subprocess.run(  # noqa: S603 - our own interpreter and script
+            [
+                sys.executable,
+                "-I",
+                str(PROBE),
+                "--src",
+                str(tmp_path),
+                "--allow",
+                str(allow),
+                str(path),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    skipped = run(synthetic)
+    assert (skipped.returncode, skipped.stdout) == (0, "")
+    assert run({**synthetic, "written": {"version": 1}}).returncode == 0
+    ran = run({**synthetic, "written": {"version": 1, "streakFreezes": 1}})
+    assert ran.returncode == 1
+    assert "refused (ValidationError" in ran.stdout
+    # Not newly tolerant: the synthetic fields are probed, and the strict model refuses.
+    allow.write_text(json.dumps({"newlyTolerant": []}))
+    assert run(synthetic).returncode == 1
 
 
 def test_the_probe_finds_a_field_written_back_twice(tmp_path: Path) -> None:

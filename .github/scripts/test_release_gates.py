@@ -889,3 +889,113 @@ def _uv_before(steps: list[dict], gate: dict) -> None:
     (uv,) = [s for s in steps if str(s.get("uses", "")).startswith("astral-sh/setup-uv@")]
     assert steps.index(uv) < steps.index(gate)
     assert uv["with"]["enable-cache"] is False
+
+
+# A reading release that only starts to tolerate unknown fields on a model the release
+# before reads strictly (docs/architecture.md, Stored records, Two-step changes): the release
+# before is asked to read what this one writes, never synthetic unknown fields it has no
+# field to write.
+
+
+def _model(extra: str, *fields: str) -> dict[str, object]:
+    return {
+        "description": "d",
+        "roots": {"stored.models:LearnerState": "LearnerState"},
+        "definitions": {
+            "LearnerState": {
+                "properties": {name: {"type": "integer"} for name in ("version", "totalXp", *fields)},
+                "type": "object",
+                "x-config": {"extra": extra},
+            },
+        },
+    }
+
+
+# What a reading release writes of the model: the fields it declares, nothing more. The
+# synthetic unknown fields of the other "kept" records (no `written`) are never written.
+_WRITTEN = {"expect": "kept", "records": [{"model": "stored.models:LearnerState", "what": "t", "stored": {"version": 3, "totalXp": 10, "openRound": {"check": {"fixItId": "x"}}}, "written": {"version": 3, "totalXp": 10}}]}
+
+
+def _release_of_tolerance(repo: Path, old: dict[str, object], new: dict[str, object], written: dict[str, object] | None = None, entry: bool = True) -> tuple[ModuleType, str]:
+    """The release before (strict models, `old`'s snapshot), then a change whose snapshot is
+    `new`, acknowledged by an entry for exactly that difference, its records as `written`."""
+    gates = _gates()
+    base = _commit(repo, "1.7.0", models="forbid", probe_gate=True, snapshot=old)
+    changes = [_entry(gates, old, new, changed=sorted(gates.schema_differences(old, new)))] if entry else []
+    _commit(repo, "1.8.0", probe_gate=True, snapshot=new, changes=changes)
+    (repo / "api" / "compatibility" / "records.json").write_text(json.dumps(written or _WRITTEN))
+    subprocess.run([*GIT, "-C", str(repo), "commit", "-qam", "records"], check=True)
+    return gates, base
+
+
+def test_a_release_that_only_starts_tolerating_unknown_fields_passes(repo: Path) -> None:
+    """Raw items and behaviour are the release before's: only the model's tolerance changes."""
+    gates, base = _release_of_tolerance(repo, _model("forbid"), _model("allow"))
+    assert gates.problems(repo, "main", base, _local_python) == []
+
+
+def test_a_newly_tolerant_root_that_writes_a_new_field_is_still_held_back(repo: Path) -> None:
+    written = {"expect": "kept", "records": [{**_WRITTEN["records"][0], "written": {"version": 3, "totalXp": 10, "streakFreezes": 1}}]}
+    gates, base = _release_of_tolerance(repo, _model("forbid"), _model("allow", "streakFreezes"), written)
+    found = "\n".join(gates.problems(repo, "main", base, _local_python))
+    assert f"the compatibility probe failed against {base}: records.json: record 0 (stored.models:LearnerState, t): refused" in found
+
+
+def test_a_strict_root_gets_no_such_allowance_for_a_field_it_writes(repo: Path) -> None:
+    """An acknowledged field added to a model that stays strict: its records are probed as
+    stored, and the release before refuses them."""
+    old, new = _model("forbid"), _model("forbid", "streakFreezes")
+    gates, base = _release_of_tolerance(repo, old, new)
+    assert gates.newly_tolerant_roots(old, new) == []
+    found = "\n".join(gates.problems(repo, "main", base, _local_python))
+    assert "records.json: record 0 (stored.models:LearnerState, t): refused" in found
+
+
+def test_a_removed_field_is_still_held_back_when_the_root_also_becomes_tolerant(repo: Path) -> None:
+    old, tolerant = _model("forbid"), _model("allow")
+    removed = json.loads(json.dumps(tolerant))
+    del removed["definitions"]["LearnerState"]["properties"]["totalXp"]
+    gates = _gates()
+    base = _commit(repo, "1.7.0", models="forbid", probe_gate=True, snapshot=old)
+    # An entry for the tolerance alone does not acknowledge this other difference.
+    _commit(repo, "1.8.0", probe_gate=True, snapshot=removed, changes=[_entry(gates, old, tolerant, changed=["LearnerState"])])
+    found = "\n".join(gates.problems(repo, "main", base, _local_python))
+    assert "/properties/totalXp: removed" in found
+    assert "Nothing acknowledges it" in found
+
+
+def test_the_unacknowledged_tolerance_change_is_held_back_too(repo: Path) -> None:
+    gates, base = _release_of_tolerance(repo, _model("forbid"), _model("allow"), entry=False)
+    found = "\n".join(gates.problems(repo, "main", base, _local_python))
+    assert "x-config/extra" in found
+    assert "Nothing acknowledges it" in found
+
+
+def test_a_root_already_tolerant_is_probed_with_its_unknown_fields(repo: Path) -> None:
+    """The allowance is for a root that becomes tolerant in this release only."""
+    old, new = _model("allow"), _model("allow", "streakFreezes")
+    gates = _gates()
+    base = _commit(repo, "1.7.0", models="forbid", probe_gate=True, snapshot=old)
+    _commit(repo, "1.8.0", probe_gate=True, snapshot=new, changes=[_entry(gates, old, new, changed=["LearnerState"])])
+    found = "\n".join(gates.problems(repo, "main", base, _local_python))
+    assert "refused" in found  # the (stand-in) release before refuses the synthetic fields
+
+
+def test_the_roots_a_change_makes_tolerant_include_those_through_a_nested_model() -> None:
+    gates = _gates()
+
+    def snapshot(parent: str, child: str, extra: str = "forbid") -> dict[str, object]:
+        return {
+            "roots": {"m:Parent": "Parent", "m:Other": "Other"},
+            "definitions": {
+                "Parent": {"properties": {"c": {"$ref": "#/$defs/Child"}}, "x-config": {"extra": parent}},
+                "Child": {"properties": {}, "x-config": {"extra": child}},
+                "Other": {"properties": {}, "x-config": {"extra": extra}},
+            },
+        }
+
+    assert gates.newly_tolerant_roots(snapshot("allow", "forbid"), snapshot("allow", "allow")) == ["Parent"]
+    assert gates.newly_tolerant_roots(snapshot("forbid", "forbid"), snapshot("allow", "allow", "allow")) == ["Other", "Parent"]
+    assert gates.newly_tolerant_roots(snapshot("allow", "allow"), snapshot("allow", "allow")) == []
+    assert gates.newly_tolerant_roots(snapshot("allow", "allow"), snapshot("forbid", "forbid")) == []
+    assert gates.newly_tolerant_roots({}, snapshot("allow", "allow")) == []  # no release snapshot: strict, as before

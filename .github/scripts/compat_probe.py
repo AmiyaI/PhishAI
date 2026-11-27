@@ -33,7 +33,12 @@ optional fields an acknowledged change adds to tolerant models, which a "known" 
 hold as fields the release keeps whole without knowing them; `independentRoots`, new root
 models that are independent item types, whose records the release is not asked to read,
 and whose key space (the change's layout, in the stored items) must not meet any the
-release's reader lays out; `probeDifferences`, the differences in meaning the owner
+release's reader lays out; `newlyTolerant`, the roots this change makes tolerant (the
+release before reads them strictly): a "kept" record of such a root is probed with its
+`written` document, every field this release writes, instead of `stored`, whose unknown
+fields this release never writes (a record without `written` is skipped), so a release that
+only starts tolerating unknown fields passes and one that writes a field the release before
+refuses still fails; `probeDifferences`, the differences in meaning the owner
 acknowledged, by path.
 
 Usage: python -I compat_probe.py [--src DIR]... [--items FILE] [--allow FILE] RECORDS.json [RECORDS.json]...
@@ -63,8 +68,9 @@ TWO_STEPS = (
     "What a change stores must be readable by the release a rollback returns to: a change"
     " an older release would mishandle ships in two releases, the first reading and"
     " correctly handling the new data without writing it, the second writing it. Only"
-    " three changes pass in one release, each acknowledged: an optional field on a tolerant"
-    " model, an independent new item type, and a limit widened for reading only (readsOnly);"
+    " four changes pass in one release, each acknowledged: an optional field on a tolerant"
+    " model, a strict model made tolerant (probed with what this release writes of it), an"
+    " independent new item type, and a limit widened for reading only (readsOnly);"
     " a new field on a strict model, a required field, a new enum value or union"
     " alternative written, or a removed field needs two (docs/architecture.md, Stored"
     " records, Two-step changes)."
@@ -178,6 +184,7 @@ def probe(records: dict[str, object], source: str = "", allow: dict[str, Any] | 
     allow = allow or {}
     preserved = frozenset((str(d), str(f)) for d, f in allow.get("preserved", ()))
     independent = frozenset(str(r) for r in allow.get("independentRoots", ()))
+    newly_tolerant = frozenset(str(r) for r in allow.get("newlyTolerant", ()))
     found: list[str] = []
     entries = records.get("records")
     expect = records.get("expect")
@@ -198,6 +205,12 @@ def probe(records: dict[str, object], source: str = "", allow: dict[str, Any] | 
             found.append(f"{name}: no such model ({_first_line(error)})")
             continue
         stored = record["stored"]
+        if expect == "kept" and attribute.rpartition(".")[2] in newly_tolerant:
+            # This release only starts to tolerate unknown fields on this model: what it
+            # writes is what the release before must keep, not fields no release writes.
+            if "written" not in record:
+                continue  # synthetic unknown fields only
+            stored = record["written"]
         read, write = _boundary(module)
         try:
             parsed = read(cls, json.dumps(stored))

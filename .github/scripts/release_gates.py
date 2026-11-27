@@ -152,9 +152,10 @@ SCHEMA_RULE = (
     "A change to stored data whose meaning the release a rollback returns to would"
     " mishandle ships in two releases: a reading release, which reads and correctly handles"
     " the new data but writes none, then a writing release, after the reading one is on"
-    " main and serving. An acknowledgement lets three changes through in one release: an"
+    " main and serving. An acknowledgement lets four changes through in one release: an"
     " optional field added to a tolerant model (the release before must keep it whole, and"
-    " the statement says why ignoring it is correct); a new root model that is an"
+    " the statement says why ignoring it is correct); a strict model made tolerant (the"
+    " release before is asked for what this one writes of it, not for unknown fields); a new root model that is an"
     " independent item type (independentRoots: its items in a key space the release before"
     " never reads); and a limit widened for reading only (readsOnly: this release writes"
     " nothing beyond the old bound, and its tests check its writers). Anything else (a new"
@@ -347,12 +348,51 @@ def additive_fields(previous: Snapshot, candidate: Snapshot, name: str) -> list[
     return added
 
 
+def _extra(snapshot: Snapshot, name: str) -> str | None:
+    definition = snapshot.get("definitions", {}).get(name)
+    return definition.get("x-config", {}).get("extra") if isinstance(definition, Mapping) else None
+
+
+def _reachable(snapshot: Snapshot, name: str) -> set[str]:
+    """`name` and every definition its fields refer to, at any depth."""
+    seen: set[str] = set()
+    todo = [name]
+    while todo:
+        current = todo.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        todo += re.findall(r'"#/\$defs/([^"]+)"', json.dumps(snapshot.get("definitions", {}).get(current, {})))
+    return seen
+
+
+def newly_tolerant_roots(previous: Snapshot, candidate: Snapshot) -> list[str]:
+    """The stored roots the release before reads strictly that this change makes tolerant
+    (the root or a model nested in it, a definition both snapshots hold, goes from
+    refusing unknown fields to allowing them), by model name. A reading release does this
+    and writes nothing new: the release before is asked to read what this one writes, never
+    unknown fields this one has no field to write (compat_probe.py, `newlyTolerant`)."""
+    newly = {
+        name
+        for name in candidate.get("definitions", {})
+        if _extra(candidate, name) == "allow" and _extra(previous, name) not in (None, "allow")
+    }
+    return sorted(
+        {
+            root.rpartition(":")[2].rpartition(".")[2]
+            for root, name in candidate.get("roots", {}).items()
+            if root in previous.get("roots", {}) and newly & _reachable(candidate, name)
+        }
+    )
+
+
 def allowances(previous: Snapshot, candidate: Snapshot, entry: Mapping[str, Any]) -> dict[str, Any]:
     """What an acknowledgement lets the round trip and the raw-items probe accept, for the
     probe (compat_probe.py --allow): the optional fields added to tolerant models among the
     definitions it names (checked as kept whole, not as known), the independent roots it
     declares (not instantiated; their key space checked apart from the release's), and the
-    differences in meaning it lists."""
+    differences in meaning it lists, and the roots this change makes tolerant (probed with
+    what this release writes of them, not with synthetic unknown fields)."""
     preserved = [
         [name, field]
         for name in entry.get("changed", ())
@@ -362,6 +402,7 @@ def allowances(previous: Snapshot, candidate: Snapshot, entry: Mapping[str, Any]
     return {
         "preserved": preserved,
         "independentRoots": sorted(entry.get("independentRoots") or ()),
+        "newlyTolerant": newly_tolerant_roots(previous, candidate),
         "probeDifferences": sorted(entry.get("probeDifferences") or ()),
     }
 

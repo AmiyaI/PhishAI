@@ -15,6 +15,8 @@ installing the release's lockfile, is what CI adds):
 - a new independent item type (ExportReceipt, under its own key space): passes when
   acknowledged, fails when not, and fails acknowledged when its key space meets one the
   release reads;
+- a strict root made tolerant (LearnerProfile, the reading release): passes when
+  acknowledged, and fails when the same release also writes a new field;
 - a new field on a strict model, and a removed field: fail even acknowledged, saying so.
 """
 
@@ -92,6 +94,39 @@ def _receipt(sort: str) -> list[Edit]:
         ),
     ]
 
+
+# LearnerProfile and its nested stored models become tolerant (the reading release the
+# architecture documents), moving the root from persisted.STRICT to persisted.TOLERANT.
+TOLERANT_PROFILE: list[Edit] = [
+    (
+        PROFILE,
+        "from pydantic import",
+        "from phishai.domain.stored import StoredModel\nfrom pydantic import",
+    ),
+    *[
+        (PROFILE, f"class {name}(DomainModel):", f"class {name}(StoredModel):")
+        for name in ("TypeProgress", "IndicatorStats", "AttemptRecord", "LearnerProfile")
+    ],
+    (
+        PERSISTED,
+        "    LearnerProfile: (\n"
+        '        "the legacy learner profile\'s module is inside the content-rules fingerprint"\n'
+        '        " (phishai.domain.content_rules): making it tolerant moves the pin"\n'
+        "    ),\n",
+        "",
+    ),
+    (PERSISTED, "    Attempt,\n)", "    Attempt,\n    LearnerProfile,\n)"),
+]
+# The same, and the release also writes a new field in the same release.
+TOLERANT_PROFILE_WRITING: list[Edit] = [
+    *TOLERANT_PROFILE,
+    (
+        PROFILE,
+        "    recent: tuple[AttemptRecord, ...] = Field(default=(), max_length=MAX_RECENT)\n",
+        "    recent: tuple[AttemptRecord, ...] = Field(default=(), max_length=MAX_RECENT)\n"
+        "    hints: bool = True\n",
+    ),
+]
 
 STRICT_FIELD: list[Edit] = [
     (
@@ -309,6 +344,11 @@ CASES: dict[str, tuple[Case, Callable[[Path, Case], None]]] = {
         Case(_receipt("PROFILE"), _independent),
         _with_and_without,
     ),
+    "strict root made tolerant": (Case(TOLERANT_PROFILE, _plain), _with_and_without),
+    "strict root made tolerant, writing a new field": (
+        Case(TOLERANT_PROFILE_WRITING, _plain),
+        _with_and_without,
+    ),
     "field on a strict model": (Case(STRICT_FIELD, _plain), _with_and_without),
     "removed field": (Case(REMOVED_FIELD, _plain), _with_and_without),
 }
@@ -372,6 +412,24 @@ def test_an_item_type_under_a_key_the_release_reads_is_not_independent(
 ) -> None:
     found = cases["independent item type, under a key the release reads"].runs["acknowledged"]
     assert _has(found, "ExportReceipt is stored under USER# PROFILE", "meets USER# PROFILE"), found
+
+
+def test_a_strict_root_made_tolerant_passes_once_acknowledged(cases: dict[str, Case]) -> None:
+    """The reading release of a strict model: raw items and behaviour are the release
+    before's, and only the model's tolerance changes. The release before is not asked to
+    keep unknown fields this release never writes."""
+    case = cases["strict root made tolerant"]
+    assert case.runs["acknowledged"] == []
+    found = case.runs["not acknowledged"]
+    assert _has(found, "Nothing acknowledges it."), found
+
+
+def test_a_strict_root_made_tolerant_that_also_writes_a_field_still_fails(
+    cases: dict[str, Case],
+) -> None:
+    found = cases["strict root made tolerant, writing a new field"].runs["acknowledged"]
+    assert _has(found, "LearnerProfile", "refused"), found
+    assert not _has(found, "Nothing acknowledges it."), found
 
 
 @pytest.mark.parametrize(

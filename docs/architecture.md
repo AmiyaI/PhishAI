@@ -1376,7 +1376,9 @@ safe. It detects it:
   `future-records.json` (every tolerant model with every field set and
   fields no release knows on every object at every depth, also under
   declared fields' Python names, and realistic `revisit`, `structure` and
-  `reviewed`; written back whole, nothing added). These hold one value per
+  `reviewed`; written back whole, nothing added; a root's first record also
+  holds `written`, what this release itself writes of it, which is what a
+  root that becomes tolerant in this release is probed with). These hold one value per
   field: they are evidence of keeping, not of every shape a field accepts.
 - **The raw-items probe,** the behavioural backstop. A schema cannot show
   what the candidate actually writes: an adapter that changes an attribute's
@@ -1486,7 +1488,7 @@ then contract):
    acknowledgement says so. A rollback of it lands on the reading release,
    which understands the data.
 
-Which changes need two releases. The gate implements exactly three paths
+Which changes need two releases. The gate implements exactly four paths
 through one release, each with an acknowledgement
 (`backend/tests/adapters/test_one_release_paths.py` runs each through the
 real gate, and the failing cases beside them):
@@ -1498,6 +1500,20 @@ real gate, and the failing cases beside them):
   "known" records check keeping instead of knowing (the older release must
   read the record and write it back unchanged, the field included). The
   statement says why ignoring it is correct.
+- **A strict model made tolerant,** the reading release that must precede
+  any field added to it (`Scenario`, the legacy `LearnerProfile`). The release before
+  reads the model strictly, so the "kept" records, which add fields no
+  release knows, would be refused for fields this release never writes. The
+  gate asks the older release instead for what this one *writes*: from the
+  snapshots it finds the roots that, with the models nested in them, go from
+  refusing to allowing unknown fields in this change (the entry still names
+  them in `changed`), and probes each with its `written` document in
+  `future-records.json` (every field set, no unknown fields) rather than the
+  synthetic one. A release that only starts to tolerate unknown fields passes
+  with an acknowledgement; one that also writes a field the older release
+  refuses still fails, and so does a removed field or any other change.
+  From the release after, the model is tolerant on both sides and the usual
+  rules apply.
 - **A new independent item type:** a new root model, listed in
   `independentRoots`, stored in a key space no older release reads. The
   round trip does not ask the older release to instantiate its records, and
@@ -1516,7 +1532,7 @@ real gate, and the failing cases beside them):
   the older release cannot read what the change writes, acknowledged or
   not, with the two-step rule in the message: a field on a strict model
   (`Scenario`, the legacy `LearnerProfile`; its reading release first makes
-  it tolerant), a required field, a removed field (first stop depending on
+  it tolerant, the path above), a required field, a removed field (first stop depending on
   it, then stop writing it), a new enum value or union alternative once
   written. A reading release that only reads a new value passes with an
   acknowledgement that says it is step one, since it stores nothing new.
