@@ -206,11 +206,16 @@ Measured with the repository's own Playwright and `PerformanceObserver` setup
 
 | | before | after |
 |---|---|---|
-| Phone, first and largest contentful paint | 764 ms | 556 ms |
+| Phone, first and largest contentful paint | 740 ms | 604 ms |
 | Phone, layout shift | 0 | 0 |
-| Desktop, first contentful paint | 780 ms | 544 ms |
-| Desktop, largest contentful paint | 780 ms | 768 ms |
+| Phone, blocking time (long tasks over 50 ms) | 97 ms | 78 ms |
+| Desktop, first contentful paint | 752 ms | 616 ms |
+| Desktop, largest contentful paint | 752 ms | 732 ms |
 | Desktop, layout shift | 0.0033 | 0.0033 |
+| Desktop, blocking time | 113 ms | 90 ms |
+
+(Before and after were measured back to back in one session; an earlier pair of
+runs gave the same direction: phone 764 to 556 ms, desktop first paint 780 to 544 ms.)
 
 Thresholds Google publishes for "good": LCP at most 2.5 s, INP at most 200 ms,
 CLS at most 0.1. Hydration can raise blocking time (web.dev notes it can hurt
