@@ -48,6 +48,8 @@ export type FocusTimer = {
   pauseTimer: () => void
   skipPhase: () => void
   resetTimer: () => void
+  /** Says something through the live region (the panel uses it for a length it did not keep). */
+  announce: (text: string) => void
   /** Sets ONE length: only that entry is written, and the others are read from storage as they are now. */
   setLength: (name: keyof Lengths, value: number) => void
 }
@@ -243,6 +245,8 @@ export function useFocusTimer(owner: string, chime: () => void, options: Options
   useEffect(() => {
     const preferences = new Set(Object.values(keys.length))
     const changed = (event: StorageEvent) => {
+      // Not for a learner who has gone (the cleanup closed this with the writers).
+      if (!alive.current) return
       if (event.key !== null && !preferences.has(event.key)) return
       const now = currentLengths()
       setLengthsState((current) => (LENGTH_NAMES.every((name) => current[name] === now[name]) ? current : now))
@@ -310,5 +314,5 @@ export function useFocusTimer(owner: string, chime: () => void, options: Options
     [act, currentLengths, keys],
   )
 
-  return { timer, status: statusOf(timer), left: timer.left, lengths, timerSaved, lengthsSaved, said, startTimer, pauseTimer, skipPhase, resetTimer, setLength }
+  return { timer, status: statusOf(timer), left: timer.left, lengths, timerSaved, lengthsSaved, said, startTimer, pauseTimer, skipPhase, resetTimer, announce: say, setLength }
 }

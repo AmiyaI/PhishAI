@@ -18,7 +18,7 @@ function statusLine({ timer, status }: FocusTimer): string {
   return status === 'running' ? 'Break time. It runs by itself and nothing else on the page changes.' : 'Break is ready.'
 }
 
-function LengthField({ name, label, value, onCommit, unit }: { name: keyof Lengths; label: string; value: number; onCommit: (value: number) => void; unit: string }) {
+function LengthField({ name, label, value, onCommit, onRejected, unit }: { name: keyof Lengths; label: string; value: number; onCommit: (value: number) => void; onRejected: (said: string) => void; unit: string }) {
   const id = useId()
   const [text, setText] = useState(String(value))
   const { min, max } = LIMITS[name]
@@ -65,7 +65,10 @@ function LengthField({ name, label, value, onCommit, unit }: { name: keyof Lengt
           setEditing(false)
           if (invalid) {
             const drafted = text.trim()
-            setNotice(`${drafted === '' ? 'Nothing was kept' : `${drafted} was not kept`}. Use ${String(min)} to ${String(max)} ${unit}.`)
+            const why = `${drafted === '' ? 'Nothing was kept' : `${drafted} was not kept`}. Use ${String(min)} to ${String(max)} ${unit}.`
+            setNotice(why)
+            // Focus has left the field, so the notice appearing is not read by itself: said once through the polite region (the notice has no live role of its own, so nothing is said twice).
+            onRejected(`${label}: ${why}`)
             setText(String(value))
           } else commit()
         }}
@@ -213,10 +216,10 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
       <details className="group rounded-xl bg-surface-2">
         <summary className="cursor-pointer rounded-xl p-3 title-4">Lengths</summary>
         <div className="grid grid-cols-2 gap-3 px-3 pb-3">
-          <LengthField name="focus" label="Focus" unit="minutes" value={lengths.focus} onCommit={(value) => { timer.setLength('focus', value) }} />
-          <LengthField name="short" label="Short break" unit="minutes" value={lengths.short} onCommit={(value) => { timer.setLength('short', value) }} />
-          <LengthField name="long" label="Long break" unit="minutes" value={lengths.long} onCommit={(value) => { timer.setLength('long', value) }} />
-          <LengthField name="every" label="Long break after" unit="blocks" value={lengths.every} onCommit={(value) => { timer.setLength('every', value) }} />
+          <LengthField name="focus" label="Focus" unit="minutes" value={lengths.focus} onCommit={(value) => { timer.setLength('focus', value) }} onRejected={timer.announce} />
+          <LengthField name="short" label="Short break" unit="minutes" value={lengths.short} onCommit={(value) => { timer.setLength('short', value) }} onRejected={timer.announce} />
+          <LengthField name="long" label="Long break" unit="minutes" value={lengths.long} onCommit={(value) => { timer.setLength('long', value) }} onRejected={timer.announce} />
+          <LengthField name="every" label="Long break after" unit="blocks" value={lengths.every} onCommit={(value) => { timer.setLength('every', value) }} onRejected={timer.announce} />
           <p className="caption-5 focus-span text-ink-muted">A new length takes effect now for a phase that has not started, and from the next phase for one that has.</p>
         </div>
       </details>

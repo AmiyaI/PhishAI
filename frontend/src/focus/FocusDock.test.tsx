@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createFakeAuth, TEST_USER } from '../test/fakeAuth.ts'
+import { keepSoundSettingsOf } from '../reward/sound/soundStore.ts'
 import { renderApp } from '../test/render.tsx'
 import { focusKeys } from './storage.ts'
 import { titled } from './useFocusTitle.ts'
@@ -239,6 +240,11 @@ describe('the focus timer in the header', () => {
     const notice = within(panel).getByText('3 was not kept. Use 5 to 90 minutes.')
     expect(focus.getAttribute('aria-describedby')).toContain(notice.id)
     expect(within(panel).getAllByText('5 to 90 minutes').length).toBeGreaterThan(0)
+    // Said once through the polite region, with the field's name (the notice itself is not a live region).
+    const region = document.querySelector('[data-focus-status]')
+    expect(region?.textContent.trim()).toBe('Focus: 3 was not kept. Use 5 to 90 minutes.')
+    expect(notice.closest('[aria-live]')).toBeNull()
+    expect(notice).not.toHaveAttribute('role')
     // Gone with the next edit.
     await user.type(focus, '0')
     expect(within(panel).queryByText(/was not kept/)).toBeNull()
@@ -268,6 +274,35 @@ describe('the focus timer in the header', () => {
       window.dispatchEvent(new StorageEvent('storage', { key: keys.length.focus }))
     })
     expect(focus).toHaveValue(45)
+  })
+
+  it('says nothing while a bad draft is being typed (only when it is not kept), and once per rejection', async () => {
+    const { user, panel } = await openTimer()
+    await user.click(within(panel).getByText('Lengths'))
+    const region = () => document.querySelector('[data-focus-status]')?.textContent.trim()
+    const focus = within(panel).getByLabelText('Focus')
+    await user.clear(focus)
+    await user.type(focus, '3')
+    expect(region()).toBe('')
+    await user.tab()
+    expect(region()).toBe('Focus: 3 was not kept. Use 5 to 90 minutes.')
+    const short = within(panel).getByLabelText('Short break')
+    await user.clear(short)
+    await user.type(short, '99')
+    await user.tab()
+    expect(region()).toBe('Short break: 99 was not kept. Use 1 to 30 minutes.')
+  })
+
+  it('stops following the preferences after the sign out cleanup, with the writers', async () => {
+    const { user, panel } = await openTimer()
+    await user.click(within(panel).getByText('Lengths'))
+    const short = within(panel).getByLabelText('Short break')
+    keepSoundSettingsOf(null)
+    window.localStorage.setItem(keys.length.short, '8')
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: keys.length.short }))
+    })
+    expect(short).toHaveValue(5)
   })
 
   it('names the chime only where it can be acted on: when Sound is off', async () => {

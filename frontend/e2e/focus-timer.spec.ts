@@ -410,37 +410,57 @@ test.describe('the focus timer', () => {
   })
 
   for (const width of [320, 360]) {
-    test(`the header and the panel fit at ${String(width)} px in every timer state: nothing past the screen, the bar or the panel`, async ({ page }) => {
+    test(`at ${String(width)} px the bar's controls keep their places and nothing leaves the screen, the bar or the panel: loading, ready, running, paused, break, break paused, closed`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 })
-      const { dock, panel } = await open(page, '/app/progress')
+      // The control's chunk is held for a moment, so the placeholder that holds its place is measured too.
+      await page.route(/FocusDock-.*\.js/, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 1200))
+        await route.continue()
+      })
+      await page.goto('/app/progress')
+      const nav = page.getByRole('navigation', { name: 'App' })
+      await expect(nav.locator('.focus-dock[aria-hidden]')).toBeVisible()
+      /** Where each control of the bar (not the panel's) is, in order: its place, rounded to a tenth of a pixel. */
+      const places = () =>
+        page.evaluate(() => {
+          const bar = document.querySelector('nav[aria-label="App"]')?.getBoundingClientRect()
+          const controls = [...document.querySelectorAll('nav[aria-label="App"] a, nav[aria-label="App"] button, nav[aria-label="App"] .focus-dock')].filter((element) => element.closest('section') === null)
+          const round = (value: number) => Math.round(value * 10) / 10
+          return {
+            viewport: document.documentElement.clientWidth,
+            bar: bar ? { left: round(bar.left), right: round(bar.right), top: round(bar.top), bottom: round(bar.bottom) } : null,
+            controls: controls
+              .map((element) => ({ name: element.getAttribute('aria-label') ?? element.textContent.trim(), box: element.getBoundingClientRect() }))
+              .filter(({ box }) => box.width > 0)
+              .map(({ name, box }) => ({ name, left: round(box.left), right: round(box.right), top: round(box.top), bottom: round(box.bottom) })),
+          }
+        })
+      // The page's own font is in before anything is measured (a wordmark that changes width as the font arrives is not the control's doing).
+      await page.evaluate(() => document.fonts.ready)
+      const placeholder = await places()
+      const dock = nav.getByRole('button', { name: /^Focus timer/ })
+      await expect(dock).toBeVisible()
+      await dock.click()
+      const panel = page.getByRole('region', { name: 'Focus timer' })
       // Everything the panel can hold is showing: the sound's choices and the lengths.
       await panel.getByRole('switch', { name: 'Focus sound' }).click()
       await panel.getByText('Lengths').click()
       await expect(panel.getByRole('radio', { name: 'Soft rain' })).toBeAttached()
-      const nav = page.getByRole('navigation', { name: 'App' })
-      const widthOfBar = async () => (await nav.boundingBox())?.width ?? 0
-      const bar = await widthOfBar()
+      const reference = await places()
       const fits = async (state: string, withPanel = true) => {
-        // Every control of the bar (not the panel's) lies inside the screen and inside the bar.
-        const found = await page.evaluate(() => {
-          const bar = document.querySelector('nav[aria-label="App"]')?.getBoundingClientRect()
-          const controls = [...document.querySelectorAll('nav[aria-label="App"] a, nav[aria-label="App"] button')].filter((element) => element.closest('section') === null)
-          return {
-            viewport: document.documentElement.clientWidth,
-            bar: bar ? { left: bar.left, right: bar.right } : null,
-            controls: controls
-              .map((element) => ({ name: element.getAttribute('aria-label') ?? element.textContent.trim(), box: element.getBoundingClientRect() }))
-              .filter(({ box }) => box.width > 0)
-              .map(({ name, box }) => ({ name, left: box.left, right: box.right })),
-          }
-        })
+        const found = await places()
         expect(found.bar, state).not.toBeNull()
-        expect(found.controls.length, `${state}: the bar's controls`).toBeGreaterThanOrEqual(3)
-        for (const control of found.controls) {
+        expect(found.controls.length, `${state}: the bar's controls`).toBe(placeholder.controls.length)
+        for (const [index, control] of found.controls.entries()) {
+          // Every control is inside the screen and the bar, and is exactly where it was in every other state (the timer's own name changes, so controls are matched by their order).
           expect(control.left, `${state}: ${control.name} left`).toBeGreaterThanOrEqual((found.bar?.left ?? 0) - 1)
-          expect(control.right, `${state}: ${control.name} right, inside the bar`).toBeLessThanOrEqual((found.bar?.right ?? 0) + 1)
-          expect(control.right, `${state}: ${control.name} right, inside the screen`).toBeLessThanOrEqual(found.viewport)
+          expect(control.right, `${state}: ${control.name} inside the bar`).toBeLessThanOrEqual((found.bar?.right ?? 0) + 1)
+          expect(control.right, `${state}: ${control.name} inside the screen`).toBeLessThanOrEqual(found.viewport)
+          for (const key of ['left', 'right', 'top', 'bottom'] as const) {
+            expect(Math.abs(control[key] - (reference.controls[index]?.[key] ?? NaN)), `${state}: control ${String(index)} (${control.name}) ${key} moved`).toBeLessThanOrEqual(0.5)
+          }
         }
+        for (const key of ['left', 'right', 'top', 'bottom'] as const) expect(Math.abs((found.bar?.[key] ?? NaN) - (reference.bar?.[key] ?? NaN)), `${state}: the bar's ${key}`).toBeLessThanOrEqual(0.5)
         if (!withPanel) return
         // The panel and everything in it: inside the screen, and nothing cut at the panel's edge.
         const inside = await page.evaluate(() => {
@@ -459,8 +479,12 @@ test.describe('the focus timer', () => {
         expect(inside?.right ?? 9999, `${state}: panel right`).toBeLessThanOrEqual(inside?.viewport ?? 0)
         expect(inside?.overflow ?? 1, `${state}: no sideways scroll`).toBeLessThanOrEqual(0)
         expect(inside?.clipped, `${state}: nothing cut at the panel's edge`).toEqual([])
-        // And the bar has not moved or changed width from one state to the next.
-        expect(Math.abs((await widthOfBar()) - bar), `${state}: the bar's width`).toBeLessThan(0.5)
+      }
+      // The placeholder held the places the loaded control then took.
+      for (const [index, control] of placeholder.controls.entries()) {
+        for (const key of ['left', 'right', 'top', 'bottom'] as const) {
+          expect(Math.abs(control[key] - (reference.controls[index]?.[key] ?? NaN)), `loading: control ${String(index)} ${key} moved when the control loaded`).toBeLessThanOrEqual(0.5)
+        }
       }
       await fits('ready')
       if (width === 320) await shot(page, 'panel-320-ready')
@@ -471,12 +495,76 @@ test.describe('the focus timer', () => {
       await panel.getByRole('button', { name: 'Pause' }).click()
       await expect(dock).toHaveAttribute('data-focus-dock', 'paused')
       await fits('paused')
+      // A break: the focus phase runs out, and the break runs by itself.
+      await panel.getByRole('button', { name: 'Resume' }).click()
+      await expect(dock).toHaveAttribute('data-focus-dock', 'running')
+      await pass(page, 25 * MINUTE + 2000)
+      await expect(dock).toHaveAccessibleName(/^Focus timer, Short break, /)
+      await fits('break')
+      if (width === 320) await shot(page, 'panel-320-break')
+      await panel.getByRole('button', { name: 'Pause' }).click()
+      await expect(dock).toHaveAccessibleName(/^Focus timer, Short break paused, /)
+      await fits('break paused')
       // Closed, with the time still in the control's name.
       await page.keyboard.press('Escape')
       await fits('closed', false)
-      await expect(dock).toHaveAccessibleName(/^Focus timer, Focus paused, \d\d:\d\d left$/)
+      await expect(dock).toHaveAccessibleName(/^Focus timer, Short break paused, \d\d:\d\d left$/)
     })
   }
+
+  test('the wrapped sound choices answer the arrow keys like radio buttons, and keep the choice', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 })
+    const { panel } = await open(page, '/app/progress')
+    await panel.getByRole('switch', { name: 'Focus sound' }).click()
+    const brown = panel.getByRole('radio', { name: 'Brown noise' })
+    const pink = panel.getByRole('radio', { name: 'Pink noise' })
+    const rain = panel.getByRole('radio', { name: 'Soft rain' })
+    await expect(brown).toBeChecked()
+    // At 320 px the third choice is on a second line: the keys still go in order, and wrap round.
+    expect((await rain.boundingBox())?.y ?? 0).toBeGreaterThan((await brown.boundingBox())?.y ?? 0)
+    await brown.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(pink).toBeChecked()
+    await expect(pink).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(rain).toBeChecked()
+    await expect(rain).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    await expect(brown).toBeChecked()
+    await page.keyboard.press('ArrowLeft')
+    await expect(rain).toBeChecked()
+    expect(await page.evaluate((key) => window.localStorage.getItem(key), KEYS.kind)).toBe('rain')
+  })
+
+  test('the volume fill follows the volume: it ends at the thumb at 0, 50 and 100, in both directions of travel', async ({ page }) => {
+    const { panel } = await open(page, '/app/progress')
+    await panel.getByRole('switch', { name: 'Focus sound' }).click()
+    const slider = panel.getByRole('slider', { name: /Volume/ })
+    const fill = panel.locator('.focus-volume-fill')
+    const track = panel.locator('.focus-volume-track')
+    const measured = async (value: string) => {
+      await slider.fill(value)
+      await expect(slider).toHaveValue(value)
+      const [filled, whole] = [await fill.boundingBox(), await track.boundingBox()]
+      expect(filled).not.toBeNull()
+      expect(whole).not.toBeNull()
+      // The fill's right edge, from the track's left edge: where the thumb's centre is.
+      return (filled?.x ?? 0) + (filled?.width ?? 0) - (whole?.x ?? 0)
+    }
+    const empty = await measured('0')
+    const half = await measured('50')
+    const full = await measured('100')
+    const [thumbRoom, trackBox] = [await slider.boundingBox(), await track.boundingBox()]
+    // At 0 the fill reaches the thumb's centre (half a thumb in); at 100 the track's far end less half a thumb; at 50 it is half way between.
+    expect(empty).toBeGreaterThan(8)
+    expect(empty).toBeLessThan(13)
+    expect(full).toBeGreaterThan((trackBox?.width ?? 0) - 13)
+    expect(full).toBeLessThan((trackBox?.width ?? 0) - 8)
+    expect(Math.abs(half - (empty + full) / 2)).toBeLessThanOrEqual(1.5)
+    expect(thumbRoom?.width ?? 0).toBeGreaterThan(0)
+    // And back down: the same places.
+    expect(Math.abs((await measured('0')) - empty)).toBeLessThanOrEqual(0.5)
+  })
 
   test('the header does not shift: the control keeps its width while it loads, runs and pauses', async ({ page }) => {
     await page.route(/FocusDock-.*\.js/, async (route) => {
