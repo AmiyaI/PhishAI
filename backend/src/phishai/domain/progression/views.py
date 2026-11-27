@@ -371,11 +371,6 @@ class AnswerRecordView(AnswerEntry):
     model_config = ConfigDict(extra="forbid")
 
     seq: Count
-    # Stored (release 1 reads it) but not yet in the contract's AnswerRecord, which forbids
-    # other properties: a response says only what the contract declares. The release that
-    # serves revisits declares it and drops this line (tests/api/test_stored_items_served.py
-    # serves every stored learner and fails on a field the contract does not name).
-    revisit: Revisit | None = Field(default=None, exclude=True)
 
 
 class ModuleEventRecordView(ModuleEvent):
