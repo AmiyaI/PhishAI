@@ -50,8 +50,10 @@ const SECTIONS_CSS = CSS_FILES.find((file) => file.path === 'styles/sections.css
 const MOMENTS_CSS = CSS_FILES.find((file) => file.path === 'styles/moments.css')?.text ?? ''
 /** The badge art, split out so it loads with the signed in pages that draw badges (BadgeArt.tsx). */
 const BADGES_CSS = CSS_FILES.find((file) => file.path === 'styles/badges.css')?.text ?? ''
+/** The focus timer's header control, split out so it loads with the signed in layout (AppLayout.tsx). */
+const FOCUS_CSS = CSS_FILES.find((file) => file.path === 'styles/focus.css')?.text ?? ''
 /** The stylesheet as the browser resolves it, all files as one: nesting flattened, colours and durations normalised (css-guards.ts). */
-const RULES = parseRules(`${INDEX_CSS}\n${SECTIONS_CSS}\n${MOMENTS_CSS}\n${BADGES_CSS}`)
+const RULES = parseRules(`${INDEX_CSS}\n${SECTIONS_CSS}\n${MOMENTS_CSS}\n${BADGES_CSS}\n${FOCUS_CSS}`)
 /** Where each luminous root's one component lives. */
 const ROOT_HOME: Record<string, RegExp> = {
   ...Object.fromEntries(LANDING_ROOTS.map((root) => [root, /^features\/landing\/\w+\.tsx$/])),
@@ -122,7 +124,7 @@ describe('design rules', () => {
   it('keeps the sections after the hero out of the first paint\'s stylesheet', () => {
     expect(SECTIONS_CSS).not.toBe('')
     const css = CSS_FILES.filter((file) => file.path.startsWith('styles/')).map((file) => file.path).sort()
-    expect(css).toEqual(['styles/badges.css', 'styles/index.css', 'styles/moments.css', 'styles/sections.css'])
+    expect(css).toEqual(['styles/badges.css', 'styles/focus.css', 'styles/index.css', 'styles/moments.css', 'styles/sections.css'])
     // index.css (loaded before the first paint) styles the hero; every later section lives in sections.css.
     const later = LANDING_ROOTS.filter((root) => root !== 'hero-stage')
     const lateIndex = parseRules(INDEX_CSS).filter((rule) => later.some((root) => rule.selector.startsWith(`.${root}`)))
@@ -144,6 +146,11 @@ describe('design rules', () => {
     // Besides the art, only the shelf's own flat styles (achievement-…), which the light guards hold like any other rule.
     expect(parseRules(BADGES_CSS).filter((rule) => !BADGE_ROOTS.some((root) => sectionOf(rule.selector) === root) && !topLevel(rule.selector, ',').every((part) => /^(?::root\[data-motion=["']?still["']?\]\s+)?\.achievement-[a-z]+\S*$/.test(part.trim()))).map((rule) => rule.selector)).toEqual([])
     expect(files.filter((file) => file.text.includes("styles/badges.css'")).map((file) => file.path).sort()).toEqual(['progression/badges/AchievementShelf.tsx', 'progression/badges/BadgeArt.tsx'])
+    // The focus timer's header control lives only in focus.css, which only the signed in layout brings in, so the landing page never loads it; and the other stylesheets hold none of it.
+    expect(FOCUS_CSS).toContain('.focus-dock {')
+    expect(parseRules(`${INDEX_CSS}\n${SECTIONS_CSS}\n${MOMENTS_CSS}\n${BADGES_CSS}`).filter((rule) => rule.selector.includes('.focus-')).map((rule) => rule.selector)).toEqual([])
+    expect(parseRules(FOCUS_CSS).filter((rule) => !rule.selector.startsWith('.focus-')).map((rule) => rule.selector)).toEqual([])
+    expect(files.filter((file) => file.text.includes("styles/focus.css'")).map((file) => file.path)).toEqual(['layout/AppLayout.tsx'])
   })
 
   it('paints the badge art only from the tokens and keeps its light at the theme’s caps (B4)', () => {

@@ -26,7 +26,7 @@ describe('the focus timer in the header', () => {
   it('is a quiet control in the bar of every signed in page, closed until pressed, and not on public pages', async () => {
     renderApp('/app/analyze', { auth: createFakeAuth({ signedIn: true }) })
     const nav = await screen.findByRole('navigation', { name: 'App' })
-    const dock = await within(nav).findByRole('button', { name: 'Focus timer' })
+    const dock = await within(nav).findByRole('button', { name: /^Focus timer, Focus ready, 25:00$/ })
     expect(dock).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('region', { name: 'Focus timer' })).toBeNull()
   })
@@ -63,21 +63,21 @@ describe('the focus timer in the header', () => {
     const { user, dock, panel } = await openTimer()
     await user.click(within(panel).getByRole('button', { name: 'Start' }))
     await waitFor(() => {
-      expect(dock).toHaveAccessibleName(/^Focus timer, Focus, \d+ minutes left$/)
+      expect(dock).toHaveAccessibleName(/^Focus timer, Focus, \d\d:\d\d left$/)
     })
     expect(dock).toHaveAttribute('data-focus-dock', 'running')
     await waitFor(() => {
       expect(document.title).toMatch(/^\d\d:\d\d Focus · /)
     })
     await user.click(within(panel).getByRole('button', { name: 'Pause' }))
-    expect(dock).toHaveAccessibleName(/, paused, /)
+    expect(dock).toHaveAccessibleName(/^Focus timer, Focus paused, \d\d:\d\d left$/)
     await waitFor(() => {
       expect(document.title).toMatch(/^\d\d:\d\d Focus \(paused\) · /)
     })
     await user.click(within(panel).getByRole('button', { name: 'Resume' }))
     expect(dock).toHaveAttribute('data-focus-dock', 'running')
     await user.click(within(panel).getByRole('button', { name: 'Reset the timer to the first focus block' }))
-    expect(dock).toHaveAccessibleName('Focus timer')
+    expect(dock).toHaveAccessibleName(/^Focus timer, Focus ready, 25:00$/)
     await waitFor(() => {
       expect(document.title).not.toMatch(/^\d\d:\d\d/)
     })

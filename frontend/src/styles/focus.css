@@ -1,0 +1,104 @@
+/*
+ * The focus timer in the signed in header (src/focus/), loaded with the signed in layout, so
+ * none of it is in the landing page's stylesheet. Flat surfaces, theme tokens only, and nothing
+ * here moves: the timer's panel and control change colour, never position.
+ */
+
+/*
+ * The header's timer control. Its width is the same in every state (ready, running, paused, and
+ * while it is still loading, when a placeholder of the same class holds its place), so the bar
+ * never shifts: an icon and five tabular figures ("25:00", never more than "90:00").
+ */
+.focus-dock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--spacing) * 2);
+  min-width: calc(var(--spacing) * 24);
+  min-height: calc(var(--spacing) * 10);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Under the bar: the width of the bar on a phone, a card under its right end from md up. */
+.focus-panel {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  max-height: calc(100dvh - 6rem);
+}
+@media (min-width: 48rem) {
+  .focus-panel {
+    inset-inline-start: auto;
+    width: calc(var(--spacing) * 96);
+  }
+}
+
+.focus-span {
+  grid-column: span 2 / span 2;
+}
+
+/*
+ * The volume slider, drawn from the tokens in both themes and in forced colours: a flat track, a
+ * round thumb in the accent, a plain focus ring.
+ */
+.focus-volume {
+  appearance: none;
+  width: 100%;
+  height: calc(var(--spacing) * 6);
+  background: transparent;
+  cursor: pointer;
+}
+.focus-volume::-webkit-slider-runnable-track {
+  height: calc(var(--spacing) * 2);
+  border-radius: calc(infinity * 1px);
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+}
+.focus-volume::-moz-range-track {
+  height: calc(var(--spacing) * 2);
+  border-radius: calc(infinity * 1px);
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+}
+.focus-volume::-moz-range-progress {
+  height: calc(var(--spacing) * 2);
+  border-radius: calc(infinity * 1px);
+  background: var(--accent);
+}
+.focus-volume::-webkit-slider-thumb {
+  appearance: none;
+  width: calc(var(--spacing) * 5);
+  height: calc(var(--spacing) * 5);
+  margin-top: calc(var(--spacing) * -1.25);
+  border-radius: calc(infinity * 1px);
+  background: var(--accent);
+  border: 2px solid var(--canvas);
+}
+.focus-volume::-moz-range-thumb {
+  width: calc(var(--spacing) * 5);
+  height: calc(var(--spacing) * 5);
+  box-sizing: border-box;
+  border-radius: calc(infinity * 1px);
+  background: var(--accent);
+  border: 2px solid var(--canvas);
+}
+.focus-volume:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+  border-radius: calc(infinity * 1px);
+}
+@media (forced-colors: active) {
+  .focus-volume::-webkit-slider-runnable-track,
+  .focus-volume::-moz-range-track {
+    background: Canvas;
+    border-color: CanvasText;
+  }
+  .focus-volume::-webkit-slider-thumb,
+  .focus-volume::-moz-range-thumb {
+    background: Highlight;
+    border-color: CanvasText;
+  }
+  .focus-volume::-moz-range-progress {
+    background: Highlight;
+  }
+}

@@ -444,19 +444,29 @@ e2e/            Playwright specs and API mocks
   8 (`timer.ts` `LIMITS`). **Timekeeping**: `timer.ts` is a pure state machine
   over timestamps. A running phase stores when it ends and what is left is that
   minus the clock now, so a throttled background tab, sleep and a reload find
-  the right time and nothing drifts; a clock set back never makes a phase
-  longer than it was set and never stalls it. A focus phase that ends starts its
-  break by itself (a passive prompt: nothing opens, nothing is asked, no modal),
-  and a break that ends leaves the next focus block waiting for Start, which is
-  also the press the browser needs before it allows sound. **Two tabs**: the
-  state stored under the learner's per account key
-  (`phishai-sound:<id>:focus-timer`) is the one timer; a tab holds none of its
-  own, re-reads it before it acts and when storage changes, and acts by writing
-  a whole new state, so the last press anywhere wins. A phase that ends by
-  itself is derived in every tab from the same stored state and the clock, never
-  written or counted, so tabs cannot disagree or count twice; only the chime has
-  one owner (the first tab to claim the phase's end rings it, and only if the end
-  was within 15 seconds, so a laptop waking up is told but not rung).
+  the right time and nothing drifts. **One rule, a timer only moves forward**
+  (`timer.ts` `newer`: a later phase, or a later change within one): a tab's own
+  state is replaced only by a later state, so a clock set back cannot bring back
+  a phase that is over or lengthen the one running (the phase's end moves with
+  the clock, so time left never grows without a press; after a reload nothing
+  remembers the old reading, and the phase is held to its own length), and a
+  write that fails (storage full or blocked) cannot undo a press: the page keeps
+  its state and stores it again as soon as storage takes it. A focus phase that
+  ends starts its break by itself (a passive prompt: nothing opens, nothing is
+  asked, no modal), and a break that ends leaves the next focus block waiting for
+  Start, which is also the press the browser needs before it allows sound.
+  **Two tabs**: the state stored under the learner's per account key
+  (`phishai-sound:<id>:focus-timer`) is shared; a tab re-reads it, and the
+  lengths, before it acts and when storage changes, and acts by writing a whole
+  later state, so the last press anywhere wins. A phase that ran out is settled
+  into the state and stored only if storage has nothing later, every tab deriving
+  the very same state from the same stored one (nothing is counted, so nothing is
+  counted twice). Only the chime and the sound have one owner each. The chime:
+  the first tab to claim the phase's end rings it, under a Web Lock (a token
+  written and read back where there are none; no chime where the claim cannot be
+  made), and only if the end was within 15 seconds, so a laptop waking up is told
+  but not rung. The sound: the tab the learner last pressed in (any press takes
+  it); every other tab falls silent when it reads the change.
   Without storage the timer works in the tab and the panel says so. The phase
   change is said through a polite live region; the optional chime is a reward
   sound (`feedback.play('tick')`), so it follows the Sound setting and nothing
@@ -468,8 +478,9 @@ e2e/            Playwright specs and API mocks
   (`useFocusSound.ts`): read from the stored setting at the moment of output,
   fail closed when storage cannot be read, no AudioContext before a press (Start
   and Resume are presses), a change in another tab or signing out silences it.
-  It plays only while a focus phase is running, fades in over about 1.5 s, fades
-  out on pause, a break, skip or reset, and closes on sign out. The loudest
+  It plays only while a focus phase is running and this tab is the one pressed in
+  last, fades in over about 1.5 s, fades out on pause, a break, skip or reset, and
+  then the audio is suspended (not left running); sign out closes it. The loudest
   setting is about -26.5 LUFS integrated (the reward Tick is -25.2) with a
   sample peak under -14 dBFS, all three beds within 0.3 LU of each other, the
   default setting 60% about 9 LU lower; `e2e/focus-sound.spec.ts` renders each

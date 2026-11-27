@@ -2,7 +2,7 @@ import { TimerIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useFeedback } from '../reward/sound/soundStore.ts'
 import { FocusPanel } from './FocusPanel.tsx'
-import { PHASE_NAME, formatClock, spokenLeft } from './timer.ts'
+import { PHASE_NAME, formatClock } from './timer.ts'
 import { useFocusSound } from './useFocusSound.ts'
 import { useFocusTimer } from './useFocusTimer.ts'
 import { useFocusTitle } from './useFocusTitle.ts'
@@ -66,8 +66,9 @@ export function FocusDock({ owner, menuOpen }: Props) {
     }
   }, [shown, close])
 
-  // Said to a screen reader once per minute of change, not per second: the name follows the phase and the whole minutes left.
-  const name = active ? `Focus timer, ${PHASE_NAME[state.phase]}${status === 'paused' ? ', paused' : ''}, ${spokenLeft(left)}` : 'Focus timer'
+  // The control's name holds the figures it shows (WCAG 2.5.3, label in name), and says what they are: the time left of a running or paused phase, or the length a waiting one will have.
+  const clock = formatClock(left)
+  const name = status === 'ready' ? `Focus timer, ${PHASE_NAME[state.phase]} ready, ${clock}` : `Focus timer, ${PHASE_NAME[state.phase]}${status === 'paused' ? ' paused' : ''}, ${clock} left`
 
   return (
     <>
@@ -78,26 +79,13 @@ export function FocusDock({ owner, menuOpen }: Props) {
         aria-controls={shown ? panelId : undefined}
         aria-label={name}
         data-focus-dock={status}
-        className={`inline-flex min-h-10 items-center gap-2 rounded-full px-3 py-2 body-5 transition-colors duration-300 ease-base hover:bg-surface-2 ${active ? 'bg-surface-2 text-ink' : 'text-ink-muted hover:text-ink'}`}
+        className={`focus-dock rounded-full px-3 py-2 body-5 transition-colors duration-300 ease-base hover:bg-surface-2 ${active ? 'bg-surface-2 text-ink' : 'text-ink-muted hover:text-ink'}`}
         onClick={() => {
           setOpen((value) => !value)
         }}
       >
         <TimerIcon aria-hidden size={18} weight={status === 'running' ? 'fill' : 'bold'} className={status === 'running' ? 'text-accent-ink' : undefined} />
-        {active ? (
-          <span aria-hidden className="tabular-nums">
-            {formatClock(left)}
-          </span>
-        ) : (
-          <span aria-hidden className="hidden sm:inline">
-            Focus
-          </span>
-        )}
-        {active && (
-          <span aria-hidden className="hidden text-ink-muted lg:inline">
-            {state.phase === 'focus' ? 'Focus' : 'Break'}
-          </span>
-        )}
+        <span className="tabular-nums">{clock}</span>
       </button>
       {shown && <FocusPanel id={panelId} ref={panel} timer={timer} sound={sound} chimeOn={feedback?.sound === true} onClose={() => { close(true) }} />}
       <p className="sr-only" role="status" aria-live="polite" data-focus-status="">

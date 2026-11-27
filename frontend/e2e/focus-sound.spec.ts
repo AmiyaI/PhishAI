@@ -15,7 +15,7 @@ import { expect, test, type Page } from '@playwright/test'
 const ORIGIN = 'http://focus-sound.test'
 const SRC = new URL('../src/', import.meta.url).pathname
 /** The modules the render needs; ambient.ts imports only a type. */
-const MODULES = new Set(['focus/ambient.ts'])
+const MODULES = new Set(['focus/ambient.ts', 'focus/fades.ts'])
 const RATE = 48_000
 const KINDS = ['brown', 'pink', 'rain'] as const
 type Kind = (typeof KINDS)[number]

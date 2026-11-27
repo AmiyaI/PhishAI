@@ -2,6 +2,7 @@ import { SignOutIcon } from '@phosphor-icons/react'
 import { lazy, Suspense, useRef, useState } from 'react'
 import { Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { useAuth, useSignedInUser } from '../auth/useAuth.ts'
+import '../styles/focus.css'
 import { MotionToggle } from '../motion/MotionToggle.tsx'
 import { SoundProvider } from '../reward/sound/SoundProvider.tsx'
 import { Footer, FOOTER_ACTION } from './Footer.tsx'
@@ -54,7 +55,7 @@ export function AppLayout() {
         onMenuChange={setMenuOpen}
         dock={
           // Holds the control's place while it loads, so the bar does not shift when it arrives.
-          <Suspense fallback={<span aria-hidden className="inline-block h-10 w-10 sm:w-24" />}>
+          <Suspense fallback={<span aria-hidden className="focus-dock" />}>
             <FocusDock owner={userId} menuOpen={menuOpen} />
           </Suspense>
         }

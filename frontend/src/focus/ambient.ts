@@ -19,11 +19,9 @@
  */
 import type { SoundKind } from './storage.ts'
 
-/** Time constants of the fades (s): in reaches 95% in 1.5 s, out falls 52 dB in 1.5 s. */
-export const FADE_IN = 0.5
-export const FADE_OUT = 0.25
-/** How long a faded out bed is kept before it is torn down (s). */
-export const RETIRE_AFTER = FADE_OUT * 6
+import { FADE_IN, FADE_OUT, RETIRE_AFTER } from './fades.ts'
+
+export { FADE_IN, FADE_OUT, RETIRE_AFTER }
 
 /** The volume control (0 to 100) as a linear gain: a square law, so a quiet setting is quiet, and 0 is silent. */
 export function volumeGain(volume: number): number {
@@ -142,9 +140,10 @@ export function createBed(context: BaseAudioContext, kind: SoundKind, seed = 1):
   let nextDrop = 0
   const schedule = (until: number) => {
     if (kind !== 'rain') return
-    if (nextDrop === 0) nextDrop = context.currentTime
+    // Drops that fell due while the scheduler was held up (a busy or throttled page) are gone, never played late and never all at once.
+    nextDrop = Math.max(nextDrop, context.currentTime)
     while (nextDrop < until) {
-      const at = Math.max(nextDrop, context.currentTime)
+      const at = nextDrop
       const length = 0.014 + random() * 0.03
       const voice = context.createBufferSource()
       voice.buffer = noise

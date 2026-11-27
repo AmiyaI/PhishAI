@@ -3,6 +3,7 @@ import {
   DEFAULT_LENGTHS,
   LIMITS,
   clampLengths,
+  newer,
   formatClock,
   initialTimer,
   parseTimer,
@@ -175,17 +176,50 @@ describe('a clock that jumps', () => {
   })
 })
 
+describe('a timer only moves forward', () => {
+  it('orders states by phase first, then by change within it', () => {
+    const a = run(initialTimer(L))
+    expect(newer(a, initialTimer(L))).toBe(true)
+    expect(newer(initialTimer(L), a)).toBe(false)
+    expect(newer(a, a)).toBe(false)
+    expect(newer(skip(initialTimer(L), L, T0), a)).toBe(true)
+  })
+
+  it('every press is a later state; a derived rollover is the same state in every tab', () => {
+    const running = run(initialTimer(L))
+    const paused = pause(running, T0 + MIN)
+    expect(newer(paused, running)).toBe(true)
+    expect(newer(start(paused, T0 + 2 * MIN), paused)).toBe(true)
+    const a = settle(running, T0 + 26 * MIN, L).timer
+    const b = settle(running, T0 + 26 * MIN + 700, L).timer
+    expect(a).toEqual(b)
+    expect(newer(a, running)).toBe(true)
+    expect(a).toMatchObject({ auto: true, since: T0 + 25 * MIN })
+  })
+
+  it('a clock set back that moves the end of a phase makes a later state of that phase', () => {
+    const running = run(initialTimer(L))
+    const moved = settle(running, T0 - 60 * MIN, L).timer
+    expect(newer(moved, running)).toBe(true)
+  })
+
+  it('a press is not a handover: skip and reset are told by their own words, not as a phase that ran out', () => {
+    expect(skip(run(initialTimer(L)), L, T0 + 5).auto).toBe(false)
+    expect(reset(run(initialTimer(L)), L, T0 + 5)).toMatchObject({ auto: false, since: T0 + 5 })
+  })
+})
+
 describe('skip, reset and lengths', () => {
   it('skip moves to the next phase, waiting', () => {
-    const skipped = skip(run(initialTimer(L)), L)
+    const skipped = skip(run(initialTimer(L)), L, T0)
     expect(skipped).toMatchObject({ phase: 'short', block: 1, seq: 2 })
     expect(statusOf(skipped)).toBe('ready')
-    expect(skip(skipped, L)).toMatchObject({ phase: 'focus', block: 2 })
+    expect(skip(skipped, L, T0)).toMatchObject({ phase: 'focus', block: 2 })
   })
 
   it('reset goes back to the first focus block, waiting, as a new phase', () => {
     const later = settle(run(initialTimer(L)), T0 + 61 * MIN, L).timer
-    const back = reset(later, L)
+    const back = reset(later, L, T0)
     expect(back).toMatchObject({ phase: 'focus', block: 1, endsAt: null })
     expect(back.seq).toBeGreaterThan(later.seq)
   })
@@ -202,7 +236,7 @@ describe('skip, reset and lengths', () => {
   it('a lowered block count cannot leave the block past the long break', () => {
     const lengths: Lengths = { ...L, every: 2 }
     const late: Timer = { ...initialTimer(L), block: 4 }
-    expect(skip(late, lengths)).toMatchObject({ phase: 'long', block: 2 })
+    expect(skip(late, lengths, T0)).toMatchObject({ phase: 'long', block: 2 })
   })
 })
 

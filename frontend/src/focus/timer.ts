@@ -45,8 +45,14 @@ export function clampLengths(input: Partial<Record<keyof Lengths, unknown>>): Le
 }
 
 export type Timer = {
-  /** Which phase this is since the timer was first made: each phase has its own, so its end is said once. */
+  /** Which phase this is since the timer was first made: each phase has its own, so its end is said once. It only ever rises. */
   readonly seq: number
+  /** Counts the changes made within one phase (a press, a moved end time). With `seq` it orders every state of the timer: see `newer`. */
+  readonly rev: number
+  /** When this phase began (epoch ms): the moment the last one ended for a phase that followed on by itself, else the press. */
+  readonly since: number
+  /** This phase followed on by itself (the last one ran out), rather than from a press: it is then told to the learner, and rung if it was just now. */
+  readonly auto: boolean
   readonly phase: Phase
   /** The focus block this phase belongs to, 1 to `every`: the current focus block, or the one a break follows. */
   readonly block: number
@@ -70,14 +76,25 @@ export function phaseMs(phase: Phase, lengths: Lengths): number {
   return lengths[phase] * MINUTE
 }
 
-function begin(phase: Phase, block: number, seq: number, lengths: Lengths): Timer {
+function begin(phase: Phase, block: number, seq: number, lengths: Lengths, since: number, auto: boolean): Timer {
   const total = phaseMs(phase, lengths)
-  return { seq, phase, block, total, left: total, endsAt: null }
+  return { seq, rev: 0, since, auto, phase, block, total, left: total, endsAt: null }
 }
 
 /** A fresh timer: the first focus block, waiting for Start. */
-export function initialTimer(lengths: Lengths, seq = 1): Timer {
-  return begin('focus', 1, seq, lengths)
+export function initialTimer(lengths: Lengths, seq = 1, since = 0): Timer {
+  return begin('focus', 1, seq, lengths, since, false)
+}
+
+/**
+ * Whether `a` is a later state of the timer than `b`. A timer only ever moves forward: a later
+ * phase is later whatever the clock says, and within a phase a later change is. Whatever reads a
+ * state (a tab, a storage event, a refresh) keeps the later of what it holds and what it finds, so
+ * a clock set back, an old stored copy or a write that failed can never bring back a phase that
+ * is over or undo a press.
+ */
+export function newer(a: Timer, b: Timer): boolean {
+  return a.seq > b.seq || (a.seq === b.seq && a.rev > b.rev)
 }
 
 export function statusOf(timer: Timer): Status {
@@ -116,46 +133,60 @@ export function settle(timer: Timer, now: number, lengths: Lengths): { timer: Ti
   for (let pass = 0; pass < SETTLE_LIMIT; pass++) {
     if (current.endsAt === null) break
     if (current.endsAt - now > current.total) {
-      current = { ...current, endsAt: now + current.total }
+      // A change within the phase, so it is later than the state it replaces and is kept.
+      current = { ...current, rev: current.rev + 1, endsAt: now + current.total }
       break
     }
     if (now < current.endsAt) break
     const at = current.endsAt
     ended.push({ phase: current.phase, at })
     const next = following(current, lengths)
-    const started = begin(next.phase, next.block, current.seq + 1, lengths)
+    // The next phase starts at the moment this one ended, with the same revision: every tab derives the very same state.
+    const started = { ...begin(next.phase, next.block, current.seq + 1, lengths, at, true), rev: current.rev }
     // A focus phase hands over to its break; a break leaves the next focus phase for the learner to start.
     current = current.phase === 'focus' ? { ...started, endsAt: at + started.total } : started
   }
   return { timer: current, ended }
 }
 
+/**
+ * The end of a running phase moved by `by` ms: what a page does when it sees its own clock read
+ * earlier than it did a moment ago (the clock was set back by `-by`). What is left then stays what
+ * it was, so time left never grows without a press. After a reload nothing remembers what the
+ * clock read before, and `settle` only holds the phase to its own length.
+ */
+export function shiftEnd(timer: Timer, by: number): Timer {
+  if (timer.endsAt === null || by === 0) return timer
+  return { ...timer, rev: timer.rev + 1, endsAt: timer.endsAt + by }
+}
+
 export function start(timer: Timer, now: number): Timer {
   if (timer.endsAt !== null) return timer
-  return { ...timer, endsAt: now + timer.left }
+  return { ...timer, rev: timer.rev + 1, endsAt: now + timer.left }
 }
 
 export function pause(timer: Timer, now: number): Timer {
   if (timer.endsAt === null) return timer
-  return { ...timer, left: remaining(timer, now), endsAt: null }
+  return { ...timer, rev: timer.rev + 1, left: remaining(timer, now), endsAt: null }
 }
 
 /** Moves on to the next phase, waiting to be started (a skipped focus phase leads to its break, ready). */
-export function skip(timer: Timer, lengths: Lengths): Timer {
+export function skip(timer: Timer, lengths: Lengths, now: number): Timer {
   const next = following(timer, lengths)
-  return begin(next.phase, next.block, timer.seq + 1, lengths)
+  return begin(next.phase, next.block, timer.seq + 1, lengths, now, false)
 }
 
 /** Back to the first focus block, waiting to be started. */
-export function reset(timer: Timer, lengths: Lengths): Timer {
-  return initialTimer(lengths, timer.seq + 1)
+export function reset(timer: Timer, lengths: Lengths, now: number): Timer {
+  return initialTimer(lengths, timer.seq + 1, now)
 }
 
 /** New lengths reach the next phase; the phase that is running or paused keeps the length it began with, and one still waiting takes the new one. */
 export function withLengths(timer: Timer, lengths: Lengths): Timer {
   if (statusOf(timer) !== 'ready') return timer
   const total = phaseMs(timer.phase, lengths)
-  return { ...timer, total, left: total }
+  if (total === timer.total) return timer
+  return { ...timer, rev: timer.rev + 1, total, left: total }
 }
 
 /** "24:12": what is left, rounded up to the second so zero shows only when it is over. */
@@ -178,13 +209,16 @@ export const PHASE_NAME: Readonly<Record<Phase, string>> = { focus: 'Focus', sho
 /** A stored value as a timer, or null when it is not one (tampered, from another version, cut short): the timer then starts afresh. */
 export function parseTimer(raw: unknown): Timer | null {
   if (typeof raw !== 'object' || raw === null) return null
-  const { seq, phase, block, total, left, endsAt } = raw as Record<string, unknown>
+  const { seq, rev, since, auto, phase, block, total, left, endsAt } = raw as Record<string, unknown>
   if (!PHASES.includes(phase as Phase)) return null
+  if (typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 0) return null
+  if (typeof since !== 'number' || !Number.isFinite(since) || since < 0) return null
+  if (typeof auto !== 'boolean') return null
   if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1) return null
   if (typeof block !== 'number' || !Number.isInteger(block) || block < 1 || block > LIMITS.every.max) return null
   const longest = Math.max(LIMITS.focus.max, LIMITS.short.max, LIMITS.long.max) * MINUTE
   if (typeof total !== 'number' || !Number.isFinite(total) || total < MINUTE || total > longest) return null
   if (typeof left !== 'number' || !Number.isFinite(left) || left < 0 || left > total) return null
   if (endsAt !== null && (typeof endsAt !== 'number' || !Number.isFinite(endsAt) || endsAt <= 0)) return null
-  return { seq, phase: phase as Phase, block, total, left, endsAt }
+  return { seq, rev, since, auto, phase: phase as Phase, block, total, left, endsAt }
 }

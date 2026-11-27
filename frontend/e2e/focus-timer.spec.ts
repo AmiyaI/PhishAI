@@ -19,6 +19,37 @@ test.beforeEach(async ({ page }) => {
   await mockApi(page)
 })
 
+/** Watches the page's audio: every AudioContext it makes, and every level a fade is aimed at. Installed before the page loads. */
+function spyOnAudio() {
+  const log = { contexts: [] as AudioContext[], targets: [] as number[] }
+  Object.assign(window, { audioLog: log })
+  const Native = window.AudioContext
+  window.AudioContext = class extends Native {
+    constructor(options?: AudioContextOptions) {
+      super(options)
+      log.contexts.push(this)
+    }
+  }
+  const aim: (this: AudioParam, target: number, start: number, constant: number) => AudioParam = Reflect.get(AudioParam.prototype, 'setTargetAtTime')
+  AudioParam.prototype.setTargetAtTime = function (target: number, start: number, constant: number) {
+    log.targets.push(target)
+    return aim.call(this, target, start, constant)
+  }
+}
+type AudioLog = { contexts: AudioContext[]; targets: number[] }
+const states = (page: Page) => page.evaluate(() => (window as unknown as { audioLog: AudioLog }).audioLog.contexts.map((context) => context.state))
+const aimed = (page: Page) => page.evaluate(() => (window as unknown as { audioLog: AudioLog }).audioLog.targets)
+
+/** Lets the page's clock run in small steps until the audio states are what is expected (the audio sleeps after its fade, by a timer of the page). */
+async function expectStates(page: Page, expected: string[]) {
+  await expect
+    .poll(async () => {
+      await pass(page, 500)
+      return states(page)
+    })
+    .toEqual(expected)
+}
+
 async function shot(page: Page, name: string) {
   const out = process.env.FOCUS_SHOTS
   if (!out) return
@@ -149,10 +180,17 @@ test.describe('the focus timer', () => {
     await expect(otherDock).toHaveAttribute('data-focus-dock', 'running')
     await pass(page, 26 * MINUTE)
     await pass(other, 26 * MINUTE)
-    const stored = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) ?? 'null') as { seq: number } | null, KEYS.timer)
-    expect(stored).not.toBeNull()
     await expect(panel.getByText('Short break', { exact: true }).first()).toBeVisible()
     await expect(other.getByRole('navigation', { name: 'App' }).getByRole('button', { name: /^Focus timer, Short break/ })).toBeVisible()
+    // One phase change, not two: the stored state is phase 2 (never 3, which two tabs each counting would make), and it is the break both show.
+    const read = (target: Page) =>
+      target.evaluate((key) => JSON.parse(window.localStorage.getItem(key) ?? 'null') as { seq: number; phase: string; auto: boolean } | null, KEYS.timer)
+    expect(await read(page)).toMatchObject({ seq: 2, phase: 'short', auto: true })
+    expect(await read(other)).toMatchObject({ seq: 2, phase: 'short' })
+    // The chime for it was claimed once, by whichever tab got there first.
+    expect(await page.evaluate((key) => window.localStorage.getItem(key), KEYS.notified)).toBe('2')
+    await expect(page.locator('[data-focus-status]')).toHaveText('Focus done. Short break started, 5 minutes.')
+    await expect(other.locator('[data-focus-status]')).toHaveText('Focus done. Short break started, 5 minutes.')
   })
 
   test('never interrupts a round: the end of a phase leaves the round as it was', async ({ page }) => {
@@ -201,15 +239,94 @@ test.describe('the focus timer', () => {
     await expect(panel.getByRole('radio', { name: 'Brown noise' })).toBeChecked()
     await shot(page, 'panel-sound-on')
     expect(await page.evaluate((key) => window.localStorage.getItem(key), KEYS.ambient)).toBe('on')
-    // Signing out removes it with the rest of the learner's device settings (the same cleanup as the reward sound settings), and stops the sound.
+  })
+
+  test('the sound follows the timer through the real controls: in on Start, out and asleep on Pause and Skip, closed on sign out, with the title cleaned up', async ({ page }) => {
+    await page.addInitScript(spyOnAudio)
+    const { panel } = await open(page)
+    await panel.getByRole('switch', { name: 'Focus sound' }).click()
+    // Turned on with no phase running: the audio is made in the press and goes back to sleep, and nothing is aimed at a level.
+    await expectStates(page, ['suspended'])
+    expect(await aimed(page)).not.toContain(1)
+    await panel.getByRole('button', { name: 'Start' }).click()
+    await expectStates(page, ['running'])
+    expect(await aimed(page)).toContain(1)
+    await panel.getByRole('button', { name: 'Pause' }).click()
+    await expectStates(page, ['suspended'])
+    expect(await aimed(page)).toContain(0)
+    await panel.getByRole('button', { name: 'Resume' }).click()
+    await expectStates(page, ['running'])
+    await panel.getByRole('button', { name: 'Skip to the next phase' }).click()
+    await expectStates(page, ['suspended'])
+    // Back to a running focus phase, then out of the app.
+    await panel.getByRole('button', { name: 'Skip to the next phase' }).click()
+    await panel.getByRole('button', { name: 'Start' }).click()
+    await expectStates(page, ['running'])
+    await expect(page).toHaveTitle(/^\d\d:\d\d Focus · /)
     if (test.info().project.name.startsWith('phone')) {
+      await page.keyboard.press('Escape')
       await page.getByRole('button', { name: 'Open menu' }).click()
       await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Sign out' }).click()
     } else {
       await page.getByRole('navigation', { name: 'App' }).getByRole('button', { name: 'Sign out' }).click()
     }
     await expect(page).toHaveURL(/\/$/)
-    expect(await page.evaluate((key) => window.localStorage.getItem(key), KEYS.ambient)).toBeNull()
+    // Silent: the audio is closed, not only quiet. The title has no timer in it. The learner's focus entries are gone with the session.
+    await expect.poll(() => states(page)).toEqual(['closed'])
+    await expect(page).not.toHaveTitle(/^\d\d:\d\d/)
+    expect(await page.evaluate((prefix) => Object.keys(window.localStorage).filter((key) => key.startsWith(prefix)), `phishai-sound:${DANA.sub}:`)).toEqual([])
+  })
+
+  test('only one tab sounds: the one pressed in last, and the other falls silent and asleep', async ({ page, context }) => {
+    await page.addInitScript(spyOnAudio)
+    const { panel } = await open(page)
+    await panel.getByRole('switch', { name: 'Focus sound' }).click()
+    await panel.getByRole('button', { name: 'Start' }).click()
+    await expectStates(page, ['running'])
+    const other = await context.newPage()
+    await other.addInitScript(spyOnAudio)
+    await other.clock.install({ time: START })
+    await mockApi(other)
+    await other.goto('/app/progress')
+    await expect(other.getByRole('navigation', { name: 'App' }).getByRole('button', { name: /^Focus timer, Focus, / })).toBeVisible()
+    // The learner is in the other tab and presses there: it takes the sound, this one is silenced.
+    await other.mouse.click(4, 400)
+    await expectStates(other, ['running'])
+    await expectStates(page, ['suspended'])
+    // And back: a press here takes it again.
+    await page.mouse.click(4, 400)
+    await expectStates(page, ['running'])
+    await expectStates(other, ['suspended'])
+  })
+
+  test('the header does not shift: the control keeps its width while it loads, runs and pauses', async ({ page }) => {
+    await page.route(/FocusDock-.*\.js/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1200))
+      await route.continue()
+    })
+    await page.goto('/app/analyze')
+    const nav = page.getByRole('navigation', { name: 'App' })
+    await expect(nav).toBeVisible()
+    // Still loading: the placeholder holds the place.
+    await expect(nav.locator('.focus-dock[aria-hidden]')).toBeVisible()
+    const width = async () => (await nav.boundingBox())?.width ?? 0
+    const loading = await width()
+    const dock = nav.getByRole('button', { name: /^Focus timer/ })
+    await expect(dock).toBeVisible()
+    expect(Math.abs((await width()) - loading)).toBeLessThan(0.5)
+    await dock.click()
+    const panel = page.getByRole('region', { name: 'Focus timer' })
+    await panel.getByRole('button', { name: 'Start' }).click()
+    await pass(page, 61 * 1000)
+    expect(Math.abs((await width()) - loading)).toBeLessThan(0.5)
+    await panel.getByRole('button', { name: 'Pause' }).click()
+    expect(Math.abs((await width()) - loading)).toBeLessThan(0.5)
+    await panel.getByRole('button', { name: 'Reset the timer to the first focus block' }).click()
+    expect(Math.abs((await width()) - loading)).toBeLessThan(0.5)
+    // Its accessible name holds the figures it shows (label in name).
+    const text = (await dock.textContent())?.trim() ?? ''
+    expect(text).toMatch(/^\d\d:\d\d$/)
+    expect(await dock.getAttribute('aria-label')).toContain(text)
   })
 
   test('lengths: adjustable within bounds, and a bad value is refused with the bounds said', async ({ page }) => {

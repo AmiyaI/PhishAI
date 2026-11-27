@@ -33,7 +33,7 @@ function LengthField({ name, label, value, onCommit, unit }: { name: keyof Lengt
   }
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="title-5">
+      <label htmlFor={id} className="caption-4">
         {label}
       </label>
       <input
@@ -92,7 +92,7 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
       id={id}
       ref={ref}
       aria-label="Focus timer"
-      className="absolute inset-x-0 top-full mt-3 flex max-h-[calc(100dvh-6rem)] flex-col gap-4 overflow-y-auto rounded-2xl border border-line bg-surface p-4 md:left-auto md:right-0 md:w-96"
+      className="focus-panel mt-3 flex flex-col gap-4 overflow-y-auto rounded-2xl border border-line bg-surface p-4"
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="title-3">
@@ -155,7 +155,7 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
         </div>
         {sound.on && (
           <>
-            <SegmentedRadio<SoundKind> legend="Sound" name="focus-sound" options={SOUND_OPTIONS} value={sound.mix.kind} onChange={sound.setKind} />
+            <SegmentedRadio<SoundKind> legend="Type" name="focus-sound" options={SOUND_OPTIONS} value={sound.mix.kind} onChange={sound.setKind} />
             <div className="flex flex-col gap-2">
               <label htmlFor={volumeId} className="title-4">
                 Volume <span className="caption-2 text-ink-muted tabular-nums">{sound.mix.volume}%</span>
@@ -168,7 +168,7 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
                 step={5}
                 value={sound.mix.volume}
                 aria-valuetext={`${String(sound.mix.volume)} percent`}
-                className="w-full accent-accent"
+                className="focus-volume"
                 onChange={(event) => {
                   sound.setVolume(Number(event.target.value))
                 }}
@@ -176,25 +176,23 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
             </div>
           </>
         )}
-        <p className="caption-5 text-ink-muted">
-          Plays only while a focus phase is running, fades in and out, and is off until you turn it on. Even the top of the volume is gentle.
-        </p>
+        <p className="caption-5 text-ink-muted">Plays only while a focus phase is running, and fades in and out. Even the loudest setting is gentle.</p>
         {sound.unsaved && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_UNSAVED}</p>}
         {sound.unavailable && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_UNAVAILABLE}</p>}
       </div>
 
       <p className="caption-5 text-ink-muted">
-        The chime at the end of a phase is {chimeOn ? 'on' : 'off'}: it follows Sound at the foot of the page.
+        A soft chime can sound at the end of a phase. It is {chimeOn ? 'on' : 'off'}; the Sound switch in the page footer changes it.
       </p>
 
       <details className="group rounded-xl bg-surface-2">
         <summary className="cursor-pointer rounded-xl p-3 title-4">Lengths</summary>
-        <div className="grid grid-cols-2 gap-3 p-3 pt-0">
+        <div className="grid grid-cols-2 gap-3 px-3 pb-3">
           <LengthField name="focus" label="Focus" unit="minutes" value={lengths.focus} onCommit={(value) => { timer.setLengths({ ...lengths, focus: value }) }} />
           <LengthField name="short" label="Short break" unit="minutes" value={lengths.short} onCommit={(value) => { timer.setLengths({ ...lengths, short: value }) }} />
           <LengthField name="long" label="Long break" unit="minutes" value={lengths.long} onCommit={(value) => { timer.setLengths({ ...lengths, long: value }) }} />
           <LengthField name="every" label="Long break after" unit="blocks" value={lengths.every} onCommit={(value) => { timer.setLengths({ ...lengths, every: value }) }} />
-          <p className="caption-5 col-span-2 text-ink-muted">A new length applies from the next phase.</p>
+          <p className="caption-5 focus-span text-ink-muted">A new length applies from the next phase.</p>
         </div>
       </details>
 
