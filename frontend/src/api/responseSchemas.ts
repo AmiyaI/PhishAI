@@ -1715,7 +1715,8 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
     ],
     "properties": {
       "lastSeenOn": {
-        "type": "string"
+        "type": "string",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
       },
       "daysSinceSeen": {
         "type": "integer",

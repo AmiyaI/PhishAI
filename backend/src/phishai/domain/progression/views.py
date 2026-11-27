@@ -73,9 +73,9 @@ class GradedView(DomainModel):
     levels_gained: tuple[int, ...] | None = None
     module: ModuleChange | None = None  # in the answerRoundItem response only
     corrections: RoundCorrections | None = None  # likewise, when the round has the phase
-    # Set when the item was a spaced revisit. Only ever on a graded result: nothing about an
-    # item says it is a revisit before it is answered, so the label tells nothing the answer
-    # depends on (docs/progression.md, Spaced revisits).
+    # Set when the item was a spaced revisit. Only ever on a graded result: no response field
+    # says an item is a revisit before it is answered, so the label is told after the answer
+    # it could not have helped with (docs/progression.md, Spaced revisits).
     revisit: Revisit | None = None
 
     @classmethod

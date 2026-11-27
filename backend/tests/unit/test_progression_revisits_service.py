@@ -1,7 +1,8 @@
 """Spaced revisits through ProgressionService: a learner who has used up the library is
 told when practice comes back, then served rounds of revisits that count, labelled only
-once graded, in the answer log and the records export; nothing a learner can see before
-answering says which kind a returning item is; a mistake after the library is used up is
+once graded, in the answer log and the records export; no metadata a learner can see before
+answering (when, where, channel, counts) says which kind a returning item is, though a story
+they remember does; a mistake after the library is used up is
 still cleared by a check; and readiness, fills and composition agree.
 
 The reproductions of the earlier reviews are here as tests: the first cohort's sign-in
@@ -188,7 +189,7 @@ def _due(met_on: dict[str, datetime], at: datetime) -> set[str]:
     return {t for t, on in met_on.items() if revisit_due_at(on.date()) <= at}
 
 
-def test_nothing_seen_before_answering_says_which_kind_a_returning_item_is(
+def test_no_metadata_seen_before_answering_says_which_kind_a_returning_item_is(
     store: FakeProgressionStore, clock: Clock
 ) -> None:
     """Codex's first reproduction, and the invariant behind it (docs/progression.md, Can a

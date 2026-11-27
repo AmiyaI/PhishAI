@@ -1,4 +1,8 @@
-"""A round of spaced revisits tells nothing about an item's kind before the answer.
+"""A round of spaced revisits tells nothing about an item's kind by its metadata.
+
+Metadata secrecy only: when and where a returning item appears, its channel, the counts the
+API reports. A learner who recognises the story and remembers its verdict knows the answer,
+by design, and nothing here claims otherwise.
 
 The exact counterpart, for revisits, of test_composition_leaks.py: over random worlds (the
 whole library met, each premise held as two items about other companies, a random share of

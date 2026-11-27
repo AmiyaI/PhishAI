@@ -226,9 +226,9 @@ def compose_revisits(
     (phishai.domain.progression.standing.revisits_for_learner, less the premises held for
     fix-it checks), for a learner for whom no round of new items can be made, now or by a
     fill (pool.next_round). Composed exactly as any round is (_compose: each place's channel
-    first, then its kind by a coin of its own, then the item), so nothing about a returning
+    first, then its kind by a coin of its own, then the item), so no metadata of a returning
     item (its channel, how many of its kind are due there, where it stands in the round)
-    says its kind any more than for a new one, and every item of the round is a revisit, so
+    says its kind any more than for a new one's, and every item of the round is a revisit, so
     familiarity separates no item of the round from another (docs/progression.md, Can a
     revisit give the answer away?: the metadata guarantee; a learner who remembers a story's
     verdict still knows its answer). An empty plan when the revisits offer fewer than

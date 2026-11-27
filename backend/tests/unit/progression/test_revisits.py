@@ -5,8 +5,10 @@ Each invariant of docs/progression.md, Spaced revisits, has a test here: never t
 or company of a premise, at least the wait after any meeting, at most the cap of meetings
 (however the premise was first met, by any of its items), nothing on the learner's lists,
 the shared servable rule, and a round of revisits composed as every round is (channel, then a
-coin for the kind, then the item), whose kinds nothing seen before answering predicts better
-than a coin. How their answers count is in test_revisit_records.py.
+coin for the kind, then the item), whose kinds no metadata (when, where, which channel, how
+many due) predicts better than a coin; a learner who recognises a story and remembers its
+verdict still knows the answer, by design (docs/progression.md, Can a revisit give the
+answer away?). How their answers count is in test_revisit_records.py.
 """
 
 from collections import Counter

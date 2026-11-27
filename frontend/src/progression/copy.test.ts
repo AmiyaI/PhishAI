@@ -44,6 +44,11 @@ describe('progression copy', () => {
     expect(revisitLine({ ...met, daysSinceSeen: 40 }, at('2026-10-23T00:00:00Z'))).toBe(three)
     expect(revisitLine(met, at('2026-11-12T00:00:00Z'))).toBe('You met this story about 6 weeks ago, about another company.')
     expect(revisitLine(met, at('2026-10-23T00:00:00Z'))).not.toMatch(/\d+ days/)
+    // No time claim when the date is malformed, ahead of this clock, or the clock is behind it.
+    const before = 'You met this story before, about another company.'
+    expect(revisitLine({ lastSeenOn: 'invalid', daysSinceSeen: 22 }, at('2026-10-23T00:00:00Z'))).toBe(before)
+    expect(revisitLine({ lastSeenOn: '2026-12-01', daysSinceSeen: 22 }, at('2026-10-23T00:00:00Z'))).toBe(before)
+    expect(revisitLine(met, at('2026-09-01T00:00:00Z'))).toBe(before)
   })
 
   it('reads a local date as the calendar date it names, in any zone', () => {

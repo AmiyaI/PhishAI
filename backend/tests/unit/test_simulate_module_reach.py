@@ -13,6 +13,7 @@ import pytest
 
 from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.pretexts import never_calls_organizations
+from phishai.domain.progression import learner as ln
 from phishai.domain.progression import modules as md
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "simulate_module_reach.py"
@@ -73,7 +74,9 @@ def test_a_learner_under_the_revisits_rules_is_served_returning_stories_after_th
     assert set(after.proficient) >= set(before.proficient)
 
 
-def test_most_guessers_who_remember_every_premise_reach_nothing_and_one_reaches_87() -> None:
+def test_most_guessers_who_remember_every_premise_reach_nothing_and_one_reaches_87(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The strongest blind play (a coin on new items, every revisit remembered, checks by
     the opposite of the first answer's grade): the history bar is over new items, which
     memory cannot lift, so most reach nothing; one that passes the bar on a short history
@@ -84,9 +87,23 @@ def test_most_guessers_who_remember_every_premise_reach_nothing_and_one_reaches_
         reach = _run(learner, 0.5, rules=SIM.Rules.REVISITS, player=SIM.Player.GUESSER)
         assert not reach.proficient
     job = SIM.Job(2, 62, SIM.Rules.REVISITS, SIM.Player.GUESSER, SIM.Way.DAILY, 0.5)
+    # Instrument the play: after every round, the web module's score and how many of the
+    # round's items were returning ones.
+    seen: list[tuple[int, int, int | None, str]] = []
+    real = SIM._Learner.play_round
+
+    def watched(self: Any, items: Any, now: Any, **kwargs: Any) -> Any:
+        ended = real(self, items, now, **kwargs)
+        view = ln.module_view(self.state, ScenarioType.WEB)
+        seen.append((self.day, len(kwargs.get("revisits") or ()), view.score, view.status.value))
+        return ended
+
+    monkeypatch.setattr(SIM._Learner, "play_round", watched)
     lucky = SIM.run(job)
-    assert lucky.proficient == {ScenarioType.WEB: 29}  # day 29, in a returning round
-    assert lucky.revisits > 0
+    assert lucky.proficient == {ScenarioType.WEB: 29}
+    promoted = next(r for r in seen if r[3] in {"proficient", "mastered"})
+    # Day 29, the score 87, in a round of seven returning items (the rest new or checks).
+    assert promoted == (29, 7, 87, "proficient")
 
 
 def test_a_perfect_learner_masters_every_module_however_they_play() -> None:

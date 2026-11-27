@@ -690,7 +690,7 @@ export interface components {
             module?: components["schemas"]["ModuleChange"];
             /** @description Present in the answerRoundItem response when the round has a correction phase: the phase after this answer. */
             corrections?: components["schemas"]["RoundCorrections"];
-            /** @description Present exactly when the item was served as a spaced revisit (1.11.0): a premise the learner met at least 21 days before, back as another scenario about another company. Its first answer earns XP and enters the module's record (the score), but never the history condition for 80 or the new answers 100 needs. Only ever on a graded answer; every item of a round with revisits is one, so nothing about an item says more before it is answered. A client that does not know it can ignore it. */
+            /** @description Present exactly when the item was served as a spaced revisit (1.11.0): a premise the learner met at least 21 days before, back as another scenario about another company. Its first answer earns XP and enters the module's record (the score), but never the history condition for 80 or the new answers 100 needs. Only ever on a graded answer, so no response field says an item is one before it is answered (every item of a round of revisits is one, and a learner who recognises the story and remembers its earlier verdict knows its answer by design). A client that does not know it can ignore it. */
             revisit?: components["schemas"]["Revisit"];
         };
         /** @description What makes an item a spaced revisit (1.11.0). A premise comes back at most twice, never as a scenario or company the learner met for it, never while it is on the learner's fix-its or reviews, only once no round of new scenarios can be made for the learner, and then only in a round of revisits alone, whose kinds follow the round's drawn split whatever the module (docs/progression.md, Spaced revisits). In rounds, only in a module where the learner has answered enough new items of each kind; a fix-it check with no new pair left takes two (a returning pair). */
@@ -700,7 +700,7 @@ export interface components {
              * @description The UTC date the learner last met any scenario of this premise.
              */
             lastSeenOn: string;
-            /** @description Calendar days from `lastSeenOn` to the UTC date this item was served, at least 22 since the wait of 21 days runs from the end of `lastSeenOn`. Date arithmetic fixed when the round began, not elapsed time: a client says "about three weeks ago" from the time elapsed when it shows the line, never an exact count of days. */
+            /** @description Calendar days from `lastSeenOn` to the UTC date this item was served, at least 22 since the wait of 21 days runs from the end of `lastSeenOn`. Informational: nothing reads it. Date arithmetic fixed when the round began, not elapsed time: a client says "about three weeks ago" from the time elapsed when it shows the line, never an exact count of days. */
             daysSinceSeen: number;
         };
         /** @description What this first answer did to its module. */

@@ -203,6 +203,8 @@ export function revisitLine(revisit: Revisit, now: number = Date.now()): string 
   // when the line is shown (never the API's whole-day figure, which is date arithmetic frozen when
   // the round began), and never said as an exact number of days.
   const elapsedDays = (now - Date.parse(`${revisit.lastSeenOn}T23:59:59.999Z`)) / DAY_MS
+  // A malformed date, or one ahead of this clock, says nothing about time: say no time.
+  if (!Number.isFinite(elapsedDays) || elapsedDays < 0) return 'You met this story before, about another company.'
   const weeks = Math.max(3, Math.round(elapsedDays / 7))
   return `You met this story about ${weeks === 3 ? 'three' : String(weeks)} weeks ago, about another company.`
 }

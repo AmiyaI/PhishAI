@@ -1370,9 +1370,10 @@ components:
             the learner met at least 21 days before, back as another scenario about another
             company. Its first answer earns XP and enters the module's record (the score),
             but never the history condition for 80 or the new answers 100 needs. Only ever
-            on a graded answer; every item of a round with revisits is one, so nothing about
-            an item says more before it is answered. A client that does not know it can
-            ignore it.
+            on a graded answer, so no response field says an item is one before it is
+            answered (every item of a round of revisits is one, and a learner who recognises
+            the story and remembers its earlier verdict knows its answer by design). A client
+            that does not know it can ignore it.
     Revisit:
       type: object
       additionalProperties: false
@@ -1389,11 +1390,12 @@ components:
         lastSeenOn:
           type: string
           format: date
+          pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
           description: The UTC date the learner last met any scenario of this premise.
         daysSinceSeen:
           type: integer
           minimum: 0
-          description: 'Calendar days from `lastSeenOn` to the UTC date this item was served, at least 22 since the wait of 21 days runs from the end of `lastSeenOn`. Date arithmetic fixed when the round began, not elapsed time: a client says "about three weeks ago" from the time elapsed when it shows the line, never an exact count of days.'
+          description: 'Calendar days from `lastSeenOn` to the UTC date this item was served, at least 22 since the wait of 21 days runs from the end of `lastSeenOn`. Informational: nothing reads it. Date arithmetic fixed when the round began, not elapsed time: a client says "about three weeks ago" from the time elapsed when it shows the line, never an exact count of days.'
     ModuleChange:
       type: object
       additionalProperties: false

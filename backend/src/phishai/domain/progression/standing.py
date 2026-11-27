@@ -262,9 +262,12 @@ class RevisitRules:
     per_premise: int = 2
     # New answers of each kind a module's history must hold before its premises come back
     # in rounds: two full records. Revisits refresh a record that new items earned; they
-    # never stand in for it, and a guesser who passes the history bar on a short history
-    # by luck (1 in 48 on 10 of each kind, 1 in 290 on 16) cannot then fill a record with
-    # right answers remembered from the feedback.
+    # never stand in for it. A guesser passes the history bar on a short history by luck
+    # less often (1 in 48 on 10 of each kind, 1 in 290 on 16), so fewer reach revisits at
+    # all. It does not stop one who has passed it (or a learner whose history sits exactly
+    # at the bar) from filling a record with revisits whose answers they remember: the
+    # owner accepted that (docs/progression.md, The residual risk; pinned by
+    # test_revisit_records.py and test_simulate_module_reach.py).
     history_min: int = 16
 
     def __post_init__(self) -> None:

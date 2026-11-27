@@ -336,8 +336,10 @@ def holds(
     round is closed, from the pairs held without it (progression_service.start_round).
 
     A fix-it with no new pair left (the learner has used up its module's new items of a
-    kind) is held a returning pair instead, so no mistake leaves an obligation nothing can
-    clear: two of `returning` (standing.revisits_for_learner, any module: premises last
+    kind) is held a returning pair instead, so a mistake made once new items are used up
+    still has a way to be cleared while returning premises are left. Once neither a new nor
+    a returning pair is left, none is held and the fix-it waits for content. A returning
+    pair is two of `returning` (standing.revisits_for_learner, any module: premises last
     met at least the revisit wait ago, at companies not met for them, never on the
     learner's lists, so never the premise that opened this or another fix-it), one similar
     and one of the other kind, chosen by the same rules and counted in the same way (a

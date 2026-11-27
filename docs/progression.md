@@ -878,8 +878,11 @@ what memory can do is bounded:
 
 The record says which answers were revisits (`RecordAnswer.revisit`), the
 answer log and the records export carry `revisit` (the UTC date the premise
-was last met and the calendar days between that UTC date and the serve, a
-value the site turns into "about three weeks ago", never an exact elapsed count; the rules
+was last met, and `daysSinceSeen`, the calendar days from that date to the
+serve: informational, kept in the contract, read by nothing. The site ignores it
+and says "about three weeks ago", counted in weeks from the time elapsed since
+the end of `lastSeenOn` when the line is shown, and says "You met this story
+before" when that date is malformed or ahead of its clock; the rules
 version stays 1, since an answer's `revisit` already says which rules applied).
 The label is told only once the item is graded (`RoundAnswerResult.revisit`).
 

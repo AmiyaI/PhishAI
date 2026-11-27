@@ -22,9 +22,10 @@ fails that test.
   can be made for them. A revisit's first answer earns XP and enters the
   module's record (the score), never the history condition for 80 and never
   the new answers 100 needs; a miss opens a fix-it like any miss.
-- `Revisit` (`lastSeenOn`, `daysSinceSeen`: calendar days, at least 22) on
-  `RoundAnswerResult.revisit` (a graded answer only, so nothing before the
-  answer says an item is one), `AnswerRecord.revisit` (the records export) and,
+- `Revisit` (`lastSeenOn`, a UTC date; `daysSinceSeen`, informational calendar days, at least 22) on
+  `RoundAnswerResult.revisit` (a graded answer only, so the response to an
+  unanswered item never says it is one; the home caption already says the next
+  round is of revisits, every item of it), `AnswerRecord.revisit` (the records export) and,
   as `RecordAnswer.revisit` (a boolean), on a module's record.
 - `Practice.nextRevisitAt`: with `out_of_practice`, when enough revisits come
   due for a round, with `status` `ready` and `freshRoundsLeft` 0 once they do.
