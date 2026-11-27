@@ -8,6 +8,8 @@ import { focusKeys, readSnapshot } from './storage.ts'
 import { DEFAULT_LENGTHS } from './timer.ts'
 import { CHECKPOINT_MS, useFocusTimer, type Clocks } from './useFocusTimer.ts'
 
+type Hook = ReturnType<typeof mount>['result']
+
 const MIN = 60_000
 const OWNER = 'sub-learner'
 const keys = focusKeys(OWNER)
@@ -416,6 +418,65 @@ describe('lengths', () => {
     expect(result.current.lengthsSaved).toBe(true)
     expect(window.localStorage.getItem(keys.length.focus)).toBe('40')
     expect(window.localStorage.getItem(keys.length.short)).toBe('9')
+  })
+})
+
+describe('a press at a boundary says what is true of the state it leaves', () => {
+  /** The clocks move with no tick between, then the press. */
+  function crossThenPress(ms: number, press_: (hook: Hook) => void) {
+    const view = mount()
+    press(() => {
+      view.result.current.startTimer()
+    })
+    clock.mono += ms
+    clock.wall += ms
+    press(() => {
+      press_(view.result)
+    })
+    return view
+  }
+
+  it.each([
+    ['exactly at the end', 25 * MIN],
+    ['100 ms past it', 25 * MIN + 100],
+  ])('Pause %s: the break is paused, said as paused (never as started)', (_name, ms) => {
+    const { result, chime } = crossThenPress(ms, (hook) => {
+      hook.current.pauseTimer()
+    })
+    expect(result.current.timer).toMatchObject({ phase: 'short', running: false })
+    expect(result.current.said).toBe('Focus finished. Short break paused, 5 minutes left.')
+    expect(chime).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['exactly at the end', 25 * MIN],
+    ['100 ms past it', 25 * MIN + 100],
+  ])('Start %s of a focus phase: the break goes on, said as started', (_name, ms) => {
+    const { result } = crossThenPress(ms, (hook) => {
+      hook.current.startTimer()
+    })
+    expect(result.current.timer).toMatchObject({ phase: 'short', running: true })
+    expect(result.current.said).toBe('Focus finished. Short break started, 5 minutes.')
+  })
+
+  it.each([
+    ['exactly at the end', 30 * MIN],
+    ['100 ms past it', 30 * MIN + 100],
+  ])('Start %s of a break: the next focus block runs, said as started and not as waiting', (_name, ms) => {
+    const { result } = crossThenPress(ms, (hook) => {
+      hook.current.startTimer()
+    })
+    expect(result.current.timer).toMatchObject({ phase: 'focus', block: 2, running: true })
+    expect(result.current.said).toBe('Break over. Focus started, 25 minutes.')
+  })
+
+  it('Pause across an expired break leaves the next focus block waiting, said as waiting', () => {
+    const { result } = crossThenPress(30 * MIN + 100, (hook) => {
+      hook.current.pauseTimer()
+    })
+    expect(result.current.timer).toMatchObject({ phase: 'focus', running: false })
+    // (Said once for the end and once for the press, the same words: the region repeats them with a trailing no-break space.)
+    expect(result.current.said.trim()).toBe('Break over. Focus is ready, 25 minutes. Press Start when you are.')
   })
 })
 

@@ -64,11 +64,11 @@ function handoverText(timer: Timer): string {
   return `${prior} ${PHASE_NAME[timer.phase]} started, ${minutes(timer.total)}.`
 }
 
-/** What is true after a press paused a phase that had just followed on by itself: the end is kept, and the state is what it now is. */
-function handoverPausedText(timer: Timer): string {
-  if (timer.phase === 'focus') return handoverText(timer)
+/** What is true after a press landed on a phase that had just followed on by itself, whether it then runs or waits: the end is kept, and the state is what it now is. */
+function stateAfterHandover(timer: Timer): string {
+  if (timer.phase === 'focus') return timer.running ? `Break over. Focus started, ${minutes(timer.left)}.` : handoverText(timer)
   const prior = timer.phase === 'long' ? 'Focus block finished.' : 'Focus finished.'
-  return `${prior} ${PHASE_NAME[timer.phase]} paused, ${minutes(timer.left)} left.`
+  return timer.running ? `${prior} ${PHASE_NAME[timer.phase]} started, ${minutes(timer.left)}.` : `${prior} ${PHASE_NAME[timer.phase]} paused, ${minutes(timer.left)} left.`
 }
 
 /**
@@ -255,12 +255,15 @@ export function useFocusTimer(owner: string, chime: () => void, options: Options
 
   const startTimer = useCallback(() => {
     // A phase still waiting starts with the lengths as they are now.
-    act((current, now) => start(withLengths(current, now)))
+    act(
+      (current, now) => start(withLengths(current, now)),
+      (next, crossed) => (crossed ? stateAfterHandover(next) : null),
+    )
   }, [act])
   const pauseTimer = useCallback(() => {
     act(
       (current) => pause(current),
-      (next, crossed) => (crossed && statusOf(next) === 'paused' ? handoverPausedText(next) : null),
+      (next, crossed) => (crossed ? stateAfterHandover(next) : null),
     )
   }, [act])
   const skipPhase = useCallback(() => {

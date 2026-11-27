@@ -249,3 +249,28 @@ describe('each tab’s sound is its own', () => {
     expect(window.localStorage.getItem(keys.ambient)).toBeNull()
   })
 })
+
+describe('no timer outlives the hook', () => {
+  it('the audio’s sleep timer is cleared on unmount: nothing is left running', async () => {
+    const view = await soundOn()
+    // Not sounding any more: the audio is about to be put to sleep after its fade.
+    view.rerender({ on: false })
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+    view.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+    await pass(5)
+    expect(FakeContext.made[0]?.state).toBe('closed')
+  })
+
+  it('and by the sign out cleanup, which closes the hook while it is still mounted', async () => {
+    const view = await soundOn()
+    view.rerender({ on: false })
+    const before = vi.getTimerCount()
+    expect(before).toBeGreaterThan(0)
+    keepSoundSettingsOf(null)
+    const left = vi.getTimerCount()
+    expect(left).toBeLessThan(before)
+    view.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})

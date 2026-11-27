@@ -23,7 +23,9 @@ function LengthField({ name, label, value, onCommit, unit }: { name: keyof Lengt
   const invalid = text.trim() === '' || !Number.isInteger(typed) || typed < min || typed > max
   // Follows a change made elsewhere (another tab): the text is only ever what was typed until the stored value moves.
   const [seen, setSeen] = useState(value)
-  if (seen !== value) {
+  // While the field is being edited its draft is kept: a value stored meanwhile (by another tab) is taken once the editing ends.
+  const [editing, setEditing] = useState(false)
+  if (!editing && seen !== value) {
     setSeen(value)
     setText(String(value))
   }
@@ -50,7 +52,11 @@ function LengthField({ name, label, value, onCommit, unit }: { name: keyof Lengt
         onChange={(event) => {
           setText(event.target.value)
         }}
+        onFocus={() => {
+          setEditing(true)
+        }}
         onBlur={() => {
+          setEditing(false)
           if (invalid) setText(String(value))
           else commit()
         }}

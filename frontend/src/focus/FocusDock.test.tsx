@@ -132,6 +132,46 @@ describe('the focus timer in the header', () => {
     expect(window.localStorage.getItem(keys.length.short)).toBeNull()
   })
 
+  it('keeps a length being edited when another tab stores one meanwhile, and takes the stored value once it is not being edited', async () => {
+    const { user, panel } = await openTimer()
+    await user.click(within(panel).getByText('Lengths'))
+    const focus = within(panel).getByLabelText('Focus')
+    await user.clear(focus)
+    await user.type(focus, '45')
+    // Another tab stores 35; this tab looks again while the draft is still in the field.
+    window.localStorage.setItem(keys.length.focus, '35')
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(focus).toHaveValue(45)
+    // A field not being edited follows what is stored.
+    const short = within(panel).getByLabelText('Short break')
+    window.localStorage.setItem(keys.length.short, '7')
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await waitFor(() => {
+      expect(short).toHaveValue(7)
+    })
+    // Leaving the field commits the draft the learner typed.
+    await user.tab()
+    expect(window.localStorage.getItem(keys.length.focus)).toBe('45')
+    expect(focus).toHaveValue(45)
+  })
+
+  it('takes a length stored elsewhere into a field that is not being edited', async () => {
+    const { user, panel } = await openTimer()
+    await user.click(within(panel).getByText('Lengths'))
+    const focus = within(panel).getByLabelText('Focus')
+    window.localStorage.setItem(keys.length.focus, '35')
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await waitFor(() => {
+      expect(focus).toHaveValue(35)
+    })
+  })
+
   it('is off for sound until turned on, keeps the choice per learner, and says when it could not', async () => {
     const { user, panel } = await openTimer()
     expect(window.localStorage.getItem(keys.ambient)).toBeNull()

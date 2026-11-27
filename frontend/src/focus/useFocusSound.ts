@@ -114,12 +114,19 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
 
   useEffect(() => {
     closed.current = false
+    const stopSleep = () => {
+      if (sleep.current !== null) clearTimeout(sleep.current)
+      sleep.current = null
+    }
     const off = onLearnerStorageCleanup((kept) => {
-      if (kept !== owner) closed.current = true
+      if (kept === owner) return
+      closed.current = true
+      stopSleep()
     })
     return () => {
       off()
       closed.current = true
+      stopSleep()
     }
   }, [owner])
 
