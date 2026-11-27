@@ -74,7 +74,7 @@ export function PreparingRound({ practice, claim, onReady, onOutOfPractice }: Pr
       // is read from the server after each fill, never taken from the fill's own answer, which
       // can lag after a fully wrong round: the read is also what Home and Progress now show.
       try {
-        const { practice } = await queryClient.fetchQuery({ queryKey: queryKeys.progression(userId), queryFn: () => api.getProgression(), staleTime: 0 })
+        const { practice } = await queryClient.query({ queryKey: queryKeys.progression(userId), queryFn: () => api.getProgression(), staleTime: 0 })
         inFlight.current = false
         if (alive.current) dispatch({ type: 'filled', itemsNeeded: practice.itemsNeeded, fillsAvailable: practice.fillsAvailable })
       } catch (error) {
@@ -122,7 +122,7 @@ export function PreparingRound({ practice, claim, onReady, onOutOfPractice }: Pr
   const recheck = () => {
     void (async () => {
       try {
-        const { practice } = await queryClient.fetchQuery({ queryKey: queryKeys.progression(userId), queryFn: () => api.getProgression(), staleTime: 0 })
+        const { practice } = await queryClient.query({ queryKey: queryKeys.progression(userId), queryFn: () => api.getProgression(), staleTime: 0 })
         if (alive.current) dispatch({ type: 'checked', itemsNeeded: practice.itemsNeeded, fillsAvailable: practice.fillsAvailable })
       } catch (error) {
         if (alive.current) dispatch({ type: 'unread', error })

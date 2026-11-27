@@ -39,7 +39,12 @@ function watchMainRegions() {
   const watch = new MutationObserver(record)
   watch.observe(document.body, { childList: true, subtree: true })
   record()
-  return { counts, stop: () => watch.disconnect() }
+  return {
+    counts,
+    stop: () => {
+      watch.disconnect()
+    },
+  }
 }
 
 // In order: the first test is the visit that downloads the layout, which the second then has.
@@ -80,10 +85,9 @@ describe('following a link to a route whose chunk is slow', () => {
     await screen.findByRole('heading', { level: 1, name: /^Level \d+ · / })
     const header = document.querySelector('header')
     const footer = document.querySelector('footer')
-    expect(header).not.toBeNull()
-    expect(footer).not.toBeNull()
+    if (!header || !footer) throw new Error('The layout has no header or footer.')
     const mainRegion = screen.getByRole('main')
-    const link = within(header as HTMLElement).getAllByRole('link', { name: 'Review' })[0]
+    const link = within(header).getAllByRole('link', { name: 'Review' })[0]
     if (!link) throw new Error('No Review link.')
     const regions = watchMainRegions()
     await userEvent.click(link)

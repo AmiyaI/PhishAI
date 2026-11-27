@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { useLocation, useNavigationType } from 'react-router'
+import { NavigationType, useLocation, useNavigationType } from 'react-router'
 import { claimArrival, handOffFocus, placeFocus } from '../components/focusHandoff.ts'
 
 /**
@@ -18,7 +18,7 @@ import { claimArrival, handOffFocus, placeFocus } from '../components/focusHando
 export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
   const { pathname } = useLocation()
   // A page load or a history step leaves focus to the browser; a link followed (push or replace) into a layout that was not mounted yet is a route change.
-  const arrivedByNavigation = useNavigationType() !== 'POP'
+  const arrivedByNavigation = useNavigationType() !== NavigationType.Pop
   const previous = useRef<string | null>(arrivedByNavigation ? null : pathname)
   /** The late heading this navigation could not focus, said for it only: cleared once another navigation supersedes it. */
   const [late, setLate] = useState<string>('')

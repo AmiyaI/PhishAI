@@ -169,14 +169,23 @@ function valuesRead(node: ts.ElementAccessExpression | ts.PropertyAccessExpressi
   return found
 }
 
+/** The lists joined, or null when any of them could not be read (fail closed). */
+function allOf(lists: (ts.Expression[] | null)[]): ts.Expression[] | null {
+  const joined: ts.Expression[] = []
+  for (const list of lists) {
+    if (!list) return null
+    joined.push(...list)
+  }
+  return joined
+}
+
 /** What an expression can be, when it is a table or a read from one: constants are followed to their value, a conditional to both branches. */
 function valuesOf(expression: ts.Expression, context: Context, depth: number): ts.Expression[] | null {
   if (depth > 8) return null
   const node = unwrap(expression)
   if (ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node)) return [node]
   if (ts.isConditionalExpression(node)) {
-    const branches = [valuesOf(node.whenTrue, context, depth + 1), valuesOf(node.whenFalse, context, depth + 1)]
-    return branches.every((branch) => branch !== null) ? branches.flat() as ts.Expression[] : null
+    return allOf([valuesOf(node.whenTrue, context, depth + 1), valuesOf(node.whenFalse, context, depth + 1)])
   }
   if (ts.isIdentifier(node)) {
     const declaration = declarationOf(node, context)
@@ -185,8 +194,7 @@ function valuesOf(expression: ts.Expression, context: Context, depth: number): t
   if (ts.isElementAccessExpression(node) || ts.isPropertyAccessExpression(node)) {
     const read = valuesRead(node, context, depth + 1)
     if (!read) return null
-    const values = read.map((value) => valuesOf(value, context, depth + 1))
-    return values.every((value) => value !== null) ? values.flat() as ts.Expression[] : null
+    return allOf(read.map((value) => valuesOf(value, context, depth + 1)))
   }
   return null
 }
