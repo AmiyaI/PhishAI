@@ -9,9 +9,10 @@ based, valid 12 months with a refresh reminder at 6. Approved on 2026-11-25
 (the scoring and modules proposal, with the owner's addition of the
 correction phase): a score out of 100 per module, earned by being right
 recently on both kinds of message, fix-its for mistakes and an append-only
-record of every answer and module decision. This release measures: XP,
-levels, the streak, achievements and certificates are unchanged by it (the
-next release changes how XP is earned, the one after adds the screens).
+record of every answer and module decision. XP, levels, the streak,
+achievements and certificates are as below. Not built: XP changes, focus
+rounds, the proving zone, refresh cycles, reviews as unscored revisits and the
+three-failures card (Left for later).
 
 The rules are pure functions in `backend/src/phishai/domain/progression/`
 (one module per section below), with every number in a frozen rules object
@@ -125,19 +126,29 @@ generation binds to an item (below). An item's difficulty is not shown
 before its answer (contract 1.9.0: a round's item not answered yet comes
 without it, and the answer tells it, so the site's "Hard" tag appears once
 the item is answered); rounds keep it following the learner inside each
-kind, so shown before the answer it could tell the answer. Five reviewed
-leaks broke the invariant before this change, and each is a test that
-failed on the rules before (`test_composition_leaks.py` at the domain,
+kind, so shown before the answer it could tell the answer. Five leaks are ruled
+out, each held by a test that fails on the rule that allowed it
+(`test_composition_leaks.py` at the domain,
 `test_composition_leaks_service.py` through the service,
 `test_simulate_module_reach.py` in simulated play):
 
-| Leak (reviewed) | Before | Now |
-|---|---|---|
-| Channel: readiness and composition balanced verdicts overall, so a learner who had met every genuine email got only phishing emails (PR #31, finding 4) | 175 of 175 emails phishing; in simulated play the worst channel 6.2 SD off half | a channel holding one kind for the learner gets no place; in simulated play every channel within 0.1 SD of half |
-| Difficulty: each kind's items were chosen by tier and the tier was shown before the answer (PR #30) | "Hard means phishing" right on 800 of 800 | the difficulty is not shown before the answer: nothing to condition on |
-| The bounded split: every round held 3 to 5 genuine items, so the grades so far predicted the rest | the best blind play right 139 / 240 = 57.9 percent, exactly; 58.4 percent simulated | each place's kind is its own coin: exactly one half for any strategy; 50.4 percent simulated |
-| Readiness during an open round: its items count as served when it opens, and the practice block, fills, refusals and fix-it holds counted them by kind (PR #36, first review round) | 8 fresh phishing and 8 fresh genuine emails: `itemsNeeded` read 6, 5 or 4 by the round's split, and at 6 one grade told the other seven (best blind play 279 / 512); on lopsided pools the exact Bayes adversary reading it after the round opens and after each answer was right 67.7 percent of the time | an unanswered place counts by its channel alone (`standing.Counted`): every read is the same for all 256 kind vectors before any answer and for every vector agreeing on the grades after each; the same adversary is right exactly one half |
-| Item assignment: each kind's nearest items went to however many places drew it, so an answered item's difficulty or red flags told how many of its kind the round held (found by the all-vectors test) | the item an answered place held differed with the kinds of the places not answered yet | each place takes its slot's item of its own kind (`rounds._slots`): the same item whatever the other places drew |
+- **Channel.** Balancing verdicts overall would give a learner who had met
+  every genuine email only phishing emails. A channel holding one kind for
+  the learner gets no place.
+- **Difficulty.** Choosing each kind's items by tier, with the tier shown
+  before the answer, would make "Hard" mean phishing. The difficulty is not
+  shown before the answer.
+- **The bounded split.** A round that always held 3 to 5 genuine items would
+  let the grades so far predict the rest. Each place's kind is its own coin.
+- **Readiness during an open round.** Counting an open round's items by kind
+  would let each read of readiness tell the kinds not answered yet. An
+  unanswered place counts by its channel alone (`standing.Counted`), so
+  every read is the same for every kind vector agreeing on the grades.
+- **Item assignment.** Giving each kind's nearest items to however many
+  places drew it would let an answered item's difficulty or red flags tell
+  how many of its kind the round held. Each place takes its slot's item of
+  its own kind (`rounds._slots`): the same item whatever the other places
+  drew.
 
 **Composition** (`compose_round`):
 
@@ -364,7 +375,9 @@ is tier 2, 4 and 5 are tier 3 (`items.tier_for_difficulty`). XP is never
 negative. Answer speed is not judged: a quick expert is not penalised, and
 the validated `Seconds` type only refuses negative, infinite and NaN times.
 The review and analysis limits are pacing, not penalties: they keep either
-from becoming the quickest way to level up.
+from becoming the quickest way to level up. No XP is paid for naming the red
+flag: rounds ask only for a verdict, so there is nothing to grade yet; it can
+come back as its own rule with a step that asks for the red flag.
 
 **What a round earns** (informational, pinned by exact enumeration through
 `answer_xp` and `round_bonus` in `test_xp.py`): a first round of the day of 8
@@ -427,6 +440,9 @@ to a band of levels and is the highest one reached.
 | 19 | 4,500 | 440 | Sentinel |
 | 20 | 4,940 | | Guardian |
 
+Level 20 is titled Guardian, not Defender, which would collide with the
+Phishing Defender certificate.
+
 Pacing at one round a day of 8 tier 1 items (expected XP through the real
 rules in `test_levels.py`; a lower bound, since a learner who improves moves
 up a tier):
@@ -437,7 +453,8 @@ up a tier):
 | Right 60 percent | 68 | day 2 | day 7 | day 22 | day 73 |
 
 These paces assume a fresh round every day. With today's library a learner
-has at most 29 fresh rounds (Known limits, below), so the level 20 column is
+has about 21 fresh rounds at one a day (Known limits, below;
+`freshRoundsLeft` starts at 28 for a new learner and shrinks), so the level 20 column is
 not reachable from fresh rounds alone until spaced revisits or more library
 entries land.
 
@@ -570,7 +587,7 @@ until 8 newer answers of its kind push it out.
 | Shown | once the record holds 4 of each kind (`answersToShow` says how many more) |
 | 100 | also needs at least 2 right answers of tier 2 or 3 of each kind in the module (counted over the module's cycle, not the record, so a right easy answer can never push one out) and no open fix-it in the module; until then a record that alone scores 100 shows 87 (`capped`) |
 | Proficient | the score is at least the pass mark, 80. The score also needs the whole history to beat guessing: over every new item ever answered in the module, caught share minus flagged share at least 0.5. Until it does, the score shows at most 79 (`capped`, `history_below_bar`), so 80 or more always means Proficient |
-| Mastered | the module reached 100 while proficient; the status stays for the module's cycle even if a later slip lowers the number (refresh cycles arrive with the next release, so for now the cycle is the module's life, and Mastered does not expire). The number is always the live record's |
+| Mastered | the module reached 100 while proficient; the status stays for the module's cycle even if a later slip lowers the number (refresh cycles are not built, so the cycle is the module's life, and Mastered does not expire). The number is always the live record's |
 | Pending answers | Mastered, and the first time Proficient, are never granted while the learner's open round still holds items of the module that would count as wrong if it expired: the status shows Proficient with `answers_pending` until they are answered (Rounds left open, below) |
 | Settled state | a permanent milestone (the first Proficient, Mastered, and any added later) is decided only on the state a transition leaves, with nothing of the module pending: a transition enters every change to the module's record and fix-its first, then decides the module once (`learner._decided`, the only place a milestone is stamped) |
 | Time | the score never changes with time; nothing decays while the learner is away |
@@ -733,10 +750,9 @@ without the proof. A learner meets each template once, so the library bounds
 them (`test_progression_modules_service.py` pins the stored state with a
 fix-it on every template well under DynamoDB's item limit).
 
-The review list is unchanged in this release: a miss is still queued for
-review and a correct review still earns its XP. Reviews never close a
-fix-it (the answer was shown; `test_learner_modules.py` pins it); the next
-release turns them into unscored revisits.
+A miss is queued for review and a correct review earns 5 XP. Reviews never
+close a fix-it (the answer was shown; `test_learner_modules.py` pins it);
+unscored revisits are not built (Left for later).
 
 ## Rounds left open
 
@@ -860,7 +876,7 @@ Then the round is a small state machine (`learner.corrections_of`):
 The correction phase and fix-its belong to practice, where feedback is the
 point. Certificate assessments (Certificate assessments, below) are final
 exams and work the other way: no feedback until the end, no corrections and
-no redo; an attempt is scored once, as answered. Nothing in this release
+no redo; an attempt is scored once, as answered. Nothing in practice
 reaches the assessment path: corrections exist only on practice rounds that
 ask for them, fix-it checks draw only practice items, and assessment items
 live under their own pool key that rounds never read.
@@ -941,8 +957,7 @@ back that day's paid allowance). A test fails when the adapter gains a sort
 key nobody has classified as progression or not. Deleting only the state leaves log pages the fresh state
 does not count: the next write that logs then fails with a named error,
 `progression log out of step` (a 500, logged, counted by the API's 5xx
-alarm, never retried), instead of retrying forever as contention. Dev test
-accounts are reset this way after this release merges.
+alarm, never retried), instead of retrying forever as contention.
 
 ## Certificate assessments (`certificates.py`)
 
@@ -963,7 +978,9 @@ the disclaimer saying it is not one. Every certificate shows:
 | Pass | at least 12 caught and at most 3 legitimate flagged | at least 17 caught and at most 3 legitimate flagged |
 | Time limit | 30 minutes (60 s an item) | 45 minutes (about 67 s an item) |
 
-Both bars must be met. An unanswered item counts against the learner (a miss
+There is no rating gate, because the rating is hidden and not a credential,
+and no per-category gate, because a form holds too few items per category to
+measure one. Both bars must be met. An unanswered item counts against the learner (a miss
 or a false alarm), so skipping never helps. Answers arriving within 30
 seconds after the limit still count (network delay). The limit, the grace
 and the retake wait are elapsed time, checked at every clock change of every
@@ -1099,72 +1116,9 @@ days early). Revocation is stored with the certificate, not computed.
   of practice could not be helped by any fill; no view of a round shows an
   unanswered item's difficulty.
 
-## Differences from the first draft of the design
-
-The first draft (`gamification-design-draft.md`, before the owner's
-feedback) and the XP research proposal differ from what is built here:
-
-- **Visible progression**: the draft's visible skill rating and rating band
-  titles (Observer, Checker, Analyst, Examiner, Sentinel) became XP and 20
-  levels with the hidden rating choosing difficulty only, as approved.
-- **Level 20 title**: the approved list ended with Defender, which collides
-  with the Phishing Defender certificate. The title is now Guardian; the
-  certificate names are as approved.
-- **Legitimate share**: the draft asked for 30 to 40 percent legitimate items.
-  Each item is legitimate with a chance of one half, a coin of its own,
-  because a fixed or mostly phishing mix lets "phishing" to everything look
-  accurate, and any bound on the split (the first build drew 3 to 5 of 8)
-  lets a learner count the grades to work out the last answers.
-- **No +5 XP for naming the red flag**: the research proposal paid 5 for
-  identifying the red flags. Rounds ask only for a verdict, so there is
-  nothing to grade yet; it can come back as its own rule with a step that
-  asks for the red flag.
-- **Difficulty target 0.80**, between the draft's 85 percent and the
-  research's 60 to 75 percent (reasons above).
-- **No anti-farming on XP**: the research's balanced accuracy gate on the
-  round bonus and its quarter rate past 150 XP a day are gone, and so is
-  what an earlier revision of this pull request added (an accuracy bar over
-  the last 50 + 50 answers, a hard cap of 300 a day, an answer time rule).
-  An independent review showed the bar left an 80 percent learner unpaid for
-  ten rounds and a new one unpaid on a third of first rounds; the owner then
-  decided XP must never penalise honest learners to stop someone inflating
-  their own. The completion bonus is paid for any real round, as the draft
-  had it.
-  The numbers moved accordingly: a first round of the day at 85 percent
-  earns 88 (before: about 85 once the windows were full, nothing while they
-  disagreed), random play and always one verdict earn 60 (before: about 0),
-  and nothing caps a day (before: 300). Level 20 at one round a day comes on
-  day 57 at 85 percent and day 73 at 60 percent (before: day 62 for a
-  typical 80 XP round, and a 60 percent learner, below the 65 percent bar,
-  earned almost nothing).
-- **Fresh items only**: the research's "a template already answered
-  correctly pays 0" became "an item or template ever served counts nowhere":
-  no XP, rating or achievement progress.
-- **XP per answer**, as the research showed it ("+10"); only the round
-  bonuses wait for the round to finish.
-- **Review XP** needs only a correct answer, as drafted.
-- **Calibration feedback** is new: the round summary's rates and lean.
-- **Achievements**: "Certified" is "Certificate earned" (product copy never
-  says certified or certification). Steady reads "Keep a 3 day streak"
-  because it follows the streak, freeze included. No overreach adds "more
-  than half the phishing caught", or answering "legitimate" to everything
-  would earn it every round. Clean round needs a full round of fresh items.
-- **Certificate tiers**: the draft's Foundation (20 items, at least 85
-  percent, at most 15 percent false alarms) and Practitioner (40 items, at
-  least 90 percent, rating at least 1,500, every category at least 70
-  percent) became Spotter (30 items) and Defender (40), each with separate
-  bars for hits and false alarms so neither one-verdict strategy can pass. No
-  rating gate, because the rating is hidden and not a credential; no
-  per-category gate, because a form holds too few items per category to
-  measure one.
-- **Exam pool**: the draft's "rotated pool" is a separate assessment pool
-  (reasons above).
-- **Wording**: the draft's footer "Issued by PhishAI. Not an accredited
-  qualification." became the approved disclaimer above.
-
 ## Left for later
 
-What the approved proposal has that this release does not build, and why:
+What the approved proposal has that is not built, and why:
 
 - **The three-failures card** (proposal, section 5): after 3 failed checks of
   one fix-it, a short "how to spot this" card. `failedAttempts` is stored on
@@ -1180,15 +1134,14 @@ What the approved proposal has that this release does not build, and why:
   nothing beyond the never-calls lane (Rounds, The company; Known limits has
   the work list and why the composer does not do it); a library and planner
   change under the content rules' fingerprint.
-- **XP changes, focus rounds, the proving zone and refresh cycles** (the next
-  release). Mastered does not expire until refresh cycles land; learners who
+- **XP changes, focus rounds, the proving zone and refresh cycles** (not built). Mastered does not expire until refresh cycles land; learners who
   reach 80 or 100 before milestone XP exists are not paid it later ("no
   milestone XP backwards").
-- **Reviews as unscored revisits** (the next release); until then a correct
+- **Reviews as unscored revisits** (not built); until then a correct
   review still pays 5 XP and never closes a fix-it.
 - **A history bar over recent answers** rather than the whole history, so a
   learner who started weak is not held below Proficient by early mistakes;
-  an owner decision for the next release.
+  an owner decision for a later release.
 
 ## Claims
 
@@ -1461,7 +1414,7 @@ item.
   Every company the library admits for a channel is admitted for both kinds
   (the never-calls lane aside); the work list is the companies whose
   frequencies, in pools the filler builds, are two or more times apart
-  between the kinds:
+  between the kinds (a snapshot, which goes stale with each library entry):
   - Emails, leaning phishing: Okta 2.9x, TikTok 2.9x, Norton 2.7x, Twitch
     2.5x, PayPal 2.5x, UPS 2.2x; leaning genuine: DoorDash 3.5x, Steam
     3.1x, Spotify 2.5x, Cash App 2.3x, Facebook 2.3x, Gusto 2.1x, LinkedIn
@@ -1532,15 +1485,11 @@ item.
     premise when dev's pool was seeded (`progression/seeded.py`, every entry
     of the library at commit 053ed12, the only library such items came
     from; a template it lacks is stamped unknown, which matches no entry),
-    so the comparison above withdraws those whose entry changed since. Of
-    dev's 145 seeded templates still in the catalog, 24 changed premise (13
-    emails, 6 pages, 5 calls). The function never reads stored scenarios
+    so the comparison above withdraws those whose entry changed since.. The function never reads stored scenarios
     for any of this.
   - *The backfill's floor, a second guard.* A channel whose live items a
     learner has not met are all of one answer gives that answer away to
-    that learner. The round composition prevents that for every learner (a
-    separate change, `fix/round-composition-no-leak`), and it must be in
-    force before a backfill on an environment learners use: a global count
+    that learner. The round composition prevents that for every learner; a global count
     cannot, since it does not know what a learner has met. The floor only
     stops a backfill that would leave a channel nearly empty for everyone:
     it first judges every descriptor in memory, with reads only, and
@@ -1554,7 +1503,7 @@ item.
     and the `--max-calls` cap it needs. It reads the pool with the code it
     runs, so it can run before the deploy that moves `CONTENT_RULES`.
   - *Rollout after a `CONTENT_RULES` change.* `--audit`; the owner approves
-    the cap it prints; the composition change is in force; deploy;
+    the cap it prints; deploy;
     `--backfill` at once (refused if the floor
     does not hold, and then nothing changes and the pool stays unverified
     until the owner decides); then at once `--dry-run` and the capped
@@ -1568,7 +1517,7 @@ item.
   3,000 XP (levels 12 to 15 of 20); only a learner right on every item at
   tier 3 with every round bonus (about 5,200 XP) reaches level 20. Reviews
   and analyses add a little. The ladder becomes reachable as spaced revisits or more library
-  entries land; neither is in this release.
+  entries land; neither is built.
 - **The streak** extends only on a round that counts, so it stops at
   `out_of_practice` too.
 - **Reaching 100 in a module.** `backend/scripts/simulate_module_reach.py`
@@ -1631,12 +1580,6 @@ item.
   the rule now reads 78 (76 to 80) / 21 (20 to 22) / 28 never met, same seeds:
   level with the table within the spread between seeds.
 
-  On dev's own pool (read from the environment on 2026-11-26: 235 live
-  templates, every one the catalog holds, email 51 / 49, calls 35 / 30,
-  sign-in pages 37 / 33, tiers spread evenly), seeds 1 to 3: 37 / 2 / 64% /
-  25, 80 / 20 / 20% / 27 and 98 / 70 / 2% / 29 at 85, 90 and 95 percent right,
-  19, 21 and 23 rounds; the same as the simulated pool within sampling.
-
   Per module, stuck below 80 at 85 / 90 percent right: Email 16 / 2 before
   and 16 / 2 now, Phone calls 33 / 10 and 36 / 12, Sign-in pages 29 / 8 and
   31 / 7.
@@ -1658,18 +1601,14 @@ item.
   it systematically here: a simulated learner's first answer to an item is
   right with one fixed chance whatever the item's tier, so which items a
   round serves only changes which drawn outcomes fall in which record window
-  (seed 1 alone read 84 / 19 against 81 / 22, the first round of review's
-  composer 75 / 22, a channel and tier cell 71 / 14 with 37 never met). What
+  (seed 1 alone read 84 / 19 against 81 / 22, a channel and tier cell
+  71 / 14 with 37 never met). What
   the slots cost a real learner, items farther from their preferred tier
   (Rounds, step 4), this simulation cannot see. Smaller rounds at the
   end (a round of 3 served when 6 cannot be) were not taken: such rounds
   would not count, and a real round stays 6 items or more.
 
-  Measured with the simulation of that release (the pool's tier drawn
-  uniformly among its entry's, every company the first one admitted, answers
-  drawn in play order), for the record:
-
-  What moved it in the second review round (all three at 80 / all three at
+  What moved it (all three at 80 / all three at
   100 / any 100, before then after):
 
   | Change | Play | 85 percent | 90 percent | 95 percent |
@@ -1712,8 +1651,8 @@ item.
   the rules before this round gave all three 100 to 0, 5 and 48 percent of
   one-round-a-day learners at 85, 90 and 95 percent: the larger library makes
   100 far more reachable. More genuine phone and sign-in entries are what
-  raises it further, and the next release's proving zone (items aimed at 90
-  percent right once a module is proficient) helps too.
+  raises it further, and the proving zone (not built: items aimed at 90
+  percent right once a module is proficient) would help too.
 
 ## How it is wired (`learner.py`)
 

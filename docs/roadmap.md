@@ -3,7 +3,9 @@
 Phase 1 is described in `architecture.md`. This file records what comes after
 it and the AWS facts each choice rests on. Facts were read from official AWS
 documentation on 2026-11-23; items marked "unconfirmed" could not be verified
-there and must be tested before the feature is designed in detail.
+there and must be tested before the feature is designed in detail. The
+Nova Sonic, AgentCore and Lambda MicroVMs facts below (models, prices,
+limits) were not re-fetched after that date: re-check them before design.
 
 Rules that hold for every phase: signed in users only, pay per use, counted
 against the per user and global daily quotas, and the product never sends
@@ -34,6 +36,11 @@ lasts minutes and streams audio both ways, which an HTTP API cannot do.
 - Runtime has no idle charge; a five minute session is about one cent of
   compute. Nova Sonic speech pricing is unconfirmed.
 - One model connection lasts 8 minutes; calls are capped below that.
+- Nova Sonic v1 (`amazon.nova-sonic-v1:0`) reached end of life on
+  2026-09-14 (Bedrock model lifecycle page,
+  https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html).
+  The model named above is unconfirmed: check which Nova Sonic model is
+  current before design.
 - Bedrock Guardrails do not apply to Nova Sonic. The persona prompt and a
   filter on the transcript events carry the safety rules.
 - The Python SDK for bidirectional streaming is a developer preview. Use the
