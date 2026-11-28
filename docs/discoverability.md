@@ -121,15 +121,35 @@ the stored session and the year. The claims below are the ones a test proves:
   navigation, which scrolls smoothly as it always did. Reduced motion is
   unchanged. With scripts off the attribute is never set: the page is plain HTML
   and keeps its smooth scrolling, which is harmless because no app takes it over.
-  One consequence is known and not fixed here: the static page above the FAQ is
-  about 2000 px shorter than the app's (the stakes section's scroll runway is laid
-  out by script), so a visitor parked below that section keeps their scroll
-  position but not their content: scroll anchoring moves them by a further 194 px
-  (wide) or 298 px (phone) and they are about 2100 px from the section they were
-  reading. `takeover.spec.ts` "100 pixels above the fragment" shows it (it
-  fails in about 1 run in 6 under load, because the final shift depends on whether
-  anchoring acts before or after the restore). Holding a content anchor instead of
-  a number would fix it and is a design change.
+
+  The build's page and the app's have the same layout, so nothing moves under a
+  visitor who is reading when the app starts (`frontend/e2e/layout-stability.spec.ts`
+  holds the main script, records the document's height and where every heading
+  is, releases it, and asserts nothing moved by more than 2 px, on every
+  prerendered page, at desktop and phone width, in both themes, with and without
+  reduced motion). What makes it so:
+  - The "why this matters" section takes one of three layouts (pinned, swipe,
+    static), which used to be chosen by script after hydration, so the build's
+    page (the static grid) was about 2000 px shorter than the app's. The build now
+    writes the markup of every layout (`data-layout="initial"`: the dots, the
+    swipe hint and each fact's state) and `public/theme-init.js` decides, before
+    first paint and by the same rule as `useStakesLayout`, which one this browser
+    gets (`data-stakes` on `<html>`); the stylesheet shows that one
+    (`sections.css`). The pinned track has no height of its own: the stage in
+    flow plus a runway of a share of the screen per fact, so no measurement is
+    needed for the document's height. Without the script the stylesheet shows
+    every fact at once. One thing only a measurement tells, a screen too short
+    to hold the pinned stage, still switches that visitor to the static grid
+    after hydration.
+  - Before the app arrives, the pinned stage shows the first fact (the others are
+    brought on by script as the visitor scrolls); the facts are all in the page's
+    text.
+  - The footer's pause control, absent under reduced motion, is in the build's
+    page and hidden by the stylesheet there until the app removes it.
+  - The demo's skeleton holds the height the loaded scenario takes (the card is
+    sized to fit, so it is the same for every scenario at a width), so the
+    sections below do not move when the scenarios arrive.
+
   The takeover ends at the first navigation: every later one is the app's own and
   scrolls as it always did (a link to `/#faq` from another page settles on the
   FAQ; Back restores where the visitor was). With session storage blocked the router

@@ -153,7 +153,7 @@ function ChannelPanel({
   /** What led to the scenario on screen: this panel arriving (its channel chosen; it is keyed by channel), or Next. For an outcome shown with no press of its answer. */
   const [shownBy, setShownBy] = useState<FocusClaim>(claimArrival)
 
-  if (scenarios.isPending) return <ScenarioSkeleton label="Loading scenarios" />
+  if (scenarios.isPending) return <ScenarioSkeleton label="Loading scenarios" reserve />
   if (scenarios.isError) {
     return (
       <ErrorMessage

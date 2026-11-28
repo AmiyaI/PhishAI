@@ -1,7 +1,11 @@
-/** A placeholder shaped like a scenario card and the answer buttons below it. */
-export function ScenarioSkeleton({ label }: { label: string }) {
+/**
+ * A placeholder shaped like a scenario card and the answer buttons below it. `reserve` holds the height the landing page's demo takes
+ * once its scenario has arrived (the card is sized to fit, so that height is the same for every scenario at a given width: about
+ * 660px on a phone, 556px from the small breakpoint up), so the sections below do not move when the data arrives.
+ */
+export function ScenarioSkeleton({ label, reserve = false }: { label: string; reserve?: boolean }) {
   return (
-    <div role="status" aria-label={label} className="flex flex-col gap-4">
+    <div role="status" aria-label={label} className={`flex flex-col gap-4${reserve ? ' min-h-[41.25rem] sm:min-h-[34.75rem]' : ''}`}>
       <div aria-hidden className="overflow-hidden rounded-2xl border border-line bg-surface">
         <div className="flex flex-col gap-4 bg-surface-2 px-4 py-4 sm:px-6">
           <div className="skeleton h-6 w-3/4" />

@@ -34,6 +34,17 @@
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) still = true
   document.documentElement.dataset.motion = still ? 'still' : 'auto'
 
+  // The layout the "why this matters" section takes in this browser (mirrors useStakesLayout in src/features/landing/useStakeBeats.ts, bar
+  // the one thing only a measurement tells: a screen too short for the pinned stage). The build's page carries the markup of every layout,
+  // and the stylesheet shows this one from the first paint, so the page is as tall before the app starts as after it. Without this
+  // script (scripts off) the stylesheet shows every fact at once.
+  var stakes = 'static'
+  if (!still) {
+    if (!window.matchMedia('(min-width: 48rem)').matches) stakes = 'swipe'
+    else if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('animation-timeline: view()')) stakes = 'pinned'
+  }
+  document.documentElement.dataset.stakes = stakes
+
   // Whether this browser holds a sign in session, so the header shows the right account link from the first paint
   // (mirrors hasStoredSession in src/auth/storedSession.ts). A hint only: the app reads the real session.
   try {

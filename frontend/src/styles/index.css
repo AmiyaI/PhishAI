@@ -345,6 +345,13 @@
     scroll-behavior: auto;
   }
 
+  /* The footer's pause control is not offered under reduced motion; the build's page carries it, so it is hidden here until the app removes it. */
+  @media (prefers-reduced-motion: reduce) {
+    .motion-toggle {
+      display: none !important;
+    }
+  }
+
   /*
    * Nor does anything transition while the app takes the page over: its first renders start from the build's defaults and then read
    * the visitor's own values (src/site/hydration.ts), and that correction is a change of style the visitor must not see as motion.

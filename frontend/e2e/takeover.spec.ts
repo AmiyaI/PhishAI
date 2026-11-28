@@ -395,14 +395,6 @@ for (const address of ['/#faq', '/privacy#main']) {
         'A document at scroll position 0 on a fragment address is indistinguishable from the browser not yet having scrolled to the fragment: the app takes it to the fragment (documented limitation).',
       )
       const release = await openStatic(page, address)
-      if (address === '/#faq' && how !== 'not at all') {
-        // Near the top of the page, above the stakes section whose runway the app lays out after takeover (the static page is
-        // shorter above the FAQ by about 2000 px on a wide screen): the browser's own jump to the fragment is not what is tested here.
-        await page.evaluate(() => {
-          window.scrollTo({ top: 0, behavior: 'instant' })
-        })
-        await restingPosition(page)
-      }
       await move(page)
       const before = await restingPosition(page)
       release()
