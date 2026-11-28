@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { PRERENDERED_HEAD, canHydratePrerendered, keepScrollPosition, removePrerenderedHead } from './startup.ts'
+import { PRERENDERED_HEAD, canHydratePrerendered, documentIsAtFragment, keepScrollPosition, removePrerenderedHead } from './startup.ts'
 
 function container(prerendered?: string): HTMLElement {
   const element = document.createElement('div')
@@ -72,5 +72,33 @@ describe('keepScrollPosition', () => {
     expect(() => {
       keepScrollPosition('default', 10)
     }).not.toThrow()
+  })
+})
+
+describe('documentIsAtFragment', () => {
+  // A fragment 6000 px down with the anchors' 96 px scroll margin: the browser puts the element's top at 96 px from the viewport's top.
+  const margin = 96
+  const target = 6000
+  const at = (scrollY: number) => documentIsAtFragment({ scrollY, elementTop: target - scrollY + margin, margin })
+
+  it('is true where the browser put the document, within a few pixels of anchoring drift', () => {
+    expect(at(6000)).toBe(true)
+    expect(at(6000 + 23)).toBe(true)
+    expect(at(6000 - 23)).toBe(true)
+  })
+
+  it('is true for a document not yet scrolled (exactly the top, give or take a pixel or two)', () => {
+    expect(at(0)).toBe(true)
+    expect(at(1)).toBe(true)
+    expect(at(2)).toBe(true)
+  })
+
+  it("is false for every other position: the visitor's own, kept", () => {
+    for (const scrollY of [3, 100, 151, 650, target - 100, target - 25, target + 25, target + 100]) expect(at(scrollY), String(scrollY)).toBe(false)
+  })
+
+  it('has no fragment element to be at', () => {
+    expect(documentIsAtFragment({ scrollY: 500, elementTop: null, margin: 0 })).toBe(false)
+    expect(documentIsAtFragment({ scrollY: 0, elementTop: null, margin: 0 })).toBe(false)
   })
 })

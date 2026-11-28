@@ -90,25 +90,42 @@ the stored session and the year. The claims below are the ones a test proves:
   On a first load the browser has already put the prerendered document where the
   address (a fragment included) or the visitor's own scrolling left it, on real
   content, and the app compares only where the document is with where the fragment
-  is (`fragmentIsWhereTheDocumentIs` in `frontend/src/site/startup.ts`):
-  - a document anywhere other than at its fragment's place or near the top is left
-    where it is: the router's scroll restoration is given that position as its
-    saved one (`keepScrollPosition`), so what it restores is the number the
-    document already has, and the controller that settles a fragment into the
-    lazily loaded sections does not act;
-  - a document at its fragment's place, or still near the top (the browser scrolls
-    to a fragment as the page loads, and not always before the app starts), has
-    that section held in place while the layout above it settles (the demo's
-    scenarios and fonts arrive late). A visitor who scrolled back to the very top
-    of such a page, before it finished loading, cannot be told from that and
-    is taken to the fragment: a limitation, not tested as a pass.
+  is (`documentIsAtFragment` in `frontend/src/site/startup.ts`). The document counts
+  as at its fragment on exactly two conditions, and no others:
+  - the fragment element's top is within 24 px of where the browser places it (its
+    scroll margin, the floating header's offset, measured against the viewport; the
+    24 px is scroll anchoring drift as the layout settles), or
+  - the document has not scrolled at all (`scrollY` of 0, allowing 2 px): the browser
+    reaches a fragment as the page finishes loading, and not always before the app
+    starts.
+
+  Then that section is held in place while the layout above it settles (the demo's
+  scenarios and fonts arrive late). Every other position is the visitor's own and is
+  kept: the router's scroll restoration is given that position as its saved one
+  (`keepScrollPosition`), so what it restores is the number the document already
+  has, and the controller that settles a fragment into the lazily loaded sections
+  does not act. A visitor 100 px down, 151 px down, or 100 px above the fragment is
+  therefore left where they are. The one remaining ambiguity: a visitor at exactly
+  the top of a fragment address before takeover cannot be told from the browser not
+  having reached the fragment yet, and is taken to the fragment; registered as an
+  explicit skip in the end to end suite (`takeover.spec.ts`, and its expected skips
+  manifest), not a pass. A second, timing dependent one: a browser with smooth
+  scrolling that is still gliding to the fragment when the app starts (the app now
+  waits for the sections' code first, so on a slow connection or a busy machine the
+  glide can be under way) looks like a visitor who stopped partway, and is kept
+  there rather than finished. `landing-navigation.spec.ts` (cold loads of `/#demo`,
+  `/#how-it-works` and `/#faq`, which run with smooth scrolling) passes on an idle
+  machine and can fail when many browsers run at once for this reason.
+
   The takeover ends at the first navigation: every later one is the app's own and
   scrolls as it always did (a link to `/#faq` from another page settles on the
   FAQ; Back restores where the visitor was). With session storage blocked the router
   cannot be given a position and does what it always did. Tested for a visitor who
   scrolled with the wheel, the keyboard, a scrollbar style jump, back to the top
   (on a page whose fragment is at the top), or not at all, on `/#faq` and
-  `/privacy#main`, to within the few pixels the browser's own scroll anchoring moves
+  `/privacy#main`, and from a document at 0, 1, 100 and 151 px, 100 px above the
+  fragment and exactly at it (each case asserts that the gesture moved the page
+  before the takeover), to within the few pixels the browser's own scroll anchoring moves
   a page when the sections' stylesheet arrives, and for the render from scratch
   path: `frontend/e2e/takeover.spec.ts` and `landing-navigation.spec.ts`. Touch drag
   is not driven by a test.
@@ -171,16 +188,29 @@ the stored session and the year. The claims below are the ones a test proves:
   cutover). Tests per layer: `frontend/scripts/spa-rewrite.test.ts`,
   `frontend/src/site/seo/routes.test.ts`, `frontend/scripts/seo.test.ts`,
   `frontend/e2e/takeover.spec.ts`.
-- **A page rendered from scratch keeps the static page until the replacement can
-  be committed**: the matched routes' code and, on the landing page, the code of
-  the sections after the hero are loaded first and the loaded component is used
-  by the first render itself (no Suspense boundary can commit a placeholder in its
-  place), so neither the hero nor the sections are ever swapped for an empty one.
-  `takeover.spec.ts` watches the whole takeover with a mutation observer, not at
-  two sampled moments. The wait is bounded (four seconds): if the code has not
-  arrived by then the app starts anyway, so its controls and recovery screens work.
-  In that degraded case a section whose code is still missing may show its own
-  pending state in the static section's place until it arrives.
+- **The static page is never replaced until everything the first render of the
+  matched route needs has loaded** (on both paths, hydrating it or rendering from
+  scratch over it). Two kinds of code, treated differently (`frontend/src/main.tsx`):
+  - The route's own chunk (the landing page's) is required and **not bounded by
+    time**. While it is pending, however long, the static page stays exactly as it
+    is: its headings, its FAQ and its links, which are ordinary anchors and
+    navigate as ordinary page loads. No controls of the app work yet, because the
+    app has not started; nothing blank is committed (the route's pending element is
+    an empty screen, which is why it must never be shown over the static page).
+    If the chunk fails (rejects), the app starts and reaches the recovery screens
+    (`chunkReload.ts`, `RouteError`) as it always has.
+  - The sections after the hero (a chunk of their own, optional because the static
+    page already shows them) are loaded first on both paths, and the loaded
+    component is used by the first render itself, so no lazy component or Suspense
+    placeholder is committed in place of the static sections
+    (`takeover.spec.ts` watches the whole takeover with a mutation observer on both
+    paths, with the sections' code 1.2 s late). That wait is bounded (four
+    seconds). If the code has not arrived by then the app starts anyway, so its
+    controls work, and until it arrives the sections show their pending
+    placeholder in the static sections' place (observed on the hydration path
+    too; keeping the static markup there is not done, because the first render
+    must then render a lazy component, which commits its placeholder); when it arrives they appear, and
+    a failure shows the sections' own retry note. Tested on the hydration path.
 
 Hosting: Amplify serves `/privacy` from `privacy.html` with no redirect
 (its documented clean URL rule) and redirects the file names (`/privacy.html`, `/index.html`) to the addresses with a 301, `/app` and the addresses under it without a file extension from `app.html` with a 200 (a missing file under `/app` is a 404, not the shell), and

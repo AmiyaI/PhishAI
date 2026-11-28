@@ -34,11 +34,12 @@ export function endHydration(): void {
 
 /**
  * The app takes over a prerendered page without scrolling it: the browser has already put the document
- * where the address (a fragment included) or the visitor's own scrolling left it, on real content, so
- * whatever position it has when the app starts is the one that stays (KeepPosition restores that exact
- * number after the first commit, against the router's own scroll restoration). The address the app took over
- * is remembered, so the controller that settles a fragment into the lazily loaded sections does not act
- * for it; every later navigation is the app's own, and scrolls as the app always did.
+ * where the address (a fragment included) or the visitor's own scrolling left it, on real content. Whether
+ * that position is the fragment's own (or not scrolled yet) is decided once at startup
+ * (fragmentIsWhereTheDocumentIs, startup.ts) and remembered here with the address's location key: where it
+ * is, the controller that settles a fragment into the lazily loaded sections holds that section in place;
+ * anywhere else the visitor's position was handed to the router to restore (keepScrollPosition) and the
+ * controller does not act for this address. Every later navigation is the app's own and scrolls as the app always did.
  */
 export function markTakenOver(key: string, settle: boolean): void {
   takenOver = { key, settle }

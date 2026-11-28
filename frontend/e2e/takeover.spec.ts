@@ -299,41 +299,74 @@ test('rendering from scratch over the static landing page keeps its sections, no
   await expect(page.locator('.below-the-fold-pending')).toHaveCount(0)
 })
 
-/** The ways a visitor moves a page, as the browser receives them. */
+const scrollNow = (page: Page) => page.evaluate(() => Math.round(window.scrollY))
+
+/** Where the document rests: read again until it has not moved for a few hundred milliseconds (a wheel or key press scrolls smoothly, and slowly on a busy machine). */
+async function restingPosition(page: Page): Promise<number> {
+  let last = await scrollNow(page)
+  let still = 0
+  for (let step = 0; step < 50 && still < 3; step++) {
+    await page.waitForTimeout(150)
+    const now = await scrollNow(page)
+    still = now === last ? still + 1 : 0
+    last = now
+  }
+  return last
+}
+
+/** Waits until the document is no longer at `start`: the gesture really moved the page (a test that moved nothing proves nothing). */
+async function expectMovedFrom(page: Page, start: number) {
+  await expect.poll(() => scrollNow(page), { timeout: 5000 }).not.toBe(start)
+}
+
+/** The ways a visitor moves a page, as the browser receives them; each asserts that it moved the page. */
 const MOVES: Record<string, (page: Page) => Promise<void>> = {
   'with the wheel': async (page) => {
+    const start = await scrollNow(page)
     await page.mouse.move(200, 300)
     await page.mouse.wheel(0, 700)
+    await expectMovedFrom(page, start)
   },
   'with the keyboard': async (page) => {
+    const start = await scrollNow(page)
     await page.keyboard.press('PageDown')
     await page.keyboard.press('PageDown')
+    await expectMovedFrom(page, start)
   },
   'with a scrollbar style jump': async (page) => {
+    const start = await scrollNow(page)
     await page.evaluate(() => {
       window.scrollTo({ top: 650, behavior: 'instant' })
     })
+    await expectMovedFrom(page, start)
+    expect(await scrollNow(page)).toBe(650)
   },
   'back to the top': async (page) => {
+    const start = await scrollNow(page)
     await page.mouse.move(200, 300)
     await page.mouse.wheel(0, 900)
-    await page.mouse.wheel(0, -3000)
+    await expectMovedFrom(page, start)
+    await page.mouse.wheel(0, -30_000)
+    await expect.poll(() => scrollNow(page), { timeout: 5000 }).toBe(0)
   },
   'not at all': () => Promise.resolve(),
 }
 
 for (const address of ['/#faq', '/privacy#main']) {
   for (const [how, move] of Object.entries(MOVES)) {
-    // A visitor back at the very top of a page whose fragment names a section further down, before the page has finished loading,
-    // cannot be told from the browser not having reached the fragment yet: the router takes the fragment (docs/discoverability.md).
-    if (address === '/#faq' && how === 'back to the top') continue
     test(`taking over ${address} does not move a visitor who scrolled ${how}`, async ({ page }) => {
+      // A visitor back at the very top of a page whose fragment names a section further down, before the page has finished loading,
+      // cannot be told from the browser not having reached the fragment yet: the app takes them to the fragment, the one remaining
+      // ambiguity (docs/discoverability.md). Registered as a skip, so the manifest and the coverage guards see it.
+      test.skip(
+        address === '/#faq' && how === 'back to the top',
+        'A document at scroll position 0 on a fragment address is indistinguishable from the browser not yet having scrolled to the fragment: the app takes it to the fragment (documented limitation).',
+      )
       const release = await holdMainBundle(page)
       await page.goto(address, { waitUntil: 'commit' })
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
       await move(page)
-      await page.waitForTimeout(300)
-      const before = await page.evaluate(() => Math.round(window.scrollY))
+      const before = await restingPosition(page)
       release()
       await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible()
       await page.waitForTimeout(1500)
@@ -345,9 +378,64 @@ for (const address of ['/#faq', '/privacy#main']) {
       }
       // The app took over and did not scroll: the position the document had is the position it has, give or take the few pixels
       // the browser's own scroll anchoring moves it by when the stylesheet of the sections arrives (thousands, the FAQ's place, would be the app).
-      expect(Math.abs((await page.evaluate(() => Math.round(window.scrollY))) - before)).toBeLessThan(24)
+      expect(Math.abs((await scrollNow(page)) - before)).toBeLessThan(24)
     })
   }
+}
+
+/** Where on the static /#faq page a visitor stops, relative to where the fragment put the document (`target`), and where the app leaves them. */
+const POSITIONS: { label: string; at: (target: number) => number; keptByTheApp: boolean }[] = [
+  { label: 'at the top (0)', at: () => 0, keptByTheApp: false },
+  { label: 'one pixel down', at: () => 1, keptByTheApp: false },
+  { label: '100 pixels down', at: () => 100, keptByTheApp: true },
+  { label: '151 pixels down', at: () => 151, keptByTheApp: true },
+  { label: '100 pixels above the fragment', at: (target) => target - 100, keptByTheApp: true },
+  { label: 'exactly at the fragment', at: (target) => target, keptByTheApp: false },
+]
+
+for (const { label, at, keptByTheApp } of POSITIONS) {
+  test(`taking over /#faq from a document ${label} ${keptByTheApp ? 'leaves it there' : 'keeps the FAQ in its place'}`, async ({ page }) => {
+    const release = await holdMainBundle(page)
+    await page.goto('/#faq', { waitUntil: 'commit' })
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    // Where the fragment puts a document (the element's place below its scroll margin).
+    const target = await page.evaluate(() => {
+      const element = document.getElementById('faq')
+      if (!element) return -1
+      return Math.round(element.getBoundingClientRect().top + window.scrollY - (parseFloat(getComputedStyle(element).scrollMarginTop) || 0))
+    })
+    expect(target).toBeGreaterThan(1000)
+    const jump = (top: number) =>
+      page.evaluate((y) => {
+        window.scrollTo({ top: y, behavior: 'instant' })
+        return Math.round(window.scrollY)
+      }, top)
+    const wanted = at(target)
+    // A real input first: a browser only skips its own scroll to the fragment at load for a visitor who has scrolled, and a script's scrollTo is not that.
+    await page.mouse.move(200, 300)
+    await page.mouse.wheel(0, 40)
+    await restingPosition(page)
+    if (wanted === 0) {
+      // Down and back up: the gesture moved the page, and it rests at the very top again.
+      expect(await jump(500)).toBe(500)
+      expect(await jump(0)).toBe(0)
+    } else {
+      // The gesture moved the page from where it was (the top) to where this case says the visitor stops.
+      expect(await jump(wanted)).toBe(wanted)
+    }
+    const before = await restingPosition(page)
+    expect(Math.abs(before - wanted)).toBeLessThan(2)
+    release()
+    await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible()
+    await page.waitForTimeout(1500)
+    if (keptByTheApp) {
+      expect(Math.abs((await scrollNow(page)) - before)).toBeLessThan(24)
+    } else {
+      // At the fragment, or at the very top where the browser cannot be told from not having arrived yet: the FAQ is in its place.
+      const top = await page.evaluate(() => Math.round(document.getElementById('faq')?.getBoundingClientRect().top ?? 9999))
+      expect(Math.abs(top - 96)).toBeLessThan(12)
+    }
+  })
 }
 
 test('after the takeover a client side navigation to /#faq settles on the FAQ', async ({ page }) => {
@@ -358,9 +446,17 @@ test('after the takeover a client side navigation to /#faq settles on the FAQ', 
   if (await menu.isVisible()) await menu.getByRole('link', { name: 'FAQ' }).click()
   await expect(page).toHaveURL(/\/#faq$/)
   await expect(page.getByRole('region', { name: 'Questions, answered' })).toBeVisible()
+  // The FAQ is in view: its top is on the screen, below the floating header's edge, not merely "less than 200" (a large negative value is the FAQ scrolled past).
   await expect
-    .poll(async () => page.evaluate(() => Math.round(document.getElementById('faq')?.getBoundingClientRect().top ?? 9999)), { timeout: 15_000 })
-    .toBeLessThan(200)
+    .poll(
+      async () =>
+        page.evaluate(() => {
+          const top = Math.round(document.getElementById('faq')?.getBoundingClientRect().top ?? 9999)
+          return top >= 0 && top < 200
+        }),
+      { timeout: 15_000 },
+    )
+    .toBe(true)
 })
 
 test('rendering from scratch keeps the position the document had', async ({ page }) => {
@@ -422,6 +518,144 @@ test('a preload that never finishes does not leave a readable page with inert co
   const before = await page.evaluate(() => document.documentElement.dataset.theme)
   await toggle.click()
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).not.toBe(before)
+})
+
+/** The two ways the app takes over the landing page: it hydrates a pristine visit, or (route state kept) renders from scratch. */
+const TAKEOVERS = [
+  { how: 'hydration', prepare: (): Promise<void> => Promise.resolve() },
+  {
+    how: 'rendering from scratch',
+    prepare: async (page: Page) => {
+      await page.evaluate(() => {
+        window.history.replaceState({ usr: {}, key: 'k', idx: 0 }, '')
+      })
+    },
+  },
+]
+
+/** Records, at every change to the document, whether the page lost its readable content (no headings or buttons under the root, or the empty loading fallback). */
+const WATCH_FOR_BLANK = () => {
+  const blanks: string[] = []
+  let readable = false
+  Object.assign(window, { __blanks: blanks })
+  new MutationObserver(() => {
+    const root = document.getElementById('root')
+    if (!root?.hasChildNodes()) return
+    // The page is parsed in pieces: the watch starts once the whole static page has been readable.
+    const complete = root.querySelectorAll('h1').length > 0 && root.querySelectorAll('button').length > 0 && root.querySelector('#faq') !== null
+    if (!readable) {
+      readable = complete
+      return
+    }
+    if (root.querySelector('[aria-busy="true"].min-h-svh') || root.querySelectorAll('h1, h2').length === 0 || root.querySelectorAll('button').length === 0) {
+      blanks.push(root.innerHTML.slice(0, 80))
+    }
+  }).observe(document, { childList: true, subtree: true })
+}
+
+for (const { how, prepare } of TAKEOVERS) {
+  test(`a landing route chunk held past the bound leaves the static page as it is, then the app takes over (${how})`, async ({ page }) => {
+    test.setTimeout(60_000)
+    const problems = problemsOf(page)
+    await page.addInitScript(WATCH_FOR_BLANK)
+    await page.goto('/')
+    await prepare(page)
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(LANDING_CHUNK, async (route: Route) => {
+      await held
+      await route.fallback()
+    })
+    await page.evaluate(() => {
+      ;(window as unknown as { __blanks: string[] }).__blanks.length = 0
+    })
+    await page.reload({ waitUntil: 'commit' })
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    // Well past the four second bound on the sections: the route's own code is not optional.
+    await page.waitForTimeout(6500)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'What is PhishAI?' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Questions, answered' })).toBeVisible()
+    await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' })).toBeVisible()
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+    // The static page is still the original one: nothing has taken over yet.
+    await expect(page.getByRole('button', { name: /^Switch to/ })).toHaveCount(0)
+    expect(await page.evaluate(() => (window as unknown as { __blanks: string[] }).__blanks)).toEqual([])
+    release()
+    await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('region', { name: 'Questions, answered' })).toBeVisible()
+    expect(await page.evaluate(() => (window as unknown as { __blanks: string[] }).__blanks)).toEqual([])
+    // The route's chunk was only slow: no error, in particular no hydration mismatch (React error 418).
+    expect(problems.filter((problem) => !problem.includes('Failed to load resource'))).toEqual([])
+  })
+
+  test(`a landing route chunk that fails reaches the recovery screen (${how})`, async ({ page }) => {
+    await page.addInitScript((key) => {
+      window.sessionStorage.setItem(key, '1')
+    }, CHUNK_RELOAD_KEY)
+    await page.goto('/')
+    await prepare(page)
+    await page.route(LANDING_CHUNK, (route: Route) => route.abort('failed'))
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'This page did not load properly' })).toBeVisible()
+  })
+
+  test(`the static sections are never absent while the app takes over, with their code slow to arrive (${how})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.addInitScript(() => {
+      const seen: { faq: boolean; pending: boolean }[] = []
+      Object.assign(window, { __sections: seen })
+      new MutationObserver(() => {
+        if (!document.getElementById('root')) return
+        seen.push({ faq: document.getElementById('faq') !== null, pending: document.querySelector('.below-the-fold-pending') !== null })
+      }).observe(document, { childList: true, subtree: true })
+    })
+    await page.goto('/')
+    await prepare(page)
+    await page.route(/\/assets\/BelowTheFold-[\w-]+\.js$/, async (route: Route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1200))
+      await route.fallback()
+    })
+    await page.evaluate(() => {
+      ;(window as unknown as { __sections: unknown[] }).__sections.length = 0
+    })
+    await page.reload({ waitUntil: 'load' })
+    await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible({ timeout: 15_000 })
+    await page.waitForTimeout(1500)
+    const seen = await page.evaluate(() => (window as unknown as { __sections: { faq: boolean; pending: boolean }[] }).__sections)
+    expect(seen.length).toBeGreaterThan(0)
+    const firstWithFaq = seen.findIndex((entry) => entry.faq)
+    expect(firstWithFaq).toBeGreaterThanOrEqual(0)
+    expect(seen.slice(firstWithFaq).filter((entry) => !entry.faq || entry.pending)).toEqual([])
+  })
+}
+
+test('on the hydration path too, sections code that is late past the bound leaves working controls, the sections pending until it arrives', async ({ page }) => {
+  test.setTimeout(60_000)
+  let release: () => void = () => undefined
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(/\/assets\/BelowTheFold-[\w-]+\.js$/, async (route: Route) => {
+    await held
+    await route.fallback()
+  })
+  await page.goto('/', { waitUntil: 'commit' })
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Questions, answered' })).toBeVisible()
+  // After the bound the app starts anyway: its controls work. The sections' code is optional, so what is documented happens:
+  // the hero is the app's, and the sections show their pending placeholder in the static sections' place until the code arrives.
+  const toggle = page.getByRole('button', { name: /^Switch to (light|dark) theme$/ })
+  await expect(toggle).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('.below-the-fold-pending')).toHaveCount(1)
+  const before = await page.evaluate(() => document.documentElement.dataset.theme)
+  await toggle.click()
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).not.toBe(before)
+  release()
+  await expect(page.getByRole('region', { name: 'Questions, answered' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('.below-the-fold-pending')).toHaveCount(0)
 })
 
 test('a host that serves app.html at its name gets /app, as the hosting does', async ({ page }) => {

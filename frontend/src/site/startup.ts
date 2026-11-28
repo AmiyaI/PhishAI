@@ -57,20 +57,37 @@ export function keepScrollPosition(locationKey: string, top: number): void {
   }
 }
 
+/** How far the fragment's element may be from where the browser places it and still count as placed by the browser: scroll anchoring drift as the layout settles. */
+export const FRAGMENT_TOLERANCE_PX = 24
+/** How far from the top counts as "not scrolled yet" (the sub pixel scroll positions of some browsers). */
+export const NOT_SCROLLED_PX = 2
+
 /**
- * Whether the document is where the address's fragment puts it, at the moment the app takes it over: the browser
- * has scrolled to the fragment's element (within the anchors' scroll margin and the layout still settling), or has
- * not yet (it does so as the page finishes loading, and the document is still at the top). Then the app keeps that
- * section in place while the layout above it settles. A visitor who is anywhere else is left where they are, and
- * the router is given that position to restore (keepScrollPosition). Nothing is guessed about who scrolled or when:
- * only where the document is now, compared with where the fragment is.
+ * Whether the document is where the address's fragment puts it. Two conditions, and only these:
+ * the fragment element's top is within FRAGMENT_TOLERANCE_PX of where the browser places it (its scroll margin,
+ * which is the floating header's offset: the top of the viewport plus the margin), or the document has not
+ * scrolled at all (scrollY within NOT_SCROLLED_PX of 0; the browser reaches a fragment as the page finishes
+ * loading, and not always before the app starts). Any other position is the visitor's own and is kept.
+ * `elementTop` is the element's top relative to the viewport, null when the address names no element.
+ */
+export function documentIsAtFragment({ scrollY, elementTop, margin }: { scrollY: number; elementTop: number | null; margin: number }): boolean {
+  if (elementTop === null) return false
+  return Math.abs(elementTop - margin) <= FRAGMENT_TOLERANCE_PX || scrollY <= NOT_SCROLLED_PX
+}
+
+/**
+ * Whether the document is where the address's fragment puts it, at the moment the app takes it over (documentIsAtFragment).
+ * Then the app keeps that section in place while the layout above it settles. A visitor who is anywhere else is left where
+ * they are, and the router is given that position to restore (keepScrollPosition). Nothing is guessed about who scrolled or
+ * when: only where the document is now, compared with where the fragment is. The ambiguities: a visitor at exactly the top of
+ * a fragment address before takeover cannot be told from the browser not having reached the fragment, and is taken to it; and
+ * a browser still gliding to the fragment (smooth scrolling) when the app starts cannot be told from a visitor who stopped
+ * there, so that position is kept (see docs/discoverability.md).
  */
 export function fragmentIsWhereTheDocumentIs(): boolean {
   const id = fragmentId(window.location.hash)
   const element = id === null ? null : document.getElementById(id)
   if (!element) return false
   const margin = parseFloat(getComputedStyle(element).scrollMarginTop) || 0
-  const target = element.getBoundingClientRect().top + window.scrollY - margin
-  // Near the top counts as not yet there: the browser scrolls to a fragment as the page loads, and not always before the app starts.
-  return Math.abs(window.scrollY - target) <= 150 || window.scrollY <= 150
+  return documentIsAtFragment({ scrollY: window.scrollY, elementTop: element.getBoundingClientRect().top, margin })
 }

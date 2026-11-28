@@ -23,11 +23,7 @@ rememberArrivalSource(window.location.search)
 const container = document.getElementById('root')
 if (!container) throw new Error('index.html is missing the #root element.')
 
-/**
- * Loads the lazily loaded routes the address matches before the first render, so the router
- * is ready at once and the first render is the page the build wrote, not a loading state.
- */
-/** The longest the static page waits for the code that replaces it. */
+/** The longest the static page waits for the optional code that replaces part of it (the landing page's sections). */
 const PRELOAD_LIMIT_MS = 4000
 
 /** The promise's result, or nothing once `limit` has passed (its work goes on). */
@@ -43,6 +39,10 @@ async function within<T>(limit: number, work: Promise<T>): Promise<T | undefined
   }
 }
 
+/**
+ * Loads the lazily loaded routes the address matches before the first render, so the router
+ * is ready at once and the first render is the page the build wrote, not a loading state.
+ */
 async function loadMatchedRoutes(list: RouteObject[]) {
   for (const match of matchRoutes(list, window.location) ?? []) {
     const route = match.route
@@ -87,10 +87,20 @@ if (config) {
   // part of it: they and their code are in place before anything replaces the static ones.
   if (hydrate || staticPage) startHydration()
   if (hydrate || staticPage) {
+    // The sections after the hero are optional: the static page already shows them, so the app waits for their code only up
+    // to the bound, and one that fails (or is late) is met again by the page, which shows its own pending state or recovery.
+    // Started first so it loads beside the route's own code, and settled here so a failure is never an unhandled rejection.
+    const optional = within(PRELOAD_LIMIT_MS, preloadFirstRender(window.location.pathname)).then(
+      () => null,
+      (error: unknown) => ({ error }),
+    )
     try {
-      // Bounded: a chunk that never arrives must not leave a readable page with inert controls. After the bound
-      // the app starts anyway; what is still missing shows its own pending state, and a failure its recovery screen.
-      await within(PRELOAD_LIMIT_MS, Promise.all([loadMatchedRoutes(routes), hydrate ? undefined : preloadFirstRender(window.location.pathname)]))
+      // The route's own code is not optional and has no bound: the static page is never replaced by anything less than the page
+      // the route renders (the route's pending element is an empty screen). While it is pending the static page stays as it is,
+      // and its links are ordinary anchors. A chunk that rejects goes to the recovery path below.
+      await loadMatchedRoutes(routes)
+      const failed = await optional
+      if (failed) throw failed.error
     } catch (error) {
       // A chunk that cannot load is not fatal here: the router meets the same failure when it renders and shows the recovery screen.
       console.error(error)
