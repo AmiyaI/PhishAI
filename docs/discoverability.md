@@ -10,7 +10,7 @@ summary, or only through press coverage, it says so.
 
 | Need | How | Where |
 |---|---|---|
-| A crawler that runs no JavaScript gets the content | The public pages are rendered to HTML at build time and the app hydrates them | `frontend/scripts/prerender.ts`, `frontend/src/prerender/entry.tsx`, `frontend/src/main.tsx` |
+| A crawler that runs no JavaScript gets the content | The public pages are rendered to HTML at build time, shown until the app replaces them in one step | `frontend/scripts/prerender.ts`, `frontend/src/prerender/entry.tsx`, `frontend/src/main.tsx` |
 | Unique title, description, canonical, Open Graph and Twitter tags per page | One page list builds the tags for the build and for the running app | `frontend/src/site/seo/pages.ts`, `head.ts`, `Seo.tsx` |
 | Structured data that matches the visible page | JSON-LD built from the same copy the page shows | `frontend/src/site/seo/structuredData.ts` |
 | robots.txt, sitemap.xml, llms.txt per environment | Generated at build from the page list and the crawler list | `frontend/src/site/seo/files.ts`, `crawlers.ts` |
@@ -28,8 +28,8 @@ idea" because it is faster and not every bot runs scripts; it calls dynamic
 rendering "a workaround and not a recommended solution". Social scrapers
 (Open Graph) and most AI assistants' fetchers do not run scripts at all.
 
-Chosen: **build time prerendering with the app's own components, hydrated in
-the browser.** The public pages are a fixed, small list that never depends on
+Chosen: **build time prerendering with the app's own components, replaced by the
+app in one step** (not hydrated: see "The hand-over"). The public pages are a fixed, small list that never depends on
 the visitor, so static files are the cheapest, fastest (CDN cached) form, and
 no server runtime is added to Amplify Hosting.
 
@@ -56,157 +56,109 @@ the shell: `index.html` (home), `privacy.html`, `terms.html`, `sign-in.html`,
 `app.html` is the shell for the signed in app (`noindex`) and `404.html` the
 shell for unknown addresses.
 
-Taking over the page, one rule (`frontend/src/site/startup.ts`): the app
-hydrates **only a pristine visit to the page the build wrote** (the address
-matches and the browser holds no route state for it) and renders anything else
-from scratch, as the site always did, after removing every head tag the build
-wrote, so one owner (React: `<Seo />`, and `<NoIndex />` for the signed in app)
-sets every head tag from then on. That covers an address with no page (the 404
-page, `/app`), a prerendered file served at another address (the legacy rewrite
-before the cutover), a sign in page reloaded with the state an expired session
-or a finished password reset left, and any failure to load the page's code: the
-app then renders from scratch and a missing file reaches the same recovery
-screens as before. The hydration window ends when hydration has, never on a
-clock.
+### The hand-over: a simple swap
 
-What the build cannot know is defaulted on the hydrating render and read right
-after (`frontend/src/site/hydration.ts`): the saved theme, the motion setting,
-the stored session and the year. The claims below are the ones a test proves:
+The page the build wrote is shown until the app is fully ready, and the app then
+replaces it in one step. The app never hydrates it (`hydrateRoot` is not used
+anywhere): it starts with `createRoot(...).render(...)`, exactly as it does for a
+page with no static content, and React replaces the root's content at its first
+commit. What that costs a visitor, honestly:
 
-- **Hydration matches the markup the build wrote, attributes included.**
-  A production build of React does not report an attribute that differs (and
-  does not repair it), so the pages are also hydrated against the development
-  build of React, which reports every difference as an error: in a real browser
-  for every prerendered page of the open mode build (`/`, `/privacy`, `/terms`,
-  `/sign-in`, `/sign-up`, `/confirm`, `/forgot-password`:
-  `frontend/e2e/hydration-dev.spec.ts`, its own build on its own port) and in
-  jsdom for four of them (`frontend/src/prerender/hydration.test.tsx`). The
-  waitlist build's `/waitlist` page is not in that suite (it shares the layout
-  and the mechanisms with the pages that are). The landing page is checked in the
-  browser only, because its sections render a second router context that a server
-  and a client renderer cannot share in one jsdom process.
-- **The app does not scroll a page it takes over, except to keep a fragment's
-  section in place.** Nothing is detected or recorded about who scrolled or when.
-  On a first load the browser has already put the prerendered document where the
-  address (a fragment included) or the visitor's own scrolling left it, on real
-  content, and the app compares only where the document is with where the fragment
-  is (`documentIsAtFragment` in `frontend/src/site/startup.ts`). The document counts
-  as at its fragment on exactly two conditions, and no others:
-  - the fragment element's top is within 24 px of where the browser places it (its
-    scroll margin, the floating header's offset, measured against the viewport; the
-    24 px is scroll anchoring drift as the layout settles), or
-  - the document has not scrolled at all (`scrollY` of 0, allowing 2 px): the browser
-    reaches a fragment as the page finishes loading, and not always before the app
-    starts.
+- **A brief visual change at the swap.** The live page is not pixel for pixel the
+  static one: the app reads the visitor's theme, motion and screen and picks its
+  own layout for the "why this matters" section (the static page always has the
+  simple grid that shows every fact), the header's menu button and theme control
+  appear, and the demo, which the static page shows as a loading placeholder,
+  starts to load.
+- **A visitor who scrolled before the swap may be moved a little.** The app reads
+  the scroll position right before its first commit and writes the same number
+  right after it (`frontend/src/site/KeepScroll.tsx`): one read and one write, no
+  tracking of input and no special cases for fragments. The live page's layout can
+  differ from the static one, so the same number can show different content, and a
+  document shorter than the number clamps it. After that the app's own scrolling is
+  what it always was, a fragment address on a first load included
+  (`landing-navigation.spec.ts`).
+- **Entrance animations may replay once at the swap.** The first commit of the live
+  page starts the sections in their unseen state, so what is on screen fades in as
+  the observer first looks. Rendering the first commit in its settled state would
+  touch every animated section, so it is not done.
+- **Typed text and focus in the static page are not carried over.** The static
+  page has no form fields (they are hidden until the app is ready, below).
 
-  Then that section is held in place while the layout above it settles (the demo's
-  scenarios and fonts arrive late). Every other position is the visitor's own and is
-  kept: the router's scroll restoration is given that position as its saved one
-  (`keepScrollPosition`), so what it restores is the number the document already
-  has, and the controller that settles a fragment into the lazily loaded sections
-  does not act. A visitor 100 px down, 151 px down, or 100 px above the fragment is
-  therefore left where they are. The one remaining ambiguity: a visitor at exactly
-  the top of a fragment address before takeover cannot be told from the browser not
-  having reached the fragment yet, and is taken to the fragment; registered as an
-  explicit skip in the end to end suite (`takeover.spec.ts`, and its expected skips
-  manifest), not a pass.
+What the visitor sees: on a fast connection the swap is one frame of change a
+moment after the first paint; on a slow connection the readable static page stays,
+with its links working as ordinary page loads, for as long as the route's code and
+the landing page's sections take to arrive (there is no time bound), and then the
+app appears in one step. A smoother hand-over (hydration with the layout, motion and
+position carried through it) was built and reviewed over nine rounds on this
+branch, and each round fixed the reported cases and exposed new ones; it was
+removed on the owner's decision. It is possible future work, and the history of
+this pull request has it (`frontend/e2e/takeover.spec.ts`,
+`frontend/e2e/layout-stability.spec.ts` and `frontend/src/site/hydration.ts` in
+the commits before the one that removes them).
 
-  The first load jumps to the fragment at once, so the document is already where
-  the rule compares it: `public/theme-init.js` sets `data-first-load` on `<html>`
-  before first paint, and while it is set the page does not smooth scroll and
-  nothing transitions (`src/styles/index.css`; the takeover's first renders start
-  from the build's defaults and correct them, which must not show as motion). The
-  app removes it once it has taken over and the router has restored the position
-  it was given (`FirstLoadEnd`, `src/site/hydration.ts`), or at the first
-  navigation, which scrolls smoothly as it always did. Reduced motion is
-  unchanged. With scripts off the attribute is never set: the page is plain HTML
-  and keeps its smooth scrolling, which is harmless because no app takes it over.
+How it is built:
 
-  The build's page and the app's have the same layout, so what a visitor is
-  reading does not move when the app starts, with the stated exceptions
-  (`frontend/e2e/layout-stability.spec.ts` holds the main script, records the
-  document's height and where every heading is (by tag, full text and
-  occurrence), releases it, waits for the demo's scenario, and asserts every
-  heading is where it was within 2 px, except that the demo may end up shorter
-  than the room its skeleton reserved (up to 260 px in the test) or, on a phone,
-  taller (up to 12 px at 360 px wide), and what follows the demo moves with it
-  by exactly the demo's own change in height. It runs on every prerendered page,
-  at desktop and phone width, in both themes, with and without reduced motion,
-  against the shipped demo pool, at 360, 390, 430, 639, 640 and 768 px wide, on a
-  short desktop, on a desktop 1080 px tall, and with the text enlarged). What
-  makes it so:
-  - The "why this matters" section takes one of three layouts (pinned, swipe,
-    static), which used to be chosen by script after hydration, so the build's
-    page (the static grid) was about 2000 px shorter than the app's. The build now
-    writes the markup of every layout (`data-layout="initial"`: the dots, the
-    swipe hint and each fact's state) and `public/theme-init.js` decides, before
-    first paint and by the same rule as `useStakesLayout`, which one this browser
-    gets (`data-stakes` on `<html>`); the stylesheet shows that one
-    (`sections.css`). The bootstrap follows a resize across 48rem or a change of
-    the motion setting until the app is ready, then stops at that moment. The
-    pinned track has no height of its own: the stage in flow plus a runway of a
-    share of the screen per fact. Without the script the stylesheet shows every
-    fact at once.
-  - Before the app is ready, the pinned stage shows the first fact; a fact whose
-    source link has the keyboard focus is shown by the focus alone (a CSS
-    `:focus-within` rule that applies only until `data-app-ready`, so afterwards
-    a focused link does not hold its fact over the one the hook has put on
-    stage). The others are brought on by script as the visitor scrolls; the facts
-    are all in the page's text.
-  - Readiness (`data-app-ready` on `<html>`) means the app's root has committed
-    and its handlers are live. It is set in one place, the first effect of
-    `AppReady` (`src/app/AppReady.tsx`), rendered beside everything else at the
-    root, so every start passes through it: hydration, rendering from scratch,
-    the signed in app, recovery and error screens (also when the landing chunk
-    fails), the configuration error screen, and an early navigation; no lazy
-    section is waited for (`e2e/app-ready.spec.ts`).
-  - The footer's pause control, absent under reduced motion, is in the build's
-    page and hidden there until the app removes it. Under full motion it is
-    hidden (`visibility`, so it keeps its room and is not reachable) until the app
-    is ready, because it does nothing before: with the app never starting the
-    page has no pause control, and its animations run.
-  - The demo's skeleton reserves the room the loaded frame can take by the
-    frame's own sizing rule (`--fit-max` in `styles/index.css`, shared), plus the
-    rows around it. A message shorter than that room, which the frame then fits,
-    leaves the demo shorter once it has arrived (the larger is reserved). The
-    figures here are examples measured with the shipped pool, not a bound: about
-    100 px at 768 px wide and about 170 px on a screen 1080 px tall. A phone has
-    no cap, so its reserve is a constant (48.5rem) between the shipped first
-    message's heights: about 17 px shorter at 390 px wide, 60 px at 430 px, and 7
-    px taller at 360 px (a message taller than the reserve grows the demo by the
-    difference); larger text rewraps the message and widens that. What follows
-    the demo moves by exactly that.
-  - `data-first-load` (instant scrolling, no transitions) belongs to the app once
-    its entry script has begun (it sets `data-app-started` as its first
-    statement) and the app removes it at the end of the takeover however long that
-    takes (a takeover that completes after 8 or 11 seconds on `/#faq` keeps the
-    instant jump and the position), with its own 20 second bound for a start that
-    is truly stuck. The bootstrap's timer, six seconds after it set the
-    attribute, removes it only if the app has not begun, so an app that never
-    starts does not leave the visit without transitions and smooth scrolling.
-  Exceptions: the short-screen switch (a screen too short for the pinned stage is
-  measured by the app, and that visitor's section changes to the static grid
-  after hydration), and the demo's difference above.
+- **Fully ready** means everything the first render of the matched route needs has
+  loaded: the route's chunk and the chunks its first screen renders eagerly (the
+  landing page's sections after the hero), loaded together by `loadFirstRender`
+  (`frontend/src/app/preload.ts`). The loader keeps the sections' component, so the
+  first render uses it directly and commits the whole page, never a pending
+  placeholder (`belowTheFoldLoader.ts`, `LandingPage.tsx`). While it is pending the
+  static page stays exactly as it is. If a chunk rejects, the app starts anyway and
+  reaches the existing recovery screens (`chunkReload.ts`, `RouteError`, the
+  sections' retry note).
+- **The head** belongs to React from the swap: the build's tags (title,
+  description, robots, Open Graph, Twitter, canonical) are removed right before the
+  app renders, in every document the build writes, the empty shells of the signed in
+  app and the 404 page included, so the document has exactly one of each
+  (`frontend/src/site/staticPage.ts`; `<Seo />` and `<NoIndex />` write the app's).
+  A client redirect (`/waitlist` to `/sign-up`, a `.html` file name to its address)
+  leaves the tags of the page it ends on.
+- **Readiness** is one thing: `data-app-ready` on `<html>`, set by the first effect
+  of `AppReady` (`src/app/AppReady.tsx`), rendered beside everything else at the
+  root, so every start passes through it (the public pages, the signed in app, the
+  recovery and error screens, the configuration error). `e2e/app-ready.spec.ts`.
+- **No control in the static page is visible but inert.** Until `data-app-ready`
+  the stylesheet hides every button, field and tab list and the facts' dots (the
+  menu, theme and animation controls, the demo's tabs and answers, the "Read the
+  story" buttons, forms): `html:not([data-app-ready])` in `src/styles/index.css`, so a
+  new control is hidden by default. What works as plain HTML stays: links, which are
+  real anchors, and the FAQ's disclosures. On a phone the header's links are behind
+  the menu button, which is hidden then, so until the app is ready the bar shows the
+  links the menu holds (sign in, the demo) as plain links, and the privacy and terms
+  links are in the footer; with scripts off the page reads and navigates the same
+  way. `e2e/swap.spec.ts` enumerates every focusable and clickable element of every
+  public page in the static state, at desktop and phone width, and fails on a
+  visible one that is not a link or a disclosure.
+- **The static "why this matters" section has one layout**: the static grid, which
+  shows every fact. The app picks its own (pinned, swipe or static) when it renders.
+- **What the static page knows about the visitor**: `public/theme-init.js` sets the
+  saved theme, the saved pause of the animations (or reduced motion) and a hint of
+  a stored session before the first paint, so the static page has the visitor's theme
+  and its header says "Open the app" to a signed in visitor. The hint is the
+  configured sign in client's own key, the same key `hasStoredSession` reads;
+  another client's key is not a hint. The app, which renders the link that is right,
+  does not use the hint after the swap.
+- **Browser values in the build's render**: the build renders in Node, where there
+  is no storage or screen, so the few values the browser knows have a default for
+  that render only (`frontend/src/site/clientState.ts`); every render in a browser
+  reads the real one at once.
 
-  The takeover ends at the first navigation: every later one is the app's own and
-  scrolls as it always did (a link to `/#faq` from another page settles on the
-  FAQ; Back restores where the visitor was). With session storage blocked the router
-  cannot be given a position and does what it always did. Tested for a visitor who
-  scrolled with the wheel, the keyboard, a scrollbar style jump, back to the top
-  (on a page whose fragment is at the top), or not at all, on `/#faq` and
-  `/privacy#main`, and from a document at 0, 1, 100 and 151 px, 100 px above the
-  fragment and exactly at it (each case asserts that the gesture moved the page
-  before the takeover), to within the few pixels the browser's own scroll anchoring moves
-  a page when the sections' stylesheet arrives, and for the render from scratch
-  path: `frontend/e2e/takeover.spec.ts` and `landing-navigation.spec.ts`. Touch drag
-  is not driven by a test.
-- **The header's account link is right from the first paint, and nothing in the
-  header moves** (and a signed in visitor causes no layout shift on the landing
-  page): both links are in the HTML and `public/theme-init.js` (an existing same
-  origin script, no CSP change) sets `data-session` from the stored session
-  before it paints. The hint is the configured sign in client's own key, the same
-  key `hasStoredSession` reads; another client's key is not a hint and signing
-  out removes it. Tested in `takeover.spec.ts`.
+Tests (`frontend/e2e/swap.spec.ts` unless said): the static page stays, byte for
+byte, while the route chunk or the sections chunk is held for 8 seconds, with its
+headings, FAQ and links present at every mutation and no pending placeholder, then
+is replaced in one commit; a rejected chunk reaches the recovery screen; exactly one
+title, description, canonical and robots tag after the swap on every public page,
+after a client redirect and for a file name served at its name; a visitor at the top
+stays there, one scrolled to a position is put back at that number by one write with
+no frame at another position, and a visitor at the end of the page is clamped;
+no visible inert control on every page at both widths, and the essential links on a
+phone with scripts off; `data-app-ready` on every start path; no console error and
+no policy violation on every public page of each build variant in Chromium, Firefox
+and WebKit (`e2e/public-pages.spec.ts`); the content with scripts off (`seo.spec.ts`).
+Unit tests: `KeepScroll.test.tsx`, `preload.test.ts`, `staticPage.test.ts`.
+
 - **The prerendered pages are styled and visible with scripts off.** The sections
   after the first screen have their own stylesheet (a lazily loaded chunk); the
   static document links it (the build reads which stylesheets those chunks need
@@ -214,16 +166,15 @@ the stored session and the year. The claims below are the ones a test proves:
   cost of one more request of that stylesheet (about 34 kB, 6 kB gzip), which is linked
   after the page's content so that it is not in the way of the first paint; the
   measurements are in the performance section. Content is visible
-  by default: the app hides only the sections wholly below the screen when it
-  first looks and reveals them as they come near (and a page printed shows them
-  all), so with the app slow or failing nothing is hidden. `frontend/e2e/seo.spec.ts`
-  (JavaScript off) and `takeover.spec.ts` (app held) check computed layout and
+  by default: the static page hides nothing (its elements are already revealed),
+  so with the app slow or failing nothing is hidden. The app's own sections start
+  unseen and are revealed as they come near, as they always did. `frontend/e2e/seo.spec.ts`
+  (JavaScript off) and `swap.spec.ts` (app held) check computed layout and
   opacity of one element per section, not response text.
 - **The public pages carry no inline style or script, and that is enforced where
   it can be: in the build.** Components of the signed in app, which is never
   prerendered, still use style props. A style attribute parsed from HTML is
-  blocked by `style-src 'self'`, and React does not repair an attribute that
-  differs on hydration, so a component of a public page that needs a per element
+  blocked by `style-src 'self'`, so a component of a public page that needs a per element
   value (a stagger delay, an index, a brand colour) asks for a class:
   `styleClass(style)` in `frontend/src/site/styleClass.ts` names the declarations
   `s-<hash>` (a 53 bit hash of a canonical form, collisions are an error), the
@@ -240,13 +191,6 @@ the stored session and the year. The claims below are the ones a test proves:
   and WebKit (the `csp-firefox` and `csp-webkit` projects), and checks the
   computed style of a real element whose class the page added. A rule that cannot
   be added is a console error, never silent, and the suite fails on one.
-- **The theme control is named "Switch theme" until it can act**, then "Switch to
-  dark theme" or "Switch to light theme". Not addressed: the footer's animation
-  control keeps the label the build wrote until the app starts (a visitor who
-  paused animations reads "Pause animations" for that moment), and focus and text
-  typed into a form before the app starts are not carried over to the replacement
-  page (rendering from scratch replaces the static form; hydration keeps the
-  elements but React resets a controlled input).
 - **A page has one address**: lower case, no trailing slash, no file name. Any
   other spelling is not found, consistently in three layers: the hosting (a file
   per page and no other, so `/privacy/` and `/PRIVACY` answer 404 with the 404
@@ -258,30 +202,7 @@ the stored session and the year. The claims below are the ones a test proves:
   navigation for a host that serves the file (the legacy rewrite before the
   cutover). Tests per layer: `frontend/scripts/spa-rewrite.test.ts`,
   `frontend/src/site/seo/routes.test.ts`, `frontend/scripts/seo.test.ts`,
-  `frontend/e2e/takeover.spec.ts`.
-- **The static page is never replaced until everything the first render of the
-  matched route needs has loaded** (on both paths, hydrating it or rendering from
-  scratch over it). Two kinds of code, treated differently (`frontend/src/main.tsx`):
-  - The route's own chunk (the landing page's) is required and **not bounded by
-    time**. While it is pending, however long, the static page stays exactly as it
-    is: its headings, its FAQ and its links, which are ordinary anchors and
-    navigate as ordinary page loads. No controls of the app work yet, because the
-    app has not started; nothing blank is committed (the route's pending element is
-    an empty screen, which is why it must never be shown over the static page).
-    If the chunk fails (rejects), the app starts and reaches the recovery screens
-    (`chunkReload.ts`, `RouteError`) as it always has.
-  - The sections after the hero (a chunk of their own, optional because the static
-    page already shows them) are loaded first on both paths, and the loaded
-    component is used by the first render itself, so no lazy component or Suspense
-    placeholder is committed in place of the static sections
-    (`takeover.spec.ts` watches the whole takeover with a mutation observer on both
-    paths, with the sections' code 1.2 s late). That wait is bounded (four
-    seconds). If the code has not arrived by then the app starts anyway, so its
-    controls work, and until it arrives the sections show their pending
-    placeholder in the static sections' place (observed on the hydration path
-    too; keeping the static markup there is not done, because the first render
-    must then render a lazy component, which commits its placeholder); when it arrives they appear, and
-    a failure shows the sections' own retry note. Tested on the hydration path.
+  `frontend/e2e/swap.spec.ts`.
 
 Hosting: Amplify serves `/privacy` from `privacy.html` with no redirect
 (its documented clean URL rule) and redirects the file names (`/privacy.html`, `/index.html`) to the addresses with a 301, `/app` and the addresses under it without a file extension from `app.html` with a 200 (a missing file under `/app` is a 404, not the shell), and
@@ -431,9 +352,33 @@ or citation lever, and nothing in the site depends on it.
 
 ## Performance
 
-Measured with the repository's own Playwright and `PerformanceObserver` setup
-(`frontend/e2e/hero.spec.ts` uses the same observers) on a production build,
-4x CPU throttling, 80 ms added latency, five runs, median:
+The landing page after the simple swap, measured with a scratch script that uses
+the same observers as `frontend/e2e/hero.spec.ts` (paint, largest contentful paint,
+layout shift and long task observers) on the production build served by `vite
+preview`, 4x CPU throttling, 80 ms added latency, five runs, median, the swap
+included (the page is left running for three seconds after the app is ready).
+The machine was heavily loaded while this was measured (load average above 20
+on a shared machine), so these are higher than a quiet machine would give, and
+the earlier table below, from the hydrating design on a quiet machine, is not
+comparable run for run.
+
+| | measured |
+|---|---|
+| Phone, first contentful paint | 620 ms |
+| Phone, largest contentful paint | 620 ms |
+| Phone, layout shift | 0.0029 |
+| Phone, blocking time (long tasks over 50 ms) | 152 ms |
+| Desktop, first contentful paint | 664 ms |
+| Desktop, largest contentful paint | 1272 ms |
+| Desktop, layout shift | 0.0039 |
+| Desktop, blocking time | 261 ms |
+
+The layout shift is the swap itself (the static page and the live page differ a
+little in layout); it is far under the 0.1 Google calls good. The first paint is
+the static page's, so it does not wait for any script.
+
+The measurement of the original change (prerendering with hydration), kept for
+the comparison with the page before prerendering, on a quiet machine:
 
 | | before | after |
 |---|---|---|
@@ -458,9 +403,8 @@ earlier then). Whether to raise that picture's priority on desktop is a design
 call left to the owner; whether it would move the largest paint earlier was not measured.
 
 Thresholds Google publishes for "good": LCP at most 2.5 s, INP at most 200 ms,
-CLS at most 0.1. Hydration can raise blocking time (web.dev notes it can hurt
-INP); the hero is the largest paint and now comes from the HTML, and the
-sections below it hydrate when their chunk arrives.
+CLS at most 0.1. The hero is the largest paint and comes from the HTML; the app
+replaces the page once its code has loaded, which is the blocking time above.
 
 ## Sources
 

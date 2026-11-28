@@ -2126,9 +2126,9 @@ index as the body) and prints `KNOWN GAP`. Step 7 of
 variable and verifies the final behaviour.
 
 Until the cutover the shell of a deep link is `index.html`, which is now the
-prerendered landing page: the app does not hydrate a page written for another
-address, it renders from scratch, so a deep link still works on dev, but shows
-the landing page's HTML for the moment before the app's code arrives.
+prerendered landing page: the app replaces the static page it finds with the
+page of the address it was asked for, so a deep link still works on dev, but
+shows the landing page's HTML until the app's code has loaded.
 
 Why the rules in `hosting.tf` should end the gap, an inference to be verified at
 the cutover, not documented behaviour: Amplify applies redirects from the top
