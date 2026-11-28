@@ -623,6 +623,20 @@
       opacity: 0;
       transition: none;
     }
+    /*
+     * The same with no script: before the app starts nothing writes data-arriving, so a fact whose source link has the keyboard focus
+     * is shown by the focus itself (opacity and transform only, so the layout is the same), and the one on stage gives way, as above.
+     */
+    .stakes-beat:focus-within {
+      opacity: 1;
+      transform: none;
+      pointer-events: auto;
+      transition: none;
+    }
+    .stakes-beats:has(.stakes-beat:focus-within) .stakes-beat:not(:focus-within) {
+      opacity: 0;
+      transition: none;
+    }
     /* The rail: a hairline under the dots, and its fill. */
     .stakes-dots {
       justify-content: space-around;

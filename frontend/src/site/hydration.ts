@@ -59,6 +59,11 @@ export function takenOverSettles(key: string): boolean | null {
  * to the address's fragment is instant and the document is already where the app compares it with). Called once the app has
  * taken over, and at the first navigation, which is the app's own and scrolls as it always did.
  */
+/** The app is interactive: what the page held back until now (the footer's pause control) is offered, and the bootstrap stops following the viewport. */
+export function markAppReady(): void {
+  document.documentElement.dataset['appReady'] = ''
+}
+
 let firstLoadHeld = false
 
 export function endFirstLoad(): void {
@@ -79,6 +84,7 @@ export function releaseFirstLoad(): void {
 export function useEndHydration(): void {
   useEffect(() => {
     endHydration()
+    markAppReady()
     // After the frame in which the router restored the position it was given, which must not glide.
     const frame = requestAnimationFrame(endFirstLoad)
     return () => {

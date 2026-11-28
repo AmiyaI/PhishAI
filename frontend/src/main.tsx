@@ -12,7 +12,7 @@ import { lazyAuthService } from './auth/lazyAuth.ts'
 import { ConfigError, parseEnv, type AppConfig } from './config/env.ts'
 import { rememberArrivalSource } from './features/waitlist/source.ts'
 import { preloadFirstRender } from './app/preload.ts'
-import { clearTakenOver, endFirstLoad, endHydration, holdFirstLoad, markTakenOver, releaseFirstLoad, startHydration } from './site/hydration.ts'
+import { clearTakenOver, endFirstLoad, endHydration, holdFirstLoad, markAppReady, markTakenOver, releaseFirstLoad, startHydration } from './site/hydration.ts'
 import { canHydratePrerendered, fragmentIsWhereTheDocumentIs, keepScrollPosition, removePrerenderedHead } from './site/startup.ts'
 import './styles/index.css'
 
@@ -71,6 +71,7 @@ try {
   console.error(error)
   hydrate = false
   endFirstLoad()
+  markAppReady()
   removePrerenderedHead(document)
   createRoot(container).render(<ConfigErrorScreen message={error.message} />)
 }
@@ -111,7 +112,10 @@ if (config) {
   }
   if (!hydrate) removePrerenderedHead(document)
   // A page with no static page to take over (the signed in app) has no first load to protect.
-  if (!hydrate && !staticPage) endFirstLoad()
+  if (!hydrate && !staticPage) {
+    endFirstLoad()
+    markAppReady()
+  }
   const router = createBrowserRouter(routes)
   // The app does not scroll a page it takes over. Where the document is at its fragment's place the app keeps that section
   // there while the layout settles; anywhere else the router's own restoration is given the document's position.

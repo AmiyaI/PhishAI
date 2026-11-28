@@ -122,12 +122,15 @@ the stored session and the year. The claims below are the ones a test proves:
   unchanged. With scripts off the attribute is never set: the page is plain HTML
   and keeps its smooth scrolling, which is harmless because no app takes it over.
 
-  The build's page and the app's have the same layout, so nothing moves under a
-  visitor who is reading when the app starts (`frontend/e2e/layout-stability.spec.ts`
-  holds the main script, records the document's height and where every heading
-  is, releases it, and asserts nothing moved by more than 2 px, on every
+  The build's page and the app's have the same layout, so what a visitor is
+  reading does not move when the app starts, with the exceptions listed below
+  (`frontend/e2e/layout-stability.spec.ts` holds the main script, records the
+  document's height and where every heading is (by tag, full text and
+  occurrence), releases it, waits for the demo's scenario, and asserts nothing
+  moved by more than 2 px except by the demo's own change in height: on every
   prerendered page, at desktop and phone width, in both themes, with and without
-  reduced motion). What makes it so:
+  reduced motion, against the shipped demo pool, at 390, 639, 640 and 768 px
+  wide, on a short desktop and with the text enlarged). What makes it so:
   - The "why this matters" section takes one of three layouts (pinned, swipe,
     static), which used to be chosen by script after hydration, so the build's
     page (the static grid) was about 2000 px shorter than the app's. The build now
@@ -135,20 +138,37 @@ the stored session and the year. The claims below are the ones a test proves:
     swipe hint and each fact's state) and `public/theme-init.js` decides, before
     first paint and by the same rule as `useStakesLayout`, which one this browser
     gets (`data-stakes` on `<html>`); the stylesheet shows that one
-    (`sections.css`). The pinned track has no height of its own: the stage in
-    flow plus a runway of a share of the screen per fact, so no measurement is
-    needed for the document's height. Without the script the stylesheet shows
-    every fact at once. One thing only a measurement tells, a screen too short
-    to hold the pinned stage, still switches that visitor to the static grid
-    after hydration.
-  - Before the app arrives, the pinned stage shows the first fact (the others are
-    brought on by script as the visitor scrolls); the facts are all in the page's
+    (`sections.css`). The bootstrap follows a resize across 48rem or a change of
+    the motion setting until the app takes over (`data-app-ready`), then stops.
+    The pinned track has no height of its own: the stage in flow plus a runway of
+    a share of the screen per fact. Without the script the stylesheet shows every
+    fact at once.
+  - Before the app arrives, the pinned stage shows the first fact; a fact whose
+    source link has the keyboard focus is shown by the focus alone (a CSS
+    `:focus-within` rule), so no focus target is invisible. The others are
+    brought on by script as the visitor scrolls; the facts are all in the page's
     text.
   - The footer's pause control, absent under reduced motion, is in the build's
-    page and hidden by the stylesheet there until the app removes it.
-  - The demo's skeleton holds the height the loaded scenario takes (the card is
-    sized to fit, so it is the same for every scenario at a width), so the
-    sections below do not move when the scenarios arrive.
+    page and hidden there until the app removes it. Under full motion it is
+    hidden (`visibility`, so it keeps its room and is not reachable) until the app
+    has started, because it does nothing before: with the app never starting the
+    page has no pause control, and its animations run.
+  - The demo's skeleton reserves the room the loaded frame takes by the frame's
+    own sizing rule (`--fit-max` in `styles/index.css`, shared), plus the rows
+    around it. A message shorter than that room, which the frame then fits,
+    leaves the demo shorter once it has arrived (the larger is reserved): with
+    the shipped pool about 100 px at 768 px wide and about 170 px on a screen 1080
+    px tall. A phone has no cap, so its reserve is a constant (48.5rem) between the
+    shipped first message's heights: about 17 px shorter at 390 px wide, 60 px at
+    430 px, and 7 px taller at 360 px (a message taller than the reserve grows the
+    demo by the difference); larger text rewraps the message and widens that.
+    The sections below move by exactly that.
+  - `data-first-load` (instant scrolling, no transitions) is also removed by one
+    timer in the bootstrap six seconds after it is set, so an app that never
+    starts does not leave the visit without transitions and smooth scrolling.
+  Exceptions: the short-screen switch (a screen too short for the pinned stage is
+  measured by the app, and that visitor's section changes to the static grid
+  after hydration), and the demo's bound above.
 
   The takeover ends at the first navigation: every later one is the app's own and
   scrolls as it always did (a link to `/#faq` from another page settles on the

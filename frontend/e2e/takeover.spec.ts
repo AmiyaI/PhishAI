@@ -69,7 +69,7 @@ async function openStatic(page: Page, address: string): Promise<() => void> {
 }
 
 test.beforeEach(async ({ page }) => {
-  await mockApi(page)
+  await mockApi(page, { demo: 'shipped' })
 })
 
 test('a landing chunk that cannot load reaches the recovery screen, never a dead static page', async ({ page }) => {
@@ -474,6 +474,30 @@ test('the first load jumps to the fragment at once, and smooth scrolling applies
   await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible()
   await expect(page.locator('html')).not.toHaveAttribute('data-first-load', /.*/)
   expect(await behavior()).toBe('smooth')
+})
+
+test('before the app is interactive no focus target in the facts is invisible: tabbing through the section shows what has the focus', async ({ page }) => {
+  // The route's code held: the static page is all there is, and no script of the app moves a fact on stage.
+  await holdLandingChunk(page)
+  await page.goto('/', { waitUntil: 'load' })
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await page.locator('#why-it-matters .stakes-source').first().focus()
+  const seen: string[] = []
+  for (let step = 0; step < 40; step++) {
+    const state = await page.evaluate(() => {
+      const element = document.activeElement
+      if (!element?.closest('#why-it-matters')) return { inside: false, visible: true, text: '' }
+      let opacity = 1
+      for (let node: Element | null = element; node; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity)
+      const box = element.getBoundingClientRect()
+      return { inside: true, visible: opacity > 0.9 && box.width > 0 && box.height > 0, text: element.textContent.trim().slice(0, 40) }
+    })
+    if (!state.inside) break
+    seen.push(state.text)
+    expect(state.visible, `"${state.text}" has the focus and cannot be seen`).toBe(true)
+    await page.keyboard.press('Tab')
+  }
+  expect(seen.length).toBeGreaterThan(4)
 })
 
 test('after the takeover a client side navigation to /#faq settles on the FAQ', async ({ page }) => {

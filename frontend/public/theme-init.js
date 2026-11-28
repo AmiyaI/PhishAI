@@ -21,29 +21,49 @@
   // The first load of a page jumps to its address's fragment at once: the page's smooth scrolling (src/styles/index.css) would
   // have the browser still gliding when the app takes the page over, and a document mid glide cannot be told from a visitor who
   // stopped there. The app removes the attribute once it has taken over (endFirstLoad in src/site/hydration.ts); with scripts
-  // off it is never set and the page keeps its smooth scrolling, as plain HTML.
+  // off it is never set and the page keeps its smooth scrolling, as plain HTML. If the app never starts (its script is blocked or
+  // fails), a single timer removes it, so the visit is not left without transitions and smooth scrolling.
   document.documentElement.dataset.firstLoad = ''
+  window.setTimeout(function () {
+    document.documentElement.removeAttribute('data-first-load')
+  }, 6000)
 
-  // Mirrors MotionProvider (src/motion): still when paused from the footer or under reduced motion.
-  var still = false
+  // Mirrors MotionProvider (src/motion): still when paused from the footer or under reduced motion; and the layout the "why this
+  // matters" section takes in this browser (mirrors useStakesLayout in src/features/landing/useStakeBeats.ts, bar the one thing only a
+  // measurement tells: a screen too short for the pinned stage). The build's page carries the markup of every layout, and the
+  // stylesheet shows this one from the first paint, so the page is as tall before the app starts as after it. The viewport and the
+  // motion setting can change before the app takes over (a resize across 48rem, a rotation), so both are followed until it does
+  // (it sets data-app-ready). Without this script (scripts off) the stylesheet shows every fact at once.
+  var pausedByVisitor = false
   try {
-    still = window.localStorage.getItem('phishai-motion') === 'paused'
+    pausedByVisitor = window.localStorage.getItem('phishai-motion') === 'paused'
   } catch {
     // Storage can be blocked; the system setting still applies.
   }
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) still = true
-  document.documentElement.dataset.motion = still ? 'still' : 'auto'
-
-  // The layout the "why this matters" section takes in this browser (mirrors useStakesLayout in src/features/landing/useStakeBeats.ts, bar
-  // the one thing only a measurement tells: a screen too short for the pinned stage). The build's page carries the markup of every layout,
-  // and the stylesheet shows this one from the first paint, so the page is as tall before the app starts as after it. Without this
-  // script (scripts off) the stylesheet shows every fact at once.
-  var stakes = 'static'
-  if (!still) {
-    if (!window.matchMedia('(min-width: 48rem)').matches) stakes = 'swipe'
-    else if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('animation-timeline: view()')) stakes = 'pinned'
+  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+  var wide = window.matchMedia('(min-width: 48rem)')
+  var apply = function () {
+    var root = document.documentElement
+    var still = pausedByVisitor || reduced.matches
+    root.dataset.motion = still ? 'still' : 'auto'
+    var stakes = 'static'
+    if (!still) {
+      if (!wide.matches) stakes = 'swipe'
+      else if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('animation-timeline: view()')) stakes = 'pinned'
+    }
+    root.dataset.stakes = stakes
   }
-  document.documentElement.dataset.stakes = stakes
+  apply()
+  var follow = function () {
+    if (document.documentElement.hasAttribute('data-app-ready')) {
+      reduced.removeEventListener('change', follow)
+      wide.removeEventListener('change', follow)
+      return
+    }
+    apply()
+  }
+  reduced.addEventListener('change', follow)
+  wide.addEventListener('change', follow)
 
   // Whether this browser holds a sign in session, so the header shows the right account link from the first paint
   // (mirrors hasStoredSession in src/auth/storedSession.ts). A hint only: the app reads the real session.

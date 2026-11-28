@@ -351,6 +351,10 @@
       display: none !important;
     }
   }
+  /* ...and, before the app has taken over, the control does nothing: it keeps its room and is neither seen nor reachable until the app starts. */
+  html:not([data-app-ready]) .motion-toggle {
+    visibility: hidden;
+  }
 
   /*
    * Nor does anything transition while the app takes the page over: its first renders start from the build's defaults and then read
@@ -790,18 +794,33 @@
    * instead, so nothing is squeezed out or clipped. Phones scroll the page.
    */
   @media (min-width: 40rem) {
+    .scenario-frame[data-fit],
+    .scenario-skeleton[data-reserve] {
+      --fit-max: max(20rem, calc(100svh - 19rem));
+    }
     .scenario-frame[data-fit] {
-      max-height: max(20rem, calc(100svh - 19rem));
+      max-height: var(--fit-max);
       overflow-y: auto;
       overscroll-behavior: contain;
     }
     .scenario-frame[data-fit] > [data-scroll-body] {
       min-height: 10rem;
     }
+    /* The demo's skeleton holds the room the fitted frame can take (the same rule), so the sections below do not move when the scenario arrives. */
+    .scenario-skeleton[data-reserve] [data-skeleton-card] {
+      min-height: var(--fit-max);
+    }
   }
   @media (min-width: 64rem) {
-    .scenario-frame[data-fit] {
-      max-height: max(20rem, calc(100svh - 18.5rem));
+    .scenario-frame[data-fit],
+    .scenario-skeleton[data-reserve] {
+      --fit-max: max(20rem, calc(100svh - 18.5rem));
+    }
+  }
+  /* Phones have no cap (the page scrolls), so the frame is as tall as its message and the skeleton holds a constant between the shipped first messages' heights at 360 to 430px wide (docs/discoverability.md has the bound). */
+  @media (max-width: 39.999rem) {
+    .scenario-skeleton[data-reserve] [data-skeleton-card] {
+      min-height: 48.5rem;
     }
   }
   /* A round keeps its round bar in view above the message: 1rem more than the rows above allow for. */
