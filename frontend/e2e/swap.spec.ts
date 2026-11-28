@@ -109,6 +109,25 @@ for (const held of [
   })
 }
 
+test('on a first visit to the landing page no placeholder ever appears, and the static sections stay until the app is ready', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.addInitScript(() => {
+    const seen = { placeholder: false }
+    Object.assign(window, { __placeholder: seen })
+    new MutationObserver(() => {
+      if (document.querySelector('.below-the-fold-pending')) seen.placeholder = true
+    }).observe(document, { childList: true, subtree: true })
+  })
+  await hold(page, BELOW_THE_FOLD, 4000)
+  await page.goto('/', { waitUntil: 'commit' })
+  await expect(page.getByRole('region', { name: 'Phishing or legitimate?' })).toBeVisible()
+  await page.waitForTimeout(2000)
+  await expect(page.locator('html')).not.toHaveAttribute('data-app-ready', '')
+  await expect(page.locator('#faq details')).toHaveCount(faq.items.length)
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '', { timeout: 20_000 })
+  expect(await page.evaluate(() => (window as unknown as { __placeholder: { placeholder: boolean } }).__placeholder.placeholder)).toBe(false)
+})
+
 test('a chunk that cannot load reaches the recovery screen, never a dead static page', async ({ page }) => {
   // The one automatic reload is already used, so the recovery screen is what the visitor gets.
   await page.addInitScript((key) => {

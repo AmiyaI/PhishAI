@@ -58,7 +58,7 @@ test('opening the app while the landing sections are still late offers the pause
     await route.fallback()
   })
   await page.goto('/')
-  // The app starts after the four second bound, with the sections still pending: that is when the visitor opens the app.
+  // The static page stays until the sections have arrived (9 seconds here); then the app starts, and the visitor opens the app.
   await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible({ timeout: 15_000 })
   await page.getByRole('banner').getByRole('link', { name: 'Open the app' }).first().or(page.getByRole('button', { name: 'Open menu' })).first().click()
   const menu = page.getByRole('dialog', { name: 'Menu' })
@@ -78,7 +78,7 @@ test('a landing chunk that failed leaves the recovery screen with the app ready'
   await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
 })
 
-test('a visitor who navigates before the sections arrive has the pause control', async ({ page }) => {
+test('a visitor who navigates right after the late sections arrive has the pause control', async ({ page }) => {
   test.setTimeout(60_000)
   await page.route(BELOW_THE_FOLD, async (route: Route) => {
     await new Promise((resolve) => setTimeout(resolve, 9000))

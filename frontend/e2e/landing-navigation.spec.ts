@@ -165,39 +165,12 @@ test.describe('history', () => {
   })
 })
 
-test('scrolling while the sections are still on their way is not undone when they arrive', async ({ page }) => {
-  await page.goto('/')
-  await expect(page.getByRole('region', { name: 'Phishing or legitimate?' })).toBeVisible()
-  await page.evaluate(() => {
-    window.scrollTo({ top: 2500, behavior: 'instant' })
-  })
-  await page.waitForTimeout(300)
-  // The reload restores 2500 once the sections exist, but they are held back here.
-  let release: () => void = () => undefined
-  const held = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route(CHUNK, async (route: Route) => {
-    await held
-    await route.fallback()
-  })
-  await page.reload()
-  await expect(page.locator('.below-the-fold-pending')).toBeAttached()
-  // The visitor scrolls themselves while the chunk is pending toward the hero.
-  await page.mouse.move(200, 300)
-  await page.mouse.wheel(0, -1000)
-  await page.waitForTimeout(300)
-  const before = await page.evaluate(() => Math.round(window.scrollY))
-  release()
-  await expect(page.getByRole('region', { name: 'Phishing or legitimate?' })).toBeVisible({ timeout: 15_000 })
-  // Give the settle window (its quiet period) time to act, then check nothing moved the page back.
-  await page.waitForTimeout(1500)
-  const after = await page.evaluate(() => Math.round(window.scrollY))
-  expect(before).toBeLessThan(2000)
-  expect(Math.abs(after - before)).toBeLessThan(50)
-})
-
-test('while the chunk is on its way, its placeholder holds the footer well down the page', async ({ page }) => {
+/*
+ * A first visit to the landing page no longer shows the placeholder: the app waits for the sections' code and replaces the static
+ * page in one step (e2e/swap.spec.ts). The placeholder is still what a visitor who arrives on another public page and then goes to
+ * the landing page by a link meets, so these two tests start on /privacy and navigate to / with the sections' code held back.
+ */
+async function goHomeWithSectionsHeld(page: Page): Promise<{ release: () => void; requested: () => boolean }> {
   let release: () => void = () => undefined
   const held = new Promise<void>((resolve) => {
     release = resolve
@@ -208,15 +181,40 @@ test('while the chunk is on its way, its placeholder holds the footer well down 
     await held
     await route.fallback()
   })
-  await page.goto('/')
+  await page.goto('/privacy')
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  await page.getByRole('banner').getByRole('link', { name: 'PhishAI home' }).first().click()
   await expect(page.getByRole('heading', { level: 1, name: HERO })).toBeVisible()
+  return { release, requested: () => requested }
+}
+
+test('on the way to the landing page from another page, scrolling while the sections are still on their way is not undone when they arrive', async ({ page }) => {
+  const { release } = await goHomeWithSectionsHeld(page)
+  await expect(page.locator('.below-the-fold-pending')).toBeAttached()
+  // The visitor scrolls themselves while the chunk is pending, into the placeholder.
+  await page.mouse.move(200, 300)
+  await page.mouse.wheel(0, 1000)
+  await page.waitForTimeout(300)
+  const before = await page.evaluate(() => Math.round(window.scrollY))
+  release()
+  await expect(page.getByRole('region', { name: 'Phishing or legitimate?' })).toBeVisible({ timeout: 15_000 })
+  // Give the settle window (its quiet period) time to act, then check nothing moved the page back.
+  await page.waitForTimeout(1500)
+  const after = await page.evaluate(() => Math.round(window.scrollY))
+  expect(before).toBeGreaterThan(500)
+  expect(Math.abs(after - before)).toBeLessThan(50)
+})
+
+test('on the way to the landing page from another page, the placeholder holds the footer well down the page while the chunk is on its way', async ({ page }) => {
+  const { release, requested } = await goHomeWithSectionsHeld(page)
   const placeholder = page.locator('.below-the-fold-pending')
   await expect(placeholder).toHaveAttribute('aria-busy', 'true')
   const footerTop = await page.getByRole('contentinfo').evaluate((footer) => footer.getBoundingClientRect().top / window.innerHeight)
   expect(footerTop).toBeGreaterThan(3)
   // Scrolling into the placeholder asks for the chunk (if the page had not already).
   await placeholder.scrollIntoViewIfNeeded()
-  await expect.poll(() => requested).toBe(true)
+  await expect.poll(requested).toBe(true)
   release()
   await expect(page.getByRole('region', { name: 'Phishing or legitimate?' })).toBeVisible()
   await expect(placeholder).toHaveCount(0)
