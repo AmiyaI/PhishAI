@@ -352,30 +352,39 @@ or citation lever, and nothing in the site depends on it.
 
 ## Performance
 
-The landing page after the simple swap, measured with a scratch script that uses
-the same observers as `frontend/e2e/hero.spec.ts` (paint, largest contentful paint,
-layout shift and long task observers) on the production build served by `vite
-preview`, 4x CPU throttling, 80 ms added latency, five runs, median, the swap
-included (the page is left running for three seconds after the app is ready).
-The machine was heavily loaded while this was measured (load average above 20
-on a shared machine), so these are higher than a quiet machine would give, and
-the earlier table below, from the hydrating design on a quiet machine, is not
-comparable run for run.
+The landing page after the simple swap, against the same page on `origin/dev`
+(no prerendering), measured back to back, runs interleaved, with a scratch script
+that uses the same observers as `frontend/e2e/hero.spec.ts` (paint, largest
+contentful paint, layout shift and long task observers; blocking time is the sum
+of long tasks' time over 50 ms) on production builds served by `vite preview`, 4x
+CPU throttling, 80 ms added latency, seven runs each, median, the swap included
+(the branch is left running three seconds after the app is ready). The machine
+was never quiet (load average 10 to 15 on a shared machine), so read the ratios,
+not the absolute values.
 
-| | measured |
-|---|---|
-| Phone, first contentful paint | 620 ms |
-| Phone, largest contentful paint | 620 ms |
-| Phone, layout shift | 0.0029 |
-| Phone, blocking time (long tasks over 50 ms) | 152 ms |
-| Desktop, first contentful paint | 664 ms |
-| Desktop, largest contentful paint | 1272 ms |
-| Desktop, layout shift | 0.0039 |
-| Desktop, blocking time | 261 ms |
+| | this branch | `origin/dev` |
+|---|---|---|
+| Phone, first and largest contentful paint | 588 ms | 712 ms |
+| Phone, layout shift | 0.0017 | 0 |
+| Phone, blocking time | 135 ms | 64 ms |
+| Desktop, first contentful paint | 604 ms | 724 ms |
+| Desktop, largest contentful paint | 1232 ms | 724 ms |
+| Desktop, layout shift | 0.0039 | 0.0033 |
+| Desktop, blocking time | 226 ms | 75 ms |
+
+What a visitor experiences: the first paint is the static page's and comes about
+a sixth sooner than before prerendering, with no script needed. Blocking time is
+about two to three times `origin/dev`'s: the app now loads the route and the
+sections chunk before its first render and then renders the whole page in one
+commit, replacing the static DOM, so there is one long task at the swap where
+`origin/dev` rendered the hero first and the sections later, in idle time. For
+that moment the page does not answer input. Desktop largest contentful paint is
+later (1232 ms against 724 ms); the likely reason, not verified, is that the
+swap re-creates the hero's pictures and the browser counts the new elements as a
+later paint. Both are the accepted cost of replacing the page in one step.
 
 The layout shift is the swap itself (the static page and the live page differ a
-little in layout); it is far under the 0.1 Google calls good. The first paint is
-the static page's, so it does not wait for any script.
+little in layout); it is far under the 0.1 Google calls good.
 
 The measurement of the original change (prerendering with hydration), kept for
 the comparison with the page before prerendering, on a quiet machine:
