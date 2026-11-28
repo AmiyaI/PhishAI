@@ -14,7 +14,9 @@ import { useLayoutEffect, useState } from 'react'
 export function KeepScroll() {
   const [at] = useState(() => ({ left: window.scrollX, top: window.scrollY }))
   useLayoutEffect(() => {
-    if (window.scrollX !== at.left || window.scrollY !== at.top) window.scrollTo({ left: at.left, top: at.top, behavior: 'instant' })
+    // Always written, even where the document is still at that position: the router's own scroll (to the top, or to the fragment)
+    // is a smooth glide under the page's scroll-behavior and has not moved the document yet; this write ends it.
+    window.scrollTo({ left: at.left, top: at.top, behavior: 'instant' })
   }, [at])
   return null
 }

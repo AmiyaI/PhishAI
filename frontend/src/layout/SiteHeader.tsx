@@ -103,7 +103,7 @@ export function SiteHeader({ label, items, actions, onMenuChange }: Props) {
             ))}
           </ul>
           <div className="ms-auto flex items-center gap-1">
-            <div className="hidden items-center gap-2 md:flex">{actions(close, 'bar')}</div>
+            <div className="header-actions hidden items-center gap-2 md:flex">{actions(close, 'bar')}</div>
             <ThemeToggle />
             <button
               type="button"

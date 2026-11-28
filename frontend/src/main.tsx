@@ -59,9 +59,10 @@ if (config) {
     } catch (error) {
       console.error(error)
     }
-    // From here the app, not the build's tags, owns the head (the Seo component): the document keeps exactly one of each.
-    removePrerenderedHead(document)
   }
+  // From here the app, not the build's tags, owns the head (the Seo component): the document keeps exactly one of each.
+  // Every document the build writes has them, the shells of the signed in app and of the 404 page included.
+  removePrerenderedHead(document)
   const router = createBrowserRouter(routes)
   root.render(
     <StrictMode>

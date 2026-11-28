@@ -181,9 +181,9 @@ with its own stylesheet (`src/styles/sections.css`), fetched once the hero
 has painted and the page has loaded, or sooner when the visitor scrolls
 toward it or the address names one of its sections (`LandingPage.tsx`), so
 none of it competes with the first paint on a slow phone. (In the built site
-the sections are also in the prerendered HTML, below; the browser hydrates them
-when their chunk arrives, so the same chunk loads at once on a prerendered
-landing page, and the first paint no longer waits for any script.) If it fails to
+the sections are also in the prerendered HTML, below; over that static page the
+app loads this chunk before it replaces the page, so the same chunk loads at once on a
+prerendered landing page, and the first paint no longer waits for any script.) If it fails to
 load, the hero stays and a note offers to try again or reload. When it
 arrives it applies the router's scroll decision again (the saved position on
 Back, Forward or reload, otherwise the named section) and holds it while the
@@ -201,11 +201,18 @@ written from the shell as `index.html` (home), `privacy.html`, `terms.html`,
 `sign-in.html`, `sign-up.html` or `waitlist.html`, `confirm.html` and
 `forgot-password.html`, each with its own title, description, canonical, Open
 Graph and robots tags. `app.html` is the shell for the signed in app and
-`404.html` for unknown addresses. The browser hydrates the page it was served
-(`src/main.tsx`); an address with no prerendered page renders from scratch, as
-before. Values only the browser knows (saved theme, motion choice, stored
-session) start from the build's default on the hydrating render and are read
-right after (`src/site/hydration.ts`).
+`404.html` for unknown addresses. The app never hydrates that HTML: it starts
+with `createRoot(...).render(...)`, as it always did, and replaces the static page
+in one step once everything its first render needs (the route's chunk, and the
+landing page's sections) has loaded, however long that takes
+(`src/main.tsx`, `src/app/preload.ts`); the static page stays until then, with
+real links, and its controls that need the app are hidden by the stylesheet
+until `data-app-ready`. At the swap the build's head tags are removed so React
+owns the head, and the scroll position is read right before the first commit and
+written right after it (`src/site/KeepScroll.tsx`). The swap can be seen
+(`docs/discoverability.md`, "The hand-over"). Values only the browser knows
+(saved theme, motion choice) have a default for the build's render only
+(`src/site/clientState.ts`); the browser reads the real value at once.
 
 - Per element styles on a prerendered page are classes, not style attributes
   (`src/site/styleClass.ts`; the policy blocks an attribute parsed from HTML): ask

@@ -340,32 +340,6 @@
     -webkit-text-size-adjust: 100%;
   }
 
-  /* The first load of a page jumps to its fragment at once (public/theme-init.js sets this; the app removes it after takeover). */
-  html[data-first-load] {
-    scroll-behavior: auto;
-  }
-
-  /* The footer's pause control is not offered under reduced motion; the build's page carries it, so it is hidden here until the app removes it. */
-  @media (prefers-reduced-motion: reduce) {
-    .motion-toggle {
-      display: none !important;
-    }
-  }
-  /* ...and, before the app has taken over, the control does nothing: it keeps its room and is neither seen nor reachable until the app starts. */
-  html:not([data-app-ready]) .motion-toggle {
-    visibility: hidden;
-  }
-
-  /*
-   * Nor does anything transition while the app takes the page over: its first renders start from the build's defaults and then read
-   * the visitor's own values (src/site/hydration.ts), and that correction is a change of style the visitor must not see as motion.
-   */
-  html[data-first-load] *,
-  html[data-first-load] *::before,
-  html[data-first-load] *::after {
-    transition: none !important;
-  }
-
   body {
     min-height: 100dvh;
     background-color: var(--canvas);
@@ -532,10 +506,6 @@
   .theme-icon[data-active='false'] {
     opacity: 0;
     transform: rotate(-90deg) scale(0.8);
-  }
-  /* The saved theme is applied right after a prerendered page loads (src/theme/theme.tsx): no swap animation for that. */
-  .theme-icon[data-settled='false'] {
-    transition: none;
   }
 
   /*
@@ -794,33 +764,18 @@
    * instead, so nothing is squeezed out or clipped. Phones scroll the page.
    */
   @media (min-width: 40rem) {
-    .scenario-frame[data-fit],
-    .scenario-skeleton[data-reserve] {
-      --fit-max: max(20rem, calc(100svh - 19rem));
-    }
     .scenario-frame[data-fit] {
-      max-height: var(--fit-max);
+      max-height: max(20rem, calc(100svh - 19rem));
       overflow-y: auto;
       overscroll-behavior: contain;
     }
     .scenario-frame[data-fit] > [data-scroll-body] {
       min-height: 10rem;
     }
-    /* The demo's skeleton holds the room the fitted frame can take (the same rule), so the sections below move by at most the difference between that room and the message's own height when the scenario arrives. */
-    .scenario-skeleton[data-reserve] [data-skeleton-card] {
-      min-height: var(--fit-max);
-    }
   }
   @media (min-width: 64rem) {
-    .scenario-frame[data-fit],
-    .scenario-skeleton[data-reserve] {
-      --fit-max: max(20rem, calc(100svh - 18.5rem));
-    }
-  }
-  /* Phones have no cap (the page scrolls), so the frame is as tall as its message and the skeleton holds a constant between the shipped first messages' heights at 360 to 430px wide (docs/discoverability.md has the bound). */
-  @media (max-width: 39.999rem) {
-    .scenario-skeleton[data-reserve] [data-skeleton-card] {
-      min-height: 48.5rem;
+    .scenario-frame[data-fit] {
+      max-height: max(20rem, calc(100svh - 18.5rem));
     }
   }
   /* A round keeps its round bar in view above the message: 1rem more than the rows above allow for. */
@@ -891,13 +846,7 @@
     opacity: 0;
     transform: translateY(calc(var(--spacing) * 8));
   }
-  /* On paper everything is shown: nothing scrolls into view there. */
-  @media print {
-    .reveal[data-revealed='false'] {
-      opacity: 1;
-      transform: none;
-    }
-  }
+
   /* Content that arrives after an action: a result, an error, a new scenario. */
   .enter {
     animation: enter 500ms var(--ease-base) both;
@@ -1297,11 +1246,31 @@
 }
 
 /*
- * The account link in the public header: the prerendered page holds both, and until the app starts
- * the one data-session on the page selects is shown (public/theme-init.js sets it from the stored
- * session before the first paint; SiteLayout keeps it true). No script, no session: Sign in.
+ * The static page: what the build wrote (scripts/prerender.ts), which stays until the app has replaced it in one step
+ * (src/main.tsx). Nothing in it may look usable and do nothing, so until the app is ready (data-app-ready, AppReady.tsx)
+ * every control that needs the app is hidden: buttons (menu, theme, animations, the demo's tabs, the facts' dots and
+ * stories), the demo's tab list and the facts' dots, and form fields. Links and the FAQ's disclosures are plain HTML and stay.
  */
-:root:not([data-session]) [data-account='signed-in'],
-:root[data-session] [data-account='signed-out'] {
+html:not([data-app-ready]) :is(button, input, select, textarea, [role='tablist'], .stakes-dots) {
+  display: none;
+}
+
+/*
+ * On a phone the header's links are behind the menu button, which is hidden until the app is ready. So until then the bar
+ * shows the links the menu holds as actions (sign in, the demo), as plain links.
+ */
+@media (max-width: 47.999rem) {
+  html:not([data-app-ready]) .header-actions {
+    display: flex;
+  }
+}
+
+/*
+ * The account link in the static page's header: the build's page holds both, and the one data-session on the page selects is
+ * shown (public/theme-init.js sets it from the stored session before the first paint). No script, no session: Sign in.
+ * The app renders the one link that is right, so this applies only until it is ready.
+ */
+:root:not([data-app-ready], [data-session]) [data-account='signed-in'],
+:root:not([data-app-ready])[data-session] [data-account='signed-out'] {
   display: none;
 }

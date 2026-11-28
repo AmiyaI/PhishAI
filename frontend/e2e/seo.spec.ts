@@ -1,7 +1,7 @@
 // What a search engine, an answer engine or an AI assistant gets from the built site: the
 // content and the metadata in the HTML without running any script, structured data that
-// names only what the page shows, the crawler files, a real 404, and a page that hydrates
-// without a mismatch. Rules and reasons: docs/discoverability.md.
+// names only what the page shows, the crawler files, a real 404, and a page the app starts on
+// without an error. Rules and reasons: docs/discoverability.md.
 import { expect, test } from '@playwright/test'
 import { about, faq, hero, keyFeatures } from '../src/features/landing/content.ts'
 import { indexablePages, PUBLIC_PAGES } from '../src/site/seo/pages.ts'
@@ -165,7 +165,7 @@ test.describe('addresses', () => {
 
 test.describe('with JavaScript', () => {
   for (const page of PUBLIC_PAGES.filter((candidate) => candidate.path !== '/waitlist')) {
-    test(`${page.path} hydrates without an error and keeps one set of head tags`, async ({ page: browser }) => {
+    test(`${page.path} starts without an error and keeps one set of head tags`, async ({ page: browser }) => {
       await mockApi(browser)
       const problems: string[] = []
       browser.on('console', (message) => {

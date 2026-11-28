@@ -1,5 +1,5 @@
 // The pause controls are offered once the app's root has committed and its handlers are live, on every way the app can start
-// (src/app/AppReady.tsx): hydration, rendering from scratch, the signed in app, a failed chunk, a lazy section that is late.
+// (src/app/AppReady.tsx): the public pages, the signed in app, a failed chunk, a chunk that is late.
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { CHUNK_RELOAD_KEY } from '../src/app/chunkReload.ts'
 import { mockApi, signIn } from './support.ts'
@@ -27,13 +27,13 @@ test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
 })
 
-test('a static page offers the pause control', async ({ page }) => {
+test('a static page replaced by the app offers the pause control', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible()
   await expectPauseControlsWork(page)
 })
 
-test('a page rendered from scratch offers the pause control', async ({ page }) => {
+test('a page whose route state a redirect left offers the pause control', async ({ page }) => {
   await page.goto('/privacy')
   await page.evaluate(() => {
     window.history.replaceState({ usr: {}, key: 'k', idx: 0 }, '')
