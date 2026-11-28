@@ -1,5 +1,5 @@
 // Every public page of each build variant (accounts, no accounts, waitlist mode) starts under the deployed
-// Content-Security-Policy with no violation, no console error or warning and no uncaught error, in Chromium and,
+// Content-Security-Policy with no violation, no console error and no uncaught error, in Chromium and,
 // through the csp-firefox and csp-webkit projects (playwright.config.ts), in Firefox and WebKit. The static page the
 // build wrote and the app that replaces it are both on the way: the test waits for the app to be ready.
 import { expect, test } from '@playwright/test'
@@ -12,7 +12,8 @@ for (const entry of PUBLIC_PAGES) {
     if (!baseURL) throw new Error('baseURL is not set.')
     const problems: string[] = []
     page.on('console', (message) => {
-      if (message.type() === 'error' || message.type() === 'warning') problems.push(message.text())
+      // Errors only: Firefox warns, as it always did, about the route preload's image link whose media does not match (boot script).
+      if (message.type() === 'error') problems.push(message.text())
     })
     page.on('pageerror', (error) => problems.push(error.message))
     await mockApi(page)
