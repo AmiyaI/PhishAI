@@ -4,6 +4,7 @@
 import { prerender } from 'react-dom/static'
 import { createStaticHandler, createStaticRouter, StaticRouterProvider } from 'react-router'
 import { AppProviders } from '../app/AppProviders.tsx'
+import { AppReady } from '../app/AppReady.tsx'
 import { createQueryClient } from '../app/queryClient.ts'
 import { routes } from '../app/routes.tsx'
 import type { AppConfig } from '../config/env.ts'
@@ -51,17 +52,22 @@ export async function renderPage(path: string, config: AppConfig): Promise<strin
   const router = createStaticRouter(handler.dataRoutes, context)
   const failures: unknown[] = []
   const { prelude } = await prerender(
-    <AppProviders
-      apiUrl={config.apiUrl}
-      siteUrl={config.siteUrl}
-      environment={config.environment}
-      signupMode={config.signupMode}
-      auth={config.auth ? pendingAuth() : null}
-      queryClient={createQueryClient({ retry: false })}
-    >
-      {/* No inline script: the app reads nothing from the page, it only hydrates what was written. */}
-      <StaticRouterProvider router={router} context={context} hydrate={false} />
-    </AppProviders>,
+    // The same siblings as the app's root (src/main.tsx): a component that renders nothing beside the providers changes the ids
+    // React derives from the tree's shape, so the build's tree has it too.
+    <>
+      <AppReady />
+      <AppProviders
+        apiUrl={config.apiUrl}
+        siteUrl={config.siteUrl}
+        environment={config.environment}
+        signupMode={config.signupMode}
+        auth={config.auth ? pendingAuth() : null}
+        queryClient={createQueryClient({ retry: false })}
+      >
+        {/* No inline script: the app reads nothing from the page, it only hydrates what was written. */}
+        <StaticRouterProvider router={router} context={context} hydrate={false} />
+      </AppProviders>
+    </>,
     // A section that fails to render would be left to the browser to render: fail the build instead.
     // Never split a section out of the page into a hidden block finished by an inline script (the policy allows none).
     { progressiveChunkSize: Infinity, onError: (error) => void failures.push(error) },

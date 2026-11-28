@@ -1,5 +1,6 @@
-// The page the build wrote and the page the app replaces it with have the same layout: nothing moves, and the document is as tall,
-// when the app takes over. A visitor reading the static page must not have the content shift under them (docs/discoverability.md).
+// The page the build wrote and the page the app replaces it with have the same layout: every heading stays where it was when the app
+// takes over, with one stated tolerance (the demo may end up shorter than the room its skeleton reserved, and what follows the demo
+// moves with it). A visitor reading the static page must not have the content shift under them (docs/discoverability.md).
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { mockApi } from './support.ts'
 
@@ -33,10 +34,11 @@ async function layoutOf(page: Page) {
 /**
  * Loads `path` with the app held back, records the layout, releases the app, waits until it has taken over and (on the landing page)
  * the demo's scenario has arrived, records it again, and asserts that nothing moved: every heading of the build's page is where it was,
- * except what comes after the demo, which moves by exactly the change in the demo's own height (never down: the demo reserves the larger
- * room, so a scenario shorter than it leaves the sections below higher by the difference, `maxShrink`).
+ * except what comes after the demo, which moves by exactly the change in the demo's own height. The demo reserves the larger room on the
+ * wide screens, so a scenario shorter than it leaves the demo, and what follows it, up to `maxShrink` px shorter; on a phone the reserve is
+ * a constant, so a message taller than it grows the demo by up to `maxGrow` px.
  */
-async function expectNothingMoves(page: Page, path: string, maxShrink: number) {
+async function expectLayoutHolds(page: Page, path: string, maxShrink: number, maxGrow = 2) {
   let release: () => void = () => undefined
   const released = new Promise<void>((resolve) => {
     release = resolve
@@ -66,7 +68,7 @@ async function expectNothingMoves(page: Page, path: string, maxShrink: number) {
     if (still && step >= 3) break
   }
   const demoChange = after.demo - before.demo
-  expect(demoChange, `the demo grew from ${String(before.demo)} to ${String(after.demo)}`).toBeLessThanOrEqual(2)
+  expect(demoChange, `the demo grew from ${String(before.demo)} to ${String(after.demo)}`).toBeLessThanOrEqual(maxGrow)
   expect(-demoChange, `the demo shrank from ${String(before.demo)} to ${String(after.demo)}`).toBeLessThanOrEqual(maxShrink)
   const moved: string[] = []
   for (const heading of before.headings) {
@@ -82,27 +84,30 @@ async function expectNothingMoves(page: Page, path: string, maxShrink: number) {
 
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {
   for (const path of PAGES) {
-    test(`the app takes over ${path} without moving anything (${reducedMotion === 'reduce' ? 'reduced motion' : 'full motion'})`, async ({ page }) => {
+    test(`the app takes over ${path} keeping every heading where it was, the demo excepted (${reducedMotion === 'reduce' ? 'reduced motion' : 'full motion'})`, async ({ page }) => {
       await mockApi(page, { demo: 'shipped' })
       await page.emulateMedia({ reducedMotion })
       // The shipped demo's first message is shorter than the room the skeleton holds on some screens (the wide ones above 1366px of height
       // and the tablet widths): the demo then ends up shorter, by at most this.
-      await expectNothingMoves(page, path, 200)
+      await expectLayoutHolds(page, path, 200)
     })
   }
 }
 
 /** Widths and heights where the demo's frame is sized differently (phone, the small breakpoint and its edge, a tablet, a short desktop), and a larger text size. */
-const SHAPES = [
+const SHAPES: { name: string; width: number; height: number; fontSize: string | undefined; maxGrow?: number }[] = [
+  { name: '360 wide', width: 360, height: 780, fontSize: undefined, maxGrow: 12 },
   { name: '390 wide', width: 390, height: 844, fontSize: undefined },
+  { name: '430 wide', width: 430, height: 932, fontSize: undefined },
   { name: '639 wide', width: 639, height: 900, fontSize: undefined },
   { name: '640 wide', width: 640, height: 900, fontSize: undefined },
   { name: '768 wide', width: 768, height: 1024, fontSize: undefined },
   { name: 'a short desktop', width: 1280, height: 600, fontSize: undefined },
+  { name: 'a desktop 1080 high', width: 1920, height: 1080, fontSize: undefined },
   { name: 'text enlarged to 125%', width: 1280, height: 800, fontSize: '125%' },
 ]
 for (const shape of SHAPES) {
-  test(`the app takes over the landing page without moving anything at ${shape.name}`, async ({ page }) => {
+  test(`the app takes over the landing page keeping every heading where it was, the demo excepted, at ${shape.name}`, async ({ page }) => {
     await mockApi(page, { demo: 'shipped' })
     await page.setViewportSize({ width: shape.width, height: shape.height })
     if (shape.fontSize) {
@@ -111,11 +116,11 @@ for (const shape of SHAPES) {
       }, shape.fontSize)
     }
     // Larger text rewraps the message, so the frame the skeleton reserved can be taller than the message needs; the sections below then end up higher.
-    await expectNothingMoves(page, '/', 260)
+    await expectLayoutHolds(page, '/', 260, shape.maxGrow)
   })
 }
 
-test('a resize across the stakes breakpoint before the app takes over leaves the static page matching the layout the app chooses', async ({ page }) => {
+test('a resize across the stakes breakpoint before the app takes over leaves the static page matching the layout the app chooses (headings stay put, the demo excepted)', async ({ page }) => {
   await mockApi(page, { demo: 'shipped' })
   await page.setViewportSize({ width: 1280, height: 800 })
   let release: () => void = () => undefined

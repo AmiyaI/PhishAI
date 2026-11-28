@@ -84,7 +84,6 @@ export function releaseFirstLoad(): void {
 export function useEndHydration(): void {
   useEffect(() => {
     endHydration()
-    markAppReady()
     // After the frame in which the router restored the position it was given, which must not glide.
     const frame = requestAnimationFrame(endFirstLoad)
     return () => {

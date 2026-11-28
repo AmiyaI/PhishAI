@@ -624,16 +624,17 @@
       transition: none;
     }
     /*
-     * The same with no script: before the app starts nothing writes data-arriving, so a fact whose source link has the keyboard focus
+     * The same with no script, until the app is ready (once it is, its own state and the hook that advances the stage decide, and a
+     * focused link does not hold a fact over the one on stage): before the app starts nothing writes data-arriving, so a fact whose source link has the keyboard focus
      * is shown by the focus itself (opacity and transform only, so the layout is the same), and the one on stage gives way, as above.
      */
-    .stakes-beat:focus-within {
+    :root:not([data-app-ready]) & .stakes-beat:focus-within {
       opacity: 1;
       transform: none;
       pointer-events: auto;
       transition: none;
     }
-    .stakes-beats:has(.stakes-beat:focus-within) .stakes-beat:not(:focus-within) {
+    :root:not([data-app-ready]) & .stakes-beats:has(.stakes-beat:focus-within) .stakes-beat:not(:focus-within) {
       opacity: 0;
       transition: none;
     }

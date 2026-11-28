@@ -806,7 +806,7 @@
     .scenario-frame[data-fit] > [data-scroll-body] {
       min-height: 10rem;
     }
-    /* The demo's skeleton holds the room the fitted frame can take (the same rule), so the sections below do not move when the scenario arrives. */
+    /* The demo's skeleton holds the room the fitted frame can take (the same rule), so the sections below move by at most the difference between that room and the message's own height when the scenario arrives. */
     .scenario-skeleton[data-reserve] [data-skeleton-card] {
       min-height: var(--fit-max);
     }

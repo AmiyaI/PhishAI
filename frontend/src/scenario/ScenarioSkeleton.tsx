@@ -2,7 +2,7 @@
  * A placeholder shaped like a scenario card and the answer buttons below it. `reserve` is the landing page's demo: its card holds the
  * room the loaded frame takes, by the frame's own sizing rule (a fitted frame is at most `--fit-max` tall, styles/index.css; on a phone,
  * where it has no cap, a constant between the shipped first messages' heights), and the rows around it are the loaded panel's (gap, answer buttons),
- * so the sections below do not move when the scenario arrives. A message shorter than the room leaves the demo shorter once it has
+ * so the sections below move by at most the difference between that room and the message's own height when the scenario arrives. A message shorter than the room leaves the demo shorter once it has
  * arrived (the larger is reserved on the wide screens); docs/discoverability.md has the bounds.
  */
 export function ScenarioSkeleton({ label, reserve = false }: { label: string; reserve?: boolean }) {

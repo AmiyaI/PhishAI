@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot, hydrateRoot } from 'react-dom/client'
 import { createBrowserRouter, matchRoutes, type RouteObject } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
+import { AppReady } from './app/AppReady.tsx'
 import { AppErrorBoundary } from './app/AppErrorBoundary.tsx'
 import { installChunkReload } from './app/chunkReload.ts'
 import { AppProviders } from './app/AppProviders.tsx'
@@ -12,9 +13,16 @@ import { lazyAuthService } from './auth/lazyAuth.ts'
 import { ConfigError, parseEnv, type AppConfig } from './config/env.ts'
 import { rememberArrivalSource } from './features/waitlist/source.ts'
 import { preloadFirstRender } from './app/preload.ts'
-import { clearTakenOver, endFirstLoad, endHydration, holdFirstLoad, markAppReady, markTakenOver, releaseFirstLoad, startHydration } from './site/hydration.ts'
+import { clearTakenOver, endFirstLoad, endHydration, holdFirstLoad, markTakenOver, releaseFirstLoad, startHydration } from './site/hydration.ts'
 import { canHydratePrerendered, fragmentIsWhereTheDocumentIs, keepScrollPosition, removePrerenderedHead } from './site/startup.ts'
 import './styles/index.css'
+
+// The app has begun: from here the app, not the bootstrap's timer (public/theme-init.js), owns data-first-load. The bound below is only for
+// a start that is truly stuck; the app removes the attribute itself at the end of the takeover.
+document.documentElement.dataset['appStarted'] = ''
+window.setTimeout(() => {
+  releaseFirstLoad()
+}, 20_000)
 
 installChunkReload()
 // The coarse source the waitlist records, read before the router moves away from the arrival address.
@@ -71,9 +79,13 @@ try {
   console.error(error)
   hydrate = false
   endFirstLoad()
-  markAppReady()
   removePrerenderedHead(document)
-  createRoot(container).render(<ConfigErrorScreen message={error.message} />)
+  createRoot(container).render(
+    <>
+      <AppReady />
+      <ConfigErrorScreen message={error.message} />
+    </>,
+  )
 }
 
 if (config) {
@@ -112,10 +124,7 @@ if (config) {
   }
   if (!hydrate) removePrerenderedHead(document)
   // A page with no static page to take over (the signed in app) has no first load to protect.
-  if (!hydrate && !staticPage) {
-    endFirstLoad()
-    markAppReady()
-  }
+  if (!hydrate && !staticPage) endFirstLoad()
   const router = createBrowserRouter(routes)
   // The app does not scroll a page it takes over. Where the document is at its fragment's place the app keeps that section
   // there while the layout settles; anywhere else the router's own restoration is given the document's position.
@@ -135,6 +144,7 @@ if (config) {
   }
   const app = (
     <StrictMode>
+      <AppReady />
       <AppErrorBoundary>
         <AppProviders
           apiUrl={config.apiUrl}

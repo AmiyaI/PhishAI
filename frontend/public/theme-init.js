@@ -20,12 +20,14 @@
 
   // The first load of a page jumps to its address's fragment at once: the page's smooth scrolling (src/styles/index.css) would
   // have the browser still gliding when the app takes the page over, and a document mid glide cannot be told from a visitor who
-  // stopped there. The app removes the attribute once it has taken over (endFirstLoad in src/site/hydration.ts); with scripts
-  // off it is never set and the page keeps its smooth scrolling, as plain HTML. If the app never starts (its script is blocked or
-  // fails), a single timer removes it, so the visit is not left without transitions and smooth scrolling.
+  // stopped there. The attribute belongs to the app once its entry script has begun (it sets data-app-started as its first
+  // statement) and the app removes it at the end of the takeover, however long that takes (src/main.tsx has its own bound for a start
+  // that is truly stuck). This timer is only for an app that never starts (its script is blocked or fails): it lets go of the attribute
+  // then, so the visit is not left without transitions and smooth scrolling. With scripts off the attribute is never set and the
+  // page keeps its smooth scrolling, as plain HTML.
   document.documentElement.dataset.firstLoad = ''
   window.setTimeout(function () {
-    document.documentElement.removeAttribute('data-first-load')
+    if (!document.documentElement.hasAttribute('data-app-started')) document.documentElement.removeAttribute('data-first-load')
   }, 6000)
 
   // Mirrors MotionProvider (src/motion): still when paused from the footer or under reduced motion; and the layout the "why this
@@ -54,16 +56,17 @@
     root.dataset.stakes = stakes
   }
   apply()
-  var follow = function () {
-    if (document.documentElement.hasAttribute('data-app-ready')) {
-      reduced.removeEventListener('change', follow)
-      wide.removeEventListener('change', follow)
-      return
-    }
-    apply()
-  }
+  var follow = apply
   reduced.addEventListener('change', follow)
   wide.addEventListener('change', follow)
+  // The moment the app marks itself ready the page no longer follows the viewport (the app does).
+  var ready = new MutationObserver(function () {
+    if (!document.documentElement.hasAttribute('data-app-ready')) return
+    reduced.removeEventListener('change', follow)
+    wide.removeEventListener('change', follow)
+    ready.disconnect()
+  })
+  ready.observe(document.documentElement, { attributes: true, attributeFilter: ['data-app-ready'] })
 
   // Whether this browser holds a sign in session, so the header shows the right account link from the first paint
   // (mirrors hasStoredSession in src/auth/storedSession.ts). A hint only: the app reads the real session.

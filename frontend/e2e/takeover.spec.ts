@@ -500,6 +500,52 @@ test('before the app is interactive no focus target in the facts is invisible: t
   expect(seen.length).toBeGreaterThan(4)
 })
 
+test('after the takeover a focused source link does not hold its fact over the one on stage', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name.startsWith('phone'), 'On a phone the facts are a row of cards, all shown.')
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible()
+  const section = page.locator('#why-it-matters')
+  await expect(section).toHaveAttribute('data-layout', 'pinned')
+  const beats = section.locator('.stakes-beat')
+  await beats.first().locator('.stakes-source').first().focus()
+  // The reader scrolls on to the second fact while the first fact's link keeps the focus.
+  await page.evaluate(() => {
+    const track = document.querySelector<HTMLElement>('.stakes-track')
+    const stage = document.querySelector<HTMLElement>('.stakes-pin')
+    if (!track || !stage) throw new Error('No stakes stage.')
+    let top = 0
+    for (let node: HTMLElement | null = track; node; node = node.offsetParent as HTMLElement | null) top += node.offsetTop
+    const start = top - (Number.parseFloat(getComputedStyle(stage).top) || 0)
+    window.scrollTo({ top: start + (track.offsetHeight - stage.offsetHeight) * 0.3, behavior: 'instant' })
+  })
+  await expect(beats.nth(1)).toHaveAttribute('data-state', 'active')
+  await expect.poll(() => beats.nth(1).evaluate((element) => getComputedStyle(element).opacity)).toBe('1')
+  // The link still has the focus, and its fact gives way to the one on stage.
+  expect(await beats.first().evaluate((element) => element.contains(document.activeElement))).toBe(true)
+  await expect.poll(() => beats.first().evaluate((element) => getComputedStyle(element).opacity)).toBe('0')
+})
+
+for (const holdMs of [8000, 11_000]) {
+  test(`a takeover that completes after ${String(holdMs / 1000)} seconds on /#faq keeps the instant jump and the position`, async ({ page }) => {
+    test.setTimeout(60_000)
+    await page.route(LANDING_CHUNK, async (route: Route) => {
+      await new Promise((resolve) => setTimeout(resolve, holdMs))
+      await route.fallback()
+    })
+    await page.goto('/#faq', { waitUntil: 'load' })
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect.poll(() => page.evaluate(() => Math.abs(Math.round(document.getElementById('faq')?.getBoundingClientRect().top ?? 9999) - 96)), { timeout: 10_000 }).toBeLessThan(2)
+    // The app has begun and owns the attribute: the bootstrap's six second timer does not take it away while the takeover is pending.
+    await page.waitForTimeout(6800)
+    await expect(page.locator('html')).toHaveAttribute('data-first-load', '')
+    await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible({ timeout: 20_000 })
+    await page.waitForTimeout(1500)
+    const top = await page.evaluate(() => Math.round(document.getElementById('faq')?.getBoundingClientRect().top ?? 9999))
+    expect(Math.abs(top - 96)).toBeLessThan(12)
+    await expect(page.locator('html')).not.toHaveAttribute('data-first-load', /.*/, { timeout: 10_000 })
+  })
+}
+
 test('after the takeover a client side navigation to /#faq settles on the FAQ', async ({ page }) => {
   await page.goto('/privacy')
   await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible()

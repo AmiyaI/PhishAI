@@ -4,6 +4,7 @@
 // reports every difference as an error: a mismatch fails here, not silently in the browser.
 import { act } from '@testing-library/react'
 import { StrictMode } from 'react'
+import { AppReady } from '../app/AppReady.tsx'
 import { hydrateRoot, type Root } from 'react-dom/client'
 import { createBrowserRouter, matchRoutes, type RouteObject } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
@@ -96,6 +97,7 @@ describe('hydrating a prerendered page', () => {
       root = hydrateRoot(
         container,
         <StrictMode>
+          <AppReady />
           <AppProviders apiUrl={CONFIG.apiUrl} siteUrl={CONFIG.siteUrl} environment={CONFIG.environment} signupMode={CONFIG.signupMode} auth={null} queryClient={createQueryClient()}>
             <RouterProvider router={router} />
           </AppProviders>
