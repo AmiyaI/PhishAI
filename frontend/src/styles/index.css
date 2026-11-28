@@ -1067,11 +1067,16 @@
         display: none;
       }
     }
-    /* The tubes drift very slightly, so the stage never looks frozen. */
+    /*
+     * The tubes drift very slightly, so the stage never looks frozen. The drift starts from its drifted pose and eases toward the
+     * rest pose (alternate-reverse): the picture is at its smallest visible area when an element starts, so the element the app
+     * renders in place of the static page's (same picture, restarted animation) never reports a larger area than the static one
+     * did, and the largest contentful paint stays the static page's instead of moving to the moment of the swap.
+     */
     .hero-conduit-drift {
       position: absolute;
       inset: 0;
-      animation: hero-drift 9000ms var(--ease-sine) infinite alternate both;
+      animation: hero-drift 9000ms var(--ease-sine) infinite alternate-reverse both;
     }
     /* A packet of light, carried along its tube by a Web Animation (conduits.ts). */
     .hero-packet {

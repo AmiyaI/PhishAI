@@ -352,39 +352,56 @@ or citation lever, and nothing in the site depends on it.
 
 ## Performance
 
-The landing page after the simple swap, against the same page on `origin/dev`
-(no prerendering), measured back to back, runs interleaved, with a scratch script
-that uses the same observers as `frontend/e2e/hero.spec.ts` (paint, largest
-contentful paint, layout shift and long task observers; blocking time is the sum
-of long tasks' time over 50 ms) on production builds served by `vite preview`, 4x
-CPU throttling, 80 ms added latency, seven runs each, median, the swap included
-(the branch is left running three seconds after the app is ready). The machine
-was never quiet (load average 10 to 15 on a shared machine), so read the ratios,
-not the absolute values.
+The landing page, this branch before and after the two performance fixes below,
+against the same page on `origin/dev` (no prerendering), measured back to back,
+runs interleaved, with a scratch script that uses the same observers as
+`frontend/e2e/hero.spec.ts` (paint, largest contentful paint, layout shift and long
+task observers; blocking time is the sum of long tasks' time over 50 ms) on
+production builds served by `vite preview`, 4x CPU throttling, 80 ms added
+latency, seven runs each, median, the swap included (each page is left running
+three seconds after it is interactive). The machine was never quiet (load average
+12 to 14 during the run, on a shared machine), so read the ratios. "Interactive"
+is when `data-app-ready` is set (the swap); for `origin/dev` it is when the header's
+theme button exists (its first render).
 
-| | this branch | `origin/dev` |
-|---|---|---|
-| Phone, first and largest contentful paint | 588 ms | 712 ms |
-| Phone, layout shift | 0.0017 | 0 |
-| Phone, blocking time | 135 ms | 64 ms |
-| Desktop, first contentful paint | 604 ms | 724 ms |
-| Desktop, largest contentful paint | 1232 ms | 724 ms |
-| Desktop, layout shift | 0.0039 | 0.0033 |
-| Desktop, blocking time | 226 ms | 75 ms |
+| | branch before | branch after | `origin/dev` |
+|---|---|---|---|
+| Phone, first and largest contentful paint | 628 ms | 620 ms | 772 ms |
+| Phone, layout shift | 0.0017 | 0.0017 | 0 |
+| Phone, blocking time | 357 ms | 274 ms | 170 ms |
+| Phone, interactive | 1203 ms | 1334 ms | 639 ms |
+| Desktop, first contentful paint | 620 ms | 632 ms | 788 ms |
+| Desktop, largest contentful paint | 1212 ms | 900 ms | 788 ms |
+| Desktop, layout shift | 0.0039 | 0.0039 | 0.0033 |
+| Desktop, blocking time | 388 ms | 268 ms | 154 ms |
+| Desktop, interactive | 1206 ms | 1304 ms | 684 ms |
 
-What a visitor experiences: the first paint is the static page's and comes about
-a sixth sooner than before prerendering, with no script needed. Blocking time is
-about two to three times `origin/dev`'s: the app now loads the route and the
-sections chunk before its first render and then renders the whole page in one
-commit, replacing the static DOM, so there is one long task at the swap where
-`origin/dev` rendered the hero first and the sections later, in idle time. For
-that moment the page does not answer input. Desktop largest contentful paint is
-later (1232 ms against 724 ms); the likely reason, not verified, is that the
-swap re-creates the hero's pictures and the browser counts the new elements as a
-later paint. Both are the accepted cost of replacing the page in one step.
+What was found and fixed:
 
-The layout shift is the swap itself (the static page and the live page differ a
-little in layout); it is far under the 0.1 Google calls good.
+- **Largest contentful paint on desktop.** The largest paint is the hero's
+  conduits picture. The static page's copy was reported at about 850 ms; at the swap
+  the app creates a new picture element (same URL, cached) and the browser reported
+  it as a new, larger candidate at the swap moment (about 1270 ms), by three pixels
+  of area: the static element's drift animation (`hero-drift`) was already under
+  way and had moved part of it out of the screen, and the new element's restarted
+  animation began at rest, fully on screen. The drift now starts from its drifted
+  pose and eases toward rest (`alternate-reverse`, `styles/index.css`), so an
+  element is at its smallest visible area when it starts and the app's picture is
+  never larger than the static one: the largest paint stays the static page's
+  (about 870 to 900 ms against 776 to 788 ms on `origin/dev`, which is noise on this
+  machine and the page's own low priority for that picture).
+- **Blocking time.** The first render is started in a transition (`startTransition`
+  in `src/main.tsx`): React renders it in slices that yield to the browser, and the
+  static page stays on screen until the whole tree commits, so there is no partial
+  state. It lowered blocking time by about a quarter; the sections' and the
+  route's code still has to be parsed and run before the swap.
+
+What the swap still costs against `origin/dev`, honestly: the page is interactive
+about twice as late (the app waits for the route and the sections code before it
+replaces the page, and `origin/dev` rendered the hero first and the sections
+later; the static page is readable and its links work meanwhile), and blocking time
+is about 1.6 to 1.7 times `origin/dev`'s. The first paint, and the largest paint
+on a phone, are sooner than `origin/dev`'s, from the HTML.
 
 The measurement of the original change (prerendering with hydration), kept for
 the comparison with the page before prerendering, on a quiet machine:

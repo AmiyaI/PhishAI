@@ -1,4 +1,4 @@
-import { StrictMode } from 'react'
+import { startTransition, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
@@ -64,22 +64,26 @@ if (config) {
   // Every document the build writes has them, the shells of the signed in app and of the 404 page included.
   removePrerenderedHead(document)
   const router = createBrowserRouter(routes)
-  root.render(
-    <StrictMode>
-      <AppReady />
-      <AppErrorBoundary>
-        <AppProviders
-          apiUrl={config.apiUrl}
-          siteUrl={config.siteUrl}
-          environment={config.environment}
-          signupMode={config.signupMode}
-          auth={auth}
-          queryClient={createQueryClient()}
-        >
-          <RouterProvider router={router} />
-        </AppProviders>
-      </AppErrorBoundary>
-      {staticPage ? <KeepScroll /> : null}
-    </StrictMode>,
-  )
+  // A transition: React renders the first tree in slices that yield to the browser, and the static page stays on screen until the
+  // whole tree can be committed (nothing is committed in between), so the long task of one synchronous render is not there.
+  startTransition(() => {
+    root.render(
+      <StrictMode>
+        <AppReady />
+        <AppErrorBoundary>
+          <AppProviders
+            apiUrl={config.apiUrl}
+            siteUrl={config.siteUrl}
+            environment={config.environment}
+            signupMode={config.signupMode}
+            auth={auth}
+            queryClient={createQueryClient()}
+          >
+            <RouterProvider router={router} />
+          </AppProviders>
+        </AppErrorBoundary>
+        {staticPage ? <KeepScroll /> : null}
+      </StrictMode>,
+    )
+  })
 }
