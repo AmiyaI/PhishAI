@@ -109,14 +109,27 @@ the stored session and the year. The claims below are the ones a test proves:
   the top of a fragment address before takeover cannot be told from the browser not
   having reached the fragment yet, and is taken to the fragment; registered as an
   explicit skip in the end to end suite (`takeover.spec.ts`, and its expected skips
-  manifest), not a pass. A second, timing dependent one: a browser with smooth
-  scrolling that is still gliding to the fragment when the app starts (the app now
-  waits for the sections' code first, so on a slow connection or a busy machine the
-  glide can be under way) looks like a visitor who stopped partway, and is kept
-  there rather than finished. `landing-navigation.spec.ts` (cold loads of `/#demo`,
-  `/#how-it-works` and `/#faq`, which run with smooth scrolling) passes on an idle
-  machine and can fail when many browsers run at once for this reason.
+  manifest), not a pass.
 
+  The first load jumps to the fragment at once, so the document is already where
+  the rule compares it: `public/theme-init.js` sets `data-first-load` on `<html>`
+  before first paint, and while it is set the page does not smooth scroll and
+  nothing transitions (`src/styles/index.css`; the takeover's first renders start
+  from the build's defaults and correct them, which must not show as motion). The
+  app removes it once it has taken over and the router has restored the position
+  it was given (`FirstLoadEnd`, `src/site/hydration.ts`), or at the first
+  navigation, which scrolls smoothly as it always did. Reduced motion is
+  unchanged. With scripts off the attribute is never set: the page is plain HTML
+  and keeps its smooth scrolling, which is harmless because no app takes it over.
+  One consequence is known and not fixed here: the static page above the FAQ is
+  about 2000 px shorter than the app's (the stakes section's scroll runway is laid
+  out by script), so a visitor parked below that section keeps their scroll
+  position but not their content: scroll anchoring moves them by a further 194 px
+  (wide) or 298 px (phone) and they are about 2100 px from the section they were
+  reading. `takeover.spec.ts` "100 pixels above the fragment" shows it (it
+  fails in about 1 run in 6 under load, because the final shift depends on whether
+  anchoring acts before or after the restore). Holding a content anchor instead of
+  a number would fix it and is a design change.
   The takeover ends at the first navigation: every later one is the app's own and
   scrolls as it always did (a link to `/#faq` from another page settles on the
   FAQ; Back restores where the visitor was). With session storage blocked the router

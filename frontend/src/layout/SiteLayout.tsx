@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { FirstLoadEnd } from '../site/FirstLoadEnd.tsx'
 import { useBrowserReady, useClientState, useEndHydration } from '../site/hydration.ts'
 import { Link, Navigate, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { hasStoredSession } from '../auth/storedSession.ts'
@@ -76,6 +77,7 @@ export function SiteLayout() {
         {pathname !== '/' && <HydrationEnd />}
       </div>
       <ScrollRestoration />
+      <FirstLoadEnd />
     </>
   )
 }

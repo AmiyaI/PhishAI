@@ -340,6 +340,21 @@
     -webkit-text-size-adjust: 100%;
   }
 
+  /* The first load of a page jumps to its fragment at once (public/theme-init.js sets this; the app removes it after takeover). */
+  html[data-first-load] {
+    scroll-behavior: auto;
+  }
+
+  /*
+   * Nor does anything transition while the app takes the page over: its first renders start from the build's defaults and then read
+   * the visitor's own values (src/site/hydration.ts), and that correction is a change of style the visitor must not see as motion.
+   */
+  html[data-first-load] *,
+  html[data-first-load] *::before,
+  html[data-first-load] *::after {
+    transition: none !important;
+  }
+
   body {
     min-height: 100dvh;
     background-color: var(--canvas);

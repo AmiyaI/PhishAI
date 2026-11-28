@@ -36,6 +36,38 @@ async function holdMainBundle(page: Page): Promise<() => void> {
   return release
 }
 
+/**
+ * Holds the landing route's chunk until `release` is called: the static page is all there is (the app waits for it, however long)
+ * and, unlike with the main script held, the document has loaded, so the browser has made its own jump to the address's fragment.
+ * That jump is instant on a first load (public/theme-init.js) and is where a document is when the app starts.
+ */
+async function holdLandingChunk(page: Page): Promise<() => void> {
+  let release: () => void = () => undefined
+  const released = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(LANDING_CHUNK, async (route: Route) => {
+    await released
+    await route.fallback()
+  })
+  return release
+}
+
+/** Opens `address` with the app held back: the static page, with the browser's own fragment position when it is on the landing page. */
+async function openStatic(page: Page, address: string): Promise<() => void> {
+  const landing = address.startsWith('/#')
+  const release = landing ? await holdLandingChunk(page) : await holdMainBundle(page)
+  await page.goto(address, { waitUntil: landing ? 'load' : 'commit' })
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  if (landing) {
+    // The browser's own jump to the fragment has happened and the document is still.
+    await expect
+      .poll(() => page.evaluate(() => Math.abs(Math.round(document.getElementById('faq')?.getBoundingClientRect().top ?? 9999) - 96)), { timeout: 10_000 })
+      .toBeLessThan(2)
+  }
+  return release
+}
+
 test.beforeEach(async ({ page }) => {
   await mockApi(page)
 })
@@ -362,9 +394,15 @@ for (const address of ['/#faq', '/privacy#main']) {
         address === '/#faq' && how === 'back to the top',
         'A document at scroll position 0 on a fragment address is indistinguishable from the browser not yet having scrolled to the fragment: the app takes it to the fragment (documented limitation).',
       )
-      const release = await holdMainBundle(page)
-      await page.goto(address, { waitUntil: 'commit' })
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      const release = await openStatic(page, address)
+      if (address === '/#faq' && how !== 'not at all') {
+        // Near the top of the page, above the stakes section whose runway the app lays out after takeover (the static page is
+        // shorter above the FAQ by about 2000 px on a wide screen): the browser's own jump to the fragment is not what is tested here.
+        await page.evaluate(() => {
+          window.scrollTo({ top: 0, behavior: 'instant' })
+        })
+        await restingPosition(page)
+      }
       await move(page)
       const before = await restingPosition(page)
       release()
@@ -395,9 +433,7 @@ const POSITIONS: { label: string; at: (target: number) => number; keptByTheApp: 
 
 for (const { label, at, keptByTheApp } of POSITIONS) {
   test(`taking over /#faq from a document ${label} ${keptByTheApp ? 'leaves it there' : 'keeps the FAQ in its place'}`, async ({ page }) => {
-    const release = await holdMainBundle(page)
-    await page.goto('/#faq', { waitUntil: 'commit' })
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    const release = await openStatic(page, '/#faq')
     // Where the fragment puts a document (the element's place below its scroll margin).
     const target = await page.evaluate(() => {
       const element = document.getElementById('faq')
@@ -411,16 +447,12 @@ for (const { label, at, keptByTheApp } of POSITIONS) {
         return Math.round(window.scrollY)
       }, top)
     const wanted = at(target)
-    // A real input first: a browser only skips its own scroll to the fragment at load for a visitor who has scrolled, and a script's scrollTo is not that.
-    await page.mouse.move(200, 300)
-    await page.mouse.wheel(0, 40)
-    await restingPosition(page)
     if (wanted === 0) {
       // Down and back up: the gesture moved the page, and it rests at the very top again.
       expect(await jump(500)).toBe(500)
       expect(await jump(0)).toBe(0)
     } else {
-      // The gesture moved the page from where it was (the top) to where this case says the visitor stops.
+      // The gesture moved the page from where the browser put it (the fragment) to where this case says the visitor stops.
       expect(await jump(wanted)).toBe(wanted)
     }
     const before = await restingPosition(page)
@@ -437,6 +469,20 @@ for (const { label, at, keptByTheApp } of POSITIONS) {
     }
   })
 }
+
+test('the first load jumps to the fragment at once, and smooth scrolling applies again after the takeover', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const release = await holdMainBundle(page)
+  await page.goto('/#faq', { waitUntil: 'commit' })
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  const behavior = () => page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior)
+  await expect(page.locator('html')).toHaveAttribute('data-first-load', '')
+  expect(await behavior()).toBe('auto')
+  release()
+  await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible()
+  await expect(page.locator('html')).not.toHaveAttribute('data-first-load', /.*/)
+  expect(await behavior()).toBe('smooth')
+})
 
 test('after the takeover a client side navigation to /#faq settles on the FAQ', async ({ page }) => {
   await page.goto('/privacy')

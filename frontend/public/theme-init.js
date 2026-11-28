@@ -18,6 +18,12 @@
   document.documentElement.dataset.theme = theme
   document.documentElement.style.colorScheme = theme
 
+  // The first load of a page jumps to its address's fragment at once: the page's smooth scrolling (src/styles/index.css) would
+  // have the browser still gliding when the app takes the page over, and a document mid glide cannot be told from a visitor who
+  // stopped there. The app removes the attribute once it has taken over (endFirstLoad in src/site/hydration.ts); with scripts
+  // off it is never set and the page keeps its smooth scrolling, as plain HTML.
+  document.documentElement.dataset.firstLoad = ''
+
   // Mirrors MotionProvider (src/motion): still when paused from the footer or under reduced motion.
   var still = false
   try {

@@ -54,10 +54,36 @@ export function takenOverSettles(key: string): boolean | null {
   return takenOver?.key === key ? takenOver.settle : null
 }
 
+/**
+ * Lets the page's smooth scrolling apply again (public/theme-init.js turns it off for the first load, so the browser's own jump
+ * to the address's fragment is instant and the document is already where the app compares it with). Called once the app has
+ * taken over, and at the first navigation, which is the app's own and scrolls as it always did.
+ */
+let firstLoadHeld = false
+
+export function endFirstLoad(): void {
+  if (!firstLoadHeld) delete document.documentElement.dataset['firstLoad']
+}
+
+/** Keeps the first load's instant scrolling past endFirstLoad, until releaseFirstLoad (the router's position restoration is still to come). */
+export function holdFirstLoad(): void {
+  firstLoadHeld = true
+}
+
+export function releaseFirstLoad(): void {
+  firstLoadHeld = false
+  endFirstLoad()
+}
+
 /** Ends the hydration window when the tree around it has hydrated (its effect runs after everything inside it). */
 export function useEndHydration(): void {
   useEffect(() => {
     endHydration()
+    // After the frame in which the router restored the position it was given, which must not glide.
+    const frame = requestAnimationFrame(endFirstLoad)
+    return () => {
+      cancelAnimationFrame(frame)
+    }
   }, [])
 }
 

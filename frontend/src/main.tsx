@@ -12,7 +12,7 @@ import { lazyAuthService } from './auth/lazyAuth.ts'
 import { ConfigError, parseEnv, type AppConfig } from './config/env.ts'
 import { rememberArrivalSource } from './features/waitlist/source.ts'
 import { preloadFirstRender } from './app/preload.ts'
-import { clearTakenOver, endHydration, markTakenOver, startHydration } from './site/hydration.ts'
+import { clearTakenOver, endFirstLoad, endHydration, holdFirstLoad, markTakenOver, releaseFirstLoad, startHydration } from './site/hydration.ts'
 import { canHydratePrerendered, fragmentIsWhereTheDocumentIs, keepScrollPosition, removePrerenderedHead } from './site/startup.ts'
 import './styles/index.css'
 
@@ -70,6 +70,7 @@ try {
   // Fail closed: show what is misconfigured instead of running half configured.
   console.error(error)
   hydrate = false
+  endFirstLoad()
   removePrerenderedHead(document)
   createRoot(container).render(<ConfigErrorScreen message={error.message} />)
 }
@@ -109,13 +110,24 @@ if (config) {
     }
   }
   if (!hydrate) removePrerenderedHead(document)
+  // A page with no static page to take over (the signed in app) has no first load to protect.
+  if (!hydrate && !staticPage) endFirstLoad()
   const router = createBrowserRouter(routes)
   // The app does not scroll a page it takes over. Where the document is at its fragment's place the app keeps that section
   // there while the layout settles; anywhere else the router's own restoration is given the document's position.
   if (hydrate || staticPage) {
     const settle = fragmentIsWhereTheDocumentIs()
     markTakenOver(router.state.location.key, settle)
-    if (!settle) keepScrollPosition(router.state.location.key, window.scrollY)
+    if (!settle) {
+      keepScrollPosition(router.state.location.key, window.scrollY)
+      // The router's first scroll is to the address's fragment, and only a moment later to the position it was given. Both must be
+      // instant (the first load's), so smooth scrolling waits until the position has been restored (FirstLoadEnd in the layout,
+      // which runs right after the router's own scrolling) or, with no storage to restore from, a moment longer than that takes.
+      holdFirstLoad()
+      window.setTimeout(() => {
+        releaseFirstLoad()
+      }, 3000)
+    }
   }
   const app = (
     <StrictMode>
@@ -141,6 +153,7 @@ if (config) {
       if (state.navigation.state !== 'idle' || state.location.key !== initialKey) {
         endHydration()
         clearTakenOver()
+        releaseFirstLoad()
         stop()
       }
     })
