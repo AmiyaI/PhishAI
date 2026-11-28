@@ -3,7 +3,7 @@
 // themselves are pure and tested in stakeBeats.ts; these hooks only read the
 // page.
 import { useCallback, useEffect, useLayoutEffect, useState, type RefObject } from 'react'
-import { useClientState } from '../../site/hydration.ts'
+import { useClientState } from '../../site/clientState.ts'
 import { beatForProgress, cardForScroll, pinFits, pinnedProgress } from './stakeBeats.ts'
 
 /**
@@ -12,14 +12,10 @@ import { beatForProgress, cardForScroll, pinFits, pinnedProgress } from './stake
  * browser has scroll timelines and the stage fits the screen). `swipe`: a row
  * of cards (phones). `static`: every fact at once, in a compact grid (the
  * visitor paused the animations, prefers reduced motion, the browser has no
- * scroll timelines, or the screen is too short to hold the stage). `initial`:
- * the build's page and the app's first render, before the visitor's own
- * values may be read: the markup of every layout at once, and the stylesheet
- * shows the layout public/theme-init.js decided for this browser
- * (data-stakes), so the document has the same size before and after the app
- * starts.
+ * scroll timelines, or the screen is too short to hold the stage). The
+ * build's page (rendered in Node, with no screen to ask) is always `static`.
  */
-export type StakesLayout = 'pinned' | 'swipe' | 'static' | 'initial'
+export type StakesLayout = 'pinned' | 'swipe' | 'static'
 
 /** Wide enough to hold one fact on a pinned stage; whether it is tall enough is measured (usePinnedStage). */
 export const PIN_QUERY = '(min-width: 48rem)'
@@ -42,7 +38,7 @@ type TooTall = { width: number; needed: number }
  * the stage, so it is measured again).
  */
 export function useStakesLayout(still: boolean): [StakesLayout, (tooTall: TooTall) => void] {
-  // The prerendered page carries the markup of every layout and the stylesheet picks one (see StakesLayout); the app's own is chosen right after hydration.
+  // The build's render has no screen: it is the static grid, which shows every fact (see StakesLayout).
   const [wide, setWide, ready] = useClientState(() => matches(PIN_QUERY), false)
   const [tooTall, setTooTall] = useState<TooTall | null>(null)
   useEffect(() => {
@@ -69,8 +65,7 @@ export function useStakesLayout(still: boolean): [StakesLayout, (tooTall: TooTal
   const report = useCallback((next: TooTall) => {
     setTooTall(next)
   }, [])
-  if (!ready) return ['initial', report]
-  if (still) return ['static', report]
+  if (!ready || still) return ['static', report]
   if (!wide) return ['swipe', report]
   return [hasScrollTimelines() && !tooTall ? 'pinned' : 'static', report]
 }

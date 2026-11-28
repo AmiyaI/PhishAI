@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useClientState } from '../site/hydration.ts'
+import { useClientState } from '../site/clientState.ts'
 import { MotionContext, REDUCED_MOTION_QUERY, prefersReducedMotion, readStoredPause, storePause } from './motionStore.ts'
 
 /**

@@ -237,16 +237,16 @@ describe('the prerendered documents', () => {
   const home = PUBLIC_PAGES[0] ?? fail('no pages')
 
   it('replace the shell\'s page tags with the page\'s own, once', () => {
-    const html = renderDocument(shell, headInput(home, PROD), SITE, { html: '<h1>Hi</h1>', path: '/' })
+    const html = renderDocument(shell, headInput(home, PROD), SITE, { html: '<h1>Hi</h1>' })
     expect(html).not.toContain('Old')
     expect(html.match(/<title/g)).toHaveLength(1)
     expect(html).toContain(`<link rel="canonical" href="${SITE}/" />`)
-    expect(html).toContain('<div id="root" data-prerendered="/"><h1>Hi</h1></div>')
+    expect(html).toContain('<div id="root"><h1>Hi</h1></div>')
     expect(html).not.toContain('noindex')
   })
 
   it('say noindex and carry no canonical when the environment is a preview', () => {
-    const html = renderDocument(shell, headInput(home, PREVIEW), SITE, { html: '<h1>Hi</h1>', path: '/' })
+    const html = renderDocument(shell, headInput(home, PREVIEW), SITE, { html: '<h1>Hi</h1>' })
     expect(html).toContain('<meta name="robots" content="noindex, nofollow" />')
     expect(html).not.toContain('rel="canonical"')
     expect(html).not.toContain('og:')

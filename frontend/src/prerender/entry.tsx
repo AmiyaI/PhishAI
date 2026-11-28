@@ -1,6 +1,6 @@
 // The build's render of the public pages (scripts/prerender.ts builds this file for Node and
 // calls it once per page). It renders the same route tree and providers as src/main.tsx, to
-// HTML, so a crawler that runs no script gets the page and the app hydrates it.
+// HTML, so a crawler that runs no script gets the page, and a visitor reads it until the app replaces it (src/main.tsx).
 import { prerender } from 'react-dom/static'
 import { createStaticHandler, createStaticRouter, StaticRouterProvider } from 'react-router'
 import { AppProviders } from '../app/AppProviders.tsx'
@@ -64,7 +64,7 @@ export async function renderPage(path: string, config: AppConfig): Promise<strin
         auth={config.auth ? pendingAuth() : null}
         queryClient={createQueryClient({ retry: false })}
       >
-        {/* No inline script: the app reads nothing from the page, it only hydrates what was written. */}
+        {/* No inline script: the app reads nothing from the page; it replaces it. */}
         <StaticRouterProvider router={router} context={context} hydrate={false} />
       </AppProviders>
     </>,

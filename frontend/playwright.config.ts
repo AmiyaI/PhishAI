@@ -5,8 +5,6 @@ import { parseShard } from './e2e/shard.ts'
 const AUTH_PORT = 4173
 const PUBLIC_PORT = 4174
 const WAITLIST_PORT = 4175
-/** The same site built with the development build of React, which reports every hydration mismatch. */
-const DEV_REACT_PORT = 4176
 /** The policy tests that are about styles and markup, which the other engines run; the sound and media tests rely on Chromium's audio behaviour. */
 const ENGINE_CSP_TESTS = /the public site runs under the deployed policy|per element styles added at run time|company logos and brand colours/
 
@@ -51,7 +49,7 @@ export default defineConfig({
     // The site as deployed with accounts enabled.
     ...looks.map((look) => ({
       ...look,
-      testIgnore: /public-only(-seo)?\.spec\.ts|scroll-fallback\.spec\.ts|waitlist(-seo|-screenshots)?\.spec\.ts|hydration-dev\.spec\.ts/,
+      testIgnore: /public-only(-seo)?\.spec\.ts|scroll-fallback\.spec\.ts|waitlist(-seo|-screenshots)?\.spec\.ts/,
       use: { ...look.use, baseURL: `http://localhost:${AUTH_PORT}` },
     })),
     // A real browser without scroll driven animations (Firefox with them switched off), for the
@@ -81,12 +79,6 @@ export default defineConfig({
       grep: ENGINE_CSP_TESTS,
       use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 }, colorScheme: 'dark' as const, baseURL: `http://localhost:${String(AUTH_PORT)}` },
     },
-    // The site built with the development build of React: every hydration mismatch is reported as an error.
-    {
-      name: 'dev-react',
-      testMatch: /hydration-dev\.spec\.ts/,
-      use: { ...desktop, colorScheme: 'light' as const, baseURL: `http://localhost:${String(DEV_REACT_PORT)}` },
-    },
     // The same site built without Cognito: the demo must work and sign in must say it is unavailable.
     ...looks.map((look) => ({
       ...look,
@@ -110,12 +102,6 @@ export default defineConfig({
       VITE_AWS_REGION: E2E_COGNITO.region,
     }),
     server(PUBLIC_PORT, '.e2e/public', {}),
-    server(DEV_REACT_PORT, '.e2e/dev-react', {
-      NODE_ENV: 'development',
-      VITE_COGNITO_USER_POOL_ID: E2E_COGNITO.userPoolId,
-      VITE_COGNITO_CLIENT_ID: E2E_COGNITO.clientId,
-      VITE_AWS_REGION: E2E_COGNITO.region,
-    }),
     server(WAITLIST_PORT, '.e2e/waitlist', {
       VITE_COGNITO_USER_POOL_ID: E2E_COGNITO.userPoolId,
       VITE_COGNITO_CLIENT_ID: E2E_COGNITO.clientId,

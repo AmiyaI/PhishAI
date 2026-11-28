@@ -4,7 +4,6 @@ import { Link } from 'react-router'
 import { Reveal } from '../../components/Reveal.tsx'
 // The sections' own styles come with this chunk, never in the first paint's stylesheet.
 import '../../styles/sections.css'
-import { useEndHydration } from '../../site/hydration.ts'
 import { faqPage, jsonLdText } from '../../site/seo/structuredData.ts'
 import { useSignupMode, WAITLIST_PATH } from '../../site/signupMode.ts'
 import { DemoSection } from '../demo/DemoSection.tsx'
@@ -115,7 +114,6 @@ function FinalCta() {
  */
 export function BelowTheFold({ scrolledByVisitor }: { scrolledByVisitor?: RefObject<boolean> }) {
   const root = useRef<HTMLDivElement>(null)
-  useEndHydration()
   useSettledScroll(root, scrolledByVisitor)
   return (
     <div ref={root} className="contents">

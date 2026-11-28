@@ -1,4 +1,3 @@
-import { takenOverSettles } from '../../site/hydration.ts'
 import { useContext, useEffect, useRef, type RefObject } from 'react'
 import { UNSAFE_DataRouterStateContext, useLocation } from 'react-router'
 
@@ -83,17 +82,12 @@ export function useSettledScroll(root: RefObject<HTMLElement | null>, scrolledBy
   const restored = useRestoredScroll()
   const arrived = useRef(false)
   useEffect(() => {
-    // A page the app took over is held at its fragment only where the document was (startup.ts); anywhere else it is not moved.
-    const settles = takenOverSettles(key)
-    if (settles === false) return
-    const takenOver = settles === true
     const first = !arrived.current
     arrived.current = true
     if (first && scrolledByVisitor?.current) return
     const id = fragmentId(hash)
     const target = (): number | null => {
-      // The position of a page the app took over was only handed to the router to keep (startup.ts), not restored from a visit.
-      if (restored !== null && !takenOver) return restored
+      if (restored !== null) return restored
       if (id === null) return null
       const element = document.getElementById(id)
       if (!element || !root.current?.contains(element)) return null
@@ -101,6 +95,7 @@ export function useSettledScroll(root: RefObject<HTMLElement | null>, scrolledBy
       return element.getBoundingClientRect().top + window.scrollY - margin
     }
     if (target() === null) return
+
     let done = false
     const hold = () => {
       const top = target()

@@ -1,6 +1,5 @@
 import { HandSwipeLeftIcon } from '@phosphor-icons/react'
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
-import { styleClass } from '../../site/styleClass.ts'
 import { beats, stakes, type Stat } from './stakes.ts'
 import { railLabel, scrollTargetFor } from './stakeBeats.ts'
 import { StakesFigure } from './StakesFigure.tsx'
@@ -14,8 +13,6 @@ const FIGURE: Record<StakesLayout, string> = {
   pinned: 'heading-2 lg:heading-1',
   swipe: 'heading-3',
   static: 'heading-3 md:heading-4 xl:heading-3',
-  // The static sizes, and the pinned ones where theme-init.js decided on that layout (the swipe size is the static one below md).
-  initial: 'heading-3 md:heading-4 xl:heading-3 [:root[data-stakes=pinned]_&]:heading-2 [:root[data-stakes=pinned]_&]:lg:heading-1',
 }
 
 /** One fact: its figure large (its characters rising into place as it takes the stage), one line that says what it counts, and its source. */
@@ -36,10 +33,10 @@ function Beat({ stat, state, layout }: { stat: Stat; state: BeatState; layout: S
  * so the rail reads as a table of contents; the dot's name starts with that
  * figure at every width (WCAG 2.5.3).
  */
-function Dots({ active, onPick, layout }: { active: number; onPick: (index: number) => void; layout: 'pinned' | 'swipe' | 'initial' }) {
+function Dots({ active, onPick, layout }: { active: number; onPick: (index: number) => void; layout: 'pinned' | 'swipe' }) {
   return (
     <div className="stakes-dots" role="group" aria-label="Facts">
-      {layout === 'pinned' || layout === 'initial' ? <span aria-hidden className="stakes-rail-fill" /> : null}
+      {layout === 'pinned' ? <span aria-hidden className="stakes-rail-fill" /> : null}
       {beats.map((stat, index) => (
         <button
           key={stat.id}
@@ -79,7 +76,7 @@ export function StakesFacts({ layout, still, intro, onTooTall }: { layout: Stake
   usePinnedStage(track, stage, layout === 'pinned', onTooTall)
   const pinnedBeat = usePinnedBeat(track, stage, beats.length, layout === 'pinned')
   const swipeCard = useSwipeCard(list, beats.length, layout === 'swipe')
-  const active = layout === 'pinned' ? pinnedBeat : layout === 'swipe' ? swipeCard : layout === 'initial' ? 0 : -1
+  const active = layout === 'pinned' ? pinnedBeat : layout === 'swipe' ? swipeCard : -1
 
   /** Scrolls the page (pinned) or the row (swipe) so fact `index` is the one on show. */
   const show = (index: number, instant = false) => {
@@ -131,10 +128,9 @@ export function StakesFacts({ layout, still, intro, onTooTall }: { layout: Stake
     if (element && arriving && [...element.children].indexOf(arriving) === active) arriving.removeAttribute('data-arriving')
   }, [active])
 
-  // The track's runway is a share of the screen per fact (sections.css); the count is a class, as the build's page has no style attribute.
-  const trackClass = `stakes-track ${styleClass({ '--beats': beats.length } as CSSProperties)}`
+  const trackStyle = { '--beats': beats.length } as CSSProperties
   return (
-    <div ref={track} className={trackClass}>
+    <div ref={track} className="stakes-track" style={layout === 'pinned' ? trackStyle : undefined}>
       <div ref={stage} className="stakes-pin">
         <div className="stakes-intro">{intro}</div>
         <div className="stakes-show">
@@ -151,8 +147,8 @@ export function StakesFacts({ layout, still, intro, onTooTall }: { layout: Stake
           {layout === 'static' ? null : (
             <div className="stakes-nav">
               <Dots active={active} onPick={show} layout={layout} />
-              {layout === 'swipe' || layout === 'initial' ? (
-                <p className="stakes-swipe-hint caption-5 text-ink-muted">
+              {layout === 'swipe' ? (
+                <p className="flex items-center gap-2 caption-5 text-ink-muted">
                   <HandSwipeLeftIcon aria-hidden size={16} />
                   Swipe for all five
                 </p>

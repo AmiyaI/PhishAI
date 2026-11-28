@@ -33,8 +33,7 @@ export function resolveInitialTheme(): Theme {
   return readStoredTheme() ?? systemTheme()
 }
 
-/** `settled` is false until the saved theme has been read on a prerendered page, so the icons swap without animating. */
-type ThemeState = { theme: Theme; toggle: () => void; settled: boolean }
+type ThemeState = { theme: Theme; toggle: () => void }
 export const ThemeContext = createContext<ThemeState | null>(null)
 
 export function useTheme(): ThemeState {

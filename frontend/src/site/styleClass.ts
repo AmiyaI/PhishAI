@@ -5,7 +5,7 @@ import type { CSSProperties } from 'react'
  * identically.
  *
  * `style-src 'self'` blocks a style attribute parsed from HTML, so the prerendered public pages
- * cannot carry one, and React does not repair an attribute that differs on hydration. So a
+ * cannot carry one. So a
  * component of a public page that needs a per element value (a stagger delay, an index, a brand
  * colour) asks for a class instead: styleClass(style) names the declarations `s-<hash>`, the same
  * name on the server and in the browser, because the name is a function of the declarations alone.

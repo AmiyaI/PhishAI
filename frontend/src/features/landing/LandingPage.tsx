@@ -3,7 +3,6 @@ import { Component, lazy, Suspense, useEffect, useRef, useState, type ErrorInfo,
 import { useLocation } from 'react-router'
 import { observeInView } from '../../motion/inView.ts'
 import { HeroStage } from './HeroStage.tsx'
-import { renderingPrerenderedContent } from '../../site/hydration.ts'
 import { loadBelowTheFold, loadedBelowTheFold } from './belowTheFoldLoader.ts'
 import { useScrollInput } from './settledScroll.ts'
 
@@ -16,8 +15,9 @@ import { useScrollInput } from './settledScroll.ts'
  */
 function useBelowTheFold(placeholder: RefObject<HTMLDivElement | null>): boolean {
   const { hash } = useLocation()
-  // Prerendered pages already contain these sections (the build renders them), so the first render includes them too.
-  const [wanted, setWanted] = useState(renderingPrerenderedContent)
+  // The build's render has these sections (the prerendered page shows them), and so has the first render that replaces that page:
+  // the app loads their code first (src/main.tsx), so the page is committed whole, never as a placeholder in their place.
+  const [wanted, setWanted] = useState(() => typeof window === 'undefined' || loadedBelowTheFold() !== null)
   useEffect(() => {
     if (wanted) return
     let cancelled = false
@@ -111,7 +111,7 @@ export function LandingPage() {
   // Scrolling done while the sections are still on their way is the visitor's, not to be undone.
   const scrolledByVisitor = useScrollInput()
   // Each attempt is a fresh lazy component: React keeps a failed one failed. When the code has loaded already (the app
-  // preloaded it over a static page) the component itself is used, so no boundary can commit a placeholder in its place.
+  // loaded it before replacing the static page) the component itself is used, so no boundary commits a placeholder in its place.
   const [attempt, setAttempt] = useState(() => ({ count: 0, Sections: loadedBelowTheFold() ?? lazy(loadBelowTheFold) }))
   const { Sections } = attempt
   // Several screens tall, as the sections will be, so the footer never shows in their place.

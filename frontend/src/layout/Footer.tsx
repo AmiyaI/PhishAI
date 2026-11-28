@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { footer } from '../features/landing/content.ts'
-import { BUILD_YEAR } from '../site/buildYear.ts'
-import { useClientState } from '../site/hydration.ts'
 import { MotionToggle } from '../motion/MotionToggle.tsx'
 import { Logo } from './Logo.tsx'
 
@@ -19,7 +17,6 @@ export const FOOTER_ACTION =
  * with a fuller group (the signed in app's Sound and motion, which holds that control too).
  */
 export function Footer({ preferences }: { preferences?: ReactNode } = {}) {
-  const [year] = useClientState(() => new Date().getFullYear(), BUILD_YEAR)
   return (
     <footer className="mx-auto w-full max-w-6xl px-4 pb-12 pt-24 sm:px-6">
       <div className="flex flex-col gap-8 rounded-3xl bg-surface p-6 sm:p-8">
@@ -41,7 +38,7 @@ export function Footer({ preferences }: { preferences?: ReactNode } = {}) {
               </ul>
             </nav>
             {preferences ?? <MotionToggle className={`${FOOTER_ACTION} inline-flex items-center gap-2 self-start sm:self-end`} />}
-            <p className="caption-5 px-3 text-ink-muted">© {year} PhishAI</p>
+            <p className="caption-5 px-3 text-ink-muted">© {new Date().getFullYear()} PhishAI</p>
           </div>
         </div>
         <p className="caption-5 max-w-2xl text-ink-muted">{footer.notice}</p>

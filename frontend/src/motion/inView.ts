@@ -4,8 +4,7 @@
 // on a wide, short window reaches far past the screen's height and an
 // element in plain view never counts as seen. These margins are pixels,
 // worked out from the window's height and worked out again when it resizes.
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
-import { renderingPrerenderedContent } from '../site/hydration.ts'
+import { useEffect, useState, type RefObject } from 'react'
 
 /** How far the watched area reaches past the top and bottom of the window, as shares of its height: negative pulls the edge in, positive pushes it out. */
 export type ViewMargin = { top?: number | undefined; bottom?: number | undefined }
@@ -47,49 +46,16 @@ export function observeInView(element: Element, margin: ViewMargin, onChange: (e
  * nothing waits on it, and while `skip` is true (the element shows its final
  * state anyway).
  */
-const subscribeNever = () => () => undefined
-
-/**
- * Whether `element` has come into view (within `margin`), once: it stays true after.
- *
- * A prerendered page is visible by default: its elements start as seen (the build's render says
- * so, and so does the hydrating render), and the app hides only those that are below the screen
- * when it first looks, to reveal them as they come near. So content is never hidden by anything
- * but this controller having run: with the app's code slow or failing, the page stays readable.
- * Elsewhere (a render that is not a hydration) it starts unseen, as it always did.
- */
 export function useSeenOnce(element: RefObject<Element | null>, margin: ViewMargin, skip = false): boolean {
-  const unobservable = useSyncExternalStore(
-    subscribeNever,
-    () => typeof IntersectionObserver === 'undefined',
-    () => false,
-  )
-  const [prerendered] = useState(renderingPrerenderedContent)
-  const [watched, setSeen] = useState(prerendered)
-  // False until the first look has decided whether a prerendered element is hidden.
-  const judged = useRef(!prerendered)
-  const seen = watched || unobservable
+  const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined')
   const { top, bottom } = margin
   useEffect(() => {
     const target = element.current
-    if (seen && judged.current) return
-    // Nothing to watch with: everything stays shown.
-    if (typeof IntersectionObserver === 'undefined') {
-      judged.current = true
-      return
-    }
-    if (skip || !target) return
-    return observeInView(target, { top, bottom }, (entry) => {
-      if (entry.isIntersecting) {
-        judged.current = true
-        setSeen(true)
-      } else if (!judged.current) {
-        judged.current = true
-        // Only an element wholly below the screen waits for its turn. The observer's margin pulls its edge in
-        // and leaves out what is above, so "not intersecting" alone would hide what is on screen near the fold.
-        if (entry.boundingClientRect.top >= window.innerHeight) setSeen(false)
-      }
+    if (seen || skip || !target) return
+    const stop = observeInView(target, { top, bottom }, (entry) => {
+      if (entry.isIntersecting) setSeen(true)
     })
+    return stop
   }, [element, seen, skip, top, bottom])
   return seen
 }

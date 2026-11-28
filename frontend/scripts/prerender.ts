@@ -6,7 +6,7 @@
 //   2. writes each page as its own file from the shell, with its head tags (title,
 //      description, canonical, Open Graph, robots) and the rendered page in #root:
 //        index.html (the landing page), privacy.html, terms.html, sign-in.html, ...
-//      src/main.tsx hydrates the page it finds there;
+//      the page stays on screen until src/main.tsx has everything the app needs to replace it in one step;
 //   3. writes app.html (the shell for the signed in app, noindex) and 404.html (the shell
 //      with a 404 head, which hosting serves, with status 404, for any other address);
 //   4. writes robots.txt, and in production sitemap.xml and llms.txt.
@@ -36,8 +36,8 @@ const EMPTY_ROOT = '<div id="root"></div>'
 /**
  * React renders the tags <Seo> hoists into the head (title, meta, canonical link) in place
  * when it renders a fragment, so they come out inside #root. They are written once, into the
- * head, by renderDocument, so they are taken out of the body here; the app adopts the head's
- * copies when it hydrates.
+ * head, by renderDocument, so they are taken out of the body here; the app removes the head's
+ * copies when it replaces the page and renders its own (src/site/staticPage.ts).
  */
 export function withoutHoistedTags(html: string): string {
   return html.replace(/<title>[^<]*<\/title>/g, '').replace(/<meta [^>]*>/g, '').replace(/<link rel="canonical"[^>]*>/g, '')
@@ -96,23 +96,22 @@ export function renderDocument(
   shell: string,
   input: HeadInput,
   siteUrl: string,
-  body: { html: string; path: string } | null,
+  body: { html: string } | null,
   stylesheets: readonly string[] = [],
   afterContent: readonly string[] = [],
 ): string {
   let document = shell
   for (const pattern of PAGE_TAGS) document = document.replace(pattern, '')
   if (!document.includes('</head>') || !document.includes(EMPTY_ROOT)) throw new Error('The built shell has no </head> or empty #root to fill.')
-  // These tags are for readers that run no script. When the app starts it adopts them (a hydrated page)
-  // or removes them all (any other start, src/main.tsx), and from then on <Seo> owns every one.
+  // These tags are for readers that run no script. When the app replaces the page it removes them all
+  // (src/main.tsx), and from then on <Seo> owns every one.
   const tags = headTags(input, siteUrl).map((tag) => tagHtml(tag))
   if (body) for (const href of stylesheets) tags.push(`<link rel="stylesheet" href="${href}" />`)
   document = document.replace('</head>', `    ${tags.join('\n    ')}\n  </head>`)
   // The sections after the first screen have their own stylesheet. Linked after the page's content it is not
-  // in the way of the first paint (a stylesheet in the body holds back what follows it, not what is above it),
-  // and a React hydration ignores a stray link next to its root.
+  // in the way of the first paint (a stylesheet in the body holds back what follows it, not what is above it).
   const later = body ? afterContent.map((href) => `<link rel="stylesheet" href="${href}" />`).join('') : ''
-  const root = body ? `<div id="root" data-prerendered="${body.path}">${body.html}</div>${later}` : EMPTY_ROOT
+  const root = body ? `<div id="root">${body.html}</div>${later}` : EMPTY_ROOT
   return document.replace(EMPTY_ROOT, () => root)
 }
 
@@ -172,7 +171,7 @@ export function prerenderSite(): Plugin {
           mkdirSync(join(out, name, '..'), { recursive: true })
           writeFileSync(join(out, name), content)
         }
-        const documents: { page: (typeof PUBLIC_PAGES)[number]; body: { html: string; path: string } | null }[] = []
+        const documents: { page: (typeof PUBLIC_PAGES)[number]; body: { html: string } | null }[] = []
         for (const page of PUBLIC_PAGES) {
           const html = pages.get(page.path) ?? ''
           const indexable = isIndexable(page, site)
@@ -181,7 +180,7 @@ export function prerenderSite(): Plugin {
           if (indexable && !renders) throw new Error(`The prerendered ${page.path} has no heading; it did not render.`)
           const body = withoutHoistedTags(html)
           assertNoStyleAttributes(body, page.path)
-          documents.push({ page, body: renders ? { html: body, path: page.path } : null })
+          documents.push({ page, body: renders ? { html: body } : null })
         }
         // What the page's lazily loaded sections need, which the shell does not link: the document links it so the sections are styled before (and without) their chunk.
         const lazyStylesheets = lazyStylesheetsOf(out)

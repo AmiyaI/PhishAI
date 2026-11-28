@@ -174,8 +174,6 @@ function amplifyPreview(): Plugin {
 }
 
 export default defineConfig({
-  // The year of this build, for the browser bundle and the prerender alike (src/site/buildYear.ts).
-  define: { __BUILD_YEAR__: String(new Date().getFullYear()) },
   plugins: [react(), tailwindcss(), siteEnvironment(), routePreload(), prerenderSite(), amplifyPreview()],
   build: {
     // No source maps in the published site.

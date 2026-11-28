@@ -27,7 +27,7 @@ test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
 })
 
-test('a hydrated page offers the pause control', async ({ page }) => {
+test('a static page offers the pause control', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('button', { name: /^Switch to/ })).toBeVisible()
   await expectPauseControlsWork(page)

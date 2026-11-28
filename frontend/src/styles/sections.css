@@ -235,13 +235,6 @@
       vertical-align: baseline;
     }
 
-    /* "Swipe for all five", shown only in the swipe layout. */
-    .stakes-swipe-hint {
-      display: none;
-      align-items: center;
-      gap: calc(var(--spacing) * 2);
-    }
-
     /* Where the reader is among the five facts: a dot per fact, the current one larger and brighter. */
     .stakes-nav {
       display: flex;
@@ -404,11 +397,7 @@
   }
 
   /* Static: every fact at once, as one ledger of cells on the surface with hairlines between them. Nothing arrives, so a figure's characters set as plain text, kerned. */
-  .stakes-stage:is([data-layout='static'], [data-layout='initial']:where(:root:not([data-stakes='pinned'], [data-stakes='swipe']) *)) {
-    /* The dots belong to the other two layouts (the build's page carries them for either). */
-    .stakes-nav {
-      display: none;
-    }
+  .stakes-stage[data-layout='static'] {
     .stakes-glyph {
       display: inline;
     }
@@ -466,10 +455,7 @@
   }
 
   /* Swipe (phones): a row of cards, one fact each, the next one peeking in from the edge. Every card's source sits on its bottom edge. */
-  .stakes-stage:is([data-layout='swipe'], [data-layout='initial']:where(:root[data-stakes='swipe'] *)) {
-    .stakes-swipe-hint {
-      display: flex;
-    }
+  .stakes-stage[data-layout='swipe'] {
     .stakes-sources {
       margin-top: auto;
     }
@@ -522,19 +508,13 @@
    * its fact: its timeline is the track seen through a window exactly as
    * tall as the stage, where the stage holds.
    */
-  .stakes-stage:is([data-layout='pinned'], [data-layout='initial']:where(:root[data-stakes='pinned'] *)) {
+  .stakes-stage[data-layout='pinned'] {
     .stakes-track {
       --pin-clear: calc(var(--spacing) * 24);
       --pin-top: max(var(--pin-clear), calc((100svh - var(--pin-h, 100svh)) / 2));
-      /* No height of its own: the stage's own height (in flow, so the same before the app measures it) and the runway below it. */
+      height: calc(var(--pin-h, 100svh) + var(--beats) * 56svh);
       view-timeline-name: --stakes;
       view-timeline-inset: var(--pin-top) calc(100% - var(--pin-top) - var(--pin-h, 100svh));
-    }
-    /* The scroll the facts take, after the stage: a share of the screen per fact, the same for the build's page and the app's. */
-    .stakes-track::after {
-      content: '';
-      display: block;
-      height: calc(var(--beats, 5) * 56svh);
     }
     .stakes-pin {
       position: sticky;
@@ -623,21 +603,6 @@
       opacity: 0;
       transition: none;
     }
-    /*
-     * The same with no script, until the app is ready (once it is, its own state and the hook that advances the stage decide, and a
-     * focused link does not hold a fact over the one on stage): before the app starts nothing writes data-arriving, so a fact whose source link has the keyboard focus
-     * is shown by the focus itself (opacity and transform only, so the layout is the same), and the one on stage gives way, as above.
-     */
-    :root:not([data-app-ready]) & .stakes-beat:focus-within {
-      opacity: 1;
-      transform: none;
-      pointer-events: auto;
-      transition: none;
-    }
-    :root:not([data-app-ready]) & .stakes-beats:has(.stakes-beat:focus-within) .stakes-beat:not(:focus-within) {
-      opacity: 0;
-      transition: none;
-    }
     /* The rail: a hairline under the dots, and its fill. */
     .stakes-dots {
       justify-content: space-around;
@@ -713,7 +678,7 @@
    * margin right of the rail, so the fact keeps its full width.
    */
   @media (min-width: 80rem) {
-    .stakes-stage:is([data-layout='pinned'], [data-layout='initial']:where(:root[data-stakes='pinned'] *)) {
+    .stakes-stage[data-layout='pinned'] {
       .stakes-dots {
         height: calc(var(--spacing) * 80);
       }
@@ -736,13 +701,13 @@
     }
   }
   @supports (animation-timeline: view()) {
-    .stakes-stage:is([data-layout='pinned'], [data-layout='initial']:where(:root[data-stakes='pinned'] *)) .stakes-rail-fill {
+    .stakes-stage[data-layout='pinned'] .stakes-rail-fill {
       animation: stakes-fill-x both var(--ease-sine);
       animation-timeline: --stakes;
       animation-range: contain 0% contain 100%;
     }
     @media (min-width: 64rem) {
-      .stakes-stage:is([data-layout='pinned'], [data-layout='initial']:where(:root[data-stakes='pinned'] *)) .stakes-rail-fill {
+      .stakes-stage[data-layout='pinned'] .stakes-rail-fill {
         animation-name: stakes-fill-y;
       }
     }

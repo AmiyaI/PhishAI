@@ -1,17 +1,30 @@
+import { matchRoutes, type RouteObject } from 'react-router'
 import { loadBelowTheFold } from '../features/landing/belowTheFoldLoader.ts'
 
 /**
- * The code a page's first render needs beyond its route's own chunk, loaded before anything replaces
- * the prerendered page, on both paths (hydrating it, or rendering from scratch over it; src/main.tsx):
- * the sections after the hero are a chunk of their own, but the static page already shows them, so they
- * must not be swapped for an empty placeholder while that chunk loads. The loader keeps the component, so
- * the first render uses it directly, with no lazy component or Suspense placeholder (belowTheFoldLoader.ts).
- * The wait is bounded by main.tsx: these sections are optional, unlike the route's own code.
+ * What a route renders eagerly in its first screen beyond its own chunk: the landing page's sections after the hero are a chunk
+ * of their own, but the first render shows them (the static page does), so they are loaded before it. The loader keeps the
+ * component, so the first render uses it directly, with no lazy component or Suspense placeholder (belowTheFoldLoader.ts).
  */
-const FIRST_RENDER: Readonly<Record<string, () => Promise<unknown>>> = {
+const EAGER: Readonly<Record<string, () => Promise<unknown>>> = {
   '/': loadBelowTheFold,
 }
 
-export async function preloadFirstRender(pathname: string): Promise<void> {
-  await FIRST_RENDER[pathname]?.()
+/** Loads the lazily loaded routes the address matches, and keeps them on the route objects so the router is ready at once. */
+async function loadMatchedRoutes(list: RouteObject[], location: { pathname: string }): Promise<void> {
+  for (const match of matchRoutes(list, location) ?? []) {
+    const route = match.route
+    if (!route.lazy || typeof route.lazy !== 'function') continue
+    const loaded = await route.lazy()
+    Object.assign(route, { ...loaded, lazy: undefined })
+  }
+}
+
+/**
+ * Loads everything the first render of the page at `location` needs, so that render commits the whole page, never a pending
+ * placeholder in place of the static one: the matched routes' code and the page's eager chunks, together. There is no time
+ * bound: while this is pending the static page stays. It rejects if any of it fails to load.
+ */
+export async function loadFirstRender(list: RouteObject[], location: { pathname: string }): Promise<void> {
+  await Promise.all([loadMatchedRoutes(list, location), EAGER[location.pathname]?.()])
 }

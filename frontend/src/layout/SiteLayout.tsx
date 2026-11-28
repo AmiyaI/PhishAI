@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react'
-import { FirstLoadEnd } from '../site/FirstLoadEnd.tsx'
-import { useBrowserReady, useClientState, useEndHydration } from '../site/hydration.ts'
+import { useState } from 'react'
+import { useBrowserReady } from '../site/clientState.ts'
 import { Link, Navigate, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { hasStoredSession } from '../auth/storedSession.ts'
 import { useAuth } from '../auth/useAuth.ts'
@@ -17,12 +16,6 @@ const ITEMS: readonly NavItem[] = [
   { label: 'FAQ', to: '/#faq', section: true },
 ]
 
-/** Ends the hydration window once the page around it has hydrated (src/site/hydration.ts). */
-function HydrationEnd() {
-  useEndHydration()
-  return null
-}
-
 /** Public pages: landing, sign in, legal and not found. */
 export function SiteLayout() {
   const { state } = useAuth()
@@ -32,16 +25,11 @@ export function SiteLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
   // While the session is read (Amplify loads after the first paint), show the link a stored
   // session suggests, so a signed in visitor's header does not flip from Sign in.
-  const [storedSession] = useClientState(hasStoredSession, false)
+  const [storedSession] = useState(hasStoredSession)
   const signedIn = state.status === 'signed-in' || (state.status === 'loading' && storedSession)
-  const ready = useBrowserReady()
-  // theme-init.js sets data-session on the page before it paints, from the stored session, and the
-  // stylesheet shows the matching account link; this keeps it true as the session is read.
-  useEffect(() => {
-    if (!ready) return
-    if (signedIn) document.documentElement.dataset['session'] = ''
-    else delete document.documentElement.dataset['session']
-  }, [ready, signedIn])
+  // The build's page cannot know the visitor: it carries both links, and the stylesheet shows the one
+  // public/theme-init.js's session hint selects. The app, which replaces that page, renders the one that is right.
+  const built = !useBrowserReady()
 
   return (
     <>
@@ -54,13 +42,16 @@ export function SiteLayout() {
         onMenuChange={setMenuOpen}
         actions={(close, place) => (
           <>
-            {/* Both are in the prerendered HTML: until the app starts the stylesheet shows the one data-session says, after that React hides the other. */}
-            <Link to="/app" data-account="signed-in" hidden={ready && !signedIn} onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
-              Open the app
-            </Link>
-            <Link to="/sign-in" data-account="signed-out" hidden={ready && signedIn} onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
-              Sign in
-            </Link>
+            {(built || signedIn) && (
+              <Link to="/app" data-account="signed-in" onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
+                Open the app
+              </Link>
+            )}
+            {(built || !signedIn) && (
+              <Link to="/sign-in" data-account="signed-out" onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
+                Sign in
+              </Link>
+            )}
             <Link to="/#demo" onClick={close} className={place === 'bar' ? 'btn btn-primary btn-sm' : 'btn btn-primary btn-lg'}>
               {hero.cta}
             </Link>
@@ -73,11 +64,8 @@ export function SiteLayout() {
           {alias !== null ? <Navigate to={{ pathname: alias, search, hash }} replace /> : pathname.length > 1 && pathname.endsWith('/') ? <NotFoundPage /> : <Outlet />}
         </main>
         <Footer />
-        {/* The landing page's sections hydrate after the layout; they end it themselves (BelowTheFold.tsx). */}
-        {pathname !== '/' && <HydrationEnd />}
       </div>
       <ScrollRestoration />
-      <FirstLoadEnd />
     </>
   )
 }

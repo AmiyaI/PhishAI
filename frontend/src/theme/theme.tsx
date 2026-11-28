@@ -1,20 +1,18 @@
 import { MoonIcon, SunIcon } from '@phosphor-icons/react'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useBrowserReady, useClientState } from '../site/hydration.ts'
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
+import { useClientState } from '../site/clientState.ts'
 import { LIGHT_QUERY, ThemeContext, readStoredTheme, resolveInitialTheme, storeTheme, useTheme, type Theme } from './themeStore.ts'
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  // Dark is what the prerendered pages say (src/site/hydration.ts); theme-init.js has already set the real theme on the page.
-  const [theme, setTheme, themeRead] = useClientState<Theme>(resolveInitialTheme, 'dark')
+  // Dark is what the build's render says (src/site/clientState.ts); in a browser the real theme is read at once.
+  const [theme, setTheme] = useClientState<Theme>(resolveInitialTheme, 'dark')
   const [chosen, setChosen] = useClientState(() => readStoredTheme() !== null, false)
 
   useEffect(() => {
-    // Not before the saved theme is read: the page already shows it (theme-init.js).
-    if (!themeRead) return
     const root = document.documentElement
     root.dataset['theme'] = theme
     root.style.colorScheme = theme
-  }, [theme, themeRead])
+  }, [theme])
 
   useEffect(() => {
     if (chosen) return
@@ -37,32 +35,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setChosen(true)
   }, [setTheme, setChosen])
 
-  // One frame after the saved theme is read, so the icons that swap to it do not animate (they animate for a visitor's own toggle).
-  const [settled, setSettled] = useState(false)
-  useEffect(() => {
-    if (!themeRead) return
-    const frame = requestAnimationFrame(() => {
-      setSettled(true)
-    })
-    return () => {
-      cancelAnimationFrame(frame)
-    }
-  }, [themeRead])
-
-  const value = useMemo(() => ({ theme, toggle, settled }), [theme, toggle, settled])
+  const value = useMemo(() => ({ theme, toggle }), [theme, toggle])
   return <ThemeContext value={value}>{children}</ThemeContext>
 }
 
 export function ThemeToggle() {
-  const { theme, toggle, settled } = useTheme()
-  const ready = useBrowserReady()
+  const { theme, toggle } = useTheme()
   const next = theme === 'dark' ? 'light' : 'dark'
   return (
-    <button type="button" onClick={toggle} className="icon-button" aria-label={ready ? `Switch to ${next} theme` : 'Switch theme'}>
-      <span className="theme-icon" data-active={theme === 'dark'} data-settled={settled}>
+    <button type="button" onClick={toggle} className="icon-button" aria-label={`Switch to ${next} theme`}>
+      <span className="theme-icon" data-active={theme === 'dark'}>
         <MoonIcon aria-hidden size={20} weight="bold" />
       </span>
-      <span className="theme-icon" data-active={theme === 'light'} data-settled={settled}>
+      <span className="theme-icon" data-active={theme === 'light'}>
         <SunIcon aria-hidden size={20} weight="bold" />
       </span>
     </button>
