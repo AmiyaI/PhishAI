@@ -802,13 +802,13 @@ def test_a_fill_is_about_a_company_its_entry_admits_and_a_lane_call_teaches_its_
 
 
 # What a pooled round shows: items of one channel near the learner's tier, each template at
-# most once, about half of each class (3 to 5 of 8). Over each cell's templates at 50/50,
-# with the kind of story and whether there is a link observed, the best guess is right
-# 67.0, 62.4 and 60.5 percent of the time for email tiers 1 to 3, 67.1, 58.7 and 60.3 for
-# calls and 58.1, 55.8 and 56.2 for pages: within the bound on what generation plans show
-# a learner (test_pretext_library, MAX_COHORT_BALANCED_ACCURACY). Over every item a learner
-# is served in rounds until out of new practice, it is the channel-wide measure (60.5,
-# 57.5 and 55.7 in a simulation of the filler and 400 learners, 50.4 percent phishing).
+# most once, each place's kind a fair coin of its own (so a round holds half of each class on
+# average, and any number from 0 to 8 of either). Over each cell's templates at 50/50, with
+# the kind of story and whether there is a link observed, the best guess is right 66.7,
+# 63.0 and 62.1 percent of the time for email tiers 1 to 3, 68.8, 62.9 and 59.4 for calls
+# and 60.8, 57.5 and 56.1 for pages: within the bound on what generation plans show a
+# learner (test_pretext_library, MAX_COHORT_BALANCED_ACCURACY). Over every template once it
+# is the channel-wide measure (60.5, 58.5 and 57.0, test_pretext_library).
 
 
 def _balanced_guess(cell: Mapping[Verdict, Sequence[Pretext]]) -> float:

@@ -449,7 +449,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   the plan; the explanation must quote it exactly (validation rejects one
   that does not), so the learner is taught the real-world reason. Knowing a
   never-calls company is calling adds at most half the share (10 points) to a
-  balanced guess, measured 6.4 at most. Pages and emails have no such lane:
+  balanced guess, measured 6.1 at most. Pages and emails have no such lane:
   every company has genuine pages and emails, but a company plays a channel
   only with both answers there: a genuine page with a password field needs a
   sourced `PASSWORD_SIGNIN` (Cash App and WhatsApp sign in with codes, so
@@ -467,7 +467,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   channel drawn alike and no targets (55.5, 57.0 and 54.4). For the 70/30 mix,
   always guessing phishing is already right 70 percent of the time, so the
   bound there is that the family adds at most one point to it (it adds at
-  most 0.6). A family may only be one-sided with the reason the real world has
+  most 0.85, the calls' plans). A family may only be one-sided with the reason the real world has
   it so (none is today).
 - **Links tell nothing either, and never ask to sign in.** A genuine email has
   a link exactly when its premise plans one, on the company's own domain (or
@@ -489,24 +489,23 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   (never-calls lane included) and the story as `choose_pretext` draws it, and
   the learner observing the kind of story and whether there is a link.
   Targeting narrows the stories to those that teach the targets, so a cohort
-  is the worst case: the guess is right at most 70.5 (email), 68.1 (calls) and
-  63.4 (pages) percent of the time in a half phishing round (the reviewed
+  is the worst case: the guess is right at most 70.3 (email), 67.5 (calls) and
+  63.9 (pages) percent of the time in a half phishing round (the reviewed
   email cohort, difficulty 5 with code and remote access targets, was 80.0:
   phishing code emails always had a link and genuine ones never), 57 to 62 on
-  average, and at 70/30 the story and link add at most 6.5 points. The tests
+  average, and at 70/30 the story and link add at most 6.4 points. The tests
   hold the worst cohort to 75, the average to 64 and the 70/30 lift to 8, and
   with the company observed too (a learner who remembers each company's
-  phishing stories) the worst cohort to 82 (measured 78.7). Rounds draw from
-  the shared practice pool these plans fill, one item per template, about
-  half of each class: over each pool cell's templates (a channel at a tier)
+  phishing stories) the worst cohort to 82 (measured 77.9 for email, 75.6 for calls and 66.6 for pages). Rounds draw from
+  the shared practice pool these plans fill, one item per template, each
+  place's kind a coin of its own (half of each class on average): over each pool cell's templates (a channel at a tier)
   at 50/50 the story and link guess 56.1 to 68.8 percent (`test_pool.py` holds
-  it to the same 75), and over all a learner is served until out of new
-  practice (a simulation of the filler and 400 learners, 50.4 percent
-  phishing) 60.5, 57.5 and 55.7, the template measure (measured on the 235-template
-  library; over every template once, the story alone now guesses 56.5 percent of
-  emails, 58.5 of calls and 57.0 of pages, against 56.5, 57.4 and 55.8 before). Phishing calls about a
-  never-calls company are 3 to 14 percent of the pooled phishing calls (7.6
-  on average over 20 simulated pools), below the 20 percent of plans, since
+  it to the same 75). Over every template once, the story and link together
+  guess 60.5 percent of emails, 58.5 of calls and 57.0 of pages, and the story
+  alone 56.5, 58.5 and 57.0 (against 56.5, 57.4 and 55.8 before the 17 entries
+  of 2026-11-27). Phishing calls about a never-calls company are 5 to 15
+  percent of the pooled phishing calls (8.3 on average over
+  `filler_pool("1:0")` to `"1:19"`), below the 20 percent of plans, since
   only the calls its statement covers are planned for it. A constructed
   history can still exhaust a pool unevenly, so these are not guarantees
   about rounds.
@@ -522,8 +521,8 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   step of difficulty outside an entry's range halves its weight. No family
   takes more than 30 percent of a window (40 when it is aimed at the
   learner's targets, or an equal share where a company has fewer families):
-  at difficulty 1 and 2 at most 25.2
-  percent of emails, 27.1 of calls and 28.7 of pages (19.7, 37.0 and 36.4
+  at difficulty 1 and 2 at most 25.4
+  percent of emails, 26.8 of calls and 28.4 of pages (20.4, 36.6 and 36.5
   with a new learner's targets, which aim at the channel's first indicators),
   and a third for any company. A phishing premise that can show one of the
   learner's targets weighs eight times as much (the nearest such premise joins
