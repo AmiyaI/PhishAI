@@ -22,7 +22,7 @@ async function expectPauseControlsWork(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await mockApi(page)
+  await mockApi(page, { staticPage: true })
   // Full motion: under reduced motion the control is not offered at all.
   await page.emulateMedia({ reducedMotion: 'no-preference' })
 })

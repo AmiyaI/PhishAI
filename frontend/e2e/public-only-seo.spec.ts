@@ -3,6 +3,7 @@
 // titled as a sign up page. The other variants are checked in e2e/seo.spec.ts and
 // e2e/waitlist-seo.spec.ts; the rules in scripts/seo.test.ts.
 import { expect, test } from '@playwright/test'
+import { liveApp } from './support.ts'
 
 test('the sitemap lists no account page', async ({ request, baseURL }) => {
   const urls = [...(await (await request.get(`${baseURL}/sitemap.xml`)).text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1])
@@ -15,6 +16,7 @@ for (const path of ['/sign-up', '/sign-in', '/confirm', '/forgot-password']) {
     expect(html).toContain('<meta name="robots" content="noindex, nofollow" />')
     expect(html).not.toContain('rel="canonical"')
     expect(html).toContain('<title>Sign in is not available · PhishAI</title>')
+    liveApp(page)
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in is not available')
     await expect(page).toHaveTitle('Sign in is not available · PhishAI')

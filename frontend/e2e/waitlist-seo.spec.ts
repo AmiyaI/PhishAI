@@ -1,6 +1,7 @@
 // The build in waitlist mode: the waitlist page is the one to list and the sign up page is a
 // redirect to it, so its head must not offer a second indexable sign up page.
 import { expect, test } from '@playwright/test'
+import { liveApp } from './support.ts'
 
 test('the sitemap lists the waitlist page and not the sign up page', async ({ request, baseURL }) => {
   const urls = [...(await (await request.get(`${baseURL}/sitemap.xml`)).text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1])
@@ -11,6 +12,7 @@ test('the waitlist page is canonical and titled for what it shows', async ({ req
   const html = await (await request.get(`${baseURL}/waitlist`)).text()
   expect(html).toContain(`<link rel="canonical" href="${baseURL}/waitlist" />`)
   expect(html).not.toContain('noindex')
+  liveApp(page)
   await page.goto('/waitlist')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Join the waitlist')
   await expect(page).toHaveTitle('Join the waitlist · PhishAI')
@@ -20,6 +22,7 @@ test('the sign up address is noindex with no canonical, and ends on the waitlist
   const html = await (await request.get(`${baseURL}/sign-up`)).text()
   expect(html).toContain('noindex, nofollow')
   expect(html).not.toContain('rel="canonical"')
+  liveApp(page)
   await page.goto('/sign-up')
   await expect(page).toHaveURL(/\/waitlist$/)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Join the waitlist')

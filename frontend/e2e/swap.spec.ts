@@ -18,7 +18,7 @@ const BELOW_THE_FOLD = /\/assets\/BelowTheFold-[\w-]+\.js$/
 const HERO = hero.headingLines.join(' ')
 
 test.beforeEach(async ({ page }) => {
-  await mockApi(page, { demo: 'shipped' })
+  await mockApi(page, { demo: 'shipped', staticPage: true })
   // Full motion: the page's own smooth scrolling and its animations are what a visitor has.
   await page.emulateMedia({ reducedMotion: 'no-preference' })
 })
@@ -434,6 +434,9 @@ test.describe('on a phone, with scripts off', () => {
     await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' })).toBeVisible()
     // The bar fits the phone: nothing overflows sideways.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    expect(
+      await bar.getByRole('link').evaluateAll((links) => links.map((link) => link.getBoundingClientRect()).filter((box) => box.width > 0 && (box.left < 0 || box.right > window.innerWidth)).length),
+    ).toBe(0)
     // The demo link goes to the demo on the page.
     await bar.getByRole('link', { name: hero.cta }).click()
     await expect(page).toHaveURL(/\/#demo$/)
@@ -454,6 +457,11 @@ test('on a phone the static header offers sign in and the demo as links while th
   await expect(bar.getByRole('link', { name: hero.cta })).toBeVisible()
   await expect(bar.getByRole('button', { name: 'Open menu' })).toBeHidden()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  // The bar is fixed, so the page's width does not show it: every link in it is wholly on the screen.
+  const outside = await bar.getByRole('link').evaluateAll((links) =>
+    links.map((link) => link.getBoundingClientRect()).filter((box) => box.width > 0 && (box.left < 0 || box.right > window.innerWidth)).length,
+  )
+  expect(outside).toBe(0)
   release()
   // Once the app is ready the bar is the app's: the menu button is there and the links are in the menu.
   await expect(bar.getByRole('button', { name: 'Open menu' })).toBeVisible()

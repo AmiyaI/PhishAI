@@ -1067,16 +1067,11 @@
         display: none;
       }
     }
-    /*
-     * The tubes drift very slightly, so the stage never looks frozen. The drift starts from its drifted pose and eases toward the
-     * rest pose (alternate-reverse): the picture is at its smallest visible area when an element starts, so the element the app
-     * renders in place of the static page's (same picture, restarted animation) never reports a larger area than the static one
-     * did, and the largest contentful paint stays the static page's instead of moving to the moment of the swap.
-     */
+    /* The tubes drift very slightly, so the stage never looks frozen. */
     .hero-conduit-drift {
       position: absolute;
       inset: 0;
-      animation: hero-drift 9000ms var(--ease-sine) infinite alternate-reverse both;
+      animation: hero-drift 9000ms var(--ease-sine) infinite alternate both;
     }
     /* A packet of light, carried along its tube by a Web Animation (conduits.ts). */
     .hero-packet {
@@ -1268,6 +1263,15 @@ html:not([data-app-ready]) :is(button, input, select, textarea, [role='tablist']
   html:not([data-app-ready]) .header-actions {
     display: flex;
   }
+  /* The bar must fit the screen with those links in it: the environment pill and, on the narrowest screens, the wordmark give way. */
+  html:not([data-app-ready]) .env-badge {
+    display: none;
+  }
+}
+@media (max-width: 25.999rem) {
+  html:not([data-app-ready]) .logo-word {
+    display: none;
+  }
 }
 
 /*
@@ -1278,4 +1282,13 @@ html:not([data-app-ready]) :is(button, input, select, textarea, [role='tablist']
 :root:not([data-app-ready], [data-session]) [data-account='signed-in'],
 :root:not([data-app-ready])[data-session] [data-account='signed-out'] {
   display: none;
+}
+
+/*
+ * The static page's hero picture rests until the app is ready, and the app's starts drifting from rest as it always did. So the
+ * picture the app renders in place of the static one is never a larger area than it (a drift already under way had moved part of
+ * the static picture off the screen, and the browser reported the app's fresh element as a later, larger largest contentful paint).
+ */
+html:not([data-app-ready]) .hero-stage .hero-conduit-drift {
+  animation: none;
 }
