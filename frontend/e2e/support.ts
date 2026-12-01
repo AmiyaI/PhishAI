@@ -81,7 +81,8 @@ export function liveApp(page: Page): void {
   const goto = page.goto.bind(page)
   page.goto = async (url, options) => {
     const response = await goto(url, options)
-    await ready(options)
+    // Only the app's own pages become ready: about:blank (a fresh document between tests) and data: pages never do.
+    if (!/^(about|data|blob):/i.test(url)) await ready(options)
     return response
   }
   const reload = page.reload.bind(page)
