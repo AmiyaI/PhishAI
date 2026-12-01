@@ -384,12 +384,14 @@ What was found and fixed:
   it as a new, larger candidate at the swap moment (about 1270 ms), by three pixels
   of area: the static element's drift animation (`hero-drift`) was already under
   way and had moved part of it out of the screen, and the new element's restarted
-  animation began at rest, fully on screen. The drift now starts from its drifted
-  pose and eases toward rest (`alternate-reverse`, `styles/index.css`), so an
-  element is at its smallest visible area when it starts and the app's picture is
-  never larger than the static one: the largest paint stays the static page's
-  (about 870 to 900 ms against 776 to 788 ms on `origin/dev`, which is noise on this
-  machine and the page's own low priority for that picture).
+  animation began at rest, fully on screen. The static page's picture now rests
+  until the app is ready (`data-app-ready`, `styles/index.css`) and the app's
+  starts from rest exactly as on `origin/dev`, so the app's picture is never larger
+  than the static one and the largest paint stays the static page's (788 to 884 ms
+  over five desktop runs, with no candidate at the swap). The animation itself is
+  unchanged; the only visible difference is that the picture does not drift before
+  the swap. Reversing the drift's direction was tried and rejected: it changed the
+  first frame and the direction a visitor sees.
 - **Blocking time.** The first render is started in a transition (`startTransition`
   in `src/main.tsx`): React renders it in slices that yield to the browser, and the
   static page stays on screen until the whole tree commits, so there is no partial
