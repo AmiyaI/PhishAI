@@ -38,10 +38,11 @@ const RATIO = /^\d+(?:\.\d+)?(?: \/ \d+(?:\.\d+)?)?$/
 const CUSTOM_PROPERTY = /^--[a-z][a-z0-9-]*$/
 
 /** The properties a style may set, each with the one shape of value it accepts. */
-const PROPERTIES: Readonly<Record<string, (value: string) => boolean>> = {
-  'transition-delay': (value) => TIME.test(value),
-  'aspect-ratio': (value) => RATIO.test(value),
-}
+// A Map, so a name such as `constructor` or `__proto__` is never found on the prototype chain of an object.
+const PROPERTIES: ReadonlyMap<string, (value: string) => boolean> = new Map([
+  ['transition-delay', (value: string) => TIME.test(value)],
+  ['aspect-ratio', (value: string) => RATIO.test(value)],
+])
 
 /** A custom property carries a colour, a number, a time or `transparent`: what the brand and the stagger need. */
 function validCustomValue(value: string): boolean {
@@ -63,7 +64,7 @@ export function declarationsOf(style: CSSProperties): string {
     if (typeof value !== 'string' && typeof value !== 'number') throw new Error(`styleClass: ${raw} is not text or a number.`)
     const property = raw.startsWith('--') ? raw : kebab(raw)
     const text = String(value).trim()
-    const valid = CUSTOM_PROPERTY.test(property) ? validCustomValue(text) : (PROPERTIES[property]?.(text) ?? false)
+    const valid = CUSTOM_PROPERTY.test(property) ? validCustomValue(text) : (PROPERTIES.get(property)?.(text) ?? false)
     if (!valid) throw new Error(`styleClass: ${property} cannot be set to ${JSON.stringify(text)}; only the properties and value shapes in styleClass.ts are accepted.`)
     entries.push([property, text])
   }

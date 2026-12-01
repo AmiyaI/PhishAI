@@ -137,6 +137,13 @@ test('a chunk that cannot load reaches the recovery screen, never a dead static 
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'This page did not load properly' })).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  // The recovery page owns the head: one title, noindex, and nothing of the page that failed.
+  await expect(page.locator('head title')).toHaveCount(1)
+  await expect(page).toHaveTitle('Something went wrong · PhishAI')
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(1)
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex')
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(0)
+  await expect(page.locator('meta[name="description"]')).toHaveCount(0)
 })
 
 test('a sections chunk that cannot load starts the app anyway, with the hero and the retry note', async ({ page }) => {

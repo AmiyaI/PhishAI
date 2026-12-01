@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { setStrictForTests, styleClass } from './styleClass.ts'
+import { declarationsOf, setStrictForTests, styleClass } from './styleClass.ts'
 
 afterEach(() => {
   setStrictForTests(true)
@@ -19,5 +19,15 @@ describe('a style that is refused', () => {
     expect(reported).toHaveBeenCalledTimes(2)
     // A good style is unaffected.
     expect(styleClass({ transitionDelay: '80ms' })).toMatch(/^s-[0-9a-f]{14}$/)
+  })
+})
+
+describe('property names that exist on every object', () => {
+  it('are refused like any other unknown property, never found on the prototype chain', () => {
+    for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) {
+      const style = JSON.parse(`{"${name}":"x;background:red"}`) as Record<string, string>
+      expect(() => declarationsOf(style), name).toThrow(/styleClass/)
+      expect(() => styleClass(style), name).toThrow(/styleClass/)
+    }
   })
 })

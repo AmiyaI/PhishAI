@@ -108,6 +108,12 @@ How it is built:
   static page stays exactly as it is. If a chunk rejects, the app starts anyway and
   reaches the existing recovery screens (`chunkReload.ts`, `RouteError`, the
   sections' retry note).
+- **One exception to "one commit, nothing partial".** A page's file name served at
+  its own name (`/privacy.html`) is redirected by the hosting with a 301, so the app
+  never sees it. Only a host that serves the file at that name (the legacy rewrite
+  before the production cutover, on dev) reaches the client side alias: the app then
+  commits the layout with an empty main for one render before its redirect to the
+  address takes effect. That path does not exist once the hosting rules are applied.
 - **The head** belongs to React from the swap: the build's tags (title,
   description, robots, Open Graph, Twitter, canonical) are removed right before the
   app renders, in every document the build writes, the empty shells of the signed in

@@ -33,7 +33,6 @@ export function SiteLayout() {
 
   return (
     <>
-      <Seo />
       <SkipLink />
       <SkipMotion />
       <SiteHeader
@@ -61,7 +60,14 @@ export function SiteLayout() {
       <div inert={menuOpen} className="flex min-h-dvh flex-col">
         <main id="main" tabIndex={-1} className="flex-1 focus:outline-none">
           {/* A page has one address, without a trailing slash (site/seo/pages.ts): the other spelling is not found. */}
-          {alias !== null ? <Navigate to={{ pathname: alias, search, hash }} replace /> : pathname.length > 1 && pathname.endsWith('/') ? <NotFoundPage /> : <Outlet />}
+          {alias !== null ? <Navigate to={{ pathname: alias, search, hash }} replace /> : pathname.length > 1 && pathname.endsWith('/') ? (
+            <>
+              <Seo />
+              <NotFoundPage />
+            </>
+          ) : (
+            <Outlet />
+          )}
         </main>
         <Footer />
       </div>

@@ -46,7 +46,7 @@ describe('one address per page, in the router (the metadata and the hosting say 
     expect(document.head.querySelectorAll('link[rel="canonical"]')).toHaveLength(1)
   })
 
-  it('sends a page file name to the address (the query and the fragment are kept: e2e/takeover.spec.ts)', async () => {
+  it('sends a page file name to the address (the query and the fragment are kept: e2e/swap.spec.ts)', async () => {
     const { router } = renderApp('/privacy.html')
     expect(await screen.findByRole('heading', { level: 1, name: 'Privacy' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/privacy')

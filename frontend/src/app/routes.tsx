@@ -1,4 +1,4 @@
-import { Navigate, type RouteObject } from 'react-router'
+import { Navigate, Outlet, type RouteObject } from 'react-router'
 import { ConfirmPage } from '../features/auth/ConfirmPage.tsx'
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage.tsx'
 import { SignInPage } from '../features/auth/SignInPage.tsx'
@@ -9,6 +9,7 @@ import { LegalPage } from '../features/legal/LegalPage.tsx'
 import { NotFoundPage } from '../features/notfound/NotFoundPage.tsx'
 import { SiteLayout } from '../layout/SiteLayout.tsx'
 import { NoIndex } from '../site/seo/NoIndex.tsx'
+import { Seo } from '../site/seo/Seo.tsx'
 import { PageLoading } from '../routing/PageLoading.tsx'
 import { ProtectedRoute } from '../routing/ProtectedRoute.tsx'
 import { RouteError } from './RouteError.tsx'
@@ -29,6 +30,14 @@ export const routes: RouteObject[] = [
     hydrateFallbackElement: <div aria-busy="true" className="min-h-svh" />,
     children: [
       {
+        // The head tags of the page are rendered beside it, inside the boundary that catches its failure: when the page fails, the
+        // recovery page replaces both, so it owns the head (its own title and noindex) and the failed page's tags are gone.
+        element: (
+          <>
+            <Seo />
+            <Outlet />
+          </>
+        ),
         errorElement: <RouteError />,
         children: [
           // The landing page is its own chunk, so no other route downloads it; on the landing
