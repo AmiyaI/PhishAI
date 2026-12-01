@@ -17,6 +17,8 @@
     theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
   }
   document.documentElement.dataset.theme = theme
+  // Scripts run: the static page can say what is loading, and does not promise what scripts off never bring (src/styles/index.css).
+  document.documentElement.dataset.js = ''
   document.documentElement.style.colorScheme = theme
 
   // Mirrors MotionProvider (src/motion): still when paused from the footer or under reduced motion. It is set once; the app

@@ -8,6 +8,7 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 import { CHUNK_RELOAD_KEY } from '../src/app/chunkReload.ts'
 import { faq, hero } from '../src/features/landing/content.ts'
 import { PUBLIC_PAGES } from '../src/site/seo/pages.ts'
+import { E2E_API_URL } from './env.ts'
 import { mockApi, signIn } from './support.ts'
 
 /** The site these tests run against, as vite build wrote it (playwright.config.ts). */
@@ -354,10 +355,14 @@ test('a visitor scrolled in the static page is put back at that position once, a
   const watched = await scrollOf(page)
   expect(watched.frames.length).toBeGreaterThan(0)
   // No frame, before, during or after the swap, painted any other position.
-  expect(watched.frames.filter((y) => Math.abs(y - 300) > 1)).toEqual([])
-  expect(await page.evaluate(() => window.scrollY)).toBe(300)
+  // (The hero's heading is the anchor and the live hero is laid out as the static one, so the position is the same to a pixel or two.)
+  expect(watched.frames.filter((y) => Math.abs(y - 300) > 3)).toEqual([])
+  expect(Math.abs((await page.evaluate(() => window.scrollY)) - 300)).toBeLessThan(3)
   // The router's own scroll to the top (it has no position saved for a new page) is followed by exactly one restore, the last call.
-  const restores = watched.calls.filter((call) => JSON.stringify(call.arguments) === JSON.stringify([{ left: 0, top: 300, behavior: 'instant' }]))
+  const restores = watched.calls.filter((call) => {
+    const [options] = call.arguments as [{ left: number; top: number; behavior: string }]
+    return options.behavior === 'instant' && Math.abs(options.top - 300) < 3
+  })
   expect(restores).toHaveLength(1)
   expect(watched.calls.at(-1)).toEqual(restores[0])
 })
@@ -365,6 +370,7 @@ test('a visitor scrolled in the static page is put back at that position once, a
 test('a visitor at the end of the static page is put back at that position, clamped to the live page if it is shorter', async ({ page }) => {
   const { release, at } = await scrolledStatic(page, 'end')
   expect(at).toBeGreaterThan(1000)
+  const before = await readingPlace(page)
   release()
   await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
   await page.waitForTimeout(800)
@@ -372,8 +378,61 @@ test('a visitor at the end of the static page is put back at that position, clam
   // The document may be longer or shorter than the static one; the position is never past its end, and is the visitor's own where it fits.
   expect(final.y).toBeLessThanOrEqual(final.max + 1)
   expect(final.y).toBeGreaterThan(0)
-  expect(Math.abs(final.y - Math.min(at, final.max))).toBeLessThan(160)
+  // And the visitor is under the same heading as before: the live page is taller, so the number alone would not be.
+  expect((await readingPlace(page))?.key).toBe(before?.key)
 })
+
+/** The heading a visitor is under, as KeepScroll chooses it (src/site/scrollAnchor.ts), and where it sits, without its entrance transform. */
+const readingPlace = (page: Page) =>
+  page.evaluate(() => {
+    const shift = (element: Element) => {
+      let total = 0
+      for (let node: Element | null = element; node; node = node.parentElement) {
+        const match = /^matrix\(([^)]*)\)$/.exec(getComputedStyle(node).transform)
+        total += match ? Number(match[1]?.split(',')[5] ?? 0) : 0
+      }
+      return total
+    }
+    const seen = new Map<string, number>()
+    let found: { key: string; top: number } | null = null
+    for (const element of document.querySelectorAll('main h1, main h2')) {
+      const box = element.getBoundingClientRect()
+      if (box.height === 0 || box.width === 0) continue
+      const base = `${element.tagName}:${element.textContent.trim().replace(/\s+/g, ' ')}`
+      const nth = seen.get(base) ?? 0
+      seen.set(base, nth + 1)
+      const top = box.top - shift(element)
+      if (top <= window.innerHeight / 3) found = { key: `${base}#${String(nth)}`, top }
+    }
+    return found
+  })
+
+// Two positions per screen size: wide screens (4000 and 7000 px, where the live page's pinned stakes layout makes it about 2,200 px taller)
+// and narrow ones (3000 and 6000 px).
+for (const [index, name] of ['the first', 'the second'].entries()) {
+  test(`a visitor scrolled to ${name} of two positions in the static page stays under the same heading after the swap`, async ({ page }) => {
+    const wide = (page.viewportSize()?.width ?? 0) >= 1024
+    const position = (wide ? [4000, 7000] : [3000, 6000])[index] ?? 0
+    // The demo's scenarios arrive from the network a moment after the swap and grow the demo (about 250 px): that is loading, not the
+    // swap, so it is held back here to see what the swap itself does.
+    await page.route(`${E2E_API_URL}/v1/demo/scenarios**`, async (route: Route) => {
+      await new Promise((resolve) => setTimeout(resolve, 6000))
+      await route.fallback()
+    })
+    const { release } = await scrolledStatic(page, position)
+    const before = await readingPlace(page)
+    expect(before, 'the static page has a heading above the reading line').not.toBeNull()
+    release()
+    await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+    // The sections settle (their entrance transitions end), then the same heading is where it was.
+    await page.waitForTimeout(1500)
+    const after = await readingPlace(page)
+    expect(JSON.stringify(after), 'after').toContain(before?.key ?? '')
+    // Within a few pixels on a phone. On a wide screen the pinned "why this matters" stage measures itself after the first commit and
+    // grows by about 50 px, which moves what is below it by that much (docs/discoverability.md): the page was about 2,200 px off before.
+    expect(Math.abs((after?.top ?? 9999) - (before?.top ?? 0)), `${JSON.stringify(before)} then ${JSON.stringify(after)}`).toBeLessThan(wide ? 60 : 8)
+  })
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // No control is visible and inert: before the swap each is a working link or is hidden.
@@ -472,4 +531,37 @@ test('on a phone the static header offers sign in and the demo as links while th
   release()
   // Once the app is ready the bar is the app's: the menu button is there and the links are in the menu.
   await expect(bar.getByRole('button', { name: 'Open menu' })).toBeVisible()
+})
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The forms: in the static page a form is hidden whole (no label without its field) and one line says it is on its way.
+
+for (const path of ['/sign-in', '/sign-up', '/confirm', '/forgot-password']) {
+  test(`${path}: the static page has no label without its field, and no empty card`, async ({ page }) => {
+    const release = await openStatic(page, path)
+    await page.waitForFunction(() => [...document.querySelectorAll('link[rel=stylesheet]')].every((link) => (link as HTMLLinkElement).sheet !== null))
+    const card = page.locator('.auth-card')
+    await expect(card).toBeVisible()
+    await expect(card.getByText('Loading the form…')).toBeVisible()
+    expect(await page.locator('label:visible').count()).toBe(0)
+    expect(await card.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(40)
+    // The way to the other page still works.
+    await expect(page.getByRole('main').getByRole('link').first()).toBeVisible()
+    release()
+    await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+    await expect(card.getByText('Loading the form…')).toHaveCount(0)
+    await expect(page.locator('label:visible').first()).toBeVisible()
+  })
+}
+
+test.describe('the forms with scripts off', () => {
+  test.use({ javaScriptEnabled: false })
+
+  test('say that they need JavaScript, and do not promise to load', async ({ page }) => {
+    await page.goto('/sign-in')
+    const card = page.locator('.auth-card')
+    await expect(card.getByText('This form needs JavaScript')).toBeVisible()
+    await expect(card.getByText('Loading the form…')).toBeHidden()
+    expect(await page.locator('label:visible').count()).toBe(0)
+  })
 })

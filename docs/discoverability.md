@@ -70,20 +70,37 @@ commit. What that costs a visitor, honestly:
   simple grid that shows every fact), the header's menu button and theme control
   appear, and the demo, which the static page shows as a loading placeholder,
   starts to load.
-- **A visitor who scrolled before the swap may be moved a little.** The app reads
-  the scroll position right before its first commit and writes the same number
-  right after it (`frontend/src/site/KeepScroll.tsx`): one read and one write, no
-  tracking of input and no special cases for fragments. The live page's layout can
-  differ from the static one, so the same number can show different content, and a
-  document shorter than the number clamps it. After that the app's own scrolling is
-  what it always was, a fragment address on a first load included
-  (`landing-navigation.spec.ts`).
+- **A visitor who scrolled before the swap stays under the same section heading,
+  and may be moved a little within it.** The static and the live page differ in
+  height (on a wide screen the live "why this matters" section is pinned and about
+  2,000 px taller), so restoring the scroll number would put the visitor in other
+  content. The app therefore reads, right before its first commit, which section
+  heading the visitor is under (the last `h1` or `h2` at or above a line a third of
+  the way down the screen, keyed by its tag, text and which of that text it is) and
+  how far from the top of the screen it is, and writes, right after the commit, the
+  scroll position that puts the same heading at the same distance
+  (`frontend/src/site/KeepScroll.tsx`, `scrollAnchor.ts`): one read and one write,
+  no tracking of input and no special cases for fragments. A visitor at the very top,
+  or with no heading above the line, gets the number. What remains: the "why this
+  matters" stage measures itself a frame or two after the first commit and grows by
+  about 50 px on a wide screen, which moves what is below it by that much; the
+  demo's scenarios arrive from the network a moment later and grow the demo by about
+  250 px, which moves what is below the demo (loading, not the swap); and a document
+  shorter than the position clamps it. After that the app's own scrolling is what it
+  always was, a fragment address on a first load included (`landing-navigation.spec.ts`).
 - **Entrance animations may replay once at the swap.** The first commit of the live
   page starts the sections in their unseen state, so what is on screen fades in as
   the observer first looks. Rendering the first commit in its settled state would
   touch every animated section, so it is not done.
 - **Typed text and focus in the static page are not carried over.** The static
-  page has no form fields (they are hidden until the app is ready, below).
+  page has no form fields: a form (sign in, sign up, confirm, reset, waitlist) is
+  hidden whole until the app is ready and one line in its card says "Loading the
+  form…"; with scripts off that line is not shown and a sentence says the form needs
+  JavaScript (`frontend/src/features/auth/AuthCard.tsx`).
+- **On a light phone one nearly white frame can show about 200 ms after the swap.**
+  It is the landing page's hero entrance (the heading and picture rise and fade in
+  from nothing, and the fish waits for its load state) starting again on the new
+  elements: the same entrance animation replay as above, not a separate fault.
 
 What the visitor sees: on a fast connection the swap is one frame of change a
 moment after the first paint; on a slow connection the readable static page stays,

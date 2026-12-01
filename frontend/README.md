@@ -208,8 +208,9 @@ landing page's sections) has loaded, however long that takes
 (`src/main.tsx`, `src/app/preload.ts`); the static page stays until then, with
 real links, and its controls that need the app are hidden by the stylesheet
 until `data-app-ready`. At the swap the build's head tags are removed so React
-owns the head, and the scroll position is read right before the first commit and
-written right after it (`src/site/KeepScroll.tsx`). The swap can be seen
+owns the head, and the section heading the visitor is under (and its distance from
+the top of the screen) is read right before the first commit, and the scroll
+position that keeps it there is written right after it (`src/site/KeepScroll.tsx`). The swap can be seen
 (`docs/discoverability.md`, "The hand-over"). Values only the browser knows
 (saved theme, motion choice) have a default for the build's render only
 (`src/site/clientState.ts`); the browser reads the real value at once.

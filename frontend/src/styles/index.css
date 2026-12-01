@@ -1292,3 +1292,24 @@ html:not([data-app-ready]) :is(button, input, select, textarea, [role='tablist']
 html:not([data-app-ready]) .hero-stage .hero-conduit-drift {
   animation: none;
 }
+
+/*
+ * The sign in, sign up, confirm, reset and waitlist forms: in the static page the whole form is hidden until the app is ready (a label
+ * with no field would look half built), and one quiet line says it is on its way. With scripts off (no data-js) that line is not shown,
+ * and a sentence that shows only then says what is true (the page carries it as text: the build's render of a noscript element is empty). Both are only where a form is.
+ */
+html:not([data-app-ready]) .auth-card form {
+  display: none;
+}
+.auth-pending {
+  display: none;
+}
+html[data-js]:not([data-app-ready]) .auth-card:has(form) .auth-pending {
+  display: block;
+}
+.auth-noscript {
+  display: none;
+}
+html:not([data-js]) .auth-card:has(form) .auth-noscript {
+  display: block;
+}
