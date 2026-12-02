@@ -421,7 +421,8 @@ test('a visitor at the end of the static page is put back under the same heading
   // At, or past, the end of the live document as it was at the restore.
   const short = asked >= (restore?.max ?? Infinity) - 1
   const detail = JSON.stringify({ before, after, final, written, asked, max: restore?.max })
-  expect(Math.abs(written - Math.min(asked, restore?.max ?? 0)), detail).toBeLessThan(wideLimit(page))
+  // The page writes the position itself and the browser clamps it to the document.
+  expect(Math.abs(written - asked), detail).toBeLessThan(wideLimit(page))
   const exact = Math.abs((after?.top ?? 9999) - (before?.top ?? 0)) < wideLimit(page)
   // Once the page has rested: the same heading at the same distance from the top of the screen as before. Otherwise only where the
   // position asked for was the end of the live document, or past it: the page then grows as it loads and the browser keeps the
