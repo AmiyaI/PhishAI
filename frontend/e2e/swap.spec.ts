@@ -425,12 +425,11 @@ test('a visitor at the end of the static page is put back under the same heading
   expect(Math.abs(written - asked), detail).toBeLessThan(wideLimit(page))
   const exact = Math.abs((after?.top ?? 9999) - (before?.top ?? 0)) < wideLimit(page)
   // Once the page has rested: the same heading at the same distance from the top of the screen as before. Otherwise only where the
-  // position asked for was the end of the live document, or past it: the page then grows as it loads and the browser keeps the
-  // visitor at its end, with the heading still on the screen, at or above where it was (docs/discoverability.md).
+  // position asked for was the end of the live document, or past it, and the visitor is at the very end of the document now (it
+  // grows as it loads and the browser keeps them at its end; docs/discoverability.md). Anywhere else is a wrong position.
   if (!exact) {
     expect(short, detail).toBe(true)
-    expect(after?.top ?? -1, detail).toBeGreaterThanOrEqual(0)
-    expect(after?.top ?? 9999, detail).toBeLessThan((before?.top ?? 0) + wideLimit(page))
+    expect(final.y, detail).toBeGreaterThanOrEqual(final.max - 1)
   }
 })
 
