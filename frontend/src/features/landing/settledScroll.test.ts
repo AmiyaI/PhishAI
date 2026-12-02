@@ -64,6 +64,21 @@ describe('useScrollInput', () => {
   })
 })
 
+describe('useScrollInput when the visitor scrolls between the first render and its commit', () => {
+  it('is scrolled at the commit, though the render read nothing', () => {
+    // The render reads the note (absent); the visitor scrolls before the commit; the hook's layout effect reads it again.
+    const read = vi.spyOn(Element.prototype, 'hasAttribute').mockReturnValueOnce(false)
+    document.documentElement.setAttribute('data-visitor-input', '')
+    try {
+      const { result } = inRoute('/', useScrollInput)
+      expect(result.current?.current).toBe(true)
+    } finally {
+      read.mockRestore()
+      document.documentElement.removeAttribute('data-visitor-input')
+    }
+  })
+})
+
 describe('useSettledScroll when the visitor scrolled before the sections arrived', () => {
   afterEach(() => {
     document.body.replaceChildren()

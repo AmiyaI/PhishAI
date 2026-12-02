@@ -293,11 +293,11 @@ test('signing out removes the stored session, and so the header hint at the next
 /** Records every frame's scroll position and every scroll call, from the first byte. */
 const WATCH_SCROLL = () => {
   const frames: number[] = []
-  const calls: { arguments: unknown[]; ready: boolean }[] = []
+  const calls: { arguments: unknown[]; ready: boolean; max: number }[] = []
   let recording = false
   const original = window.scrollTo.bind(window) as (...parameters: unknown[]) => void
   window.scrollTo = (...parameters: unknown[]) => {
-    if (recording) calls.push({ arguments: parameters, ready: document.documentElement.hasAttribute('data-app-ready') })
+    if (recording) calls.push({ arguments: parameters, ready: document.documentElement.hasAttribute('data-app-ready'), max: document.documentElement.scrollHeight - window.innerHeight })
     original(...parameters)
   }
   const tick = () => {
@@ -316,7 +316,7 @@ const WATCH_SCROLL = () => {
   })
 }
 
-type ScrollWatch = { frames: number[]; calls: { arguments: unknown[]; ready: boolean }[]; record: () => void }
+type ScrollWatch = { frames: number[]; calls: { arguments: unknown[]; ready: boolean; max: number }[]; record: () => void }
 
 /** Opens the static landing page with its route chunk held, scrolls to `top` (instantly) and starts recording. */
 async function scrolledStatic(page: Page, top: number | 'end'): Promise<{ release: () => void; at: number }> {
@@ -385,10 +385,22 @@ test('a visitor at the end of the static page is put back under the same heading
   const after = await readingPlace(page)
   // Under the same heading as before: the live page is taller, so the number alone would not be.
   expect(after?.key).toBe(before?.key)
-  // And at the same distance from the top of the screen as before, unless the document ends first: then the visitor is at its very end
-  // (clamped). A restore that is several hundred pixels off in either direction is neither, so it fails here.
-  const clamped = final.y >= final.max - 1
-  if (!clamped) expect(Math.abs((after?.top ?? 9999) - (before?.top ?? 0)), JSON.stringify({ before, after, final })).toBeLessThan(wideLimit(page))
+  // The restore itself: the last instant write, and the end of the document at that moment.
+  const restore = (await scrollOf(page)).calls.filter((call) => (call.arguments[0] as { behavior?: string } | undefined)?.behavior === 'instant').at(-1)
+  expect(restore, 'the position was restored').toBeDefined()
+  const written = (restore?.arguments[0] as { top: number }).top
+  const short = written >= (restore?.max ?? Infinity) - 1
+  const detail = JSON.stringify({ before, after, final, written, max: restore?.max })
+  const exact = Math.abs((after?.top ?? 9999) - (before?.top ?? 0)) < wideLimit(page)
+  // The same heading at the same distance from the top of the screen as before. Otherwise only where the live document ended before
+  // the position asked for (it is shorter than the static one until its content has loaded) and the restore was its very end:
+  // judged from the write, not from where the page ended up, so an overshoot is not excused as a clamp. The page then grows as it
+  // loads, and the heading is still on the screen, at or above where it was (docs/discoverability.md).
+  if (!exact) {
+    expect(short, detail).toBe(true)
+    expect(after?.top ?? -1, detail).toBeGreaterThanOrEqual(0)
+    expect(after?.top ?? 9999, detail).toBeLessThan((before?.top ?? 0) + wideLimit(page))
+  }
 })
 
 /** How far the heading the visitor is under may be from where it was: a few pixels on a phone; on a wide screen the pinned "why this matters" stage measures itself after the first commit and grows by about 50 px. */

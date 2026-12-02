@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type RefObject } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { UNSAFE_DataRouterStateContext, useLocation } from 'react-router'
 import { scrolledBeforeApp } from '../../site/visitorInput.ts'
 
@@ -49,6 +49,11 @@ export function useScrollInput(): RefObject<boolean> {
   const [before] = useState(scrolledBeforeApp)
   const input = useRef(before)
   const seen = useRef(key)
+  // The first render can yield before it commits (it is a transition), and the visitor can scroll in that gap: the first script
+  // has noted it by the time this runs, at the commit, before KeepScroll (rendered after the page) forgets the note.
+  useLayoutEffect(() => {
+    if (scrolledBeforeApp()) input.current = true
+  }, [])
   useEffect(() => {
     // Only a navigation resets it (not the first run, and not the second one a development double render makes).
     if (seen.current === key) return
