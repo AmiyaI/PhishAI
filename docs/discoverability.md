@@ -79,15 +79,31 @@ commit. What that costs a visitor, honestly:
   the way down the screen, keyed by its tag, text and which of that text it is) and
   how far from the top of the screen it is, and writes, right after the commit, the
   scroll position that puts the same heading at the same distance
-  (`frontend/src/site/KeepScroll.tsx`, `scrollAnchor.ts`): one read and one write,
-  no tracking of input and no special cases for fragments. A visitor at the very top,
-  or with no heading above the line, gets the number. What remains: the "why this
-  matters" stage measures itself a frame or two after the first commit and grows by
-  about 50 px on a wide screen, which moves what is below it by that much; the
-  demo's scenarios arrive from the network a moment later and grow the demo by about
-  250 px, which moves what is below the demo (loading, not the swap); and a document
-  shorter than the position clamps it. After that the app's own scrolling is what it
-  always was, a fragment address on a first load included (`landing-navigation.spec.ts`).
+  (`frontend/src/site/KeepScroll.tsx`, `scrollAnchor.ts`): one read and one write.
+  A visitor at the very top, or with no heading above the line, gets the number. The
+  heading's place is where it rests in the document's flow: the entrance transforms of
+  the live sections are left out, and so is the offset of a pinned (sticky) block, which
+  is measured with the block in the flow for that one read, because a pinned heading
+  moves with the screen and says nothing about where in the document the visitor is.
+  On a wide screen the live "why this matters" section pins its heading while the
+  facts move past it, so a visitor inside that section is put at the same distance
+  below its heading, not at the same fact. What remains: that stage measures itself a
+  frame or two after the first commit and grows by about 50 px on a wide screen, which
+  moves what is below it by that much; the demo's scenarios arrive from the network a
+  moment later and grow the demo by about 250 px, which moves what is below the demo
+  (loading, not the swap); and a document shorter than the position clamps it.
+- **Scrolling before the swap is the visitor's, wherever the address points.** The
+  first script (`frontend/public/theme-init.js`) notes the first wheel, touch, pointer
+  or key input as `data-visitor-input` on the document until the app is ready, because
+  the app's own listeners do not exist yet while the static page is being read. The
+  landing page starts from it (`useScrollInput`, `src/site/visitorInput.ts`), so a
+  visitor who opened `/#faq` and scrolled elsewhere is not taken back to the FAQ when
+  the app mounts; one who did not scroll still ends at the FAQ. The first commit forgets
+  the note (`KeepScroll`). What remains: input before the first script runs (the script
+  is in the head and blocks parsing, so that is the first bytes of the page), scrolling
+  that is not input (a browser's find or "scroll to text" jump).
+  After that the app's own scrolling is what it always was, a fragment address on a
+  first load included (`landing-navigation.spec.ts`).
 - **Entrance animations may replay once at the swap.** The first commit of the live
   page starts the sections in their unseen state, so what is on screen fades in as
   the observer first looks. Rendering the first commit in its settled state would
@@ -175,12 +191,14 @@ is replaced in one commit; a rejected chunk reaches the recovery screen; exactly
 title, description, canonical and robots tag after the swap on every public page,
 after a client redirect and for a file name served at its name; a visitor at the top
 stays there, one scrolled to a position is put back at that number by one write with
-no frame at another position, and a visitor at the end of the page is clamped;
+no frame at another position, a visitor at the end of the page is under the same heading at the same distance from the top
+(or at the end of a shorter live page), one inside the pinned "why this matters" section keeps the same distance below its
+section's top, and one who scrolls a page opened at `/#faq` is not taken back to the FAQ while one who does not ends there;
 no visible inert control on every page at both widths, and the essential links on a
 phone with scripts off; `data-app-ready` on every start path; no console error and
 no policy violation on every public page of each build variant in Chromium, Firefox
 and WebKit (`e2e/public-pages.spec.ts`); the content with scripts off (`seo.spec.ts`).
-Unit tests: `KeepScroll.test.tsx`, `preload.test.ts`, `staticPage.test.ts`.
+Unit tests: `KeepScroll.test.tsx`, `settledScroll.test.ts`, `preload.test.ts`, `staticPage.test.ts`.
 
 - **The prerendered pages are styled and visible with scripts off.** The sections
   after the first screen have their own stylesheet (a lazily loaded chunk); the

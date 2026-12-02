@@ -45,12 +45,25 @@ function translationY(transform: string): number {
 }
 
 /**
- * An element's top relative to the viewport, as the layout puts it: without the translation of its own and its ancestors'
- * transforms. The live page's sections start a few pixels low until they are revealed (a transition), and the heading must be
- * put where it will rest, not where it starts.
+ * An element's top relative to the viewport, as the layout puts it: where it rests in the flow of the document, without the
+ * translation of its own and its ancestors' transforms, and without the offset a sticky ancestor adds while it is stuck. The live
+ * page's sections start a few pixels low until they are revealed (a transition), and the heading must be put where it will rest,
+ * not where it starts; and a heading in a pinned (sticky) block moves with the screen while the visitor scrolls, so where it is now
+ * says nothing about where in the document it is: the position it has when the block is not stuck does. Measured by letting the
+ * sticky ancestors sit in the flow for the one read, which is synchronous and never painted.
  */
 export function layoutTop(element: Element): number {
   let shift = 0
-  for (let node: Element | null = element; node; node = node.parentElement) shift += translationY(getComputedStyle(node).transform)
-  return element.getBoundingClientRect().top - shift
+  const stuck: { node: HTMLElement; position: string }[] = []
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    const style = getComputedStyle(node)
+    shift += translationY(style.transform)
+    if (style.position === 'sticky' && node instanceof HTMLElement) stuck.push({ node, position: node.style.position })
+  }
+  for (const { node } of stuck) node.style.position = 'static'
+  try {
+    return element.getBoundingClientRect().top - shift
+  } finally {
+    for (const { node, position } of stuck) node.style.position = position
+  }
 }

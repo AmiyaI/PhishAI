@@ -215,7 +215,7 @@ test('on the way to a section of the landing page from another page, scrolling w
   // Give the settle window (its quiet period) time to act, then check nothing moved the page back.
   await page.waitForTimeout(1500)
   const after = await page.evaluate(() => Math.round(window.scrollY))
-  expect(before).toBeGreaterThan(300)
+  expect(before, `scrolled to ${String(before)}`).toBeGreaterThan(500)
   expect(Math.abs(after - before)).toBeLessThan(50)
   // And it is not where the address would have taken the page.
   const faqTop = await page.evaluate(() => Math.round(document.getElementById('faq')?.getBoundingClientRect().top ?? 0))

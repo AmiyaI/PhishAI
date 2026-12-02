@@ -1,7 +1,8 @@
 import { render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KeepScroll } from './KeepScroll.tsx'
-import { chooseAnchor, headingsOf } from './scrollAnchor.ts'
+import { chooseAnchor, headingsOf, layoutTop } from './scrollAnchor.ts'
+import { forgetInputBeforeApp, scrolledBeforeApp } from './visitorInput.ts'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -76,5 +77,37 @@ describe('KeepScroll', () => {
     document.body.innerHTML = '<main><h2>First</h2></main>'
     render(<KeepScroll />)
     expect(scrollTo).toHaveBeenCalledWith({ left: 0, top: 0, behavior: 'instant' })
+  })
+})
+
+describe('layoutTop', () => {
+  it('is where a heading in a pinned (sticky) block rests in the flow, not where the block is stuck, and leaves the block as it was', () => {
+    document.body.innerHTML = '<main><div id="pin" style="position: sticky; top: 96px"><h2>Pinned</h2></div></main>'
+    const pin = document.getElementById('pin')
+    const heading = document.querySelector('h2')
+    if (!pin || !heading) throw new Error('the page is missing its block or heading')
+    // Stuck, the block is at 96 px whatever the scroll; in the flow it is 1,000 px above the screen.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return { width: 10, height: 10, top: pin.style.position === 'static' ? -1000 : 96 } as DOMRect
+    })
+    expect(layoutTop(heading)).toBe(-1000)
+    expect(pin.style.position).toBe('sticky')
+  })
+
+  it('is the plain position for a heading with no sticky ancestor', () => {
+    document.body.innerHTML = '<main><h2>Plain</h2></main>'
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => ({ width: 10, height: 10, top: 42 }) as DOMRect)
+    expect(layoutTop(document.body.getElementsByTagName('h2')[0] ?? document.body)).toBe(42)
+  })
+})
+
+describe('visitor input before the app', () => {
+  it('is noted by the first script as an attribute, and forgotten after the first commit', () => {
+    const root = document.createElement('html')
+    expect(scrolledBeforeApp(root)).toBe(false)
+    root.setAttribute('data-visitor-input', '')
+    expect(scrolledBeforeApp(root)).toBe(true)
+    forgetInputBeforeApp(root)
+    expect(scrolledBeforeApp(root)).toBe(false)
   })
 })

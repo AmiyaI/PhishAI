@@ -219,7 +219,8 @@
       "stakes.spec.ts › wide screens › holds the stage while the facts advance with the scroll, one at a time, and lets go at both ends",
       "stakes.spec.ts › wide screens › labels each dot with its figure on wide screens, so the rail reads as a table of contents",
       "stakes.spec.ts › wide screens › pins only a stage that fits under the header, and lays the facts out static on a short window",
-      "stakes.spec.ts › wide screens › shows every sourced figure at its true value on every frame while it arrives, facts and AI strip alike"
+      "stakes.spec.ts › wide screens › shows every sourced figure at its true value on every frame while it arrives, facts and AI strip alike",
+      "swap.spec.ts › a visitor inside the pinned \"why this matters\" section stays at the same distance below its heading after the swap"
     ],
     "phone-dark-waitlist": [
       "waitlist-screenshots.spec.ts › waitlist pages"
@@ -355,7 +356,8 @@
       "stakes.spec.ts › wide screens › holds the stage while the facts advance with the scroll, one at a time, and lets go at both ends",
       "stakes.spec.ts › wide screens › labels each dot with its figure on wide screens, so the rail reads as a table of contents",
       "stakes.spec.ts › wide screens › pins only a stage that fits under the header, and lays the facts out static on a short window",
-      "stakes.spec.ts › wide screens › shows every sourced figure at its true value on every frame while it arrives, facts and AI strip alike"
+      "stakes.spec.ts › wide screens › shows every sourced figure at its true value on every frame while it arrives, facts and AI strip alike",
+      "swap.spec.ts › a visitor inside the pinned \"why this matters\" section stays at the same distance below its heading after the swap"
     ],
     "phone-light-waitlist": [
       "waitlist-screenshots.spec.ts › waitlist pages"

@@ -1,5 +1,6 @@
-import { useContext, useEffect, useRef, type RefObject } from 'react'
+import { useContext, useEffect, useRef, useState, type RefObject } from 'react'
 import { UNSAFE_DataRouterStateContext, useLocation } from 'react-router'
+import { scrolledBeforeApp } from '../../site/visitorInput.ts'
 
 /**
  * The element id an address fragment names, decoded as the browser decodes it. A fragment
@@ -31,21 +32,27 @@ export function useRestoredScroll(): number | null {
 export const SETTLE_QUIET_MS = 800
 export const SETTLE_LIMIT_MS = 5000
 
-/** Anything the visitor does to scroll themselves ends the hold at once. */
+/** Anything the visitor does to scroll themselves ends the hold at once. The same events are noted in public/theme-init.js before the app exists. */
 const INPUT_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
 
 /**
  * Whether the visitor has scrolled themselves since the current navigation began. The
  * sections after the hero arrive in a chunk of their own, possibly seconds after the page
  * was shown, so this is tracked by the page that waits for them, from the moment it
- * mounts; useSettledScroll cannot see input that happened before it exists. A navigation
- * (a click on a link, which is itself input) starts over, so the click that asked for a
- * section does not cancel the move to it.
+ * mounts; useSettledScroll cannot see input that happened before it exists. What happened
+ * before the app replaced the static page was noted by the first script (visitorInput.ts) and
+ * is where this starts on a first load. A navigation (a click on a link, which is itself
+ * input) starts over, so the click that asked for a section does not cancel the move to it.
  */
 export function useScrollInput(): RefObject<boolean> {
   const { key } = useLocation()
-  const input = useRef(false)
+  const [before] = useState(scrolledBeforeApp)
+  const input = useRef(before)
+  const seen = useRef(key)
   useEffect(() => {
+    // Only a navigation resets it (not the first run, and not the second one a development double render makes).
+    if (seen.current === key) return
+    seen.current = key
     input.current = false
   }, [key])
   useEffect(() => {

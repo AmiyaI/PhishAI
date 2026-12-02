@@ -48,4 +48,22 @@
   } catch {
     // Storage can be blocked; nothing is stored then.
   }
+
+  // Whether the visitor has scrolled the static page themselves before the app took over: the app keeps their place and does not
+  // take them to the address's section (src/site/visitorInput.ts, src/features/landing/settledScroll.ts). It is noted here, in the
+  // first script, because the app's own listeners do not exist yet while the static page is being read. It listens until the
+  // first input, or until the app is ready (data-app-ready), and no longer; the events are those of INPUT_EVENTS in settledScroll.ts.
+  var inputEvents = ['wheel', 'touchstart', 'pointerdown', 'keydown']
+  function noteInput() {
+    stopNoting()
+    if (!document.documentElement.hasAttribute('data-app-ready')) document.documentElement.dataset.visitorInput = ''
+  }
+  function stopNoting() {
+    inputEvents.forEach(function (name) {
+      window.removeEventListener(name, noteInput, true)
+    })
+  }
+  inputEvents.forEach(function (name) {
+    window.addEventListener(name, noteInput, { capture: true, passive: true })
+  })
 })()

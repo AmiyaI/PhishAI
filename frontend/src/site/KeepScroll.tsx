@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from 'react'
 import { chooseAnchor, headingsOf, layoutTop, LINE } from './scrollAnchor.ts'
+import { forgetInputBeforeApp } from './visitorInput.ts'
 
 /**
  * Where the visitor was in the static page when the app replaces it, put back once the replacement has committed: the content they
@@ -11,8 +12,9 @@ import { chooseAnchor, headingsOf, layoutTop, LINE } from './scrollAnchor.ts'
  * Rendered after everything else at the root (src/main.tsx): the position is read while the app's first tree renders, and written
  * by this component's layout effect, which runs after the router's own (its scroll restoration scrolls a page it has no saved
  * position for to its top or fragment) and before the browser paints, so that jump is never seen. What remains: content inside a
- * section whose own layout differs (the "why this matters" section itself) can still be somewhere else, and a document that is
- * shorter than the position clamps it (docs/discoverability.md). `behavior: 'instant'` because the page's smooth scrolling
+ * section whose own layout differs (the "why this matters" section itself, where the live page pins the heading and the facts
+ * move past it) is put at the same distance below its heading, not at the same fact, and a document that is shorter than the
+ * position clamps it (docs/discoverability.md). `behavior: 'instant'` because the page's smooth scrolling
  * (styles/index.css) would otherwise glide there.
  */
 export function KeepScroll() {
@@ -35,6 +37,8 @@ export function KeepScroll() {
     // Always written, even where the document is still at that position: the router's own scroll (to the top, or to the fragment)
     // is a smooth glide under the page's scroll-behavior and has not moved the document yet; this write ends it.
     window.scrollTo({ left: at.left, top, behavior: 'instant' })
+    // The visitor's input in the static page has been used (useScrollInput read it in this commit); the page's own listeners take over.
+    forgetInputBeforeApp()
   }, [at])
   return null
 }

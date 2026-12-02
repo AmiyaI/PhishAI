@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { CHUNK_RELOAD_KEY } from '../src/app/chunkReload.ts'
 import { faq, hero } from '../src/features/landing/content.ts'
+import { stakes } from '../src/features/landing/stakes.ts'
 import { PUBLIC_PAGES } from '../src/site/seo/pages.ts'
 import { E2E_API_URL } from './env.ts'
 import { mockApi, signIn } from './support.ts'
@@ -17,6 +18,7 @@ const MAIN_BUNDLE = /\/assets\/index-[\w-]+\.js$/
 const LANDING_CHUNK = /\/assets\/LandingPage-[\w-]+\.js$/
 const BELOW_THE_FOLD = /\/assets\/BelowTheFold-[\w-]+\.js$/
 const HERO = hero.headingLines.join(' ')
+const stakesHeading = stakes.heading
 
 test.beforeEach(async ({ page }) => {
   await mockApi(page, { demo: 'shipped', staticPage: true })
@@ -356,31 +358,48 @@ test('a visitor scrolled in the static page is put back at that position once, a
   expect(watched.frames.length).toBeGreaterThan(0)
   // No frame, before, during or after the swap, painted any other position.
   // (The hero's heading is the anchor and the live hero is laid out as the static one, so the position is the same to a pixel or two.)
-  expect(watched.frames.filter((y) => Math.abs(y - 300) > 3)).toEqual([])
-  expect(Math.abs((await page.evaluate(() => window.scrollY)) - 300)).toBeLessThan(3)
+  expect(watched.frames.filter((y) => Math.abs(y - 300) > 1)).toEqual([])
+  expect(Math.abs((await page.evaluate(() => window.scrollY)) - 300)).toBeLessThanOrEqual(1)
   // The router's own scroll to the top (it has no position saved for a new page) is followed by exactly one restore, the last call.
   const restores = watched.calls.filter((call) => {
     const [options] = call.arguments as [{ left: number; top: number; behavior: string }]
-    return options.behavior === 'instant' && Math.abs(options.top - 300) < 3
+    return options.behavior === 'instant' && Math.abs(options.top - 300) <= 1
   })
   expect(restores).toHaveLength(1)
   expect(watched.calls.at(-1)).toEqual(restores[0])
 })
 
-test('a visitor at the end of the static page is put back at that position, clamped to the live page if it is shorter', async ({ page }) => {
+test('a visitor at the end of the static page is put back under the same heading, or at the end of the live page if that is shorter', async ({ page }) => {
+  await holdScenarios(page)
   const { release, at } = await scrolledStatic(page, 'end')
   expect(at).toBeGreaterThan(1000)
   const before = await readingPlace(page)
+  expect(before, 'the static page has a heading above the reading line').not.toBeNull()
   release()
   await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
   await page.waitForTimeout(800)
   const final = await page.evaluate(() => ({ y: window.scrollY, max: document.documentElement.scrollHeight - window.innerHeight }))
-  // The document may be longer or shorter than the static one; the position is never past its end, and is the visitor's own where it fits.
+  // The position is never past the end of the live document.
   expect(final.y).toBeLessThanOrEqual(final.max + 1)
   expect(final.y).toBeGreaterThan(0)
-  // And the visitor is under the same heading as before: the live page is taller, so the number alone would not be.
-  expect((await readingPlace(page))?.key).toBe(before?.key)
+  const after = await readingPlace(page)
+  // Under the same heading as before: the live page is taller, so the number alone would not be.
+  expect(after?.key).toBe(before?.key)
+  // And at the same distance from the top of the screen as before, unless the document ends first: then the visitor is at its very end
+  // (clamped). A restore that is several hundred pixels off in either direction is neither, so it fails here.
+  const clamped = final.y >= final.max - 1
+  if (!clamped) expect(Math.abs((after?.top ?? 9999) - (before?.top ?? 0)), JSON.stringify({ before, after, final })).toBeLessThan(wideLimit(page))
 })
+
+/** How far the heading the visitor is under may be from where it was: a few pixels on a phone; on a wide screen the pinned "why this matters" stage measures itself after the first commit and grows by about 50 px. */
+const wideLimit = (page: Page) => ((page.viewportSize()?.width ?? 0) >= 1024 ? 60 : 8)
+
+/** The demo's scenarios arrive from the network a moment after the swap and grow the demo (about 250 px): that is loading, not the swap, so it is held back to see what the swap itself does. */
+const holdScenarios = (page: Page) =>
+  page.route(`${E2E_API_URL}/v1/demo/scenarios**`, async (route: Route) => {
+    await new Promise((resolve) => setTimeout(resolve, 6000))
+    await route.fallback()
+  })
 
 /** The heading a visitor is under, as KeepScroll chooses it (src/site/scrollAnchor.ts), and where it sits, without its entrance transform. */
 const readingPlace = (page: Page) =>
@@ -413,12 +432,7 @@ for (const [index, name] of ['the first', 'the second'].entries()) {
   test(`a visitor scrolled to ${name} of two positions in the static page stays under the same heading after the swap`, async ({ page }) => {
     const wide = (page.viewportSize()?.width ?? 0) >= 1024
     const position = (wide ? [4000, 7000] : [3000, 6000])[index] ?? 0
-    // The demo's scenarios arrive from the network a moment after the swap and grow the demo (about 250 px): that is loading, not the
-    // swap, so it is held back here to see what the swap itself does.
-    await page.route(`${E2E_API_URL}/v1/demo/scenarios**`, async (route: Route) => {
-      await new Promise((resolve) => setTimeout(resolve, 6000))
-      await route.fallback()
-    })
+    await holdScenarios(page)
     const { release } = await scrolledStatic(page, position)
     const before = await readingPlace(page)
     expect(before, 'the static page has a heading above the reading line').not.toBeNull()
@@ -430,9 +444,78 @@ for (const [index, name] of ['the first', 'the second'].entries()) {
     expect(JSON.stringify(after), 'after').toContain(before?.key ?? '')
     // Within a few pixels on a phone. On a wide screen the pinned "why this matters" stage measures itself after the first commit and
     // grows by about 50 px, which moves what is below it by that much (docs/discoverability.md): the page was about 2,200 px off before.
-    expect(Math.abs((after?.top ?? 9999) - (before?.top ?? 0)), `${JSON.stringify(before)} then ${JSON.stringify(after)}`).toBeLessThan(wide ? 60 : 8)
+    expect(Math.abs((after?.top ?? 9999) - (before?.top ?? 0)), `${JSON.stringify(before)} then ${JSON.stringify(after)}`).toBeLessThan(wideLimit(page))
   })
 }
+
+/** Where the section with this id is relative to the top of the screen, or null. */
+const sectionTop = (page: Page, id: string) => page.evaluate((target) => document.getElementById(target)?.getBoundingClientRect().top ?? null, id)
+
+test('a visitor who scrolls the static page opened at a section address is not taken back to that section by the swap', async ({ page }) => {
+  await holdScenarios(page)
+  const release = await hold(page, LANDING_CHUNK)
+  await page.goto('/#faq', { waitUntil: 'load' })
+  await expect(page.getByRole('heading', { level: 1, name: HERO })).toBeVisible()
+  // The browser has taken the static page to the section; the visitor then reads elsewhere, with the wheel, before the app has loaded.
+  await expect.poll(() => sectionTop(page, 'faq')).toBeLessThan(200)
+  await page.mouse.move(200, 300)
+  // The wheel is applied by the browser in its own time, and on a loaded machine one sent while the browser is still settling on
+  // the fragment moves nothing: the visitor wheels until they have left the FAQ, then the page rests.
+  await expect(async () => {
+    await page.mouse.wheel(0, -1500)
+    await expect.poll(() => sectionTop(page, 'faq'), { message: 'the visitor has left the FAQ', timeout: 1500 }).toBeGreaterThan(400)
+  }).toPass({ timeout: 15_000 })
+  await page.waitForTimeout(800)
+  const before = await readingPlace(page)
+  expect(before, 'the static page has a heading above the reading line').not.toBeNull()
+  expect(await sectionTop(page, 'faq'), 'the visitor has left the FAQ').toBeGreaterThan(400)
+  release()
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  // Longer than the page holds a fragment (about 5 seconds at most, 0.8 s once the layout is still).
+  await page.waitForTimeout(2500)
+  const after = await readingPlace(page)
+  expect(after?.key, 'the same heading').toBe(before?.key)
+  expect(Math.abs((after?.top ?? 9999) - (before?.top ?? 0)), `${JSON.stringify(before)} then ${JSON.stringify(after)}`).toBeLessThan(wideLimit(page))
+  expect(await sectionTop(page, 'faq'), 'not taken back to the FAQ').toBeGreaterThan(400)
+})
+
+test('a visitor who does not scroll the static page opened at a section address ends at that section', async ({ page }) => {
+  await holdScenarios(page)
+  const release = await hold(page, LANDING_CHUNK)
+  await page.goto('/#faq', { waitUntil: 'load' })
+  await expect(page.getByRole('heading', { level: 1, name: HERO })).toBeVisible()
+  await expect.poll(() => sectionTop(page, 'faq')).toBeLessThan(200)
+  release()
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  // The live page is laid out differently above the section, so it is the fragment, not the old number, that decides where this ends.
+  await expect.poll(() => sectionTop(page, 'faq'), { timeout: 10_000 }).toBeLessThan(200)
+  await page.waitForTimeout(1500)
+  const top = await sectionTop(page, 'faq')
+  expect(top).toBeGreaterThanOrEqual(0)
+  expect(top).toBeLessThan(200)
+})
+
+test('a visitor inside the pinned "why this matters" section stays at the same distance below its heading after the swap', async ({ page }) => {
+  test.skip((page.viewportSize()?.width ?? 0) < 1024, 'the section is pinned on wide screens only')
+  await holdScenarios(page)
+  const release = await hold(page, LANDING_CHUNK)
+  await page.goto('/', { waitUntil: 'load' })
+  await expect(page.getByRole('heading', { level: 1, name: HERO })).toBeVisible()
+  const stakes = page.getByRole('heading', { level: 2, name: stakesHeading })
+  // About 800 px below the heading, inside the section, in the static page.
+  await stakes.evaluate((heading) => {
+    window.scrollTo({ top: heading.getBoundingClientRect().top + window.scrollY + 800, behavior: 'instant' })
+  })
+  await page.waitForTimeout(300)
+  const sectionOf = () => stakes.evaluate((heading) => heading.closest('section')?.getBoundingClientRect().top ?? null)
+  const before = await sectionOf()
+  release()
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  await page.waitForTimeout(1500)
+  const after = await sectionOf()
+  // Under the pinned layout the heading stays on the screen while the visitor reads on, so the section's own top is what keeps the place.
+  expect(Math.abs((after ?? 9999) - (before ?? 0)), `${String(before)} then ${String(after)}`).toBeLessThan(wideLimit(page))
+})
 
 // ---------------------------------------------------------------------------------------------------------------------
 // No control is visible and inert: before the swap each is a working link or is hidden.
