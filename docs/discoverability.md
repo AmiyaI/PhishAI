@@ -91,10 +91,11 @@ commit. What that costs a visitor, honestly:
   frame or two after the first commit and grows by about 50 px on a wide screen, which
   moves what is below it by that much; the demo's scenarios arrive from the network a
   moment later and grow the demo by about 250 px, which moves what is below the demo
-  (loading, not the swap); and a document shorter than the position clamps it: a visitor
-  at the very end of the static page on a phone is put at the end of the live page, which is
-  about 500 px shorter at the swap and grows by about 200 px as it loads, so the closing
-  heading ends about 50 px higher on the screen than it was.
+  (loading, not the swap); and a document shorter than the position clamps it. A visitor at the very
+  end of the static page on a phone is put back exactly, at the end of the live page; that
+  page then grows by about 200 px as it loads and the browser keeps them at its end, so the
+  closing heading ends about 50 px higher on the screen than it was (on a wide screen it
+  stays where it was).
 - **Scrolling before the swap is the visitor's, wherever the address points.** The
   first script (`frontend/public/theme-init.js`) notes the first wheel, touch, pointer
   or key input as `data-visitor-input` on the document until the app is ready, because

@@ -293,11 +293,34 @@ test('signing out removes the stored session, and so the header hint at the next
 /** Records every frame's scroll position and every scroll call, from the first byte. */
 const WATCH_SCROLL = () => {
   const frames: number[] = []
-  const calls: { arguments: unknown[]; ready: boolean; max: number }[] = []
+  const calls: { arguments: unknown[]; ready: boolean; max: number; heading: number | null }[] = []
   let recording = false
+  // Where in the document the heading a test has named (window.__heading, its text) rests when a scroll is asked for: without its
+  // entrance transform, as the page measures it. Null when no heading is named or it is not in the page.
+  const watchedHeading = (): number | null => {
+    const text = (window as unknown as { __heading?: string }).__heading
+    if (text === undefined) return null
+    for (const element of document.querySelectorAll('main h1, main h2')) {
+      if (element.textContent.trim().replace(/\s+/g, ' ') !== text) continue
+      let shift = 0
+      for (let node: Element | null = element; node; node = node.parentElement) {
+        const match = /^matrix\(([^)]*)\)$/.exec(getComputedStyle(node).transform)
+        shift += match ? Number(match[1]?.split(',')[5] ?? 0) : 0
+      }
+      return element.getBoundingClientRect().top - shift + window.scrollY
+    }
+    return null
+  }
   const original = window.scrollTo.bind(window) as (...parameters: unknown[]) => void
   window.scrollTo = (...parameters: unknown[]) => {
-    if (recording) calls.push({ arguments: parameters, ready: document.documentElement.hasAttribute('data-app-ready'), max: document.documentElement.scrollHeight - window.innerHeight })
+    if (recording) {
+      calls.push({
+        arguments: parameters,
+        ready: document.documentElement.hasAttribute('data-app-ready'),
+        max: document.documentElement.scrollHeight - window.innerHeight,
+        heading: watchedHeading(),
+      })
+    }
     original(...parameters)
   }
   const tick = () => {
@@ -316,7 +339,7 @@ const WATCH_SCROLL = () => {
   })
 }
 
-type ScrollWatch = { frames: number[]; calls: { arguments: unknown[]; ready: boolean; max: number }[]; record: () => void }
+type ScrollWatch = { frames: number[]; calls: { arguments: unknown[]; ready: boolean; max: number; heading: number | null }[]; record: () => void }
 
 /** Opens the static landing page with its route chunk held, scrolls to `top` (instantly) and starts recording. */
 async function scrolledStatic(page: Page, top: number | 'end'): Promise<{ release: () => void; at: number }> {
@@ -375,6 +398,8 @@ test('a visitor at the end of the static page is put back under the same heading
   expect(at).toBeGreaterThan(1000)
   const before = await readingPlace(page)
   expect(before, 'the static page has a heading above the reading line').not.toBeNull()
+  // The scroll watcher notes where this heading is in the document at each write.
+  await page.evaluate((text) => Object.assign(window, { __heading: text }), (before?.key ?? '').replace(/^H\d:/, '').replace(/#\d+$/, ''))
   release()
   await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
   await page.waitForTimeout(800)
@@ -389,13 +414,18 @@ test('a visitor at the end of the static page is put back under the same heading
   const restore = (await scrollOf(page)).calls.filter((call) => (call.arguments[0] as { behavior?: string } | undefined)?.behavior === 'instant').at(-1)
   expect(restore, 'the position was restored').toBeDefined()
   const written = (restore?.arguments[0] as { top: number }).top
-  const short = written >= (restore?.max ?? Infinity) - 1
-  const detail = JSON.stringify({ before, after, final, written, max: restore?.max })
+  // What the restore should have been, worked out here from where the heading was in the live document at that moment: the
+  // position that puts it at the distance it had, or the end of the document where that is past it. A wrong write cannot excuse itself.
+  expect(restore?.heading, 'the heading was in the live page at the restore').not.toBeNull()
+  const asked = (restore?.heading ?? 0) - (before?.top ?? 0)
+  // At, or past, the end of the live document as it was at the restore.
+  const short = asked >= (restore?.max ?? Infinity) - 1
+  const detail = JSON.stringify({ before, after, final, written, asked, max: restore?.max })
+  expect(Math.abs(written - Math.min(asked, restore?.max ?? 0)), detail).toBeLessThan(wideLimit(page))
   const exact = Math.abs((after?.top ?? 9999) - (before?.top ?? 0)) < wideLimit(page)
-  // The same heading at the same distance from the top of the screen as before. Otherwise only where the live document ended before
-  // the position asked for (it is shorter than the static one until its content has loaded) and the restore was its very end:
-  // judged from the write, not from where the page ended up, so an overshoot is not excused as a clamp. The page then grows as it
-  // loads, and the heading is still on the screen, at or above where it was (docs/discoverability.md).
+  // Once the page has rested: the same heading at the same distance from the top of the screen as before. Otherwise only where the
+  // position asked for was the end of the live document, or past it: the page then grows as it loads and the browser keeps the
+  // visitor at its end, with the heading still on the screen, at or above where it was (docs/discoverability.md).
   if (!exact) {
     expect(short, detail).toBe(true)
     expect(after?.top ?? -1, detail).toBeGreaterThanOrEqual(0)
