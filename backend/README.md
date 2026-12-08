@@ -53,7 +53,7 @@ Requires [uv](https://docs.astral.sh/uv/) 0.13.9 or newer. uv installs Python
 | Tests with coverage (fails under 90 percent) | `uv run pytest` |
 | Build the Lambda zip | `./scripts/build_lambda.sh` |
 | Look up every constructable attacker domain in RDAP registration data, before each release (free; needs `dig` only for an ending without RDAP) | `uv run python scripts/check_attacker_domains.py` |
-| Simulate how far learners get in each module on today's library (free and local; `docs/progression.md`, Known limits today) | `uv run python scripts/simulate_module_reach.py --learners 300 --seed 1` |
+| Simulate how far learners get in each module on today's library, with and without spaced revisits (`--rules before\|after\|revisits`, `--recall` for what an honest learner remembers when a story comes back; free and local; `docs/progression.md`, Known limits today and Spaced revisits) | `uv run python scripts/simulate_module_reach.py --learners 300 --seed 1` |
 | Reset one learner's progression in an environment (the owner's run: it deletes the learner's progression items, as the adapter defines them, and keeps their profile, attempts, scenarios and quota counters; lists only, until `--confirm-delete`; anything but dev also needs `--confirm-not-dev`) | `uv run python scripts/reset_learner.py --environment dev --account <ACCOUNT_ID> --user <COGNITO_SUB>` |
 
 Full check suite, as CI should run it:
@@ -242,18 +242,20 @@ it; the Terraform tests check the stack against the same file.
   is a 409 `pool_exhausted`, or `out_of_practice` when no fill can help, never
   a padded or repeated round.
 - **The shared pool**'s target is every template of the library published
-  once. The seed (`scripts/seed_practice_pool.py`, paid, the owner's run,
+  once, then up to three live items of each (revisit variants, about another
+  company its entry admits: `docs/progression.md`, Spaced revisits). The seed (`scripts/seed_practice_pool.py`, paid, the owner's run,
   checked against its `--environment` before any write) publishes all of it
   with the voice clips; then the scheduled filler (EventBridge invokes the
   function with exactly `{"phishai": {"task": "stock-practice-pool"}}`,
   `phishai.handler`) indexes parked items and makes at most one paid call a
   run, a missing voice clip first, else a template the pool does not hold,
-  counted against the `pool` quota under its own cap. A learner ahead of the
+  else a revisit variant, counted against the `pool` quota under its own cap. A learner ahead of the
   pool can also fill through
   `POST /v1/practice-pool/items`: one generated scenario per request, counted
   against the `pool` quota (never `model`), chosen in code for what this
   learner's next round lacks, and refused (not counted) when the pool already
-  holds a full round at their level, when they are out of new practice, or
+  holds a full round at their level, when a round of spaced revisits can start,
+  when they are out of new practice, or
   while another fill generates what they need (503). Every fill reserves its
   template before it is paid and publishes it once. Voice items get audio
   through `POST /v1/practice-pool/items/{itemId}/audio`: the clip is rendered

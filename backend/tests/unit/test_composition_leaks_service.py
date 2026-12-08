@@ -26,7 +26,12 @@ from phishai.domain.models import (
 from phishai.domain.organizations import ORGANIZATIONS_BY_ID
 from phishai.domain.progression import rounds as rounds_module
 from phishai.domain.progression.items import ItemUse
-from phishai.domain.progression.pool import PoolExhaustedError, pool_item
+from phishai.domain.progression.pool import (
+    OutOfPracticeError,
+    PoolAlreadySufficientError,
+    PoolExhaustedError,
+    pool_item,
+)
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundStatus
 from phishai.domain.progression.standing import template_companies
 from phishai.domain.progression.views import PoolFillView, PracticeStatus, UnansweredScenarioView
@@ -485,3 +490,89 @@ def test_a_start_over_an_unanswered_round_and_its_fills_agree(
     assert needed == 0
     assert len(quota.charged) == read.items_needed  # one charge per fill, no more
     assert len(started.items) >= DEFAULT_ROUND_RULES.min_size
+
+
+def _wrong_round(service: ProgressionService, stocked: dict[str, Scenario], round_id: str) -> None:
+    """Open a round, answer every item wrong and complete it: a fix-it for each."""
+    for i in service.start_round(USER, round_id, "UTC").view.round.items:
+        answer = stocked[i.scenario.id].answer
+        wrong = LEGITIMATE if answer is PHISHING else PHISHING
+        service.answer(USER, round_id, i.scenario.id, wrong)
+    service.complete(USER, round_id)
+
+
+def test_a_fills_items_needed_is_what_the_next_read_reports() -> None:
+    """The reviewer's reproduction: three items of each kind in each channel, a round
+    answered all wrong and completed. A fill's response was computed from the fix-it holds
+    taken before the generation, and the new item changes which pairs are held, so the
+    response (7) and the read after it (9) disagreed."""
+    store, clock = FakeProgressionStore(), Clock()
+    store.pool[ItemUse.PRACTICE] = []
+    stocked = _stock(store, [(c, v, 1, 3) for c in ScenarioType for v in Verdict])
+    service = _filling(store, clock, Quota(), Generator())
+    _wrong_round(service, stocked, "round-1")
+    seen = [service.practice(USER).items_needed]
+    assert seen[0] > 0
+    for _ in range(4):
+        filled = service.add_pool_item(USER).items_needed
+        seen += [filled, service.practice(USER).items_needed]
+        assert filled == seen[-1], seen
+
+
+@pytest.mark.parametrize("seed", range(150))
+def test_a_fill_always_reports_what_the_next_read_reports(seed: int) -> None:
+    """Across random stock and random play, every fill's itemsNeeded is the practice
+    block's right after it, parked outcomes included (the index contended, the reservation
+    kept, then lapsed): fills made while a round is open with unanswered items, and
+    after wrong answers (fix-it holds), as well as after completed rounds. Only the
+    expected refusals (nothing left to fill) are skipped, and fills must have happened."""
+    rng = Random(seed)
+    store, clock = FakeProgressionStore(), Clock()
+    store.pool[ItemUse.PRACTICE] = []
+    spec = [(c, v, rng.choice((1, 2)), rng.randint(0, 3)) for c in ScenarioType for v in Verdict]
+    _stock(store, spec)
+    service = _filling(store, clock, Quota(), Generator())
+    fills = 0
+
+    def fill(label: str) -> None:
+        nonlocal fills
+        for _ in range(rng.randint(1, 3)):
+            if rng.random() < 0.4:
+                store.busy_publishes = 1  # the index is contended: the item is parked
+            try:
+                filled = service.add_pool_item(USER).items_needed
+            except PoolAlreadySufficientError, OutOfPracticeError:
+                return  # the expected refusals: nothing left to pay for
+            fills += 1
+            assert filled == service.practice(USER).items_needed, (seed, label, fills)
+            if rng.random() < 0.3:  # a parked item's reservation lapses; the count stays
+                clock.now += timedelta(minutes=10)
+                assert filled == service.practice(USER).items_needed, (seed, label, "lapsed")
+
+    def play(round_id: str, items: Sequence[str]) -> None:
+        for item_id in items:
+            answer = next(
+                e.item.answer
+                for e in [*store.pool[ItemUse.PRACTICE], *store.parked[ItemUse.PRACTICE]]
+                if e.item.id == item_id
+            )
+            wrong = rng.random() < 0.5
+            verdict = (LEGITIMATE if answer is PHISHING else PHISHING) if wrong else answer
+            service.answer(USER, round_id, item_id, verdict)
+
+    fill("before any round")
+    for n in range(4):
+        if service.practice(USER).status is not PracticeStatus.READY:
+            fill(f"preparing {n}")
+            continue
+        round_id = f"round-{n}"
+        started = service.start_round(USER, round_id, "UTC").view.round.items
+        ids = [i.scenario.id for i in started]
+        cut = rng.randint(0, len(ids))
+        play(round_id, ids[:cut])
+        fill(f"open round {n}, {cut} answered")  # unanswered items still in the round
+        play(round_id, ids[cut:])
+        service.complete(USER, round_id)
+        clock.now += timedelta(days=1)
+        fill(f"after round {n}")
+    assert fills >= 1, seed

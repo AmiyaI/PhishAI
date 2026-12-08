@@ -577,6 +577,7 @@
                 "tier": 2,
                 "correct": true,
                 "at": "2026-11-25T10:00:01Z",
+                "revisit": true,
                 "future42x0": [
                   [
                     "ünïcödé ✓"
@@ -606,6 +607,7 @@
                 "tier": 2,
                 "correct": true,
                 "at": "2026-11-25T10:00:01Z",
+                "revisit": true,
                 "future43x0": 7
               }
             ],
@@ -613,6 +615,7 @@
               "answered": 1,
               "correct": 1,
               "harderCorrect": 1,
+              "newRun": 1,
               "future44x0": true,
               "future44x1": ""
             },
@@ -620,6 +623,7 @@
               "answered": 1,
               "correct": 1,
               "harderCorrect": 1,
+              "newRun": 1,
               "future45x0": ""
             },
             "status": "not_shown",
@@ -636,6 +640,7 @@
                 "tier": 2,
                 "correct": true,
                 "at": "2026-11-25T10:00:01Z",
+                "revisit": true,
                 "future47x0": 1041.4057359610226,
                 "future47x1": [
                   {}
@@ -648,6 +653,7 @@
                 "tier": 2,
                 "correct": true,
                 "at": "2026-11-25T10:00:01Z",
+                "revisit": true,
                 "future48x0": [
                   1e-130,
                   [
@@ -672,6 +678,7 @@
               "answered": 1,
               "correct": 1,
               "harderCorrect": 1,
+              "newRun": 1,
               "future49x0": [
                 1e-130,
                 1041.4057359610226
@@ -681,6 +688,7 @@
               "answered": 1,
               "correct": 1,
               "harderCorrect": 1,
+              "newRun": 1,
               "future50x0": 4503599627370495.5
             },
             "status": "not_shown",
@@ -696,6 +704,7 @@
                 "tier": 2,
                 "correct": true,
                 "at": "2026-11-25T10:00:01Z",
+                "revisit": true,
                 "future52x0": {
                   "k0": true,
                   "k1": 4503599627370495.5,
@@ -709,6 +718,7 @@
                 "tier": 2,
                 "correct": true,
                 "at": "2026-11-25T10:00:01Z",
+                "revisit": true,
                 "future53x0": [
                   {}
                 ]
@@ -718,12 +728,14 @@
               "answered": 1,
               "correct": 1,
               "harderCorrect": 1,
+              "newRun": 1,
               "future54x0": ""
             },
             "genuineHistory": {
               "answered": 1,
               "correct": 1,
               "harderCorrect": 1,
+              "newRun": 1,
               "future55x0": {
                 "k0": {
                   "k0": {
@@ -1230,6 +1242,7 @@
                 "tier": 2,
                 "correct": true,
                 "at": "2026-11-25T10:00:01Z",
+                "revisit": true,
                 "item_id": {
                   "newer": "item_id-42"
                 }
@@ -1241,6 +1254,7 @@
                 "tier": 2,
                 "correct": true,
                 "at": "2026-11-25T10:00:01Z",
+                "revisit": true,
                 "item_id": {
                   "newer": "item_id-43"
                 }
@@ -1250,16 +1264,24 @@
               "answered": 1,
               "correct": 1,
               "harderCorrect": 1,
+              "newRun": 1,
               "harder_correct": {
                 "newer": "harder_correct-44"
+              },
+              "new_run": {
+                "newer": "new_run-44"
               }
             },
             "genuineHistory": {
               "answered": 1,
               "correct": 1,
               "harderCorrect": 1,
+              "newRun": 1,
               "harder_correct": {
                 "newer": "harder_correct-45"
+              },
+              "new_run": {
+                "newer": "new_run-45"
               }
             },
             "status": "not_shown",
@@ -1289,6 +1311,7 @@
                 "tier": 2,
                 "correct": true,
                 "at": "2026-11-25T10:00:01Z",
+                "revisit": true,
                 "item_id": {
                   "newer": "item_id-47"
                 }
@@ -1300,6 +1323,7 @@
                 "tier": 2,
                 "correct": true,
                 "at": "2026-11-25T10:00:01Z",
+                "revisit": true,
                 "item_id": {
                   "newer": "item_id-48"
                 }
@@ -1309,16 +1333,24 @@
               "answered": 1,
               "correct": 1,
               "harderCorrect": 1,
+              "newRun": 1,
               "harder_correct": {
                 "newer": "harder_correct-49"
+              },
+              "new_run": {
+                "newer": "new_run-49"
               }
             },
             "genuineHistory": {
               "answered": 1,
               "correct": 1,
               "harderCorrect": 1,
+              "newRun": 1,
               "harder_correct": {
                 "newer": "harder_correct-50"
+              },
+              "new_run": {
+                "newer": "new_run-50"
               }
             },
             "status": "not_shown",
@@ -1348,6 +1380,7 @@
                 "tier": 2,
                 "correct": true,
                 "at": "2026-11-25T10:00:01Z",
+                "revisit": true,
                 "item_id": {
                   "newer": "item_id-52"
                 }
@@ -1359,6 +1392,7 @@
                 "tier": 2,
                 "correct": true,
                 "at": "2026-11-25T10:00:01Z",
+                "revisit": true,
                 "item_id": {
                   "newer": "item_id-53"
                 }
@@ -1368,16 +1402,24 @@
               "answered": 1,
               "correct": 1,
               "harderCorrect": 1,
+              "newRun": 1,
               "harder_correct": {
                 "newer": "harder_correct-54"
+              },
+              "new_run": {
+                "newer": "new_run-54"
               }
             },
             "genuineHistory": {
               "answered": 1,
               "correct": 1,
               "harderCorrect": 1,
+              "newRun": 1,
               "harder_correct": {
                 "newer": "harder_correct-55"
+              },
+              "new_run": {
+                "newer": "new_run-55"
               }
             },
             "status": "not_shown",
@@ -1930,6 +1972,17 @@
         "at": "2026-11-25T10:00:01Z",
         "seconds": 0.25,
         "rulesVersion": 2,
+        "revisit": {
+          "lastSeenOn": "2026-11-26",
+          "daysSinceSeen": 1,
+          "future1x0": [
+            [],
+            "ünïcödé ✓",
+            {
+              "k0": 0
+            }
+          ]
+        },
         "future0x0": 1041.4057359610226
       }
     },
@@ -1953,6 +2006,16 @@
         "at": "2026-11-25T10:00:01Z",
         "seconds": 0.25,
         "rulesVersion": 2,
+        "revisit": {
+          "lastSeenOn": "2026-11-26",
+          "daysSinceSeen": 1,
+          "last_seen_on": {
+            "newer": "last_seen_on-1"
+          },
+          "days_since_seen": {
+            "newer": "days_since_seen-1"
+          }
+        },
         "round_id": {
           "newer": "round_id-0"
         },
@@ -1986,13 +2049,8 @@
         "itemId": "stored",
         "fixItId": "stored",
         "contrastItemId": "stored",
-        "future0x0": [
-          [],
-          "ünïcödé ✓",
-          {
-            "k0": 0
-          }
-        ]
+        "future0x0": 0.25,
+        "future0x1": ""
       }
     },
     {
@@ -2067,8 +2125,7 @@
         "checked": "stored",
         "premise": "stored",
         "rejected": "stored",
-        "future0x0": 0.25,
-        "future0x1": ""
+        "future0x0": "held"
       }
     },
     {
@@ -2119,7 +2176,7 @@
         "tier": 2,
         "token": "stored",
         "expiresAt": "2026-11-25T10:00:01Z",
-        "future0x0": "held"
+        "future0x0": 18446744073709551617
       }
     },
     {
@@ -2149,7 +2206,7 @@
         "verdict": "phishing",
         "correct": true,
         "attemptedAt": "2026-11-25T10:00:01Z",
-        "future0x0": 18446744073709551617
+        "future0x0": "held"
       }
     },
     {
@@ -2246,11 +2303,10 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true,
+                "fresh": false,
                 "revisit": {
-                  "of": "round-1",
-                  "dueOn": "2026-12-01",
-                  "interval": 7
+                  "lastSeenOn": "2026-11-01",
+                  "daysSinceSeen": 22
                 }
               },
               {
@@ -2268,11 +2324,10 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true,
+                "fresh": false,
                 "revisit": {
-                  "of": "round-1",
-                  "dueOn": "2026-12-01",
-                  "interval": 7
+                  "lastSeenOn": "2026-11-01",
+                  "daysSinceSeen": 22
                 }
               },
               {

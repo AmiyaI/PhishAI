@@ -3,7 +3,7 @@
 import json
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -200,7 +200,7 @@ def test_served_sets_span_pages_and_keep_each_id_once(repo: DynamoRepository) ->
 def test_served_pages_record_the_day_each_template_was_served(
     repo: DynamoRepository, dynamodb: DynamoDBClient
 ) -> None:
-    """Kept for spaced revisits (not built yet): <template>@<UTC date> per serving."""
+    """<template>@<UTC date> per serving: when each premise was met (spaced revisits)."""
     first = (_descriptor(1), _descriptor(2))
     state = ln.LearnerState(version=1, served_count=2)
     repo.save_learner(
@@ -213,6 +213,46 @@ def test_served_pages_record_the_day_each_template_was_served(
     assert set(page["templateDays"]["SS"]) == {"tpl-000001@2026-11-23", "tpl-000002@2026-11-23"}
     with pytest.raises(ValueError, match="day"):
         LearnerWrite(state=state, expected_version=1, served=first)
+    # Read back as (template, date), and a premise served again a month later keeps both days.
+    assert repo.get_served(USER, 2).days == {
+        ("tpl-000001", NOW.date()),
+        ("tpl-000002", NOW.date()),
+    }
+    later = NOW.date() + timedelta(days=30)
+    again = (_descriptor(3).model_copy(update={"template_id": "tpl-000001"}),)
+    repo.save_learner(
+        USER,
+        LearnerWrite(
+            state=state.model_copy(update={"version": 2, "served_count": 3}),
+            expected_version=1,
+            served=again,
+            served_from=2,
+            served_on=later,
+        ),
+    )
+    served = repo.get_served(USER, 3)
+    assert ("tpl-000001", NOW.date()) in served.days
+    assert ("tpl-000001", later) in served.days
+    assert served.templates == {"tpl-000001", "tpl-000002"}
+
+
+def test_a_served_day_that_does_not_read_as_a_date_is_left_out(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """A serve that recorded no day (an entry without a date) can be used by no revisit
+    rule, and a damaged entry never fails a read."""
+    key = _key(f"USER#{USER}", "SERVED#0")
+    dynamodb.update_item(
+        TableName=TABLE,
+        Key=key,
+        UpdateExpression="ADD ids :i, templates :t, templateDays :d",
+        ExpressionAttributeValues={
+            ":i": {"SS": ["a"]},
+            ":t": {"SS": ["tpl-1"]},
+            ":d": {"SS": ["tpl-1@", "tpl-1@not-a-date", "tpl-1@2026-11-23"]},
+        },
+    )
+    assert repo.get_served(USER, 1).days == {("tpl-1", date(2026, 11, 23))}
 
 
 @pytest.mark.parametrize(

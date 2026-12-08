@@ -23,12 +23,15 @@ from phishai.domain.pretexts import (
     never_calls_organizations,
     pretext_weights,
 )
+from phishai.domain.progression import pool as pool_module
 from phishai.domain.progression.achievements import DEFAULT_ACHIEVEMENT_RULES, MASTERY
-from phishai.domain.progression.items import ItemUse, PoolItem, tier_for_difficulty
+from phishai.domain.progression.items import ItemUse, PoolItem, Revisit, tier_for_difficulty
 from phishai.domain.progression.pool import (
+    ITEMS_PER_TEMPLATE,
     TIER_DIFFICULTIES,
     FillInProgressError,
     FillTarget,
+    NextRound,
     OutOfPracticeError,
     PoolAlreadySufficientError,
     Reservation,
@@ -39,8 +42,10 @@ from phishai.domain.progression.pool import (
     generatable,
     items_needed,
     live_reservations,
+    next_round,
     plan_fill,
     plan_template,
+    plan_variant,
     pool_item,
     practice_left,
     stock_target,
@@ -54,6 +59,8 @@ from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, compose_round
 from phishai.domain.progression.seeded import SEEDED_PREMISES, UNKNOWN_PREMISE
 from phishai.domain.progression.standing import (
     ItemState,
+    RevisitCandidate,
+    RevisitItems,
     canonical_seen,
     current_premise,
     item_state,
@@ -346,46 +353,165 @@ def test_fills_in_progress_count_so_a_stampede_does_not_overfill() -> None:
     assert "t-pending" in unavailable_templates(pool, one)
 
 
+def test_a_fill_whose_item_the_pool_holds_is_not_counted_twice() -> None:
+    """A parked item keeps its reservation until the index adopts it: the pool counts the
+    item, so the reservation is no further supply (the count must not move when it lapses),
+    and no fill is in progress for a template that is held."""
+    template = library_templates(PHISHING, EMAIL)[0]
+    pool = [item("held", answer=PHISHING, template=template)]
+    held = _reserved(PHISHING, template)
+    assert items_needed(pool, set(), set(), reserved=[held]) == items_needed(pool, set(), set())
+    # A template whose every item is withdrawn is still to come: its replacement counts.
+    gone = [item("old", answer=PHISHING, template="t-old")]
+    assert withdrawn(gone[0])
+    coming = _reserved(PHISHING, "t-old")
+    assert pool_module._to_come(gone, [coming]) == [coming]
+    assert pool_module._to_come(pool, [held]) == []
+
+
 def test_lapsed_reservations_stop_counting() -> None:
     live = _reserved(PHISHING, "t-live")
     lapsed = live.model_copy(update={"template_id": "t-old", "expires_at": T0})
     assert live_reservations([live, lapsed], T0) == [live]
 
 
-def test_the_stock_filler_publishes_every_template_once_then_idles() -> None:
-    """The target is the catalog: every template that can be generated gets one item, the
-    emptiest cell first, and then nothing more is generated. A template added to the
-    library is picked up automatically, because it has no item yet."""
-    pool: list[PoolItem] = []
-    reserved: list[Reservation] = []
-    rng = Random(9)
-    catalog = {t for v in Verdict for c in ScenarioType for t in template_catalog(v, c)}
-    for step in range(len(catalog)):
-        target = stock_target(pool, reserved, rng=rng)
+def _stock(pool: list[PoolItem], rng: Random, steps: int) -> list[FillTarget]:
+    """`steps` runs of the filler, each publishing what it planned about the plan's
+    company; returns the targets."""
+    targets = []
+    for step in range(steps):
+        target = stock_target(pool, [], rng=rng)
         assert target is not None, step
-        plan = plan_fill(
-            target,
-            weak_categories=(),
-            unavailable=unavailable_templates(pool, reserved),
-            seen_templates=(),
-            rng=rng,
-            today=None,
-        )
+        if target.template_id is None:
+            plan = plan_fill(
+                target,
+                weak_categories=(),
+                unavailable=unavailable_templates(pool, []),
+                seen_templates=(),
+                rng=rng,
+                today=None,
+            )
+        else:
+            plan = plan_variant(target, pool, rng=rng)
+            assert plan_template(plan) == target.template_id
         assert tier_for_difficulty(plan.difficulty) == target.tier
+        template = plan_template(plan)
         pool.append(
             item(
                 f"s{step}",
                 answer=target.verdict,
                 channel=target.channel,
                 tier=target.tier,
-                template=plan_template(plan),
-            )
+                template=template,
+                organization=plan.organization.id,
+            ).model_copy(update={"generation": claim_generation(pool, template)})
         )
-    assert stock_target(pool, reserved, rng=rng) is None
+        targets.append(target)
+    return targets
+
+
+def test_the_stock_filler_publishes_every_template_then_its_revisit_variants_then_idles() -> None:
+    """The target is the catalog first: every template that can be generated gets one
+    item, the emptiest cell first. A template added to the library is picked up
+    automatically, because it has no item yet. Then the revisit variants: each template
+    up to ITEMS_PER_TEMPLATE items, each about another company its entry admits (as many
+    as it admits), and then nothing more is generated."""
+    pool: list[PoolItem] = []
+    rng = Random(9)
+    catalog = {t for v in Verdict for c in ScenarioType for t in template_catalog(v, c)}
+    first = _stock(pool, rng, len(catalog))
+    assert all(t.template_id is None for t in first)
     assert {i.template_id for i in pool} == catalog
     assert len(pool) == len(catalog)
-    # A new entry (here: one of them unpublished again) is filled next.
-    assert stock_target(pool[1:], reserved, rng=rng) is not None
+    # A new entry (here: one of them unpublished again) is filled before any variant.
+    again = stock_target(pool[1:], [], rng=rng)
+    assert again is not None
+    assert again.template_id is None
+    wanted = {
+        t: min(ITEMS_PER_TEMPLATE, len(template_companies(v, c)[t]))
+        for v in Verdict
+        for c in ScenarioType
+        for t in template_catalog(v, c)
+    }
+    variants = _stock(pool, rng, sum(wanted.values()) - len(catalog))
+    assert all(t.template_id is not None for t in variants)
+    assert stock_target(pool, [], rng=rng) is None
+    by_template: dict[str, list[PoolItem]] = {}
+    for i in pool:
+        by_template.setdefault(i.template_id, []).append(i)
+    assert {t: len(items) for t, items in by_template.items()} == wanted
+    for items in by_template.values():
+        assert len({i.organization for i in items}) == len(items)  # each another company
+        assert sorted(i.generation for i in items) == list(range(len(items)))
+
+
+def test_a_variant_in_progress_is_not_planned_twice_and_a_template_without_room_takes_none() -> (
+    None
+):
+    template = library_templates(PHISHING, EMAIL)[0]
+    companies = sorted(template_companies(PHISHING, EMAIL)[template])
+    pool = [item("v0", answer=PHISHING, template=template, organization=companies[0])]
+    full = [
+        item(f"o{n}", answer=v, channel=c, template=t, organization=org)
+        for v in Verdict
+        for c in ScenarioType
+        for t in template_catalog(v, c)
+        if t != template
+        for n, org in enumerate(sorted(template_companies(v, c)[t])[:ITEMS_PER_TEMPLATE])
+    ]
+    target = stock_target([*pool, *full], [], rng=Random(1))
+    assert target is not None
+    assert target.template_id == template
+    busy = [_reserved(PHISHING, template)]
+    assert stock_target([*pool, *full], busy, rng=Random(1)) is None
+    with pytest.raises(OutOfPracticeError):
+        plan_variant(
+            FillTarget(verdict=PHISHING, channel=EMAIL, tier=1, template_id="tpl-not-an-entry"),
+            pool,
+            rng=Random(1),
+        )
+
+
+def test_the_next_round_is_one_answer_for_composition_readiness_and_fills() -> None:
+    """New items while a round can be made, then a fill's worth, then revisits, then
+    nothing: the one answer next_round gives, which a fill is admitted or refused by."""
+    pool = _pool(6, 6)
+    assert next_round(pool, [], set(), set()) is NextRound.NEW
+    short = _pool(1, 1)
+    assert next_round(short, [], set(), set()) is NextRound.FILL
+    # Nothing new can ever be made once the learner has met the whole catalog.
+    every = [
+        item(f"e-{t}", answer=v, channel=c, template=t)
+        for v in Verdict
+        for c in ScenarioType
+        for t in template_catalog(v, c)
+    ]
+    met = {i.id for i in every}
+    templates = {i.template_id for i in every}
+    assert next_round(every, [], seen_ids=met, seen_templates=templates) is NextRound.NONE
+    back = RevisitItems(
+        tuple(
+            RevisitCandidate(item=i, revisit=Revisit(last_seen_on=T0.date(), days_since_seen=22))
+            for i in every
+        )
+    )
+    assert (
+        next_round(every, [], seen_ids=met, seen_templates=templates, revisits=back)
+        is NextRound.REVISITS
+    )
+    with pytest.raises(OutOfPracticeError):
+        fill_target(every, seen_ids=met, seen_templates=templates, tiers=TIERS, rng=Random(1))
+    # A round of revisits can start: nothing a fill adds would let anything start that
+    # does not start now, so the fill is refused as sufficient, not as out of practice.
+    with pytest.raises(PoolAlreadySufficientError):
+        fill_target(
+            every,
+            seen_ids=met,
+            seen_templates=templates,
+            tiers=TIERS,
+            rng=Random(1),
+            revisits_ready=True,
+        )
 
 
 def test_the_stock_filler_counts_fills_in_progress_and_skips_used_up_channels() -> None:

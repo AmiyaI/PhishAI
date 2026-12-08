@@ -45,6 +45,8 @@ type Props = {
   /** Rendered at the end of the bar on wide screens and at the foot of the mobile menu. */
   actions: (close: () => void, place: ActionPlace) => ReactNode
   onMenuChange: (open: boolean) => void
+  /** A control at the end of the bar, before the theme switch, on every width (the signed in app's focus timer). Its panel may hang under the bar. */
+  dock?: ReactNode
 }
 
 function linkClass({ isActive }: { isActive: boolean }) {
@@ -60,7 +62,7 @@ function menuLinkClass({ isActive }: { isActive: boolean }) {
 }
 
 /** A compact bar floating off the top edge, with a full height menu on small screens (design rules B7). */
-export function SiteHeader({ label, items, actions, onMenuChange }: Props) {
+export function SiteHeader({ label, items, actions, onMenuChange, dock }: Props) {
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const panelId = useId()
@@ -90,7 +92,7 @@ export function SiteHeader({ label, items, actions, onMenuChange }: Props) {
       <header className="scroll-lock-fixed fixed left-0 top-4 z-40 flex justify-center px-4">
         <nav
           aria-label={label}
-          className="flex w-full items-center gap-2 rounded-full border border-line bg-canvas/95 p-2 ps-3 backdrop-blur-md md:w-auto"
+          className="relative flex w-full items-center gap-2 rounded-full border border-line bg-canvas/95 p-2 ps-3 backdrop-blur-md md:w-auto"
         >
           <Logo onNavigate={close} />
           <EnvironmentBadge />
@@ -103,6 +105,7 @@ export function SiteHeader({ label, items, actions, onMenuChange }: Props) {
           </ul>
           <div className="ms-auto flex items-center gap-1">
             <div className="hidden items-center gap-2 md:flex">{actions(close, 'bar')}</div>
+            {dock}
             <ThemeToggle />
             <button
               type="button"

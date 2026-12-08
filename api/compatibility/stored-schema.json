@@ -271,6 +271,17 @@
     "rulesVersion": {
      "minimum": 1,
      "type": "integer"
+    },
+    "revisit": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Revisit"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [
@@ -300,6 +311,11 @@
     "field.at:AfterValidator#0": "ec66c8068bea5351",
     "model_serializers._unknown_fields_only_to_storage": "13ba146905b7c11c",
     "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
+   },
+   "x-fields": {
+    "revisit": {
+     "excludeIf": "8b7faa8c0a66b19a"
+    }
    }
   },
   "AnswerPhase": {
@@ -1017,6 +1033,18 @@
      "default": 0,
      "minimum": 0,
      "type": "integer"
+    },
+    "newRun": {
+     "anyOf": [
+      {
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "type": "object",
@@ -1032,6 +1060,11 @@
     "extra[1]:PlainSerializer#0": "3412787834099945",
     "model_serializers._unknown_fields_only_to_storage": "13ba146905b7c11c",
     "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
+   },
+   "x-fields": {
+    "new_run": {
+     "excludeIf": "8b7faa8c0a66b19a"
+    }
    }
   },
   "IndicatorCategory": {
@@ -1876,6 +1909,10 @@
     "at": {
      "format": "date-time",
      "type": "string"
+    },
+    "revisit": {
+     "default": false,
+     "type": "boolean"
     }
    },
    "required": [
@@ -1898,6 +1935,11 @@
     "field.at:AfterValidator#0": "ec66c8068bea5351",
     "model_serializers._unknown_fields_only_to_storage": "13ba146905b7c11c",
     "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
+   },
+   "x-fields": {
+    "revisit": {
+     "excludeIf": "8b7faa8c0a66b19a"
+    }
    }
   },
   "RecordedAnswer": {
@@ -2124,6 +2166,37 @@
    "x-code": {
     "extra[1]:PlainSerializer#0": "3412787834099945",
     "field.at:AfterValidator#0": "ec66c8068bea5351",
+    "model_serializers._unknown_fields_only_to_storage": "13ba146905b7c11c",
+    "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
+   }
+  },
+  "Revisit": {
+   "additionalProperties": {},
+   "properties": {
+    "lastSeenOn": {
+     "format": "date",
+     "type": "string"
+    },
+    "daysSinceSeen": {
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "daysSinceSeen",
+    "lastSeenOn"
+   ],
+   "type": "object",
+   "x-config": {
+    "alias_generator": "pydantic.alias_generators:to_camel#8a67a4d8a1d9422c",
+    "extra": "allow",
+    "frozen": true,
+    "serialize_by_alias": true,
+    "validate_by_alias": true,
+    "validate_by_name": true
+   },
+   "x-code": {
+    "extra[1]:PlainSerializer#0": "3412787834099945",
     "model_serializers._unknown_fields_only_to_storage": "13ba146905b7c11c",
     "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
    }
@@ -2390,6 +2463,17 @@
     },
     "fresh": {
      "type": "boolean"
+    },
+    "revisit": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Revisit"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [
@@ -2408,7 +2492,13 @@
    "x-code": {
     "extra[1]:PlainSerializer#0": "3412787834099945",
     "model_serializers._unknown_fields_only_to_storage": "13ba146905b7c11c",
+    "model_validators._revisit_not_fresh": "654b3868d59bf72b",
     "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
+   },
+   "x-fields": {
+    "revisit": {
+     "excludeIf": "8b7faa8c0a66b19a"
+    }
    }
   },
   "SkillEstimate": {
@@ -2994,6 +3084,17 @@
     "rulesVersion": {
      "minimum": 1,
      "type": "integer"
+    },
+    "revisit": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Revisit"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [
@@ -3546,6 +3647,18 @@
      "default": 0,
      "minimum": 0,
      "type": "integer"
+    },
+    "newRun": {
+     "anyOf": [
+      {
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "type": "object"
@@ -4271,6 +4384,10 @@
     "at": {
      "format": "date-time",
      "type": "string"
+    },
+    "revisit": {
+     "default": false,
+     "type": "boolean"
     }
    },
    "required": [
@@ -4441,6 +4558,24 @@
     "correct",
     "verdict",
     "xp"
+   ],
+   "type": "object"
+  },
+  "Revisit": {
+   "additionalProperties": {},
+   "properties": {
+    "lastSeenOn": {
+     "format": "date",
+     "type": "string"
+    },
+    "daysSinceSeen": {
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "daysSinceSeen",
+    "lastSeenOn"
    ],
    "type": "object"
   },
@@ -4654,6 +4789,17 @@
     },
     "fresh": {
      "type": "boolean"
+    },
+    "revisit": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Revisit"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [

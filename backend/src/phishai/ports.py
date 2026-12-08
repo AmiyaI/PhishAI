@@ -152,6 +152,9 @@ class ServedSets:
 
     ids: frozenset[str]
     templates: frozenset[str]
+    # The (template, UTC date) of every serving (templateDays): when each premise was met,
+    # which spaced revisits read (docs/progression.md, Spaced revisits).
+    days: frozenset[tuple[str, date]] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,8 +200,8 @@ class LearnerWrite:
     expected_version: int
     served: tuple[PoolItem, ...] = ()
     served_from: int = 0
-    # The UTC date the round served them, recorded per template (templateDays) for spaced
-    # revisits, which are not built yet: nothing reads it today.
+    # The UTC date the round served them, recorded per template (templateDays): when each
+    # premise was last met, which spaced revisits read (ServedSets.days).
     served_on: date | None = None
     closed: ClosedRecord | None = None
     closed_expires_at: datetime | None = None

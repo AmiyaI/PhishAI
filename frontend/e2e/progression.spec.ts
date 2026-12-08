@@ -213,11 +213,43 @@ test('a round that must be prepared shows honest progress, then starts by itself
 test('out of practice is its own calm state, with what still earns XP', async ({ page }) => {
   await mockApi(page, { learner: learner({ practice: { status: 'out_of_practice', itemsNeeded: 0, fillsAvailable: 4, freshRoundsLeft: 0 }, reviews: 1 }) })
   await page.goto('/app')
-  const card = page.getByRole('region', { name: 'You have seen every message we have for now' })
+  const card = page.getByRole('region', { name: 'There is no new round to start right now' })
   await expect(card.getByRole('link', { name: 'Review past misses' })).toBeVisible()
   await expect(card.getByRole('link', { name: 'Check a real message' })).toBeVisible()
   await expectAccessible(page)
   await expectNoHorizontalOverflow(page)
+})
+
+test('out of practice says when the stories met before come back', async ({ page }) => {
+  const at = new Date(Date.now() + 9 * 86_400_000).toISOString()
+  await mockApi(page, { learner: learner({ practice: { status: 'out_of_practice', itemsNeeded: 0, fillsAvailable: 4, freshRoundsLeft: 0, nextRevisitAt: at } }) })
+  await page.goto('/app')
+  const card = page.getByRole('region', { name: 'There is no new round to start right now' })
+  await expect(card).toContainText('Stories you have met come back three weeks after you last saw them, each about another company. Your next round can start from')
+  await expect(card).not.toContainText('when new messages are added')
+  await expect(card.getByRole('link', { name: 'Check a real message' })).toBeVisible()
+  await expectAccessible(page)
+  await expectNoHorizontalOverflow(page)
+})
+
+test('the home caption says a round brings back stories met before, and each item says so once graded', async ({ page }) => {
+  const fake = await mockApi(page, {
+    learner: learner({ practice: { status: 'ready', itemsNeeded: 0, fillsAvailable: 4, freshRoundsLeft: 0 }, revisits: { lastSeenOn: new Date(Date.now() - 23 * 86_400_000).toISOString().slice(0, 10), daysSinceSeen: 23 } }),
+  })
+  await page.goto('/app')
+  await expect(page.getByText('No new round can be made for you now, so your rounds bring back stories you met at least three weeks ago, each about another company.', { exact: false })).toBeVisible()
+  await expectAccessible(page)
+  await expectNoHorizontalOverflow(page)
+  await page.getByRole('link', { name: 'Start a round' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeVisible()
+  // The round itself does not mark an item before its answer: the home caption already told the learner.
+  await expect(page.getByText(/You met this story/)).toHaveCount(0)
+  await page.getByRole('button', { name: VERDICT_LABEL[fake.answerOf(0)] }).click()
+  await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
+  await expect(page.getByText('You met this story about three weeks ago, about another company.')).toBeVisible()
+  await expectAccessible(page)
+  await expectNoHorizontalOverflow(page)
+  expect(fake.unrecognised).toEqual([])
 })
 
 test('a brand new learner starts at level 1 with a composed home', async ({ page }) => {

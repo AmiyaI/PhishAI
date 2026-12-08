@@ -10,7 +10,30 @@
       "items": "api/compatibility/stored-items.json",
       "requires": "what the change can store is what the release a rollback returns to (main's commit before the change, and the recorded metBy, the release prod serves, when that differs) can read and write back: its stored-schema snapshot is identical to that release's, or the owner has acknowledged exactly that difference in schemaChanges with the reason a rollback across it is safe; that release reads every record in api/compatibility/ and writes it back whole (progression-1.7.0.json known, future-records.json kept); and that release's own adapter and services read every raw item the change's journey stores (stored-items.json), compute its views and rewrite each document leaving the items unchanged but for what the rewrite changes, and its read paths and conditional writes return from those items what the change's own do. A change an older release would mishandle ships in two releases, the reading one first. Before any release of the backend is on main, the change's own backend must pass the records, so that it can be rolled back to (docs/architecture.md, Stored records).",
       "metBy": null,
-      "schemaChanges": []
+      "schemaChanges": [
+        {
+          "from": "411a7cec9a72c8b8",
+          "to": "85d4fdd34809008c",
+          "changed": [
+            "AnswerEntry",
+            "History",
+            "RecordAnswer",
+            "Revisit",
+            "ServedItem",
+            "serialization:AnswerEntry",
+            "serialization:History",
+            "serialization:RecordAnswer",
+            "serialization:Revisit",
+            "serialization:ServedItem"
+          ],
+          "rollbackSafe": "Acknowledged by the owner on 2026-11-27, after being told: this release adds the optional stored fields revisit and the new-answer counter (newRun) and the cap reason new_answers_needed; ordinary play is unchanged; a rollback to this release is safe; once revisits are served this release is the rollback floor, and a rollback below it would corrupt affected learners' progression and need manual repair. Technical analysis (the author's, in support of that acknowledgement; the owner was told the summary above, not this detail): step one of two for spaced revisits, which reads the new shapes and writes none. Everything it adds is optional and is left out of a stored record while unset, so no record any release stores today changes; the next release, after this one serves, starts writing revisit on served items, answer log entries and record answers, and newRun in a module's history, and a rollback of it returns here, which reads them, scores an item that carries a revisit as the rules say and writes them back whole. The release before this one (tolerant readers) keeps the fields it does not know on every rewrite, which the raw-items probe and the future records check, but it does not know the new run, and for a learner who has been served revisits it writes progression state differently, in two ways. (1) History: it does not know newRun, so on a counted new answer it keeps the stored value as an unknown field and does not advance it (the fixture's revisit learner given one more correct counted phishing answer: the release before leaves phishingHistory.newRun at 3 where this release writes 4; both stay in_progress), so after a rollback below this release the counter is stale and progression history is wrong, not only mastery. (2) Mastery: on a record made clean by revisits, either on a correct counted answer with no pending module answers, or on clearing the module's last ready fix-it by answering both items of its check correctly (those two answers are not counted, yet clearing the fix-it settles the module), (checked on ten right new answers, a mistake, seven right ones and eight right revisits per kind: the release before reads 100, Mastered, no cap reason), the release before writes status mastered, masteredAt and a status_changed event from proficient to mastered at score 100 (and, on the fix-it path, a fix_it_cleared event carrying that score and status); this release and release 2 read that record as 87 with new_answers_needed while keeping Mastered and its timestamp, because Mastered is sticky (modules.decide). Wrong answers, answers with module answers still pending and ordinary uncounted answers were checked and do not stamp mastery; other paths that settle a module should be assumed to. No achievement depends on a module's status. So this release is the rollback floor once revisits have been served: step two must not be promoted before this release serves, a rollback of step two returns here and is safe, and a rollback below this release after revisits were served needs the owner to repair all affected progression state (newRun in every module history that holds a revisit, and any mastered status, masteredAt and status_changed event the older release wrote), not mastery alone. The fixture's own differing modules show a score of 41 and none, and only the capReasons differ there (probeDifferences).",
+          "decidedBy": "the owner, 2026-11-27",
+          "probeDifferences": [
+            "/reads/view getProgression USER#8d1f6a2e-0000-4000-8000-0000000000a3/modules/0/capReasons",
+            "/reads/view getProgression USER#8d1f6a2e-0000-4000-8000-0000000000a3/modules/1/capReasons"
+          ]
+        }
+      ]
     }
   ]
 }

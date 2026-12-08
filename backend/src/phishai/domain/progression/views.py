@@ -29,7 +29,7 @@ from phishai.domain.models import (
 from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import modules as md
 from phishai.domain.progression.days import Instant, utc
-from phishai.domain.progression.items import Count
+from phishai.domain.progression.items import Count, Revisit
 from phishai.domain.progression.learner import (
     AnalysisAward,
     Correction,
@@ -73,6 +73,10 @@ class GradedView(DomainModel):
     levels_gained: tuple[int, ...] | None = None
     module: ModuleChange | None = None  # in the answerRoundItem response only
     corrections: RoundCorrections | None = None  # likewise, when the round has the phase
+    # Set when the item was a spaced revisit. Only ever on a graded result: no response field
+    # says an item is a revisit before it is answered, so the label is told after the answer
+    # it could not have helped with (docs/progression.md, Spaced revisits).
+    revisit: Revisit | None = None
 
     @classmethod
     def of(
@@ -84,6 +88,7 @@ class GradedView(DomainModel):
         *,
         module: ModuleChange | None = None,
         corrections: RoundCorrections | None = None,
+        revisit: Revisit | None = None,
     ) -> Self:
         graded = grade(scenario, verdict)
         return cls(
@@ -98,6 +103,7 @@ class GradedView(DomainModel):
             levels_gained=change.levels_gained if change else None,
             module=module,
             corrections=corrections,
+            revisit=revisit,
         )
 
 
@@ -207,6 +213,9 @@ class PracticeView(DomainModel):
     fills_available: Count
     fresh_rounds_left: Count
     fix_it_checks_ready: Count = 0  # fix-it checks startRound can open now
+    # When out of practice: the earliest a spaced revisit round can start by time alone, with
+    # the pool and the learner's lists as they are now; None when none will.
+    next_revisit_at: Instant | None = None
 
 
 class OpenRoundView(DomainModel):

@@ -11,7 +11,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID, uuid5
@@ -215,6 +215,16 @@ POOL_PARKED_SK = "PARKED"
 POOL_ITEMS_UNWRITABLE = "pool items unwritable"
 # Namespace of the idempotency tokens of parking transactions (any fixed UUID).
 _PARK_TOKENS = UUID("4f1d1c52-6b1e-4f7a-9a52-0c9e8d6a1b37")
+
+
+def _template_day(text: str) -> tuple[str, date] | None:
+    """A templateDays entry, `<template>@<UTC date>`, as (template, date); None for one
+    without a date (a serve that recorded none), which no revisit rule can use."""
+    template, _, day = text.rpartition("@")
+    try:
+        return (template, date.fromisoformat(day)) if template and day else None
+    except ValueError:
+        return None
 
 
 def _key(pk: str, sk: str) -> Item:
@@ -675,12 +685,14 @@ class DynamoRepository:
     def get_served(self, user_id: str, served_count: int) -> ServedSets:
         ids: set[str] = set()
         templates: set[str] = set()
+        days: set[tuple[str, date]] = set()
         pages = -(-served_count // SERVED_PAGE)
         for page in range(pages):
             values = self._get(_user(user_id), served_sort_key(page)) or {}
             ids |= values.get("ids", set())
             templates |= values.get("templates", set())
-        return ServedSets(ids=frozenset(ids), templates=frozenset(templates))
+            days |= {d for text in values.get("templateDays", set()) if (d := _template_day(text))}
+        return ServedSets(ids=frozenset(ids), templates=frozenset(templates), days=frozenset(days))
 
     def save_learner(self, user_id: str, write: LearnerWrite) -> None:
         state_write = self._versioned(
@@ -702,7 +714,7 @@ class DynamoRepository:
                         "TableName": self._table,
                         "Key": _key(_user(user_id), served_sort_key(page)),
                         # ADD to a string set is idempotent, so a served id is kept once.
-                        # templateDays (<template>@<UTC date>) is kept for spaced revisits.
+                        # templateDays (<template>@<UTC date>): when each premise was met.
                         "UpdateExpression": "ADD ids :ids, templates :templates,"
                         " templateDays :days",
                         "ExpressionAttributeValues": {

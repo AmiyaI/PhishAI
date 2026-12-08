@@ -21,7 +21,7 @@ from pydantic import Field
 
 from phishai.domain.models import DomainModel, ScenarioType, Text, Verdict
 from phishai.domain.progression.days import Instant
-from phishai.domain.progression.items import Seconds, Tier
+from phishai.domain.progression.items import Revisit, Seconds, Tier, when_unset
 from phishai.domain.progression.modules import ModuleStatus
 from phishai.domain.stored import StoredModel
 
@@ -52,6 +52,9 @@ class AnswerEntry(StoredModel):
     at: Instant
     seconds: Seconds | None = None
     rules_version: Annotated[int, Field(ge=1)]
+    # Set when the item was served as a spaced revisit (what made it one). Its first answer
+    # counts as a new item's (`counted`). Stored only when set.
+    revisit: Revisit | None = Field(default=None, exclude_if=when_unset)
 
 
 class ModuleEventKind(StrEnum):

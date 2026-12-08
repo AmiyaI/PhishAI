@@ -214,6 +214,42 @@ test('the reward sounds play under the deployed policy, and no audio starts befo
   expect(browserErrors).toEqual([])
 })
 
+test('the focus timer and its focus sound run under the deployed policy, and no audio starts before a press', async ({ page }) => {
+  // Synthesised in the page (src/focus/ambient.ts): no audio file, a chunk from the site, so no change to the policy.
+  await page.addInitScript(() => {
+    const audio = { made: [] as boolean[], sources: 0 }
+    Object.assign(window, { audioLog: audio })
+    const Native = window.AudioContext
+    window.AudioContext = class extends Native {
+      constructor(options?: AudioContextOptions) {
+        super(options)
+        audio.made.push(navigator.userActivation.isActive)
+      }
+      override createBufferSource() {
+        audio.sources += 1
+        return super.createBufferSource()
+      }
+    }
+  })
+  await page.goto('/app/analyze')
+  await page.getByRole('navigation', { name: 'App' }).getByRole('button', { name: 'Focus timer' }).click()
+  const panel = page.getByRole('region', { name: 'Focus timer' })
+  await expect(panel).toBeVisible()
+  const log = () => page.evaluate(() => (window as unknown as { audioLog: { made: boolean[]; sources: number } }).audioLog)
+  expect(await log()).toEqual({ made: [], sources: 0 })
+  await panel.getByRole('button', { name: 'Start' }).click()
+  // Running, with its sound off: still no audio.
+  expect(await log()).toEqual({ made: [], sources: 0 })
+  await panel.getByRole('switch', { name: 'Focus sound' }).click()
+  // One context, made inside the press that turned the sound on, and the bed's noise started on it.
+  await expect.poll(async () => (await log()).sources).toBeGreaterThan(0)
+  expect((await log()).made).toEqual([true])
+  await panel.getByRole('radio', { name: 'Soft rain' }).check({ force: true })
+  await panel.getByRole('button', { name: 'Pause' }).click()
+  expect(await violations(page)).toEqual([])
+  expect(browserErrors).toEqual([])
+})
+
 test('the policy really is enforced: an inline script is blocked and reported', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
