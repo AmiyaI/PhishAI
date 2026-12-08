@@ -1242,8 +1242,8 @@ gate guarantees, exactly", below.
   convention held by review and the moto tests: a document assembled by hand
   from a model's attributes (the adapter does that, on purpose, for a pool
   judgement's four attributes), a helper reached through another helper.
-  The same file checks that every registered model is tolerant (35 of the
-  45 persisted models; the other 10 are the strict ones below), and plays a
+  The same file checks that every registered model is tolerant (36 of the
+  46 persisted models; the other 10 are the strict ones below), and plays a
   learner through every event that rewrites the progression item with a
   unique unknown field, and one under each declared field's Python name, on
   every object.
@@ -1404,7 +1404,7 @@ rollback returns to: `main`'s commit before the change, and `metBy`):
   the candidate's own validators accept; and that every read path and
   conditional write the reader exercises returns from those items exactly
   what it returns in the candidate, but for the differences acknowledged.
-  Unknown fields on the 35 tolerant models are kept on every rewrite (the
+  Unknown fields on the 36 tolerant models are kept on every rewrite (the
   stored-journey tests).
 - **Neither covers** meaning beyond the exercised read paths and writes:
   whether the older release acts correctly on what it reads anywhere else
@@ -1467,14 +1467,28 @@ real gate, and the failing cases beside them):
   written. A reading release that only reads a new value passes with an
   acknowledgement that says it is step one, since it stores nothing new.
 
-Planned, not built (revisits, content quality) and built (waitlist), by the same steps:
+Planned, not built (content quality), in progress (spaced revisits: release one) and built (waitlist), by the same steps:
 
-- **Spaced revisits (`revisit` on served items; planned, not built).** Release one: `ServedItem`
-  declares `revisit` (optional, default `None`), and the round, closing and
-  history code score an item that carries one as a revisit; no round marks
-  one. Acknowledged as step one. Release two, after release one serves:
-  rounds start serving revisits; snapshot unchanged. Any new answer phase or
-  event kind for a revisit is in release one too.
+- **Spaced revisits (`revisit` on served items; the second 1.9.0 release's
+  successor).** Release one (reading only): `Revisit` is a stored model, and
+  `ServedItem`, `AnswerEntry` (the answer log) and `RecordAnswer` (a module's
+  record) declare `revisit`, and `History` declares `new_run` (the new first
+  answers of a kind right in a row, set once a revisit enters its record), all
+  optional and left out of the stored record while unset (`Field(exclude_if)`),
+  so a learner never served a revisit is stored byte for byte as before. The
+  round, closing and record code score an item that carries a revisit as the
+  rules say (its first answer counts as a new item's for XP, skill, the module's
+  record and a fix-it, and never enters the module's history or `new_run`; 100
+  also needs the last 8 new answers of each kind right, shown as 87 with the
+  cap reason `new_answers_needed`, a value of the open `CapReason` enum, contract
+  1.10.0, returned only once a revisit exists); no round marks an item, so
+  nothing is written. The
+  journey (`tests/stored_items_journey.py`) stores one learner's revisit round
+  through the adapter, so the raw items show the release before every shape
+  release two writes. Acknowledged as step one in `api/release-gates.json`.
+  Release two, after release one serves: rounds start serving revisits; the
+  snapshot is unchanged. Any new answer phase or event kind for a revisit is in
+  release one too (there is none).
 - **Content quality's scenario fields (`structure`, `reviewed`; planned, not built).** First the
   content-rules fingerprint is narrowed to the content modules, so that
   changing `Scenario`'s module no longer moves it. Release one: `Scenario`

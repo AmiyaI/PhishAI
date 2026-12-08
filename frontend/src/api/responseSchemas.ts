@@ -427,6 +427,7 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "record_not_full",
       "recent_mistakes",
       "harder_items_needed",
+      "new_answers_needed",
       "open_fix_its",
       "history_below_bar",
       "answers_pending"

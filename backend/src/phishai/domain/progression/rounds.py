@@ -69,7 +69,14 @@ from pydantic import Field, model_validator
 
 from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Text, Verdict
 from phishai.domain.progression.days import Instant, utc
-from phishai.domain.progression.items import AnsweredItem, Count, PoolItem, Seconds
+from phishai.domain.progression.items import (
+    AnsweredItem,
+    Count,
+    PoolItem,
+    Revisit,
+    Seconds,
+    when_unset,
+)
 from phishai.domain.progression.standing import NewItems, Supply, one_per_template, supply_of
 from phishai.domain.stored import StoredModel
 
@@ -212,6 +219,21 @@ def compose_round(
 class ServedItem(StoredModel):
     item: PoolItem
     fresh: bool  # never served to this learner before, by scenario or by template
+    # Set for a spaced revisit: its premise was met before, when and how long ago. Stored
+    # only when set. Never on a fresh item (its premise was not met), and no round marks
+    # one before the release that serves revisits.
+    revisit: Revisit | None = Field(default=None, exclude_if=when_unset)
+
+    @model_validator(mode="after")
+    def _revisit_not_fresh(self) -> Self:
+        if self.revisit is not None and self.fresh:
+            raise ValueError("a revisit's premise was met before, so it is never fresh")
+        return self
+
+    @property
+    def counts_as_new(self) -> bool:
+        """Its first answer is scored as a new item's: fresh, or a spaced revisit."""
+        return self.fresh or self.revisit is not None
 
 
 class Round(StoredModel):

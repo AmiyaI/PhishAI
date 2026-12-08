@@ -16,7 +16,7 @@ from phishai.domain.grading import Attempt
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.persisted import read_document, storage_document
 from phishai.domain.progression import learner as ln
-from phishai.domain.progression.items import PoolItem
+from phishai.domain.progression.items import PoolItem, Revisit
 from phishai.domain.progression.pool import Reservation
 from phishai.domain.stored import StoredModel
 from tests.unit.progression.factories import LEGITIMATE, PHISHING, T0, item, other
@@ -103,6 +103,20 @@ def _check(state: ln.LearnerState) -> ln.LearnerState:
     check = ln.FixItCheckOf(fix_it_id=fix_it.id, similar_id=similar.id, contrast_id=contrast.id)
     served = ln.serve([contrast, similar], set(), set())
     return ln.start(state, served, round_id="round-2", now=DAY_2, check=check)[0]
+
+
+DAY_REVISIT = T0 + timedelta(days=24)
+
+
+def _revisit_round(state: ln.LearnerState) -> ln.LearnerState:
+    """Three weeks on: another item of each premise the first round met, as a revisit."""
+    items = [
+        i.model_copy(update={"id": f"{i.id}-again", "organization": "elsewhere"})
+        for i in _round_items("a")
+    ]
+    marks = {i.id: Revisit(last_seen_on=T0.date(), days_since_seen=24) for i in items}
+    served = ln.serve(items, set(), {i.template_id for i in _round_items("a")}, revisits=marks)
+    return ln.start(state, served, round_id="round-4", now=DAY_REVISIT)[0]
 
 
 def _answer_all(at: datetime) -> Callable[[ln.LearnerState], ln.LearnerState]:
@@ -204,6 +218,12 @@ def learner_steps() -> list[Step]:
         ),
         *_play("b", frozenset({"b5"}), 6, DAY_3),
         Step("settle the expired round", lambda s: ln.settle(s, DAY_3 + timedelta(days=1))[0]),
+        Step("start a round of spaced revisits", _revisit_round),
+        Step("answer the revisits", _answer_all(DAY_REVISIT)),
+        Step(
+            "close the revisits",
+            lambda s: ln.close_open_round(s, DAY_REVISIT + timedelta(minutes=5))[0],
+        ),
     ]
 
 

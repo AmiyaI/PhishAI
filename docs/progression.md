@@ -603,6 +603,24 @@ Mastered needs the history condition too (the proposal names it for
 Proficient), and the caps are applied after the score, so a clean record with
 an open fix-it or too few harder answers never shows 100.
 
+**Answers to spaced revisits (reading release; nothing serves one yet).** A
+served item can carry `revisit`: its premise was met before and this is
+another item of it (the release that serves them comes after this one has been
+deployed, and `docs/architecture.md`, Stored records, says why in two steps).
+Its first answer enters the record as a new item's does (XP, skill, tallies,
+the round's status, a fix-it when wrong), flagged `revisit` in the record and
+the answer log, and never the history: the history bar and the harder answers
+are earned on new items only. 100 also needs the last 8 new first answers of
+each kind right, counted where revisits never reach (`History.new_run`, `None`
+until the first revisit of a kind enters the record, when it is set from the
+record's trailing run of right answers; a new answer then moves it, a
+revisit never does). A record made clean by revisits over a shorter new run
+shows 87 with the cap reason `new_answers_needed` (the first release of revisits adds it to
+the open `CapReason` enum, contract 1.10.0; the counts behind it, `missing.newPhishing` and
+`newGenuine`, come with the second). Direction holds: a right
+answer never lowers the score and a wrong one never raises it, whichever
+kind of answer (`test_revisit_records.py`).
+
 **Worked example** (pinned by `test_modules.py`). Sam's last 8 phishing
 emails: 7 caught, 1 missed; 6 genuine emails so far: 5 cleared, 1 flagged.
 Caught share 7/8 = 0.875, flagged share 1/6 = 0.167, difference 0.708;

@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: PhishAI API
   license: { name: PhishAI Source-Available License, url: 'https://github.com/AmiyaI/PhishAI/blob/main/LICENSE' }
-  version: 1.9.0
+  version: 1.10.0
   description: >
     Source of truth for the contract between the web app and the backend.
     Frontend types are generated from this file and backend responses are
@@ -1777,7 +1777,9 @@ components:
             What stands between the module and Mastered now, in this order:
             `record_not_full` (fewer than 8 of a kind), `recent_mistakes` (a wrong answer
             still in the record), `harder_items_needed` (fewer than 2 right answers to
-            medium or hard items of a kind), `open_fix_its`, `history_below_bar`,
+            medium or hard items of a kind), `new_answers_needed` (1.10.0: once spaced
+            revisits entered the record, fewer than the last 8 new first answers of a kind
+            right), `open_fix_its`, `history_below_bar`,
             `answers_pending` (the open round still holds items of the module). Empty when
             nothing does.
           items: { $ref: '#/components/schemas/CapReason' }
@@ -1800,7 +1802,7 @@ components:
         rulesVersion: { type: integer, minimum: 1 }
     CapReason:
       type: string
-      enum: [record_not_full, recent_mistakes, harder_items_needed, open_fix_its, history_below_bar, answers_pending]
+      enum: [record_not_full, recent_mistakes, harder_items_needed, new_answers_needed, open_fix_its, history_below_bar, answers_pending]
       x-open-enum: true
       pattern: '^[a-z][a-z0-9_]{0,63}$'
       description: Open (x-open-enum) - a later release adds reasons (a refresh that is due); show an unknown one generically.
