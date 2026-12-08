@@ -63,6 +63,12 @@ export default defineConfig({
         launchOptions: { firefoxUserPrefs: { 'layout.css.scroll-driven-animations.enabled': false } },
       },
     },
+    // The focus timer in Firefox as well as Chromium (the four looks above run it in Chromium): its clock, storage events between tabs and live regions are the browser's own.
+    {
+      name: 'firefox-focus-timer',
+      testMatch: /focus-timer\.spec\.ts/,
+      use: { ...devices['Desktop Firefox'], viewport: { width: 1280, height: 800 }, colorScheme: 'dark' as const, baseURL: `http://localhost:${AUTH_PORT}` },
+    },
     // The same site built without Cognito: the demo must work and sign in must say it is unavailable.
     ...looks.map((look) => ({
       ...look,
