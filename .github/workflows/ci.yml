@@ -162,7 +162,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The suite alone takes about 15 minutes on the hosted runner since the spaced
+    # revisits' property tests joined it (4,316 tests); the limit is there to stop a
+    # hung job, not to bound a passing one.
+    timeout-minutes: 25
     permissions:
       contents: read
     defaults:

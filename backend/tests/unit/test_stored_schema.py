@@ -69,7 +69,7 @@ def test_the_snapshot_holds_every_persisted_model_and_every_root() -> None:
     built = snapshot()
     assert set(built["roots"]) == {f"{r.__module__}:{r.__qualname__}" for r in persisted.roots()}
     models = {d for d, s in built["definitions"].items() if "x-code" in s}
-    assert len(models) == len(persisted.persisted_models()) == 45
+    assert len(models) == len(persisted.persisted_models()) == 46
     assert "Outbox" not in built["definitions"]  # LearnerState.outbox is never stored
 
 

@@ -12,6 +12,7 @@ import type {
   Problem,
   Progression,
   ReviewItem,
+  Revisit,
   Round,
   RoundAnswerResult,
   RoundSummary,
@@ -102,6 +103,8 @@ export type LearnerSetup = {
   earned?: AchievementId[]
   /** The first fills answer 503 with a Retry-After, as when another request is generating what the learner needs. */
   busyFills?: number
+  /** Every item of the rounds served is a spaced revisit (contract 1.11.0): its graded result says so, as a round of revisits is all revisits. */
+  revisits?: Revisit
 }
 
 /** What the fake answers: the status and body, with the problem's quota when the contract names one (a 503 carries its Retry-After in support.ts). */
@@ -140,6 +143,8 @@ export class FakeLearner {
   readonly calls: ApiCall[] = []
   /** Requests no route answers: a test that makes one fails (see mockApi). */
   readonly unrecognised: ApiCall[] = []
+  /** What makes every served item a revisit, when the rounds are of revisits. */
+  readonly revisit: Revisit | null
 
   constructor(planned: Planned[], setup: LearnerSetup = {}) {
     this.planned = planned
@@ -147,6 +152,7 @@ export class FakeLearner {
     this.totalXp = setup.totalXp ?? this.base.totalXp
     this.practice = setup.practice ?? readyPractice
     this.busyFills = setup.busyFills ?? 0
+    this.revisit = setup.revisits ?? null
     this.countedToday = this.base.streak.status === 'done_today'
     this.earned = new Set(setup.earned ?? this.base.achievements.filter((entry) => entry.earned).map((entry) => entry.id))
     this.reviews = this.planned
@@ -272,6 +278,7 @@ export class FakeLearner {
       difficulty,
       level,
       levelsGained: Array.from({ length: level.level - before }, (_, at) => before + at + 1),
+      ...(this.revisit ? { revisit: this.revisit } : {}),
     }
     this.answers.set(`${roundId}/${itemId}`, result)
     this.counted.push({ answer: planned.stored.answer, verdict, channel: planned.scenario.type, categories: [...new Set(planned.stored.redFlags.map((flag) => flag.category))] })

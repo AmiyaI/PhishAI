@@ -28,7 +28,8 @@ export type NextStep =
   | { kind: 'prepare'; itemsNeeded: number; fillsAvailable: number }
   /** New scenarios must be made first, and today's limits allow none. */
   | { kind: 'wait'; itemsNeeded: number }
-  | { kind: 'out-of-practice' }
+  /** Every message has been met; `nextRevisitAt` says when stories met before come back (contract 1.9.0). */
+  | { kind: 'out-of-practice'; nextRevisitAt: string | null }
 
 export function nextStep(progression: Pick<Progression, 'openRound' | 'practice'>, now: number = Date.now()): NextStep {
   const entry = openRoundEntry(progression, now)
@@ -52,7 +53,7 @@ export function practiceStep(practice: Practice): Exclude<NextStep, { kind: 'res
         ? { kind: 'prepare', itemsNeeded: practice.itemsNeeded, fillsAvailable: practice.fillsAvailable }
         : { kind: 'wait', itemsNeeded: practice.itemsNeeded }
     case 'out_of_practice':
-      return { kind: 'out-of-practice' }
+      return { kind: 'out-of-practice', nextRevisitAt: practice.nextRevisitAt ?? null }
   }
 }
 

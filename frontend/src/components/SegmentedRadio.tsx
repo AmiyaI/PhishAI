@@ -10,15 +10,17 @@ type Props<T extends string> = {
   value: T
   onChange: (value: T) => void
   disabled?: boolean
+  /** The options wrap onto more lines when they do not fit, instead of scrolling (a narrow panel). */
+  wrap?: boolean
 }
 
 /** Native radio buttons styled as a segmented control, so arrow keys and forms work as expected. */
-export function SegmentedRadio<T extends string>({ legend, name, options, value, onChange, disabled = false }: Props<T>) {
+export function SegmentedRadio<T extends string>({ legend, name, options, value, onChange, disabled = false, wrap = false }: Props<T>) {
   const id = useId()
   return (
     <fieldset disabled={disabled} className="flex flex-col gap-2">
       <legend className="title-4 mb-2">{legend}</legend>
-      <div className="inline-flex max-w-full gap-1 self-start overflow-x-auto rounded-full bg-surface-2 p-1">
+      <div className={wrap ? 'flex max-w-full flex-wrap gap-1 self-start rounded-2xl bg-surface-2 p-1' : 'inline-flex max-w-full gap-1 self-start overflow-x-auto rounded-full bg-surface-2 p-1'}>
         {options.map((option) => {
           const inputId = `${id}-${option.value}`
           const OptionIcon = option.icon

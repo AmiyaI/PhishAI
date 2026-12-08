@@ -67,6 +67,12 @@ export default defineConfig({
         launchOptions: { firefoxUserPrefs: { 'layout.css.scroll-driven-animations.enabled': false } },
       },
     },
+    // The focus timer in Firefox as well as Chromium (the four looks above run it in Chromium): its clock, storage events between tabs and live regions are the browser's own.
+    {
+      name: 'firefox-focus-timer',
+      testMatch: /focus-timer\.spec\.ts/,
+      use: { ...devices['Desktop Firefox'], viewport: { width: 1280, height: 800 }, colorScheme: 'dark' as const, baseURL: `http://localhost:${AUTH_PORT}` },
+    },
     // The policy and the per element styles in the other two engines: the page adds rules through the
     // stylesheet object model, which each engine must allow under style-src 'self' (src/site/styleClass.ts).
     {

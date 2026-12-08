@@ -342,6 +342,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "rulesVersion": {
         "type": "integer",
         "minimum": 1
+      },
+      "revisit": {
+        "$ref": "Revisit"
       }
     }
   },
@@ -427,6 +430,7 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "record_not_full",
       "recent_mistakes",
       "harder_items_needed",
+      "new_answers_needed",
       "open_fix_its",
       "history_below_bar",
       "answers_pending"
@@ -1168,6 +1172,16 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
             "type": "integer",
             "minimum": 0,
             "maximum": 2
+          },
+          "newPhishing": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8
+          },
+          "newGenuine": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8
           }
         }
       },
@@ -1320,6 +1334,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "fixItChecksReady": {
         "type": "integer",
         "minimum": 0
+      },
+      "nextRevisitAt": {
+        "type": "string"
       }
     }
   },
@@ -1596,6 +1613,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "type": "integer",
         "minimum": 1,
         "maximum": 3
+      },
+      "revisit": {
+        "type": "boolean"
       }
     }
   },
@@ -1684,6 +1704,23 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "attempt": {
         "type": "integer",
         "minimum": 1
+      }
+    }
+  },
+  "Revisit": {
+    "type": "object",
+    "required": [
+      "lastSeenOn",
+      "daysSinceSeen"
+    ],
+    "properties": {
+      "lastSeenOn": {
+        "type": "string",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+      },
+      "daysSinceSeen": {
+        "type": "integer",
+        "minimum": 0
       }
     }
   },
@@ -1780,6 +1817,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "corrections": {
         "$ref": "RoundCorrections"
+      },
+      "revisit": {
+        "$ref": "Revisit"
       }
     }
   },

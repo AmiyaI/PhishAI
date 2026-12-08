@@ -107,8 +107,8 @@ def test_the_registry_holds_exactly_these_roots() -> None:
         "Reservation",
     }
     assert set(persisted.STRICT) == {Scenario, LearnerProfile}
-    assert len(persisted_models()) == 45
-    assert len(tolerant_models()) == 35
+    assert len(persisted_models()) == 46
+    assert len(tolerant_models()) == 36
 
 
 @pytest.mark.parametrize("model", sorted(tolerant_models(), key=str), ids=str)

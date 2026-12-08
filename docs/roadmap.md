@@ -3,11 +3,27 @@
 Phase 1 is described in `architecture.md`. This file records what comes after
 it and the AWS facts each choice rests on. Facts were read from official AWS
 documentation on 2026-11-23; items marked "unconfirmed" could not be verified
-there and must be tested before the feature is designed in detail.
+there and must be tested before the feature is designed in detail. The
+Nova Sonic, AgentCore and Lambda MicroVMs facts below (models, prices,
+limits) were not re-fetched after that date: re-check them before design.
 
 Rules that hold for every phase: signed in users only, pay per use, counted
 against the per user and global daily quotas, and the product never sends
 email, places calls or hosts pages for anyone.
+
+## 1x. Focus timer (built)
+
+A Pomodoro timer with optional focus sounds for signed in learners, in the
+header of the signed in pages (`frontend/src/focus/`, frontend only: no API,
+infrastructure or policy change). Focus 25, short break 5, long break 15 after
+4 focus blocks, each adjustable within bounds; start, pause, resume, skip and
+reset. It keeps time from two clocks, so sleep, throttled tabs and reloads
+neither drift nor lose the session, and each tab has a timer of its own, kept
+in that tab's session storage; only the preferences are shared
+(`frontend/README.md`, "The focus timer"). Optional brown noise, pink noise or
+soft rain are synthesised in the page and stay off until the learner turns them
+on. The timer is a focus aid only: it makes no claim about productivity or
+learning, and it awards no XP, achievement or score.
 
 ## 2a. More attack types, campaigns waitlist
 
@@ -34,6 +50,11 @@ lasts minutes and streams audio both ways, which an HTTP API cannot do.
 - Runtime has no idle charge; a five minute session is about one cent of
   compute. Nova Sonic speech pricing is unconfirmed.
 - One model connection lasts 8 minutes; calls are capped below that.
+- Nova Sonic v1 (`amazon.nova-sonic-v1:0`) reached end of life on
+  2026-09-14 (Bedrock model lifecycle page,
+  https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html).
+  The model named above is unconfirmed: check which Nova Sonic model is
+  current before design.
 - Bedrock Guardrails do not apply to Nova Sonic. The persona prompt and a
   filter on the transcript events carry the safety rules.
 - The Python SDK for bidirectional streaming is a developer preview. Use the
