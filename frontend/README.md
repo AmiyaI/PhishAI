@@ -28,7 +28,7 @@ API contract is `../api/openapi.yaml`.
 | `pnpm check` | typecheck, lint, test, build, then test:e2e, stopping at the first failure |
 | `pnpm generate:api` | Regenerate `src/api/schema.d.ts` from `../api/openapi.yaml` |
 
-Run `pnpm exec playwright install chromium firefox` once before the end to end tests (Firefox runs two projects: the landing page without scroll driven animations, and the focus timer).
+Run `pnpm exec playwright install chromium firefox webkit` once before the end to end tests (Firefox runs the landing page without scroll driven animations and the focus timer, and Firefox and WebKit each run the Content-Security-Policy specs).
 
 CI splits the end to end suite across machines: each runs `pnpm test:e2e` with
 `E2E_SHARD=<shard>/<shards>` (`e2e/shard.ts`, the same split as Playwright's
@@ -182,7 +182,10 @@ the first visit itself, held and failing, is tested without it
 with its own stylesheet (`src/styles/sections.css`), fetched once the hero
 has painted and the page has loaded, or sooner when the visitor scrolls
 toward it or the address names one of its sections (`LandingPage.tsx`), so
-none of it competes with the first paint on a slow phone. If it fails to
+none of it competes with the first paint on a slow phone. (In the built site
+the sections are also in the prerendered HTML, below; over that static page the
+app loads this chunk before it replaces the page, so the same chunk loads at once on a
+prerendered landing page, and the first paint no longer waits for any script.) If it fails to
 load, the hero stays and a note offers to try again or reload. When it
 arrives it applies the router's scroll decision again (the saved position on
 Back, Forward or reload, otherwise the named section) and holds it while the
@@ -190,6 +193,51 @@ layout settles (`settledScroll.ts`). `scripts/hosting.test.ts` fails if `index.h
 an inline script, event handler or style, or if the policy allows
 `'unsafe-inline'` or `'unsafe-eval'` for scripts; `e2e/csp.spec.ts` loads the
 built site under the deployed policy and fails on any violation.
+
+## Prerendering, search and AI crawlers
+
+`vite build` also writes the public pages as HTML (`scripts/prerender.ts`,
+run by a plugin in `vite.config.ts` after the bundle): the app's own routes and
+components are rendered with `react-dom/static` (`src/prerender/entry.tsx`) and
+written from the shell as `index.html` (home), `privacy.html`, `terms.html`,
+`sign-in.html`, `sign-up.html` or `waitlist.html`, `confirm.html` and
+`forgot-password.html`, each with its own title, description, canonical, Open
+Graph and robots tags. `app.html` is the shell for the signed in app and
+`404.html` for unknown addresses. The app never hydrates that HTML: it starts
+with `createRoot(...).render(...)`, as it always did, and replaces the static page
+in one step once everything its first render needs (the route's chunk, and the
+landing page's sections) has loaded, however long that takes
+(`src/main.tsx`, `src/app/preload.ts`); the static page stays until then, with
+real links, and its controls that need the app are hidden by the stylesheet
+until `data-app-ready`. At the swap the build's head tags are removed so React
+owns the head, and the section heading the visitor is under (and its distance from
+the top of the screen) is read right before the first commit, and the scroll
+position that keeps it there is written right after it (`src/site/KeepScroll.tsx`). The swap can be seen
+(`docs/discoverability.md`, "The hand-over"). Values only the browser knows
+(saved theme, motion choice) have a default for the build's render only
+(`src/site/clientState.ts`); the browser reads the real value at once.
+
+- Per element styles on a prerendered page are classes, not style attributes
+  (`src/site/styleClass.ts`; the policy blocks an attribute parsed from HTML): ask
+  for `styleClass({ ... })` where a component needs a delay, an index or a colour.
+  The build writes them as a stylesheet and fails if a style attribute remains.
+- `src/site/seo/pages.ts` is the one list of public pages (title, description,
+  whether it may be listed). `scripts/seo.test.ts` fails if it and the router
+  disagree. A new public route needs an entry there.
+- `<Seo />` (in `SiteLayout`) renders the tags and structured data for the
+  current address, from `head.ts` and `structuredData.ts`; the build writes the
+  same tags into the files. Pages no longer set their own title or canonical.
+- `robots.txt`, and in production `sitemap.xml` and `llms.txt`, are written
+  into the build from the page list and `src/site/seo/crawlers.ts` (the one
+  list of crawlers and why each is allowed). Only `VITE_ENVIRONMENT=prod` is
+  indexable: every other build says `noindex` on every page and
+  `Disallow: /` in robots.txt, beside the `X-Robots-Tag` header
+  (`PHISHAI_ROBOTS_TAG`).
+- `vite preview` serves the built site by the Amplify rules in
+  `../infra/hosting.tf` (`scripts/rewrites.ts`), so the end to end suite
+  (`e2e/seo.spec.ts` among it) sees what the hosting serves.
+- Why this design, the crawler policy, the structured data and what was left
+  out, with the sources read: `../docs/discoverability.md`.
 
 ## How it is put together
 

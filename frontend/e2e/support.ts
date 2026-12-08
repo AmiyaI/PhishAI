@@ -61,7 +61,37 @@ export type ApiOverrides = Partial<{
   waitlist: Handler
   /** Fail the test on a request nothing serves (the default). Only a test of that very check turns it off. */
   strict: boolean
+  /** The test is about the static page the build wrote, before the app replaces it (swap, app-ready): navigations do not wait for the app. */
+  staticPage: boolean
 }>
+
+/**
+ * The public pages arrive as static HTML that the app replaces in one step once it is ready (src/main.tsx). A test written for
+ * the live app must not act on the static page, which a swap detaches under it. So, here, once, a navigation (goto, reload) that
+ * waits for more than the first byte also waits for the app (`data-app-ready`, src/app/AppReady.tsx), whatever page it loads.
+ * Every spec that uses mockApi has it; a spec that does not calls this itself. Tests of the static state opt out
+ * (`mockApi(page, { staticPage: true })`) and wait for what they mean.
+ */
+export function liveApp(page: Page): void {
+  const READY = 'html[data-app-ready]'
+  const ready = async (options: { waitUntil?: string } | undefined) => {
+    if (options?.waitUntil === 'commit') return
+    await page.waitForSelector(READY, { state: 'attached', timeout: 30_000 })
+  }
+  const goto = page.goto.bind(page)
+  page.goto = async (url, options) => {
+    const response = await goto(url, options)
+    // Only the app's own pages become ready: about:blank (a fresh document between tests) and data: pages never do.
+    if (!/^(about|data|blob):/i.test(url)) await ready(options)
+    return response
+  }
+  const reload = page.reload.bind(page)
+  page.reload = async (options) => {
+    const response = await reload(options)
+    await ready(options)
+    return response
+  }
+}
 
 /** A learner for mockApi, playing the shipped demo scenarios as a round (`items`: which ones, in order). */
 export function learner(setup: LearnerSetup = {}, items?: readonly string[]): FakeLearner {
@@ -172,6 +202,7 @@ function bodyOf(route: Route): unknown {
  * serves fails the test that made it, with the request in the message, and is answered 404.
  */
 export async function mockApi(page: Page, overrides: ApiOverrides = {}): Promise<FakeLearner> {
+  if (!overrides.staticPage) liveApp(page)
   let demoCall = 0
   const fake = overrides.learner ?? learner()
   await page.route(`${E2E_API_URL}/**`, async (route) => {

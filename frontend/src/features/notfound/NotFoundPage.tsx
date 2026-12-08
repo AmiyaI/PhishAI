@@ -5,8 +5,6 @@ export function NotFoundPage() {
   const { pathname } = useLocation()
   return (
     <section className="mx-auto flex w-full max-w-2xl flex-col items-start gap-8 px-4 mt-16 pt-24 sm:px-6">
-      <title>Page not found · PhishAI</title>
-      <meta name="robots" content="noindex" />
       <span aria-hidden className="grid size-16 place-items-center rounded-2xl bg-surface-2 text-accent-ink">
         <LinkBreakIcon size={32} weight="bold" />
       </span>

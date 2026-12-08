@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useClientState } from '../site/clientState.ts'
 import { MotionContext, REDUCED_MOTION_QUERY, prefersReducedMotion, readStoredPause, storePause } from './motionStore.ts'
 
 /**
@@ -12,8 +13,8 @@ import { MotionContext, REDUCED_MOTION_QUERY, prefersReducedMotion, readStoredPa
  * announced once.
  */
 export function MotionProvider({ children }: { children: ReactNode }) {
-  const [userPaused, setUserPaused] = useState(readStoredPause)
-  const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion)
+  const [userPaused, setUserPaused] = useClientState(readStoredPause, false)
+  const [reducedMotion, setReducedMotion] = useClientState(prefersReducedMotion, false)
   // Announce only a change the visitor made, not the state a page loads in.
   const [changed, setChanged] = useState(false)
 
@@ -27,7 +28,7 @@ export function MotionProvider({ children }: { children: ReactNode }) {
     return () => {
       query.removeEventListener('change', onChange)
     }
-  }, [])
+  }, [setReducedMotion])
 
   const still = userPaused || reducedMotion
 
@@ -41,7 +42,7 @@ export function MotionProvider({ children }: { children: ReactNode }) {
       return !paused
     })
     setChanged(true)
-  }, [])
+  }, [setUserPaused])
 
   const value = useMemo(() => ({ still, userPaused, reducedMotion, toggle }), [still, userPaused, reducedMotion, toggle])
   return (

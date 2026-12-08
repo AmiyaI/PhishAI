@@ -1,8 +1,12 @@
 import { useState } from 'react'
-import { Link, Outlet, ScrollRestoration } from 'react-router'
+import { useBrowserReady } from '../site/clientState.ts'
+import { Link, Navigate, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { hasStoredSession } from '../auth/storedSession.ts'
 import { useAuth } from '../auth/useAuth.ts'
 import { hero } from '../features/landing/content.ts'
+import { NotFoundPage } from '../features/notfound/NotFoundPage.tsx'
+import { canonicalOfAlias } from '../site/seo/pages.ts'
+import { Seo } from '../site/seo/Seo.tsx'
 import { Footer } from './Footer.tsx'
 import { SiteHeader, type NavItem } from './SiteHeader.tsx'
 import { SkipLink, SkipMotion } from './SkipLink.tsx'
@@ -15,11 +19,17 @@ const ITEMS: readonly NavItem[] = [
 /** Public pages: landing, sign in, legal and not found. */
 export function SiteLayout() {
   const { state } = useAuth()
+  const { pathname, search, hash } = useLocation()
+  // A page's file name (/privacy.html) is not its address: it goes to the address, as the hosting does.
+  const alias = canonicalOfAlias(pathname)
   const [menuOpen, setMenuOpen] = useState(false)
   // While the session is read (Amplify loads after the first paint), show the link a stored
   // session suggests, so a signed in visitor's header does not flip from Sign in.
   const [storedSession] = useState(hasStoredSession)
   const signedIn = state.status === 'signed-in' || (state.status === 'loading' && storedSession)
+  // The build's page cannot know the visitor: it carries both links, and the stylesheet shows the one
+  // public/theme-init.js's session hint selects. The app, which replaces that page, renders the one that is right.
+  const built = !useBrowserReady()
 
   return (
     <>
@@ -31,12 +41,13 @@ export function SiteLayout() {
         onMenuChange={setMenuOpen}
         actions={(close, place) => (
           <>
-            {signedIn ? (
-              <Link to="/app" onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
+            {(built || signedIn) && (
+              <Link to="/app" data-account="signed-in" onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
                 Open the app
               </Link>
-            ) : (
-              <Link to="/sign-in" onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
+            )}
+            {(built || !signedIn) && (
+              <Link to="/sign-in" data-account="signed-out" onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
                 Sign in
               </Link>
             )}
@@ -48,7 +59,15 @@ export function SiteLayout() {
       />
       <div inert={menuOpen} className="flex min-h-dvh flex-col">
         <main id="main" tabIndex={-1} className="flex-1 focus:outline-none">
-          <Outlet />
+          {/* A page has one address, without a trailing slash (site/seo/pages.ts): the other spelling is not found. */}
+          {alias !== null ? <Navigate to={{ pathname: alias, search, hash }} replace /> : pathname.length > 1 && pathname.endsWith('/') ? (
+            <>
+              <Seo />
+              <NotFoundPage />
+            </>
+          ) : (
+            <Outlet />
+          )}
         </main>
         <Footer />
       </div>

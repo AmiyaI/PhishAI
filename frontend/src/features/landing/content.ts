@@ -11,6 +11,23 @@ export const hero = {
   reassurance: 'Free to try. No account needed.',
 }
 
+/**
+ * A plain definition of the product and a few facts, near the top of the page: the answer to
+ * "what is PhishAI?" in sentences a person, a search engine or an assistant can quote.
+ * Every claim is something the code does; none promises a result for learners.
+ */
+export const about = {
+  heading: 'What is PhishAI?',
+  paragraph:
+    'PhishAI is a free phishing awareness trainer for anyone who wants to get better at spotting scams. You read a realistic email, phone call or sign in page, decide whether it is phishing or genuine, and get instant feedback that marks the red flags.',
+  facts: [
+    { label: 'What it trains', text: 'Recognizing phishing, by finding the red flags in a message.' },
+    { label: 'Channels', text: 'Email, phone calls and sign in pages.' },
+    { label: 'Try it', text: 'The demo is free and needs no account.' },
+    { label: 'What it does not do', text: 'It never sends email, places calls or opens links. Every scenario is written for training.' },
+  ],
+} as const
+
 export const demo = {
   heading: 'Phishing or legitimate?',
   subheading: 'Make the call on five scenarios for each channel, written for training. Answers you give here are not saved.',

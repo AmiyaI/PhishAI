@@ -1,16 +1,20 @@
-import { StrictMode } from 'react'
+import { startTransition, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
+import { AppReady } from './app/AppReady.tsx'
 import { AppErrorBoundary } from './app/AppErrorBoundary.tsx'
 import { installChunkReload } from './app/chunkReload.ts'
 import { AppProviders } from './app/AppProviders.tsx'
 import { ConfigErrorScreen } from './app/ConfigErrorScreen.tsx'
 import { createQueryClient } from './app/queryClient.ts'
+import { loadFirstRender } from './app/preload.ts'
 import { routes } from './app/routes.tsx'
 import { lazyAuthService } from './auth/lazyAuth.ts'
 import { ConfigError, parseEnv, type AppConfig } from './config/env.ts'
 import { rememberArrivalSource } from './features/waitlist/source.ts'
+import { KeepScroll } from './site/KeepScroll.tsx'
+import { removePrerenderedHead } from './site/staticPage.ts'
 import './styles/index.css'
 
 installChunkReload()
@@ -19,6 +23,9 @@ rememberArrivalSource(window.location.search)
 
 const container = document.getElementById('root')
 if (!container) throw new Error('index.html is missing the #root element.')
+// The public pages arrive as static HTML the build wrote into the root (scripts/prerender.ts): readable, with real links, and
+// there until the app replaces it in one step. The app never hydrates it; React replaces the root's content at its first commit.
+const staticPage = container.hasChildNodes()
 const root = createRoot(container)
 
 let config: AppConfig | null = null
@@ -28,7 +35,13 @@ try {
   if (!(error instanceof ConfigError)) throw error
   // Fail closed: show what is misconfigured instead of running half configured.
   console.error(error)
-  root.render(<ConfigErrorScreen message={error.message} />)
+  removePrerenderedHead(document)
+  root.render(
+    <>
+      <AppReady />
+      <ConfigErrorScreen message={error.message} />
+    </>,
+  )
 }
 
 if (config) {
@@ -36,21 +49,41 @@ if (config) {
   // render: the first session read fetches it (lazyAuth.ts), while public pages paint.
   const authConfig = config.auth
   const auth = authConfig ? lazyAuthService(async () => (await import('./auth/amplify.ts')).createAmplifyAuth(authConfig)) : null
+  if (staticPage) {
+    // The static page stays until the app can replace it with the whole page: everything the first render needs (the route's
+    // code, and what the page renders eagerly, such as the landing page's sections) is loaded first, however long that takes.
+    // A chunk that fails to load does not hold the static page: the app starts anyway and meets the same failure in its first
+    // render, which reaches the recovery screens (chunkReload.ts, RouteError).
+    try {
+      await loadFirstRender(routes, window.location)
+    } catch (error) {
+      console.error(error)
+    }
+  }
+  // From here the app, not the build's tags, owns the head (the Seo component): the document keeps exactly one of each.
+  // Every document the build writes has them, the shells of the signed in app and of the 404 page included.
+  removePrerenderedHead(document)
   const router = createBrowserRouter(routes)
-  root.render(
-    <StrictMode>
-      <AppErrorBoundary>
-        <AppProviders
-          apiUrl={config.apiUrl}
-          siteUrl={config.siteUrl}
-          environment={config.environment}
-          signupMode={config.signupMode}
-          auth={auth}
-          queryClient={createQueryClient()}
-        >
-          <RouterProvider router={router} />
-        </AppProviders>
-      </AppErrorBoundary>
-    </StrictMode>,
-  )
+  // A transition: React renders the first tree in slices that yield to the browser, and the static page stays on screen until the
+  // whole tree can be committed (nothing is committed in between), so the long task of one synchronous render is not there.
+  startTransition(() => {
+    root.render(
+      <StrictMode>
+        <AppReady />
+        <AppErrorBoundary>
+          <AppProviders
+            apiUrl={config.apiUrl}
+            siteUrl={config.siteUrl}
+            environment={config.environment}
+            signupMode={config.signupMode}
+            auth={auth}
+            queryClient={createQueryClient()}
+          >
+            <RouterProvider router={router} />
+          </AppProviders>
+        </AppErrorBoundary>
+        {staticPage ? <KeepScroll /> : null}
+      </StrictMode>,
+    )
+  })
 }

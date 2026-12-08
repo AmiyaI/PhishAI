@@ -9,7 +9,7 @@ export function Logo({ onNavigate }: { onNavigate?: () => void }) {
       aria-label="PhishAI home"
     >
       <img src="/brand/logo-mark.webp" alt="" width={43} height={32} className="h-8 w-auto" />
-      <span className="title-2 tracking-tight">PhishAI</span>
+      <span className="logo-word title-2 tracking-tight">PhishAI</span>
     </Link>
   )
 }

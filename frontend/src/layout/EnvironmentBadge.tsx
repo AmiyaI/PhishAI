@@ -10,7 +10,7 @@ export function EnvironmentBadge() {
   const environment = useEnvironment()
   if (!environment || environment.production) return null
   return (
-    <span className="shrink-0 rounded-full border border-line bg-surface-2 px-2 py-0.5 caption-3 text-ink-muted">
+    <span className="env-badge shrink-0 rounded-full border border-line bg-surface-2 px-2 py-0.5 caption-3 text-ink-muted">
       <span aria-hidden>{capitalise(environment.name)}</span>
       <span className="sr-only">{capitalise(environment.name)} site, not the real PhishAI</span>
     </span>

@@ -48,6 +48,35 @@ describe('useScrollInput', () => {
     })
     expect(result.current?.current).toBe(false)
   })
+
+  it('starts as scrolled when the visitor scrolled the static page before the app replaced it, until a navigation', async () => {
+    document.documentElement.setAttribute('data-visitor-input', '')
+    try {
+      const { router, result } = inRoute('/', useScrollInput)
+      expect(result.current?.current).toBe(true)
+      await act(async () => {
+        await router.navigate('/#demo')
+      })
+      expect(result.current?.current).toBe(false)
+    } finally {
+      document.documentElement.removeAttribute('data-visitor-input')
+    }
+  })
+})
+
+describe('useScrollInput when the visitor scrolls between the first render and its commit', () => {
+  it('is scrolled at the commit, though the render read nothing', () => {
+    // The render reads the note (absent); the visitor scrolls before the commit; the hook's layout effect reads it again.
+    const read = vi.spyOn(Element.prototype, 'hasAttribute').mockReturnValueOnce(false)
+    document.documentElement.setAttribute('data-visitor-input', '')
+    try {
+      const { result } = inRoute('/', useScrollInput)
+      expect(result.current?.current).toBe(true)
+    } finally {
+      read.mockRestore()
+      document.documentElement.removeAttribute('data-visitor-input')
+    }
+  })
 })
 
 describe('useSettledScroll when the visitor scrolled before the sections arrived', () => {

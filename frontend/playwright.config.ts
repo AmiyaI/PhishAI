@@ -5,6 +5,10 @@ import { parseShard } from './e2e/shard.ts'
 const AUTH_PORT = 4173
 const PUBLIC_PORT = 4174
 const WAITLIST_PORT = 4175
+/** The policy tests that are about styles and markup, which the other engines run; the sound and media tests rely on Chromium's audio behaviour. */
+const ENGINE_CSP_TESTS = /the public site runs under the deployed policy|per element styles added at run time|company logos and brand colours/
+/** The specs the policy projects of the other two engines run: the policy tests above, and every public page of each build variant. */
+const ENGINE_CSP_SPECS = /csp\.spec\.ts|public-pages\.spec\.ts/
 
 /** Builds the app with the given environment into its own folder and serves it with vite preview. */
 function server(port: number, outDir: string, env: Record<string, string>) {
@@ -47,7 +51,7 @@ export default defineConfig({
     // The site as deployed with accounts enabled.
     ...looks.map((look) => ({
       ...look,
-      testIgnore: /public-only\.spec\.ts|scroll-fallback\.spec\.ts|waitlist(-screenshots)?\.spec\.ts/,
+      testIgnore: /public-only(-seo)?\.spec\.ts|scroll-fallback\.spec\.ts|waitlist(-seo|-screenshots)?\.spec\.ts/,
       use: { ...look.use, baseURL: `http://localhost:${AUTH_PORT}` },
     })),
     // A real browser without scroll driven animations (Firefox with them switched off), for the
@@ -69,11 +73,39 @@ export default defineConfig({
       testMatch: /focus-timer\.spec\.ts/,
       use: { ...devices['Desktop Firefox'], viewport: { width: 1280, height: 800 }, colorScheme: 'dark' as const, baseURL: `http://localhost:${AUTH_PORT}` },
     },
+    // The policy and the per element styles in the other two engines: the page adds rules through the
+    // stylesheet object model, which each engine must allow under style-src 'self' (src/site/styleClass.ts).
+    {
+      name: 'csp-firefox',
+      testMatch: ENGINE_CSP_SPECS,
+      grep: ENGINE_CSP_TESTS,
+      use: { ...devices['Desktop Firefox'], viewport: { width: 1280, height: 800 }, colorScheme: 'dark' as const, baseURL: `http://localhost:${String(AUTH_PORT)}` },
+    },
+    {
+      name: 'csp-webkit',
+      testMatch: ENGINE_CSP_SPECS,
+      grep: ENGINE_CSP_TESTS,
+      use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 }, colorScheme: 'dark' as const, baseURL: `http://localhost:${String(AUTH_PORT)}` },
+    },
+    // Every public page of the other two builds in the other two engines, under the policy.
+    ...[
+      { name: 'no-accounts', port: PUBLIC_PORT },
+      { name: 'waitlist', port: WAITLIST_PORT },
+    ].flatMap(({ name, port }) =>
+      [
+        { engine: 'firefox', device: devices['Desktop Firefox'] },
+        { engine: 'webkit', device: devices['Desktop Safari'] },
+      ].map(({ engine, device }) => ({
+        name: `csp-${engine}-${name}`,
+        testMatch: /public-pages\.spec\.ts/,
+        use: { ...device, viewport: { width: 1280, height: 800 }, colorScheme: 'dark' as const, baseURL: `http://localhost:${String(port)}` },
+      })),
+    ),
     // The same site built without Cognito: the demo must work and sign in must say it is unavailable.
     ...looks.map((look) => ({
       ...look,
       name: `${look.name}-no-accounts`,
-      testMatch: /public-only\.spec\.ts/,
+      testMatch: /public-only(-seo)?\.spec\.ts|public-pages\.spec\.ts/,
       use: { ...look.use, baseURL: `http://localhost:${PUBLIC_PORT}` },
     })),
     // The site as deployed in waitlist mode (VITE_SIGNUP_MODE=waitlist): sign up leads to the
@@ -81,7 +113,7 @@ export default defineConfig({
     ...looks.map((look) => ({
       ...look,
       name: `${look.name}-waitlist`,
-      testMatch: /waitlist(-screenshots)?\.spec\.ts/,
+      testMatch: /waitlist(-seo|-screenshots)?\.spec\.ts|public-pages\.spec\.ts/,
       use: { ...look.use, baseURL: `http://localhost:${WAITLIST_PORT}` },
     })),
   ],

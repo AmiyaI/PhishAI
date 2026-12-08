@@ -7,6 +7,7 @@ import { SHIPPED_AUDIO_URL, SHIPPED_DEMO_AUDIO_URL, callScenario, emailScenario,
 import { organizationsById, served, type StoredScenario } from '../test/served.ts'
 import { CHANNEL_NOTES } from './labels.ts'
 import { ScenarioView } from './ScenarioView.tsx'
+import { appliedStyle } from '../test/appliedStyle.ts'
 
 const ORGANIZATIONS = organizationsById(organizationsFixture)
 const shipped = (id: string): Scenario => {
@@ -132,8 +133,8 @@ describe('ScenarioView', () => {
     // The link text is a picture of the company's button, in its colour, and goes nowhere.
     const button = within(message).getByText('Verify my account')
     expect(button).toHaveClass('sim-button')
-    expect(message.style.getPropertyValue('--button-fill')).toBe('#002991')
-    expect(message.style.getPropertyValue('--button-label')).toBe('#FFFFFF')
+    expect(appliedStyle(message).getPropertyValue('--button-fill')).toBe('#002991')
+    expect(appliedStyle(message).getPropertyValue('--button-label')).toBe('#FFFFFF')
     expect(container.querySelector('a, button, input, form')).toBeNull()
     // PhishAI's own line still says where the link goes.
     expect(within(email).getByText('Link goes to')).toBeInTheDocument()
@@ -200,10 +201,10 @@ describe('ScenarioView', () => {
     const message = page.querySelector('[data-sim="web"]')
     if (!(message instanceof HTMLElement)) throw new Error('The page has no simulated message.')
     expect(message.dataset['page']).toBe('dark')
-    expect(message.style.getPropertyValue('--button-fill')).toBe('#E50914')
-    expect(message.style.getPropertyValue('--button-label')).toBe('#FFFFFF')
+    expect(appliedStyle(message).getPropertyValue('--button-fill')).toBe('#E50914')
+    expect(appliedStyle(message).getPropertyValue('--button-label')).toBe('#FFFFFF')
     const band = message.querySelector('.sim-band')
-    expect(band instanceof HTMLElement && band.style.getPropertyValue('--band-ground')).toBe('#000000')
+    expect(band instanceof HTMLElement && appliedStyle(band).getPropertyValue('--band-ground')).toBe('#000000')
     // Its emails stay light.
     const { container } = renderScenario({ ...emailScenario, organization: shipped('demo-web-01').organization })
     expect(container.querySelector('[data-sim="email"]')?.getAttribute('data-page')).toBe('light')

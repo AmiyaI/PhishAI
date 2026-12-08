@@ -5,6 +5,7 @@ import type { Organization } from '../../api/types.ts'
 import { BrandBadge, BrandBand, SenderAvatar } from './Brand.tsx'
 import { LOGO_BOXES } from './logoBoxes.ts'
 import { LOGOS } from './logos.ts'
+import { appliedStyle } from '../../test/appliedStyle.ts'
 
 const byId = (id: string): Organization => {
   const found = (organizationsFixture.organizations as Organization[]).find((organization) => organization.id === id)
@@ -12,9 +13,9 @@ const byId = (id: string): Organization => {
   return found
 }
 
+/** The style the element's classes give it (a page's per element styles are classes, styleClass.ts). */
 function style(element: Element | null): CSSStyleDeclaration {
-  if (!(element instanceof HTMLElement || element instanceof SVGElement)) throw new Error('Not an element with a style.')
-  return element.style
+  return appliedStyle(element)
 }
 
 describe('brand band', () => {

@@ -11,8 +11,9 @@
 #
 # strict: the deep link, with and without a trailing slash, answers 200
 # text/html with no redirect at all (redirects are not followed), and its body
-# is the deployed index: the same single app root and the same hashed entry
-# script as <base-url>/.
+# is the app: the same single app root and the same hashed entry script as
+# <base-url>/ (the landing page, prerendered into the same shell, so its root
+# holds the page and a deep link's root is empty; only the opening tag is compared).
 # legacy-gap: only until the production cutover, while the app still has the
 # legacy 404-200 rule. One redirect is followed at most, and only the
 # trailing slash transition of the same address (the final address is the
@@ -52,7 +53,7 @@ fetch() {
 # fingerprint <body>: the number of app roots and the hashed entry script.
 fingerprint() {
   local roots script
-  roots=$(printf '%s\n' "$1" | awk '{ n += gsub(/<div id="root"><\/div>/, "&") } END { print n + 0 }')
+  roots=$(printf '%s\n' "$1" | awk '{ n += gsub(/<div id="root"[^>]*>/, "&") } END { print n + 0 }')
   script=$(printf '%s\n' "$1" | grep -oE 'src="[^"]*/assets/[^"]+\.js"' | head -n 1 || true)
   echo "$roots $script"
 }

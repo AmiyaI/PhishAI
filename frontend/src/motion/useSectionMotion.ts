@@ -26,7 +26,7 @@ export function isWatched(entry: Pick<IntersectionObserverEntry, 'isIntersecting
 export function useSectionMotion(watched: RefObject<HTMLElement | null>): SectionMotion {
   const { still } = useMotion()
   const [onScreen, setOnScreen] = useState(true)
-  const [tabVisible, setTabVisible] = useState(() => document.visibilityState !== 'hidden')
+  const [tabVisible, setTabVisible] = useState(() => typeof document === 'undefined' || document.visibilityState !== 'hidden')
 
   useEffect(() => {
     const element = watched.current

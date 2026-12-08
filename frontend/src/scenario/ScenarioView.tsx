@@ -2,6 +2,7 @@ import { DotsNineIcon, LinkSimpleIcon, MicrophoneSlashIcon, PhoneIcon, SpeakerHi
 import { createContext, use, useState, type ReactNode, type Ref } from 'react'
 import type { EmailContent, Organization, Scenario, VoiceContent, WebContent } from '../api/types.ts'
 import { BrandBadge, BrandBand, SenderAvatar } from './brand/Brand.tsx'
+import { styleClass } from '../site/styleClass.ts'
 import { brandPalette, simStyle } from './brand/palette.ts'
 import { BrowserAddressBar, BrowserTabStrip, Frame, MailToolbar, ScrollBody } from './frames.tsx'
 import { Highlighted } from './Highlighted.tsx'
@@ -78,7 +79,7 @@ function EmailView({ content, organization, evidence, fit }: EmailProps) {
         </div>
       </header>
       <ScrollBody label="Message">
-        <div className="sim bg-sim-canvas px-2 py-4 sm:px-6 sm:py-6" data-sim="email" data-page="light" style={simStyle(brandPalette(organization))}>
+        <div className={`sim bg-sim-canvas px-2 py-4 sm:px-6 sm:py-6 ${styleClass(simStyle(brandPalette(organization)))}`} data-sim="email" data-page="light">
           <div className="mx-auto flex max-w-xl flex-col gap-4">
             <div className="overflow-hidden rounded-lg bg-sim-paper">
               <BrandBand organization={organization} />
@@ -263,7 +264,7 @@ function WebView({ content, organization, evidence, fit }: WebProps) {
         }
       />
       <ScrollBody label="Web page">
-      <div className="sim bg-sim-canvas" data-sim="web" data-page={palette.page} style={simStyle(palette)}>
+      <div className={`sim bg-sim-canvas ${styleClass(simStyle(palette))}`} data-sim="web" data-page={palette.page}>
         <BrandBand organization={organization} surface={palette.page} />
         <div className="flex flex-col items-center gap-6 px-4 py-8 sm:py-12">
           <div className="flex w-full max-w-sm flex-col gap-6 rounded-xl border border-sim-line bg-sim-paper p-6 sm:p-8">
