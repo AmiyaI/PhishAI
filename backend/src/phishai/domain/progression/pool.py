@@ -309,6 +309,16 @@ def generatable(
 _Counts = Counter[tuple[ScenarioType, Verdict]]
 
 
+def _to_come(pool: Sequence[PoolItem], reserved: Sequence[Reservation]) -> list[Reservation]:
+    """The fills in progress whose item the pool does not hold yet. A fill whose item is
+    published or parked (a parked item keeps its reservation until adopted) has become
+    that item, which the pool counts: counting its reservation too would count the one
+    template twice, and the count would move when the reservation lapses. A template
+    whose every item is withdrawn is still to come (its replacement)."""
+    held = {i.template_id for i in pool if item_state(i) is not ItemState.WITHDRAWN}
+    return [r for r in reserved if r.template_id not in held]
+
+
 def _potentials(
     pool: Sequence[PoolItem],
     reserved: Sequence[Reservation],
@@ -325,7 +335,7 @@ def _potentials(
     if reservations:
         could.update(
             (r.channel, r.verdict)
-            for r in reserved
+            for r in _to_come(pool, reserved)
             if r.template_id not in seen_templates and (tiers is None or r.tier == tiers[r.channel])
         )
     unavailable = unavailable_templates(pool, reserved)
@@ -380,7 +390,7 @@ def _in_progress(
     have = Counter(supply.have)
     have.update(
         (r.channel, r.verdict)
-        for r in reserved
+        for r in _to_come(pool, reserved)
         if r.template_id not in seen_templates and (tiers is None or r.tier == tiers[r.channel])
     )
     return Supply(have=dict(have), could=supply.could).less(open_places)
@@ -569,7 +579,7 @@ def stock_target(
         (i.answer, i.channel, i.tier)
         for i in pool
         if i.use is ItemUse.PRACTICE and not withdrawn(i)
-    ) + Counter((r.verdict, r.channel, r.tier) for r in reserved)
+    ) + Counter((r.verdict, r.channel, r.tier) for r in _to_come(pool, reserved))
     unavailable = unavailable_templates(pool, reserved)
     open_cells = [
         (verdict, channel, tier)
