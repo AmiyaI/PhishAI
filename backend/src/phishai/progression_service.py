@@ -200,6 +200,9 @@ class _Practice:
     them (its unanswered items as new, `open_places` their places by channel): what every
     count the learner reads is computed from, never what a round is composed from."""
 
+    # What was read of the learner, whole (the days each premise was met included): what a
+    # fill recomputes its response from, over the pool it changed (_practice_of).
+    counted: Counted
     seen_ids: frozenset[str]
     seen_templates: frozenset[str]
     pool: tuple[PoolItem, ...]
@@ -430,17 +433,28 @@ class ProgressionService:
         )
         snapshot = self._pool()
         now = self._clock()
-        tiers = preferred_tiers(state.skill)
-        reserved = tuple(live_reservations(snapshot.reserved, now))
-        premises = premises_seen(snapshot.items, seen.ids, seen.templates, seen.days)
-        in_view = ln.templates_in_view(state, {i.id: i for i in snapshot.items})
-        modules = ln.revisit_modules(state)
-        everything = self._revisits(
-            snapshot.items, seen, premises, in_view=in_view, modules=MODULES, at=now
+        return self._practice_of(
+            state, seen, snapshot.items, tuple(live_reservations(snapshot.reserved, now)), now
         )
+
+    def _practice_of(
+        self,
+        state: ln.LearnerState,
+        seen: Counted,
+        pool: tuple[PoolItem, ...],
+        reserved: tuple[Reservation, ...],
+        now: datetime,
+    ) -> _Practice:
+        """What a learner may be served from what was read: no I/O, so the snapshot, and
+        what a fill reports of the pool it just changed, are the one computation."""
+        tiers = preferred_tiers(state.skill)
+        premises = premises_seen(pool, seen.ids, seen.templates, seen.days)
+        in_view = ln.templates_in_view(state, {i.id: i for i in pool})
+        modules = ln.revisit_modules(state)
+        everything = self._revisits(pool, seen, premises, in_view=in_view, modules=MODULES, at=now)
         held = fx.holds(
             state.fix_its,
-            new_to_learner(snapshot.items, seen.ids, seen.templates),
+            new_to_learner(pool, seen.ids, seen.templates),
             tiers,
             seen.open_places,
             returning=everything,
@@ -448,7 +462,8 @@ class ProgressionService:
         practice = _Practice(
             seen_ids=seen.ids,
             seen_templates=seen.templates,
-            pool=snapshot.items,
+            counted=seen,
+            pool=pool,
             reserved=reserved,
             held=held,
             next=NextRound.NONE,
@@ -1037,14 +1052,24 @@ class ProgressionService:
             fill = self._fill(choose, lambda: self._quota.consume(user_id, QuotaKind.POOL))
         except OutOfPracticeError as error:
             raise error.explained(self._practice_view(user_id, state, practice)) from None
-        # A parked item is part of the pool as read, as an indexed one is.
+        # The count the next read reports, from the same computation (_practice_of,
+        # _items_needed) over what was already read and the item just published (a parked
+        # one is part of the pool as read, as an indexed one is): it changes which pairs
+        # the fix-it checks hold. The fill's own reservation is left out: the pool holds
+        # its item now, and the read counts a reservation only for a template the pool
+        # does not hold (pool._to_come), so a parked item, which keeps its reservation
+        # until adopted, is one unit of supply either way. No response-building read
+        # follows a successful publication, so a failing store cannot turn a paid,
+        # published fill into an error that a retry would pay for again.
         kept = fill.outcome is not PoolAddOutcome.DUPLICATE
-        pool = [*fill.pool, fill.item] if kept else fill.pool
-        return PoolFillView(
-            items_needed=items_needed(
-                pool, seen.ids, seen.templates, open_places=taken_by(seen.open_places)
-            )
+        after = self._practice_of(
+            state,
+            practice.counted,
+            (*fill.pool, fill.item) if kept else fill.pool,
+            practice.reserved,
+            self._clock(),
         )
+        return PoolFillView(items_needed=self._items_needed(after))
 
     def stock_pool(self, charge: Callable[[], None] | None = None) -> StockResult:
         """One run of the scheduled filler: index any parked items, then make one paid
@@ -1202,6 +1227,20 @@ class ProgressionService:
         state = self._current(user_id)
         return self._practice_view(user_id, state, self._practice_snapshot(user_id, state))
 
+    @staticmethod
+    def _items_needed(practice: _Practice) -> int:
+        """New scenarios needed before a round can start: what every read and fill reports.
+        None while a round can start as it is, of new items or of revisits."""
+        if practice.next in (NextRound.NEW, NextRound.REVISITS):
+            return 0
+        return items_needed(
+            practice.pool,
+            practice.round_seen_ids,
+            practice.round_seen_templates,
+            reserved=list(practice.reserved),
+            open_places=taken_by(practice.open_places),
+        )
+
     def _practice_view(
         self, user_id: str, state: ln.LearnerState, practice: _Practice
     ) -> PracticeView:
@@ -1211,23 +1250,17 @@ class ProgressionService:
         reserved = list(practice.reserved)
         pool, places = practice.pool, taken_by(practice.open_places)
         now = self._clock()
-        needed = 0
+        needed = self._items_needed(practice)
         next_revisit = None
         match practice.next:
             case NextRound.NEW | NextRound.REVISITS:  # what startRound composes now
                 status = PracticeStatus.READY
             case NextRound.FILL:
                 status = PracticeStatus.PREPARING
-                needed = items_needed(
-                    pool, seen_ids, seen_templates, reserved=reserved, open_places=places
-                )
             case NextRound.NONE:
                 # No fill can make a round of new items, and too few revisits are due: the
                 # only way back is time.
                 status = PracticeStatus.OUT_OF_PRACTICE
-                needed = items_needed(
-                    pool, seen_ids, seen_templates, reserved=reserved, open_places=places
-                )
                 next_revisit = self._next_revisit_at(state, practice, now)
         checks = ln.fix_it_summary(state, now, practice.held).ready
         return PracticeView(

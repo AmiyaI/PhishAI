@@ -23,6 +23,7 @@ from phishai.domain.pretexts import (
     never_calls_organizations,
     pretext_weights,
 )
+from phishai.domain.progression import pool as pool_module
 from phishai.domain.progression.achievements import DEFAULT_ACHIEVEMENT_RULES, MASTERY
 from phishai.domain.progression.items import ItemUse, PoolItem, Revisit, tier_for_difficulty
 from phishai.domain.progression.pool import (
@@ -350,6 +351,22 @@ def test_fills_in_progress_count_so_a_stampede_does_not_overfill() -> None:
     assert (target.verdict, target.channel, target.tier) == (PHISHING, EMAIL, 1)
     # A reserved template is unavailable to every other plan.
     assert "t-pending" in unavailable_templates(pool, one)
+
+
+def test_a_fill_whose_item_the_pool_holds_is_not_counted_twice() -> None:
+    """A parked item keeps its reservation until the index adopts it: the pool counts the
+    item, so the reservation is no further supply (the count must not move when it lapses),
+    and no fill is in progress for a template that is held."""
+    template = library_templates(PHISHING, EMAIL)[0]
+    pool = [item("held", answer=PHISHING, template=template)]
+    held = _reserved(PHISHING, template)
+    assert items_needed(pool, set(), set(), reserved=[held]) == items_needed(pool, set(), set())
+    # A template whose every item is withdrawn is still to come: its replacement counts.
+    gone = [item("old", answer=PHISHING, template="t-old")]
+    assert withdrawn(gone[0])
+    coming = _reserved(PHISHING, "t-old")
+    assert pool_module._to_come(gone, [coming]) == [coming]
+    assert pool_module._to_come(pool, [held]) == []
 
 
 def test_lapsed_reservations_stop_counting() -> None:

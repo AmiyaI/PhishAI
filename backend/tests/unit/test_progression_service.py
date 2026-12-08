@@ -510,6 +510,39 @@ def test_overlapping_fills_charge_once_and_add_one_item(
     assert store.reserved[ItemUse.PRACTICE] == []
 
 
+def test_a_fill_whose_storage_fails_after_the_charge_still_answers_and_is_not_paid_twice(
+    store: FakeProgressionStore, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of the itemsNeeded fix: no response-building read follows a successful
+    publication, so the storage failing once the model has answered (busy, throttled)
+    cannot turn a paid, published fill into an error that makes the site pay for the same
+    need again."""
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    _one_short(store)
+
+    def fail(*_: object, **__: object) -> None:
+        raise ServiceBusyError
+
+    def storage_fails() -> None:
+        for name in ("get_learner", "get_pool", "get_served", "get_pool_entry"):
+            monkeypatch.setattr(store, name, fail)
+        monkeypatch.setattr(quota, "available", fail)
+
+    generator.during.append(storage_fails)
+    assert service.add_pool_item(USER).items_needed == 0
+    assert quota.charged == [(USER, QuotaKind.POOL)]
+    assert generator.calls == 1
+    assert len(store.pool[ItemUse.PRACTICE]) == ONE_SHORT + 1
+    assert store.reserved[ItemUse.PRACTICE] == []
+    monkeypatch.undo()  # the storage is back: the retry the site makes
+    assert service.practice(USER).items_needed == 0
+    with pytest.raises(PoolAlreadySufficientError):  # refused before any charge
+        service.add_pool_item(USER)
+    assert quota.charged == [(USER, QuotaKind.POOL)]
+    assert generator.calls == 1
+
+
 def test_a_fill_planned_from_a_stale_pool_plans_again_and_never_duplicates(
     store: FakeProgressionStore, clock: Clock
 ) -> None:
@@ -729,6 +762,23 @@ def test_a_parked_item_keeps_its_template_and_counts_toward_readiness(
     templates = [e.item.template_id for e in store.pool[ItemUse.PRACTICE]]
     assert parked.template_id not in templates
     assert len(set(templates)) == len(templates) == 5
+
+
+def test_a_parked_fill_reports_what_the_next_read_reports(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """Second review: a parked item keeps its reservation in storage, and the read counted
+    both the parked item and its reservation, so the fill said N and the read N - 1 (then
+    N again once the reservation lapsed). One template is one unit of supply."""
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    store.busy_publishes = 1
+    filled = service.add_pool_item(USER).items_needed
+    assert len(store.parked[ItemUse.PRACTICE]) == 1
+    assert len(store.reserved[ItemUse.PRACTICE]) == 1  # the reservation outlives the parking
+    assert filled == service.practice(USER).items_needed == FIRST_ROUND - 1
+    clock.now += timedelta(minutes=10)  # the reservation lapses
+    assert service.practice(USER).items_needed == filled
 
 
 def test_an_item_that_cannot_be_saved_says_it_was_counted(
