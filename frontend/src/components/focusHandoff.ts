@@ -131,7 +131,7 @@ export function focusIsUnclaimed(claim: FocusClaim): boolean {
  * the rule above gives focus to the learner; true when it moved, false when the caller should
  * announce instead. The claim stays valid, for the next screen the same action leads to.
  */
-export function handOffFocus(target: HTMLElement | null | undefined, claim: FocusClaim): boolean {
+export function handOffFocus(target: HTMLElement | null | undefined, claim: FocusClaim, options?: FocusOptions): boolean {
   if (!target?.isConnected || !focusIsUnclaimed(claim)) return false
-  return move(target)
+  return move(target, options)
 }

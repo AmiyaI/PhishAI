@@ -30,25 +30,20 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
     if (!region) return
     const active = document.activeElement
     if (active && active !== region && region.contains(active)) return
-    const focusHeading = (heading: HTMLElement, options?: FocusOptions) => {
-      // Headings of the signed in pages carry tabIndex -1 and no outline; any other still takes focus.
-      if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1
-      placeFocus(heading, options)
-    }
     // A link to a place on the page (`#achievements`): the scroll to it is the navigation's. Focus still lands in the new page (its
-    // heading is read out, and the link that was pressed is gone), but without scrolling, so it does not take the page away from the place.
+    // heading is read out, and the link that was pressed is gone), but without scrolling, so it does not take the page away from the
+    // place: now, and when the heading of a page still loading takes it later.
     let id = hash.slice(1)
     try {
       id = decodeURIComponent(id)
     } catch {
       // A malformed escape names the id as written.
     }
-    if (id) {
-      // The page may not be drawn yet (still loading its data): the main region holds focus then, without scrolling either.
-      const heading = region.querySelector<HTMLElement>('h1')
-      if (heading) focusHeading(heading, { preventScroll: true })
-      else placeFocus(region, { preventScroll: true })
-      return
+    const options: FocusOptions | undefined = id ? { preventScroll: true } : undefined
+    const focusHeading = (heading: HTMLElement) => {
+      // Headings of the signed in pages carry tabIndex -1 and no outline; any other still takes focus.
+      if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1
+      placeFocus(heading, options)
     }
     const heading = region.querySelector<HTMLElement>('h1')
     if (heading) {
@@ -60,7 +55,7 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
     // the page has one, only for that claim: a learner who moved on keeps focus (also one who
     // went back to main with Skip to content), and so does one who pressed anything meanwhile,
     // even a control that moves no focus; the heading is announced to them instead.
-    placeFocus(region)
+    placeFocus(region, options)
     const claim = claimArrival()
     const watch = new MutationObserver(() => {
       const heading = region.querySelector<HTMLElement>('h1')
@@ -69,7 +64,7 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
       // A screen that hands focus to its own heading for the action that led to it (useFocusHandoff) decides, and announces, itself.
       if (heading.hasAttribute('data-focus-handoff')) return
       if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1
-      if (document.activeElement !== heading && !handOffFocus(heading, claim)) setLate(heading.textContent)
+      if (document.activeElement !== heading && !handOffFocus(heading, claim, options)) setLate(heading.textContent)
     })
     watch.observe(region, { childList: true, subtree: true })
     const stop = setTimeout(() => {
