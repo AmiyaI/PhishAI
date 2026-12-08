@@ -19,6 +19,7 @@ import { ScenarioView } from '../../scenario/ScenarioView.tsx'
 import { useCallAudio } from '../../scenario/useCallAudio.ts'
 import { VerdictButtons } from '../../scenario/VerdictButtons.tsx'
 import { AnswerLight, AnswerMoment, HardLine, HardMissLine } from './AnswerMoment.tsx'
+import { revisitLine } from '../../progression/copy.ts'
 import { ANSWER_ERRORS, COMPLETE_ERRORS } from './copy.ts'
 import { RoundBar } from './RoundBar.tsx'
 import { answeredCount } from './roundState.ts'
@@ -26,7 +27,7 @@ import { answeredCount } from './roundState.ts'
 /**
  * Shown once the hardest tier's items are answered, caught or missed: a catch feels earned and a
  * miss stings less. Never before the answer: how hard an item is would then be something seen
- * before answering, and rounds keep everything seen then from telling the answer
+ * before answering, and rounds keep the metadata seen then from telling the answer
  * (docs/progression.md, Rounds). It sits inside the message's heading, so a screen reader hears
  * it as words ("Message 3 of 8, Hard"; after a miss "Message 3 of 8, a hard one", with the
  * outcome's own sentence under it), not a colour.
@@ -143,6 +144,8 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
           // The outcome, the XP, the hard catch, the run and the count, once, through the round's one announcer.
           announce={{ key: `${round.id}:${String(index)}:result`, said: moment.said }}
         >
+          {/* Said only once graded (contract 1.11.0), so the label comes after the answer it could not have helped with. */}
+          {result.revisit && <p className="caption-2 text-ink-muted">{revisitLine(result.revisit)}</p>}
           {gained && (
             <p className="flex items-center gap-2 title-4">
               <ArrowUpIcon aria-hidden size={18} weight="bold" className="text-accent-ink" />

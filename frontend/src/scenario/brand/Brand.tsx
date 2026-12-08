@@ -11,10 +11,10 @@
 // (logo null) is shown by its name, set as a wordmark; no logo is ever drawn in its place,
 // and its badge is the same neutral mark an unknown site or caller gets.
 import { GlobeSimpleIcon, UserIcon } from '@phosphor-icons/react'
-import type { CSSProperties } from 'react'
 import type { Organization } from '../../api/types.ts'
 import { useLogoPath } from './logoStore.ts'
 import { WIDE_LOGO, logoShape, type LogoShape } from './logoShapes.ts'
+import { styleClass } from '../../site/styleClass.ts'
 import { badgeStyle, bandStyle, brandPalette, type Surface } from './palette.ts'
 
 type Logo = { slug: string; shape: LogoShape; path: string | null }
@@ -39,9 +39,9 @@ function useBrandLogo(organization: Organization): Logo | null {
  * company's name in text or a label.
  */
 function LogoGlyph({ logo, className, fit }: { logo: Logo; className: string; fit: 'shape' | 'square' }) {
-  const style: CSSProperties | undefined = fit === 'shape' ? { aspectRatio: String(logo.shape.aspect) } : undefined
+  const shaped = fit === 'shape' ? ` ${styleClass({ aspectRatio: String(logo.shape.aspect) })}` : ''
   return (
-    <svg viewBox={logo.shape.viewBox} aria-hidden="true" focusable="false" fill="currentColor" className={className} style={style} data-logo={logo.slug}>
+    <svg viewBox={logo.shape.viewBox} aria-hidden="true" focusable="false" fill="currentColor" className={`${className}${shaped}`} data-logo={logo.slug}>
       {logo.path !== null && <path d={logo.path} />}
     </svg>
   )
@@ -59,7 +59,7 @@ export function BrandBand({ organization, surface = 'light' }: { organization: O
   const logo = useBrandLogo(organization)
   const wide = logo !== null && logo.shape.aspect >= WIDE_LOGO
   return (
-    <div className="sim-band flex min-h-16 min-w-0 items-center gap-3 px-4 py-4 sm:px-8" style={bandStyle(palette.band[surface])}>
+    <div className={`sim-band flex min-h-16 min-w-0 items-center gap-3 px-4 py-4 sm:px-8 ${styleClass(bandStyle(palette.band[surface]))}`}>
       {logo === null ? (
         // The name is the company's own wordmark when it has no icon; else it stands in for one.
         <span className={`${organization.logo === null ? 'sim-band-logo' : 'sim-band-name'} min-w-0 break-words heading-5`} data-wordmark>
@@ -113,7 +113,7 @@ export function BrandBadge({ organization, kind, label }: BadgeProps) {
   }
   const wide = logo.shape.aspect >= WIDE_LOGO
   return (
-    <span {...named} className={`sim-badge grid shrink-0 place-items-center border border-line ${wide ? look.wideBox : look.box}`} style={badgeStyle(palette)}>
+    <span {...named} className={`sim-badge grid shrink-0 place-items-center border border-line ${wide ? look.wideBox : look.box} ${styleClass(badgeStyle(palette))}`}>
       <LogoGlyph logo={logo} fit={wide && kind === 'caller' ? 'shape' : 'square'} className={`sim-badge-logo ${wide ? look.wideGlyph : look.glyph}`} />
     </span>
   )

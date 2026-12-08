@@ -54,6 +54,18 @@ describe('the response contract', () => {
     expect(responseViolation('post', '/v1/practice-pool/items/{itemId}/audio', 200, scenarioAudio)).toBeNull()
   })
 
+  const failNoPlanned = (): never => {
+    throw new Error('no planned scenario')
+  }
+  it('checks a revisit\'s date: a malformed one is a contract error, a well formed one passes', () => {
+    const planned = PLANNED[0] ?? failNoPlanned()
+    const answer = (lastSeenOn: string) => ({ ...gradedAnswer(planned, 'phishing', 70), revisit: { lastSeenOn, daysSinceSeen: 22 } })
+    const check = (lastSeenOn: string) => responseViolation('post', '/v1/rounds/{roundId}/items/{itemId}/answer', 200, answer(lastSeenOn))
+    expect(check('2026-10-01')).toBeNull()
+    expect(check('invalid')).not.toBeNull()
+    expect(check('2026-10-01T00:00:00Z')).not.toBeNull()
+  })
+
   it('accepts every progression fixture the tests serve', () => {
     const ok = (method: string, path: string, status: number, body: unknown) => {
       expect(responseViolation(method, path, status, body), path).toBeNull()

@@ -1244,3 +1244,72 @@
     }
   }
 }
+
+/*
+ * The static page: what the build wrote (scripts/prerender.ts), which stays until the app has replaced it in one step
+ * (src/main.tsx). Nothing in it may look usable and do nothing, so until the app is ready (data-app-ready, AppReady.tsx)
+ * every control that needs the app is hidden: buttons (menu, theme, animations, the demo's tabs, the facts' dots and
+ * stories), the demo's tab list and the facts' dots, and form fields. Links and the FAQ's disclosures are plain HTML and stay.
+ */
+html:not([data-app-ready]) :is(button, input, select, textarea, [role='tablist'], .stakes-dots) {
+  display: none;
+}
+
+/*
+ * On a phone the header's links are behind the menu button, which is hidden until the app is ready. So until then the bar
+ * shows the links the menu holds as actions (sign in, the demo), as plain links.
+ */
+@media (max-width: 47.999rem) {
+  html:not([data-app-ready]) .header-actions {
+    display: flex;
+  }
+  /* The bar must fit the screen with those links in it: the environment pill and, on the narrowest screens, the wordmark give way. */
+  html:not([data-app-ready]) .env-badge {
+    display: none;
+  }
+}
+@media (max-width: 25.999rem) {
+  html:not([data-app-ready]) .logo-word {
+    display: none;
+  }
+}
+
+/*
+ * The account link in the static page's header: the build's page holds both, and the one data-session on the page selects is
+ * shown (public/theme-init.js sets it from the stored session before the first paint). No script, no session: Sign in.
+ * The app renders the one link that is right, so this applies only until it is ready.
+ */
+:root:not([data-app-ready], [data-session]) [data-account='signed-in'],
+:root:not([data-app-ready])[data-session] [data-account='signed-out'] {
+  display: none;
+}
+
+/*
+ * The static page's hero picture rests until the app is ready, and the app's starts drifting from rest as it always did. So the
+ * picture the app renders in place of the static one is never a larger area than it (a drift already under way had moved part of
+ * the static picture off the screen, and the browser reported the app's fresh element as a later, larger largest contentful paint).
+ */
+html:not([data-app-ready]) .hero-stage .hero-conduit-drift {
+  animation: none;
+}
+
+/*
+ * The sign in, sign up, confirm, reset and waitlist forms: in the static page the whole form is hidden until the app is ready (a label
+ * with no field would look half built), and one quiet line says it is on its way. With scripts off (no data-js) that line is not shown,
+ * and a sentence that shows only then says what is true (the page carries it as text: the build's render of a noscript element is empty). Both are only where a form is.
+ */
+html:not([data-app-ready]) .auth-card form {
+  display: none;
+}
+.auth-pending {
+  display: none;
+}
+html[data-js]:not([data-app-ready]) .auth-card:has(form) .auth-pending {
+  display: block;
+}
+.auth-noscript {
+  display: none;
+}
+html:not([data-js]) .auth-card:has(form) .auth-noscript {
+  display: block;
+}

@@ -29,6 +29,7 @@ from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID
 from phishai.domain.pretexts import PRETEXTS
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.pool import (
+    ITEMS_PER_TEMPLATE,
     TIERS,
     FillTarget,
     cell_templates,
@@ -91,6 +92,25 @@ VOICE_TEMPLATES = sum(len(template_catalog(v, ScenarioType.VOICE)) for v in Verd
 TEMPLATES = sum(len(template_catalog(v, c)) for v in Verdict for c in ScenarioType)
 
 
+def _stocked_size(verdict: Verdict, channel: ScenarioType, template: str) -> int:
+    """How many items of a template the stocked pool holds: one per company its entry
+    admits, up to ITEMS_PER_TEMPLATE (the first item and its revisit variants)."""
+    return min(ITEMS_PER_TEMPLATE, len(template_companies(verdict, channel)[template]))
+
+
+def _variants(channels: tuple[ScenarioType, ...] = tuple(ScenarioType)) -> int:
+    return sum(
+        _stocked_size(v, c, t) - 1
+        for v in Verdict
+        for c in channels
+        for t in template_catalog(v, c)
+    )
+
+
+VARIANTS = _variants()
+VOICE_VARIANTS = _variants((ScenarioType.VOICE,))
+
+
 def test_the_seed_stops_at_its_cap(script: Any) -> None:
     generator = Generator()
     outcomes = script.seed(_service(FakeProgressionStore(), generator, FakeAudio()), 5)
@@ -99,14 +119,26 @@ def test_the_seed_stops_at_its_cap(script: Any) -> None:
 
 
 def test_the_seed_publishes_every_template_and_voices_every_clip(script: Any) -> None:
+    """Every template once, then its revisit variants (each another company its entry
+    admits), every voice item voiced, then nothing left."""
     store, generator, audio = FakeProgressionStore(), Generator(), FakeAudio()
     service = _service(store, generator, audio)
     left = script.work_left(service, store)
-    assert left == script.Left(fills=TEMPLATES, clips=VOICE_TEMPLATES)
+    assert left == script.Left(
+        fills=TEMPLATES + VARIANTS, clips=VOICE_TEMPLATES + VOICE_VARIANTS, variants=VARIANTS
+    )
+    assert VARIANTS > TEMPLATES  # most entries admit three companies or more
     outcomes = script.seed(service, 10_000)
     assert outcomes["stocked"] == 1
-    assert outcomes["filled"] == generator.calls == TEMPLATES
-    assert outcomes["voiced"] == len(audio.objects) == VOICE_TEMPLATES
+    assert outcomes["filled"] == generator.calls == TEMPLATES + VARIANTS
+    assert outcomes["voiced"] == len(audio.objects) == VOICE_TEMPLATES + VOICE_VARIANTS
+    items = [e.item for e in store.pool[ItemUse.PRACTICE]]
+    for verdict in Verdict:
+        for channel in ScenarioType:
+            for template in template_catalog(verdict, channel):
+                of = [i for i in items if i.template_id == template]
+                assert len(of) == _stocked_size(verdict, channel, template)
+                assert len({i.organization for i in of}) == len(of)
     assert script.work_left(service, store) == script.Left(fills=0, clips=0)
 
 
@@ -170,8 +202,9 @@ def test_a_top_up_of_a_dev_shaped_pool_publishes_new_entries_and_replacements_on
     1 live entry no company that plays voice fits) are never published
     again; each template withdrawn for its company gets one replacement (generation 1,
     for a company the facts admit); every new entry is published; each voice item that is
-    served gets its clip, withdrawn ones none. Afterwards every catalog template has
-    exactly one live item and nothing is left."""
+    served gets its clip, withdrawn ones none. Then each catalog template's revisit
+    variants. Afterwards every catalog template has its live items, each about another
+    company, and nothing is left."""
     store, generator, audio = FakeProgressionStore(), Generator(), FakeAudio()
     service = _service(store, generator, audio)
     replaced, gone = _dev_shaped(store, legacy=False)
@@ -182,18 +215,28 @@ def test_a_top_up_of_a_dev_shaped_pool_publishes_new_entries_and_replacements_on
     voice = {t for v in Verdict for t in template_catalog(v, ScenarioType.VOICE)}
     left = script.work_left(service, store)
     assert left == script.Left(
-        fills=len(new) + len(replaced),
-        clips=len(voice),
+        fills=len(new) + len(replaced) + VARIANTS,
+        clips=len(voice) + VOICE_VARIANTS,
         replacements=len(replaced),
         unverified=0,
+        variants=VARIANTS,
     )
     outcomes = script.seed(service, 10_000)
-    assert outcomes["filled"] == generator.calls == len(new) + len(replaced)
+    assert outcomes["filled"] == generator.calls == len(new) + len(replaced) + VARIANTS
     items = [e.item for e in store.pool[ItemUse.PRACTICE]]
     live = [i for i in items if item_state(i) is ItemState.LIVE]
-    assert sorted(i.template_id for i in live) == sorted(catalog)
+    assert {i.template_id for i in live} == catalog
+    for verdict in Verdict:
+        for channel in ScenarioType:
+            for template in template_catalog(verdict, channel):
+                of = [i for i in live if i.template_id == template]
+                assert len(of) == _stocked_size(verdict, channel, template)
+                assert len({i.organization for i in of}) == len(of)
+    # A replacement is the next generation after the withdrawn item; its variants follow.
     assert {
-        i.template_id: i.generation for i in live if i.template_id in replaced
+        i.template_id: min(j.generation for j in live if j.template_id == i.template_id)
+        for i in live
+        if i.template_id in replaced
     } == dict.fromkeys(replaced, 1)
     assert not {i.template_id for i in items if i.generation} & gone
     voiced = {key.rsplit("/", 1)[1] for key in audio.objects}
@@ -481,8 +524,8 @@ def test_paid_runs_need_consent_and_a_cap(
     assert script.main([*args, "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert (
-        f"Left: {TEMPLATES} templates to publish (0 of them replacements of withdrawn items),"
-        f" {VOICE_TEMPLATES} voice clips." in out
+        f"Left: {TEMPLATES} templates to publish (0 of them replacements of withdrawn items)"
+        f" and {VARIANTS} revisit variants, {VOICE_TEMPLATES + VOICE_VARIANTS} voice clips." in out
     )
     assert "Estimate: " in out
     assert "Hard ceiling: " in out

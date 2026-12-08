@@ -70,7 +70,7 @@ export const privacy: LegalDocument = {
     {
       heading: 'Cookies and browser storage',
       paragraphs: [
-        'PhishAI uses no advertising or analytics cookies. Your browser keeps your theme and motion choices, whether you have dismissed the note about rounds and, while you are signed in, the session that keeps you signed in, your sound and vibration settings and whether you have been offered them; those three are removed when you sign out. For as long as a tab is open it also keeps the last round you finished in it, so a reload can show that round’s summary again, and whether the tab has already reloaded once to pick up a new version of the site.',
+        'PhishAI uses no advertising or analytics cookies. Your browser keeps your theme and motion choices, whether you have dismissed the note about rounds and, while you are signed in, the session that keeps you signed in, your sound and vibration settings and whether you have been offered them, and your focus timer preferences (its lengths, the sound you chose and its volume); all of these are removed when you sign out. For as long as a tab is open it also keeps the focus timer of that tab, so a reload finds its place, the last round you finished in it, so a reload can show that round’s summary again, and whether the tab has already reloaded once to pick up a new version of the site.',
       ],
     },
     {
@@ -85,7 +85,7 @@ export const privacy: LegalDocument = {
 export const terms: LegalDocument = {
   title: 'Terms',
   path: '/terms',
-  description: 'The rules for using PhishAI.',
+  description: 'The rules for using PhishAI: acceptable use, accounts, daily limits, company names and logos in scenarios, and how to ask a question.',
   updated: '25 November 2026',
   intro: 'PhishAI exists to help people recognize phishing. By using it you agree to these terms.',
   sections: [

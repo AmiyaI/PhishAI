@@ -143,7 +143,7 @@ describe('Home', () => {
     const reviews = [{ scenario: (await import('../../test/progression.ts')).reviewItems[0]?.scenario, missedAt: '2026-11-23T18:12:40.000Z' }]
     serve({ ...regularLearner, practice: outOfPractice }, reviews)
     renderHome()
-    const card = await screen.findByRole('region', { name: 'You have seen every message we have for now' })
+    const card = await screen.findByRole('region', { name: 'There is no new round to start right now' })
     expect(await within(card).findByRole('link', { name: 'Review past misses' })).toHaveAttribute('href', '/app/review')
     expect(within(card).getByRole('link', { name: 'Check a real message' })).toBeInTheDocument()
     expect(within(card).queryByRole('link', { name: /Start/ })).toBeNull()
@@ -153,6 +153,37 @@ describe('Home', () => {
     serve({ ...regularLearner, practice: { ...regularLearner.practice, freshRoundsLeft: 2 } })
     renderHome()
     expect(await screen.findByText('Rounds only use messages that are new to you. At most 2 more rounds can be made for now.')).toBeInTheDocument()
+  })
+
+  it('says that rounds bring back stories once no new round is left, and what they earn', async () => {
+    serve({ ...regularLearner, practice: { ...regularLearner.practice, freshRoundsLeft: 0 } })
+    renderHome()
+    expect(
+      await screen.findByText(
+        'No new round can be made for you now, so your rounds bring back stories you met at least three weeks ago, each about another company.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByText('8 messages, about 3 minutes. Each right answer earns XP.')).toBeInTheDocument()
+    expect(screen.queryByText(/not seen before/)).toBeNull()
+    expect(screen.queryByText(/At most 0 more rounds/)).toBeNull()
+    expect(screen.queryByText(/counts? like/i)).toBeNull()
+  })
+
+  it('says when stories met before come back, when that is what out of practice waits for', async () => {
+    const at = '2026-12-24T00:00:00Z'
+    serve({ ...regularLearner, practice: { ...outOfPractice, nextRevisitAt: at } })
+    renderHome()
+    const card = await screen.findByRole('region', { name: 'There is no new round to start right now' })
+    const when = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(at))
+    expect(card).toHaveTextContent(`Stories you have met come back three weeks after you last saw them, each about another company. Your next round can start from ${when}.`)
+    expect(card).not.toHaveTextContent('when new messages are added')
+  })
+
+  it('says new messages bring rounds back when no story will come back', async () => {
+    serve({ ...regularLearner, practice: outOfPractice })
+    renderHome()
+    const card = await screen.findByRole('region', { name: 'There is no new round to start right now' })
+    expect(card).toHaveTextContent('Rounds open up again when new messages are added.')
   })
 
   it('describes the streak and the weekly freeze plainly', async () => {

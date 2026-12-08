@@ -3,6 +3,7 @@
 // themselves are pure and tested in stakeBeats.ts; these hooks only read the
 // page.
 import { useCallback, useEffect, useLayoutEffect, useState, type RefObject } from 'react'
+import { useClientState } from '../../site/clientState.ts'
 import { beatForProgress, cardForScroll, pinFits, pinnedProgress } from './stakeBeats.ts'
 
 /**
@@ -11,7 +12,8 @@ import { beatForProgress, cardForScroll, pinFits, pinnedProgress } from './stake
  * browser has scroll timelines and the stage fits the screen). `swipe`: a row
  * of cards (phones). `static`: every fact at once, in a compact grid (the
  * visitor paused the animations, prefers reduced motion, the browser has no
- * scroll timelines, or the screen is too short to hold the stage).
+ * scroll timelines, or the screen is too short to hold the stage). The
+ * build's page (rendered in Node, with no screen to ask) is always `static`.
  */
 export type StakesLayout = 'pinned' | 'swipe' | 'static'
 
@@ -36,7 +38,8 @@ type TooTall = { width: number; needed: number }
  * the stage, so it is measured again).
  */
 export function useStakesLayout(still: boolean): [StakesLayout, (tooTall: TooTall) => void] {
-  const [wide, setWide] = useState(() => matches(PIN_QUERY))
+  // The build's render has no screen: it is the static grid, which shows every fact (see StakesLayout).
+  const [wide, setWide, ready] = useClientState(() => matches(PIN_QUERY), false)
   const [tooTall, setTooTall] = useState<TooTall | null>(null)
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return
@@ -48,7 +51,7 @@ export function useStakesLayout(still: boolean): [StakesLayout, (tooTall: TooTal
     return () => {
       query.removeEventListener('change', onChange)
     }
-  }, [])
+  }, [setWide])
   useEffect(() => {
     if (!tooTall) return
     const onResize = () => {
@@ -62,7 +65,7 @@ export function useStakesLayout(still: boolean): [StakesLayout, (tooTall: TooTal
   const report = useCallback((next: TooTall) => {
     setTooTall(next)
   }, [])
-  if (still) return ['static', report]
+  if (!ready || still) return ['static', report]
   if (!wide) return ['swipe', report]
   return [hasScrollTimelines() && !tooTall ? 'pinned' : 'static', report]
 }

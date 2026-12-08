@@ -2,12 +2,9 @@ import { ArrowClockwiseIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ErrorInfo, type ReactNode, type RefObject } from 'react'
 import { useLocation } from 'react-router'
 import { observeInView } from '../../motion/inView.ts'
-import { Canonical } from '../../site/Canonical.tsx'
 import { HeroStage } from './HeroStage.tsx'
+import { loadBelowTheFold, loadedBelowTheFold } from './belowTheFoldLoader.ts'
 import { useScrollInput } from './settledScroll.ts'
-
-/** The sections after the hero, as a chunk of their own. A new call fetches it again after a failure. */
-const loadBelowTheFold = async () => ({ default: (await import('./BelowTheFold.tsx')).BelowTheFold })
 
 /**
  * When to fetch the sections after the hero: never before the hero has had a frame to
@@ -18,7 +15,9 @@ const loadBelowTheFold = async () => ({ default: (await import('./BelowTheFold.t
  */
 function useBelowTheFold(placeholder: RefObject<HTMLDivElement | null>): boolean {
   const { hash } = useLocation()
-  const [wanted, setWanted] = useState(false)
+  // The build's render has these sections (the prerendered page shows them), and so has the first render that replaces that page:
+  // the app loads their code first (src/main.tsx), so the page is committed whole, never as a placeholder in their place.
+  const [wanted, setWanted] = useState(() => typeof window === 'undefined' || loadedBelowTheFold() !== null)
   useEffect(() => {
     if (wanted) return
     let cancelled = false
@@ -111,15 +110,14 @@ export function LandingPage() {
   const wanted = useBelowTheFold(placeholder)
   // Scrolling done while the sections are still on their way is the visitor's, not to be undone.
   const scrolledByVisitor = useScrollInput()
-  // Each attempt is a fresh lazy component: React keeps a failed one failed.
-  const [attempt, setAttempt] = useState({ count: 0, Sections: lazy(loadBelowTheFold) })
+  // Each attempt is a fresh lazy component: React keeps a failed one failed. When the code has loaded already (the app
+  // loaded it before replacing the static page) the component itself is used, so no boundary commits a placeholder in its place.
+  const [attempt, setAttempt] = useState(() => ({ count: 0, Sections: loadedBelowTheFold() ?? lazy(loadBelowTheFold) }))
   const { Sections } = attempt
   // Several screens tall, as the sections will be, so the footer never shows in their place.
   const pending = <div ref={placeholder} aria-busy="true" className="below-the-fold-pending" />
   return (
     <>
-      <title>PhishAI · Learn to spot phishing by email, phone and web</title>
-      <Canonical path="/" />
       <HeroStage />
       {wanted ? (
         <BelowTheFoldBoundary

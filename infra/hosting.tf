@@ -67,31 +67,109 @@ resource "aws_amplify_app" "site" {
   # app has none, so adopting it removes nothing.
   environment_variables = {}
 
-  # Single page app routing: client side routes load index.html, with status
-  # 200, on refresh and deep links. The source is the expression in Amplify's
-  # "Redirects for single page web apps" example (Amplify Hosting user guide,
-  # Redirects and rewrites example reference, read on 2026-11-23), with avif
-  # and mp3 added to its static extensions. A 200 rewrite applies even when a
-  # file exists, so every file type the site ships must be listed: the demo's
-  # call recordings are .mp3 and a missing one answers 404 instead of index.html.
-  # tests/security.tftest.hcl and frontend/scripts/spa-rewrite.test.ts check it.
-  # Why a deep link should get 200 and no trailing slash redirect (an
-  # inference, verified at the cutover by infra/runbooks/check-site-routes.sh,
-  # not stated by the docs): Amplify documents the trailing slash only for a
-  # path whose file returns 404 ("Trailing slashes and clean URLs"), and a 200
-  # rewrite is answered on the server, so the path should not 404; the
-  # source's first alternative matches a path with or without a trailing slash,
-  # so no redirect loop is expected. Rules apply from the top down
-  # ("Understanding the order of redirects"); this is the only one.
-  # https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html#redirects-for-single-page-web-apps-spa
+  # Where each address is served from. The build (frontend/scripts/prerender.ts)
+  # writes the public pages as files, each from the app's shell with the page
+  # rendered into it: index.html (the landing page), privacy.html, terms.html,
+  # sign-in.html and so on. Amplify serves /privacy from privacy.html with no
+  # redirect (Amplify Hosting user guide, Redirects and rewrites example
+  # reference, "Trailing slashes and clean URLs", read on 2026-11-27), so those
+  # addresses need no rule. Three rules remain, applied from the top down
+  # ("Understanding the order of redirects"):
+  #
+  # 0. A page's file name is not its address: /privacy.html is redirected (301) to
+  #    /privacy, and /index.html to /, so no page has a second, indexable address
+  #    (the client side router does the same for a file name it meets,
+  #    frontend/src/site/seo/pages.ts, canonicalOfAlias). An exact source, so
+  #    serving /privacy from privacy.html is not a request for /privacy.html. That
+  #    this does not loop is documented behaviour (a rule matches the requested path,
+  #    not the file served for it) but is verified at the cutover.
+  # 1. The signed in app is client side routed: /app and every address under it
+  #    without a file extension is the app's shell, app.html, answered with 200
+  #    on the server so the browser keeps the address. A regular expression, as
+  #    in Amplify's single page app example (a </regex/> source), so that a
+  #    missing file under /app (/app/missing.js, /app/missing.mp3) is not the
+  #    shell with 200 but falls through to rule 2: the property the earlier
+  #    rule had by excluding file extensions.
+  # 2. Any other address with no file answers 404 with the site's own 404.html
+  #    (the documented "custom 404 page" rule): a real 404 for a crawler, and a
+  #    page with a way home for a visitor, which the client side router also
+  #    shows as "This link leads nowhere".
+  #
+  # This replaces the earlier single rule, a regular expression that rewrote
+  # every address without a file extension to index.html with 200, so an
+  # unknown address answered 200 (a soft 404 to a search engine). That Amplify
+  # answers exactly so is an inference from its documentation, verified at the
+  # cutover by infra/runbooks/check-site-routes.sh. Rewrites are app wide: this
+  # replaces the live rule for every branch when prod is first applied, which
+  # is the production cutover. tests/security.tftest.hcl and
+  # frontend/scripts/spa-rewrite.test.ts check the rules against the files the
+  # build ships.
   # https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html#trailing-slashes-and-clean-urls
   # https://docs.aws.amazon.com/amplify/latest/userguide/redirects.html
-  # Rewrites are app wide: this replaces the live rule for every branch when
-  # prod is first applied, which is the production cutover.
   custom_rule {
-    source = "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp|avif|mp3)$)([^.]+$)/>"
-    target = "/index.html"
+    source = "/index.html"
+    target = "/"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/privacy.html"
+    target = "/privacy"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/terms.html"
+    target = "/terms"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/sign-in.html"
+    target = "/sign-in"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/sign-up.html"
+    target = "/sign-up"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/waitlist.html"
+    target = "/waitlist"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/confirm.html"
+    target = "/confirm"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/forgot-password.html"
+    target = "/forgot-password"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/app.html"
+    target = "/app"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "</^\\/app(\\/[^.]*)?$/>"
+    target = "/app.html"
     status = "200"
+  }
+
+  custom_rule {
+    source = "/<*>"
+    target = "/404.html"
+    status = "404"
   }
 
   lifecycle {

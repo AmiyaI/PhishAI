@@ -42,7 +42,8 @@ export type FillEvent =
   | { type: 'checked'; itemsNeeded: number; fillsAvailable: number }
   /** 409 conflict: the pool already holds a round for this learner. */
   | { type: 'pool-ready' }
-  | { type: 'out-of-practice' }
+  /** `error` carries what the API said with it (its `practice`, when practice returns). */
+  | { type: 'out-of-practice'; error?: unknown }
   | { type: 'busy'; retryAfterSeconds: number | null; now: number }
   | { type: 'quota'; error: unknown }
   | { type: 'failed'; error: unknown }
@@ -86,7 +87,7 @@ export function fillReducer(state: FillState, event: FillEvent): FillState {
     case 'pool-ready':
       return { ...state, status: 'ready', itemsNeeded: 0, retryAt: null }
     case 'out-of-practice':
-      return stopped(state, 'out-of-practice')
+      return stopped(state, 'out-of-practice', event.error ?? null)
     case 'quota':
       return stopped(state, 'quota', event.error)
     case 'failed':
@@ -112,7 +113,7 @@ export function fillProgress(state: FillState): { done: number; total: number } 
 export function fillEvent(error: unknown, now: number): FillEvent {
   if (!(error instanceof ApiError)) return { type: 'failed', error }
   if (error.status === 409) {
-    if (error.code === 'out_of_practice') return { type: 'out-of-practice' }
+    if (error.code === 'out_of_practice') return { type: 'out-of-practice', error }
     // conflict: the pool already holds a round at this learner's level.
     if (error.code === 'conflict') return { type: 'pool-ready' }
     return { type: 'failed', error }

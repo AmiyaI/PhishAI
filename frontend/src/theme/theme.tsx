@@ -1,10 +1,12 @@
 import { MoonIcon, SunIcon } from '@phosphor-icons/react'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
+import { useClientState } from '../site/clientState.ts'
 import { LIGHT_QUERY, ThemeContext, readStoredTheme, resolveInitialTheme, storeTheme, useTheme, type Theme } from './themeStore.ts'
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(resolveInitialTheme)
-  const [chosen, setChosen] = useState(() => readStoredTheme() !== null)
+  // Dark is what the build's render says (src/site/clientState.ts); in a browser the real theme is read at once.
+  const [theme, setTheme] = useClientState<Theme>(resolveInitialTheme, 'dark')
+  const [chosen, setChosen] = useClientState(() => readStoredTheme() !== null, false)
 
   useEffect(() => {
     const root = document.documentElement
@@ -22,7 +24,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => {
       query.removeEventListener('change', onChange)
     }
-  }, [chosen])
+  }, [chosen, setTheme])
 
   const toggle = useCallback(() => {
     setTheme((current) => {
@@ -31,7 +33,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       return next
     })
     setChosen(true)
-  }, [])
+  }, [setTheme, setChosen])
 
   const value = useMemo(() => ({ theme, toggle }), [theme, toggle])
   return <ThemeContext value={value}>{children}</ThemeContext>

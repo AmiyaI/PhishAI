@@ -30,12 +30,13 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
     if (!region) return
     const active = document.activeElement
     if (active && active !== region && region.contains(active)) return
-    const focusHeading = (heading: HTMLElement) => {
+    const focusHeading = (heading: HTMLElement, options?: FocusOptions) => {
       // Headings of the signed in pages carry tabIndex -1 and no outline; any other still takes focus.
       if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1
-      placeFocus(heading)
+      placeFocus(heading, options)
     }
-    // A link to a place on the page (`#achievements`) that is already drawn: the scroll to it is the navigation's, and the page's heading must not take focus and scroll away from it.
+    // A link to a place on the page (`#achievements`): the scroll to it is the navigation's. Focus still lands in the new page (its
+    // heading is read out, and the link that was pressed is gone), but without scrolling, so it does not take the page away from the place.
     let id = hash.slice(1)
     try {
       id = decodeURIComponent(id)
@@ -43,9 +44,10 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
       // A malformed escape names the id as written.
     }
     if (id) {
-      // The place may not be drawn yet (the page is still loading its data): either way the scroll to it is the navigation's, so focus goes to the main region without scrolling, never to the heading.
-      const target = document.getElementById(id)
-      if (!target || !region.contains(target)) region.focus({ preventScroll: true })
+      // The page may not be drawn yet (still loading its data): the main region holds focus then, without scrolling either.
+      const heading = region.querySelector<HTMLElement>('h1')
+      if (heading) focusHeading(heading, { preventScroll: true })
+      else placeFocus(region, { preventScroll: true })
       return
     }
     const heading = region.querySelector<HTMLElement>('h1')

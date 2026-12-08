@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import { styleClass } from '../../site/styleClass.ts'
 import { figureGlyphs, glyphStep } from './stakeBeats.ts'
 
 /**
@@ -11,16 +12,16 @@ import { figureGlyphs, glyphStep } from './stakeBeats.ts'
  */
 export function StakesFigure({ figure, className }: { figure: string; className: string }) {
   const glyphs = figureGlyphs(figure)
-  const style = { '--glyph-step': `${String(glyphStep(glyphs.count))}ms` } as CSSProperties
+  const stepClass = styleClass({ '--glyph-step': `${String(glyphStep(glyphs.count))}ms` } as CSSProperties)
   return (
     <p className={`stakes-figure ${className}`}>
-      <span aria-hidden className="stakes-glyphs" style={style}>
+      <span aria-hidden className={`stakes-glyphs ${stepClass}`}>
         {glyphs.words.map((word, position) => (
           <span key={word.key}>
             {position > 0 ? ' ' : null}
             <span className="stakes-word">
               {word.chars.map((glyph) => (
-                <span key={glyph.index} className="stakes-glyph" style={{ '--i': glyph.index } as CSSProperties}>
+                <span key={glyph.index} className={`stakes-glyph ${styleClass({ '--i': glyph.index } as CSSProperties)}`}>
                   {glyph.char}
                 </span>
               ))}

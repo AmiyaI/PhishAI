@@ -89,7 +89,7 @@ Why this split keeps the blast radius smallest:
   only on the `dev` branch, so nothing a merge to `dev` does can reach `main`.
   A third root for the app would add a third state and credentials and split
   the cutover into two applies that must be coordinated.
-  (`frontend/scripts/spa-rewrite.test.ts` reads the rule from
+  (`frontend/scripts/spa-rewrite.test.ts` reads the rules from
   `infra/hosting.tf`.)
 - **Everything per environment** (build environment, basic auth, released
   commit) is set on the environment's branch, never on the app, so an
@@ -518,8 +518,10 @@ environment come from `environments.json`.
 ### Practice pool
 
 The pool's target is every template of the scenario library published once
-(235 today, 65 of them voice). The owner stocks an environment with the seed,
-and the scheduled filler then publishes templates added to the library later.
+(235 today, 65 of them voice), then up to three live items of each (revisit
+variants). The owner stocks an environment with the seed, and the scheduled
+filler then publishes templates added to the library later and keeps the variants
+up.
 
 Seed (`backend/scripts/seed_practice_pool.py`, owner only, paid). It takes
 `--environment` and `--account`, and before any write or paid call checks
@@ -611,7 +613,12 @@ and 46 clips, 7.49 US dollars (hard ceiling 16.04 for 191 calls), and at most
 159 fills and 52 clips over the sampled company draws, 8.34 US dollars (hard
 ceiling 17.72 for 211 calls). Content revalidation can only withdraw more, up
 to all 145, so the worst case is the full seed: 235 fills and 65 clips, 11.34
-US dollars (hard ceiling 25.20 for 300 calls).
+US dollars (hard ceiling 25.20 for 300 calls). The seed then also stocks each
+template's revisit variants (spaced revisits; every template before any
+variant): 413 fills and 104 clips more with today's library, 19.06 US dollars
+(hard ceiling 43.43 for 517 calls), which the dry run counts separately
+("revisit variants") and which is a separate run, after the owner approves the
+spend.
 
 Filler. `scheduler.tf` creates an EventBridge rule
 (`<project>-<environment>-pool-filler`) that invokes the API function every
@@ -1674,8 +1681,9 @@ The cutover, with owner credentials, in this order:
    `terraform -chdir=infra init -reconfigure -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"`,
    `terraform -chdir=infra plan -var-file=environments/prod.tfvars -out=prod.tfplan`
    (check it shows the app and `main` as imports with in place updates and
-   no replacement, and the app's single `custom_rule` replaced: the legacy
-   `/<*>` `404-200` rule goes, the 200 rewrite of `hosting.tf` comes),
+   no replacement, and the app's rewrites replaced: the legacy `/<*>`
+   `404-200` rule goes, the three rewrites of `hosting.tf` come: the app shell
+   under `/app` and the custom 404 page),
    `terraform -chdir=infra apply prod.tfplan`.
 4. Pin prod: `terraform -chdir=infra output -json apply_role_scope | infra/bootstrap/scripts/merge-stack-resources.sh prod`
    (dev's entry is kept), then apply bootstrap.
@@ -2088,14 +2096,23 @@ off for prod.
 
 prod also owns the app level settings (`aws_amplify_app.site`, adopted with
 an `import` block): the app keeps its name and repository, no app variables,
-app basic auth and automatic branch creation off, and one rewrite,
-Amplify's documented single page app rule (Redirects for single page web
-apps) with `avif` and `mp3` added: a `200` rewrite to `/index.html` for every
-path without a static file extension. A `200` rewrite applies even where a
-file exists, so every file type the site ships (including the demo's `.mp3`
-call recordings) is in its exclusions, and a missing file answers 404.
+app basic auth and automatic branch creation off, and three rewrites. The
+build writes every public page as its own prerendered file (`index.html`,
+`privacy.html`, `sign-in.html` and so on, `frontend/scripts/prerender.ts`;
+why: `docs/discoverability.md`), and Amplify serves `/privacy` from
+`privacy.html` with no rule ([Trailing slashes and clean URLs](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html#trailing-slashes-and-clean-urls)).
+The rules, applied from the top down: each page's file name (`/privacy.html`, `/index.html`) redirects with a `301` to the page's address, so no page has a second one (the redirect loop this could cause is not expected, because a rule matches the requested path and not the file served for it, but only the cutover can show it); `/app` and every address under it
+without a file extension (a regular expression, as in Amplify's single page
+app example) answer `200` with `/app.html` (the signed in app is client side
+routed; a missing file under `/app` is not the shell), and `/<*>`
+answers `404` with `/404.html` for any address that has no file (Amplify's
+documented custom 404 page rule), so an unknown address is a real 404 for a
+search engine, not a `200` soft 404. A `200` rewrite applies even where a file
+exists, so the only `200` rule is under `/app`, where no file is shipped and a file extension excludes the address.
 `tests/security.tftest.hcl`, `frontend/scripts/spa-rewrite.test.ts` and an
-end-to-end check of the built site keep the list complete.
+end-to-end check of the built site keep the rules and the shipped files in
+agreement; `vite preview` serves the built site by the same rules
+(`frontend/scripts/rewrites.ts`), so the end-to-end suite runs against them.
 
 **Known gap until the production cutover.** Until prod's first apply the
 live `404-200` rule stays (the owner decided the app wide rule changes at the
@@ -2115,21 +2132,25 @@ index as the body) and prints `KNOWN GAP`. Step 7 of
 [First deploy of prod](#first-deploy-of-prod-the-cutover-later) removes the
 variable and verifies the final behaviour.
 
-Why the rule in `hosting.tf` should end this, an inference to be verified at
+Until the cutover the shell of a deep link is `index.html`, which is now the
+prerendered landing page: the app replaces the static page it finds with the
+page of the address it was asked for, so a deep link still works on dev, but
+shows the landing page's HTML until the app's code has loaded.
+
+Why the rules in `hosting.tf` should end the gap, an inference to be verified at
 the cutover, not documented behaviour: Amplify applies redirects from the top
 of the list down and a `200` rewrite answers on the server, so the browser
 keeps the address, and the documented trigger of the trailing slash redirect,
-a path that returns 404, should not occur ([Setting up redirects and rewrites](https://docs.aws.amazon.com/amplify/latest/userguide/redirects.html),
-"Rewrite (200)" and "Understanding the order of redirects"). Its source is
-the expression of the documented
-["Redirects for single page web apps (SPA)"](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html#redirects-for-single-page-web-apps-spa)
-example, whose first alternative `^[^.]+$` matches every path without a dot,
-with and without a trailing slash (`/app/progress` and `/app/progress/`), so
-no redirect or loop is expected, while a path with a listed static extension
-is excluded and is served as the file. `frontend/scripts/spa-rewrite.test.ts`
-evaluates the rule on both forms. That Amplify then really answers `200` with
-no redirect is not provable offline; step 7 of the cutover checks it on the
-live site.
+a path that returns 404, should not occur for `/app/<*>`
+([Setting up redirects and rewrites](https://docs.aws.amazon.com/amplify/latest/userguide/redirects.html),
+"Rewrite (200)" and "Understanding the order of redirects"). `/privacy` is served from
+`privacy.html` by the documented clean URL behaviour. That Amplify then really
+answers as intended is not provable offline; step 7 of the cutover checks it on
+the live site: a deep link with and without a trailing slash answers `200` with
+no redirect and the same app shell, and, by hand, `/a-link-that-does-not-exist`
+answers `404` with the site's own page, `/privacy` answers `200` with no
+redirect, and `/robots.txt`, `/sitemap.xml` and `/llms.txt` answer `200` as
+text (`docs/discoverability.md`).
 
 The app is never recreated: name and repository are kept, `description` and
 `iam_service_role_arn` stay unset (clearing either is the only change that

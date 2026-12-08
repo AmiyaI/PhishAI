@@ -132,6 +132,24 @@ describe('a round', () => {
     expect(await screen.findByText('10 XP')).toBeInTheDocument()
   })
 
+  it('labels a spaced revisit only once it is graded', async () => {
+    roundServer({ open: roundWith() })
+    server.use(
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, async ({ request }) => {
+        const { verdict } = (await request.json()) as { verdict: Verdict }
+        const planned = PLANNED[0]
+        if (!planned) return problem(404, 'not_found')
+        return HttpResponse.json({ ...gradedAnswer(planned, verdict, regularLearner.totalXp), revisit: { lastSeenOn: new Date(Date.now() - 23 * 86_400_000).toISOString().slice(0, 10), daysSinceSeen: 23 } })
+      }),
+    )
+    renderRound()
+    await heading('Message 1 of 8')
+    expect(screen.queryByText(/You met this story/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { name: 'Correct' })
+    expect(screen.getByText('You met this story about three weeks ago, about another company.')).toBeInTheDocument()
+  })
+
   it('sends one answer however many times the button is pressed', async () => {
     const calls = roundServer({ open: roundWith() })
     renderRound()
@@ -384,9 +402,20 @@ describe('a round', () => {
     roundServer()
     server.use(http.post(`${API_URL}/v1/rounds`, () => problem(409, 'out_of_practice', { practice: outOfPractice })))
     renderRound({ start: true })
-    expect(await heading('You have seen every message we have for now')).toBeInTheDocument()
+    expect(await heading('There is no new round to start right now')).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: 'Review past misses' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Check a real message' })).toBeInTheDocument()
+    expect(screen.getByText(/Rounds open up again when new messages are added/)).toBeInTheDocument()
+  })
+
+  it('says when stories met before come back, from the refusal itself', async () => {
+    roundServer()
+    const at = '2026-12-24T00:00:00Z'
+    server.use(http.post(`${API_URL}/v1/rounds`, () => problem(409, 'out_of_practice', { practice: { ...outOfPractice, nextRevisitAt: at } })))
+    renderRound({ start: true })
+    expect(await heading('There is no new round to start right now')).toBeInTheDocument()
+    expect(screen.getByText(/Stories you have met come back three weeks after you last saw them/)).toBeInTheDocument()
+    expect(screen.queryByText(/when new messages are added/)).toBeNull()
   })
 })
 
@@ -629,14 +658,25 @@ describe('preparing a round', () => {
     expect(await heading('Message 1 of 8')).toBeInTheDocument()
   })
 
-  it('says nothing new is left when a fill answers out of practice', async () => {
+  it('says no new round is left when a fill answers out of practice', async () => {
     roundServer()
     server.use(
       http.post(`${API_URL}/v1/rounds`, () => problem(409, 'pool_exhausted', { practice: preparingPractice })),
       http.post(`${API_URL}/v1/practice-pool/items`, () => problem(409, 'out_of_practice')),
     )
     renderRound({ start: true })
-    expect(await heading('You have seen every message we have for now')).toBeInTheDocument()
+    expect(await heading('There is no new round to start right now')).toBeInTheDocument()
+  })
+
+  it('says when stories come back when a fill answers out of practice with that date', async () => {
+    roundServer()
+    server.use(
+      http.post(`${API_URL}/v1/rounds`, () => problem(409, 'pool_exhausted', { practice: preparingPractice })),
+      http.post(`${API_URL}/v1/practice-pool/items`, () => problem(409, 'out_of_practice', { practice: { ...outOfPractice, nextRevisitAt: '2026-12-24T00:00:00Z' } })),
+    )
+    renderRound({ start: true })
+    expect(await heading('There is no new round to start right now')).toBeInTheDocument()
+    expect(screen.getByText(/Your next round can start from/)).toBeInTheDocument()
   })
 })
 

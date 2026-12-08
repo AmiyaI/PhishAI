@@ -2,60 +2,15 @@
 // and fails on any violation, so an inline script or style, an eval, or a
 // resource from an unlisted origin is caught before it ships.
 //
-// The policy is the deployed one with two test only additions: the e2e API
-// host joins connect-src and the e2e audio host joins media-src (production
-// lists api.phishai.co and S3 instead). upgrade-insecure-requests is dropped
-// because vite preview serves plain http on localhost. The page's own media
-// policy (a meta element the build writes from VITE_AUDIO_MEDIA_ORIGINS) is
-// left exactly as built.
-import { expect, test, type Page } from '@playwright/test'
+// The policy and its test only additions are in e2e/policy.ts.
+import { expect, test } from '@playwright/test'
 import { SHIPPED_DEMO_AUDIO_URL, callScenario } from '../src/test/fixtures.ts'
-import { parseCsp, readSiteHeaders, serializeCsp, siteAppRoot } from '../scripts/hosting.ts'
+import { parseCsp } from '../scripts/hosting.ts'
 import { E2E_API_URL, E2E_AUDIO_ORIGIN } from './env.ts'
 import { POOL_AUDIO_URL } from './learner.ts'
 import { soundKeys } from '../src/reward/sound/soundStore.ts'
+import { enforcePolicy, POLICY, violations } from './policy.ts'
 import { DANA, json, learner, mockApi, signIn } from './support.ts'
-
-function testPolicy(): string {
-  const deployed = readSiteHeaders(siteAppRoot()).get('content-security-policy')
-  if (!deployed) throw new Error('customHttp.yml has no Content-Security-Policy.')
-  const csp = parseCsp(deployed)
-  csp.set('connect-src', [...(csp.get('connect-src') ?? []), new URL(E2E_API_URL).origin])
-  csp.set('media-src', [...(csp.get('media-src') ?? []), E2E_AUDIO_ORIGIN])
-  csp.delete('upgrade-insecure-requests')
-  return serializeCsp(csp)
-}
-
-const POLICY = testPolicy()
-
-type Violation = { directive: string; blocked: string; sample: string }
-
-declare global {
-  // Filled by the init script below.
-  var cspViolations: Violation[] | undefined
-}
-
-/** Serves every page of the site with the policy and records violations from the first byte. */
-async function enforcePolicy(page: Page, baseURL: string) {
-  await page.addInitScript(() => {
-    globalThis.cspViolations = []
-    document.addEventListener('securitypolicyviolation', (event) => {
-      globalThis.cspViolations?.push({ directive: event.effectiveDirective, blocked: event.blockedURI, sample: event.sample })
-    })
-  })
-  await page.route(
-    (url) => url.origin === new URL(baseURL).origin,
-    async (route) => {
-      if (route.request().resourceType() !== 'document') return route.fallback()
-      const response = await route.fetch()
-      await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': POLICY } })
-    },
-  )
-}
-
-async function violations(page: Page): Promise<Violation[]> {
-  return page.evaluate(() => globalThis.cspViolations ?? [])
-}
 
 /** CSP reports and uncaught errors the browser logs, which also cover reports from before a navigation. */
 let browserErrors: string[] = []
@@ -113,6 +68,33 @@ test('the landing pictures, light and motion render under the deployed policy', 
   await expect(prism.locator('.prism-ray')).toHaveCount(4)
   await page.getByRole('region', { name: 'Ready to test your instincts?' }).scrollIntoViewIfNeeded()
   await page.getByRole('button', { name: /^Switch to (light|dark) theme$/ }).click()
+  expect(await violations(page)).toEqual([])
+  expect(browserErrors).toEqual([])
+})
+
+test('per element styles added at run time reach the element under the policy', async ({ page }) => {
+  // A scenario the demo draws after the page loaded: its brand colours are a class whose rule the page adds
+  // through the stylesheet object model (src/site/styleClass.ts). The policy governs markup and style
+  // elements, not that; this checks it in each engine this suite runs in, on a real element's computed style.
+  const reported: string[] = []
+  page.on('console', (message) => {
+    if (message.text().includes('styleClass')) reported.push(message.text())
+  })
+  await page.goto('/#demo')
+  const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
+  const message = demo.locator('[data-sim]').first()
+  await expect(message).toBeVisible()
+  const read = await message.evaluate((element) => ({
+    fill: getComputedStyle(element).getPropertyValue('--button-fill').trim(),
+    classes: [...element.classList].filter((name) => name.startsWith('s-')).length,
+    style: element.getAttribute('style'),
+  }))
+  expect(read.classes).toBe(1)
+  expect(read.style).toBeNull()
+  expect(read.fill).toMatch(/^#[0-9a-fA-F]{6}$/)
+  const button = await demo.locator('.sim-button').first().evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(button).not.toBe('rgba(0, 0, 0, 0)')
+  expect(reported).toEqual([])
   expect(await violations(page)).toEqual([])
   expect(browserErrors).toEqual([])
 })
@@ -210,6 +192,42 @@ test('the reward sounds play under the deployed policy, and no audio starts befo
   // One context, made inside the answer's press; the right answer's tick is synthesised once its moment starts.
   await expect.poll(async () => (await log()).notes).toBeGreaterThan(0)
   expect((await log()).made).toEqual([true])
+  expect(await violations(page)).toEqual([])
+  expect(browserErrors).toEqual([])
+})
+
+test('the focus timer and its focus sound run under the deployed policy, and no audio starts before a press', async ({ page }) => {
+  // Synthesised in the page (src/focus/ambient.ts): no audio file, a chunk from the site, so no change to the policy.
+  await page.addInitScript(() => {
+    const audio = { made: [] as boolean[], sources: 0 }
+    Object.assign(window, { audioLog: audio })
+    const Native = window.AudioContext
+    window.AudioContext = class extends Native {
+      constructor(options?: AudioContextOptions) {
+        super(options)
+        audio.made.push(navigator.userActivation.isActive)
+      }
+      override createBufferSource() {
+        audio.sources += 1
+        return super.createBufferSource()
+      }
+    }
+  })
+  await page.goto('/app/analyze')
+  await page.getByRole('navigation', { name: 'App' }).getByRole('button', { name: 'Focus timer' }).click()
+  const panel = page.getByRole('region', { name: 'Focus timer' })
+  await expect(panel).toBeVisible()
+  const log = () => page.evaluate(() => (window as unknown as { audioLog: { made: boolean[]; sources: number } }).audioLog)
+  expect(await log()).toEqual({ made: [], sources: 0 })
+  await panel.getByRole('button', { name: 'Start' }).click()
+  // Running, with its sound off: still no audio.
+  expect(await log()).toEqual({ made: [], sources: 0 })
+  await panel.getByRole('switch', { name: 'Focus sound' }).click()
+  // One context, made inside the press that turned the sound on, and the bed's noise started on it.
+  await expect.poll(async () => (await log()).sources).toBeGreaterThan(0)
+  expect((await log()).made).toEqual([true])
+  await panel.getByRole('radio', { name: 'Soft rain' }).check({ force: true })
+  await panel.getByRole('button', { name: 'Pause' }).click()
   expect(await violations(page)).toEqual([])
   expect(browserErrors).toEqual([])
 })

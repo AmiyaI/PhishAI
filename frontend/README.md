@@ -28,7 +28,7 @@ API contract is `../api/openapi.yaml`.
 | `pnpm check` | typecheck, lint, test, build, then test:e2e, stopping at the first failure |
 | `pnpm generate:api` | Regenerate `src/api/schema.d.ts` from `../api/openapi.yaml` |
 
-Run `pnpm exec playwright install chromium firefox` once before the end to end tests (Firefox runs one project: the landing page without scroll driven animations).
+Run `pnpm exec playwright install chromium firefox webkit` once before the end to end tests (Firefox runs the landing page without scroll driven animations and the focus timer, and Firefox and WebKit each run the Content-Security-Policy specs).
 
 CI splits the end to end suite across machines: each runs `pnpm test:e2e` with
 `E2E_SHARD=<shard>/<shards>` (`e2e/shard.ts`, the same split as Playwright's
@@ -182,7 +182,10 @@ the first visit itself, held and failing, is tested without it
 with its own stylesheet (`src/styles/sections.css`), fetched once the hero
 has painted and the page has loaded, or sooner when the visitor scrolls
 toward it or the address names one of its sections (`LandingPage.tsx`), so
-none of it competes with the first paint on a slow phone. If it fails to
+none of it competes with the first paint on a slow phone. (In the built site
+the sections are also in the prerendered HTML, below; over that static page the
+app loads this chunk before it replaces the page, so the same chunk loads at once on a
+prerendered landing page, and the first paint no longer waits for any script.) If it fails to
 load, the hero stays and a note offers to try again or reload. When it
 arrives it applies the router's scroll decision again (the saved position on
 Back, Forward or reload, otherwise the named section) and holds it while the
@@ -190,6 +193,51 @@ layout settles (`settledScroll.ts`). `scripts/hosting.test.ts` fails if `index.h
 an inline script, event handler or style, or if the policy allows
 `'unsafe-inline'` or `'unsafe-eval'` for scripts; `e2e/csp.spec.ts` loads the
 built site under the deployed policy and fails on any violation.
+
+## Prerendering, search and AI crawlers
+
+`vite build` also writes the public pages as HTML (`scripts/prerender.ts`,
+run by a plugin in `vite.config.ts` after the bundle): the app's own routes and
+components are rendered with `react-dom/static` (`src/prerender/entry.tsx`) and
+written from the shell as `index.html` (home), `privacy.html`, `terms.html`,
+`sign-in.html`, `sign-up.html` or `waitlist.html`, `confirm.html` and
+`forgot-password.html`, each with its own title, description, canonical, Open
+Graph and robots tags. `app.html` is the shell for the signed in app and
+`404.html` for unknown addresses. The app never hydrates that HTML: it starts
+with `createRoot(...).render(...)`, as it always did, and replaces the static page
+in one step once everything its first render needs (the route's chunk, and the
+landing page's sections) has loaded, however long that takes
+(`src/main.tsx`, `src/app/preload.ts`); the static page stays until then, with
+real links, and its controls that need the app are hidden by the stylesheet
+until `data-app-ready`. At the swap the build's head tags are removed so React
+owns the head, and the section heading the visitor is under (and its distance from
+the top of the screen) is read right before the first commit, and the scroll
+position that keeps it there is written right after it (`src/site/KeepScroll.tsx`). The swap can be seen
+(`docs/discoverability.md`, "The hand-over"). Values only the browser knows
+(saved theme, motion choice) have a default for the build's render only
+(`src/site/clientState.ts`); the browser reads the real value at once.
+
+- Per element styles on a prerendered page are classes, not style attributes
+  (`src/site/styleClass.ts`; the policy blocks an attribute parsed from HTML): ask
+  for `styleClass({ ... })` where a component needs a delay, an index or a colour.
+  The build writes them as a stylesheet and fails if a style attribute remains.
+- `src/site/seo/pages.ts` is the one list of public pages (title, description,
+  whether it may be listed). `scripts/seo.test.ts` fails if it and the router
+  disagree. A new public route needs an entry there.
+- `<Seo />` (in `SiteLayout`) renders the tags and structured data for the
+  current address, from `head.ts` and `structuredData.ts`; the build writes the
+  same tags into the files. Pages no longer set their own title or canonical.
+- `robots.txt`, and in production `sitemap.xml` and `llms.txt`, are written
+  into the build from the page list and `src/site/seo/crawlers.ts` (the one
+  list of crawlers and why each is allowed). Only `VITE_ENVIRONMENT=prod` is
+  indexable: every other build says `noindex` on every page and
+  `Disallow: /` in robots.txt, beside the `X-Robots-Tag` header
+  (`PHISHAI_ROBOTS_TAG`).
+- `vite preview` serves the built site by the Amplify rules in
+  `../infra/hosting.tf` (`scripts/rewrites.ts`), so the end to end suite
+  (`e2e/seo.spec.ts` among it) sees what the hosting serves.
+- Why this design, the crawler policy, the structured data and what was left
+  out, with the sources read: `../docs/discoverability.md`.
 
 ## How it is put together
 
@@ -201,6 +249,7 @@ src/
   config/       environment validation
   features/     landing, demo, auth, waitlist, home, round, review, analyze, progress, legal, not found
   reward/       the intensity ladder, which moment each screen plays, count ups
+  focus/        the focus timer and focus sounds in the signed in header
   progression/  level ladder, progression copy, next step, queries and marks shared by the app screens
   layout/       header, mobile menu, footer
   scenario/     email, call and web scenario views, red flags, answer buttons
@@ -437,6 +486,77 @@ e2e/            Playwright specs and API mocks
   `scripts/progression-rules.test.ts` holds it, and the daily limits the screens
   state, to `../docs/progression.md`. The retired single scenario trainer is
   gone; `/app/train` sends old links to Home.
+- **The focus timer** (`src/focus/`, design rules B7) is a Pomodoro timer with
+  optional focus sounds, in the header of the signed in pages, loaded with the
+  signed in layout as its own chunk (the landing page's bundle never carries
+  it) and with its synthesiser a further chunk fetched only once the learner
+  turns focus sound on. A compact control, the same width in every state, shows
+  the time and opens a plain panel (a disclosure, never a dialog); its name holds
+  the figures it shows, and the tab title shows the time left while it runs.
+  Defaults are focus 25, short break 5, long break 15 after 4 focus blocks,
+  adjustable within 5 to 90, 1 to 30, 5 to 60 and 2 to 8 (`timer.ts` `LIMITS`).
+  **The timer belongs to its tab.** `timer.ts` is a pure state machine; the hook
+  (`useFocusTimer.ts`) holds the state in memory and mirrors it to this tab's
+  `sessionStorage` (it survives a reload and a move between pages and is gone
+  when the tab closes). Nothing is shared: a second tab has a timer of its own,
+  and the panel says "This timer runs in this tab." There are no locks, no
+  storage events, no ordering between tabs and no queue: a press applies at once.
+  **Timekeeping**: time is moved on by what has passed since the last look, the
+  larger of two clocks' readings and never less than none: the monotonic clock
+  (`performance.now`), which a change of the wall clock cannot move, and the wall
+  clock, which keeps counting while a laptop sleeps and the monotonic clock may
+  not. So a throttled background tab and a sleep find the right time, a wall clock
+  set back adds nothing and does not hold the timer still, and one set forward
+  counts as time passed (a sleep looks the same). What is left never grows without
+  a press, and a finished phase never returns. After a reload only the wall clock
+  is left: the timer is found as it was when last changed, less the wall clock time
+  since. The timer is checkpointed (what it has seen, with the time left as of then)
+  at every press and phase change, when the page is hidden or leaves (`visibilitychange`
+  to hidden, `pagehide`), and every 20 seconds while it runs, never at every tick, so
+  a reload never gives back time already used, even after the wall clock was set back
+  in the page. **The one limit**: a wall clock changed while the page was closed
+  shifts the phase by that amount (a clock set back counts as no time having passed),
+  and a page that dies without ever being hidden gives back at most the 20 seconds
+  since its last checkpoint. A tab the browser duplicates starts with a copy of the
+  timer (browsers copy sessionStorage to a duplicate) and runs independently from
+  then on.
+  A focus phase that ends starts its break by itself (a passive prompt: nothing
+  opens, nothing is asked, no modal), and a break that ends leaves the next focus
+  block waiting for Start, which is also the press the browser needs before it
+  allows sound. The phase change is said through a polite live region, and the
+  tab whose phase ended rings the optional chime, a reward sound
+  (`feedback.play('tick')`), so it follows the Sound setting and nothing sounds
+  unless the learner turned that on (a phase that ended more than 15 seconds ago,
+  a tab that was throttled or asleep, is told but not rung). No notification
+  permission is requested. **Preferences** are the only thing shared between tabs,
+  as plain per learner `localStorage` values, one key for each (`storage.ts`): the
+  three lengths and the blocks before a long break, the focus sound's switch, its
+  kind and its volume. Each is written alone (only the field that changed), read
+  when needed, and the last write wins; a write the browser refuses is said in the
+  panel, holds in this tab, and is tried again with the next change. Everything is
+  under the sound settings' per account prefix, so the one cleanup
+  (`keepSoundSettingsOf`, `src/reward/sound/soundStore.ts`) removes the preferences
+  and this tab's timer when the learner signs out or another signs in, and tells
+  the timer in memory in the same call, so nothing of a learner outlives them in
+  the tab. **Focus sound** (`ambient.ts`): brown noise, pink noise or soft rain,
+  synthesised in the page with the Web Audio API (no audio files, no network, no
+  change to the Content-Security-Policy), off by default with its own switch, kind
+  and volume. It follows the same consent rule as the reward sounds
+  (`useFocusSound.ts`): read from the stored setting at the moment of output, fail
+  closed when storage cannot be read, no AudioContext before a press (Start and
+  Resume are presses). Each tab's sound is its own. It plays only while a focus
+  phase is running, fades in over about 1.5 s, fades out on pause, a break, skip or
+  reset, and then the audio is suspended (not left running); sign out closes it.
+  The loudest setting is about -26.5 LUFS integrated (the reward Tick is -25.2)
+  with a sample peak under -14 dBFS, all three beds within 0.3 LU of each other,
+  the default setting 60% about 9 LU lower; `e2e/focus-sound.spec.ts` renders each
+  bed offline and measures loudness, peak, spectral slope (brown about -5.8 dB an
+  octave, pink about -3) and the fades (`FOCUS_SOUND_OUT=<folder>` also writes WAV
+  files). The timer holds no XP, achievement or score and claims nothing about
+  productivity. `e2e/focus-timer.spec.ts` runs in the four looks and in Firefox
+  (`firefox-focus-timer`); it probes whether the browser has a sound device (a
+  context that runs after a press, or one that stays suspended) and fails when the
+  probe can see neither, rather than assuming.
 - **Design rules are tested.** `scripts/design-rules.test.ts` fails on off
   scale spacing, loose font sizes, gradients, one sided borders, color
   literals, other icon sets and default motion curves.

@@ -98,10 +98,10 @@ export function claimArrival(): FocusClaim {
 }
 
 /** Focuses `target` without counting it as the learner's; true when focus is on it. */
-function move(target: HTMLElement): boolean {
+function move(target: HTMLElement, options?: FocusOptions): boolean {
   placing = target
   try {
-    target.focus()
+    target.focus(options)
   } finally {
     placing = null
   }
@@ -110,10 +110,10 @@ function move(target: HTMLElement): boolean {
   return moved
 }
 
-/** Focuses `target` as the app (not the learner), so a later handoff may move it on; true when it moved. A move supersedes every press claim. */
-export function placeFocus(target: HTMLElement): boolean {
+/** Focuses `target` as the app (not the learner), so a later handoff may move it on; true when it moved. A move supersedes every press claim. `options` are the browser's (`preventScroll` where the scroll is someone else's). */
+export function placeFocus(target: HTMLElement, options?: FocusOptions): boolean {
   const before = document.activeElement
-  const moved = move(target)
+  const moved = move(target, options)
   if (moved && before !== target) placements += 1
   return moved
 }

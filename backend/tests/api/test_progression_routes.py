@@ -14,7 +14,12 @@ from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import Scenario, Verdict
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.learner import LOGGED_WRONG_ATTEMPTS
-from phishai.domain.progression.pool import FillInProgressError, OutOfPracticeError, pool_item
+from phishai.domain.progression.pool import (
+    FillInProgressError,
+    NextRound,
+    OutOfPracticeError,
+    pool_item,
+)
 from phishai.ports import ProfileVersionConflictError
 from phishai.progression_service import POOL_FILLER, StockOutcome
 from tests.api.harness import (
@@ -726,7 +731,7 @@ def test_pool_audio_failures_map_like_scenario_audio(api: Api) -> None:
 def test_out_of_practice_is_told_apart_from_a_short_pool(
     api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("phishai.progression_service.practice_left", lambda *_, **__: False)
+    monkeypatch.setattr("phishai.progression_service.next_round", lambda *_, **__: NextRound.NONE)
     response = _start(api)
     assert response.status == 409
     assert response.body["code"] == "out_of_practice"

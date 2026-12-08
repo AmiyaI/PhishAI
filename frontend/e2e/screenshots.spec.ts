@@ -272,7 +272,7 @@ test('out of practice', async ({ page }, testInfo) => {
   await signIn(page)
   await mockApi(page, { learner: learner({ practice: outOfPractice }) })
   await page.goto('/app')
-  await expect(page.getByRole('heading', { name: 'You have seen every message we have for now' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'There is no new round to start right now' })).toBeVisible()
   await capture(page, 'out-of-practice', testInfo.project.name)
 })
 

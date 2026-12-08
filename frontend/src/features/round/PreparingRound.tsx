@@ -31,7 +31,8 @@ type Props = {
   /** Enough scenarios exist: start the round. */
   onReady: () => void
   /** Nothing new is left to write for this learner. */
-  onOutOfPractice: () => void
+  /** No practice is left; `practice` is what the API said with it (when practice returns), if it said. */
+  onOutOfPractice: (practice: Practice | null) => void
 }
 
 /**
@@ -130,9 +131,9 @@ export function PreparingRound({ practice, claim, onReady, onOutOfPractice }: Pr
       onReady()
     } else if (state.stop === 'out-of-practice') {
       reported.current = true
-      onOutOfPractice()
+      onOutOfPractice(state.error instanceof ApiError ? state.error.practice : null)
     }
-  }, [state.status, state.stop, onReady, onOutOfPractice])
+  }, [state.status, state.stop, state.error, onReady, onOutOfPractice])
 
   const { done, total } = fillProgress(state)
   const working = state.status === 'filling' || state.status === 'waiting' || state.status === 'ready'

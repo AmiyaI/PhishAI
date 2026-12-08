@@ -2,6 +2,7 @@ import { SignOutIcon } from '@phosphor-icons/react'
 import { lazy, Suspense, useRef, useState } from 'react'
 import { Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { useAuth, useSignedInUser } from '../auth/useAuth.ts'
+import '../styles/focus.css'
 import { MotionToggle } from '../motion/MotionToggle.tsx'
 import { SoundProvider } from '../reward/sound/SoundProvider.tsx'
 import { Footer, FOOTER_ACTION } from './Footer.tsx'
@@ -11,6 +12,9 @@ import { useRouteFocus } from './useRouteFocus.ts'
 
 /** Sound and motion, in the footer: loaded with the signed in pages, so the landing page's first load never carries it. The motion control stands in until it arrives. */
 const SoundAndMotion = lazy(async () => ({ default: (await import('../reward/sound/SoundSettings.tsx')).SoundAndMotion }))
+
+/** The focus timer in the header: loaded with the signed in pages (never the landing page's bundle), and its sounds only once the learner turns them on. */
+const FocusDock = lazy(async () => ({ default: (await import('../focus/FocusDock.tsx')).FocusDock }))
 
 const ITEMS: readonly NavItem[] = [
   { label: 'Home', to: '/app', alsoCurrentOn: ['/app/round'] },
@@ -49,6 +53,12 @@ export function AppLayout() {
         label="App"
         items={ITEMS}
         onMenuChange={setMenuOpen}
+        dock={
+          // Holds the control's place while it loads, so the bar does not shift when it arrives.
+          <Suspense fallback={<span aria-hidden className="focus-dock" />}>
+            <FocusDock owner={userId} menuOpen={menuOpen} />
+          </Suspense>
+        }
         actions={(close, place) => (
           <button
             type="button"

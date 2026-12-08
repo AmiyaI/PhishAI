@@ -4,7 +4,7 @@
 // shames a miss.
 import type { RoundAvailability } from './practice.ts'
 import { REVIEW_XP, ROUND_ABOUT_MINUTES, ROUND_ITEMS, ROUND_MINUTES } from './rules.ts'
-import type { Calibration, CalibrationBias, ProgressionStreak, RoundStatus, RoundSummary, StreakStatus } from '../api/types.ts'
+import type { Calibration, CalibrationBias, ProgressionStreak, Revisit, RoundStatus, RoundSummary, StreakStatus } from '../api/types.ts'
 
 /**
  * A round answer whose outcome is unknown: the failure may have come after the server
@@ -187,8 +187,11 @@ export function reviewXpLine(xpLeft: number, subject: string): string {
 }
 
 /** How long a round is, in items and time. */
-export function roundLengthLine(): string {
-  return `${String(ROUND_ITEMS)} messages you have not seen before, about ${String(ROUND_ABOUT_MINUTES)} minutes.`
+export function roundLengthLine(newMessages = true): string {
+  // Once no round of new messages can be made, rounds bring back stories met before (contract 1.11.0).
+  return newMessages
+    ? `${String(ROUND_ITEMS)} messages you have not seen before, about ${String(ROUND_ABOUT_MINUTES)} minutes.`
+    : `${String(ROUND_ITEMS)} messages, about ${String(ROUND_ABOUT_MINUTES)} minutes.`
 }
 
 /** When a round closes. */
@@ -208,3 +211,43 @@ export function otherXpLine({ reviewItems, reviewXpLeft, analysisXpLeft }: { rev
   if (analyzer) return 'The analyzer still earns XP today.'
   return null
 }
+
+const RETURNS_AT = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+/**
+ * What brings rounds back once no round of new messages can be made: stories they met come
+ * back at `nextRevisitAt` (contract 1.11.0), each about another company, or, when none will,
+ * new messages in the library. Never a promise the API did not make.
+ */
+export function practiceReturnsLine(nextRevisitAt: string | null | undefined): string {
+  if (!nextRevisitAt) return 'Rounds open up again when new messages are added.'
+  const when = new Date(nextRevisitAt)
+  if (Number.isNaN(when.getTime())) return 'Rounds open up again when new messages are added.'
+  return `Stories you have met come back three weeks after you last saw them, each about another company. Your next round can start from ${RETURNS_AT.format(when)}.`
+}
+
+/** The line under a graded spaced revisit (contract 1.11.0): what it is, never shown before the answer. Its XP, if any, is told as every answer's is. */
+export function revisitLine(revisit: Revisit, now: number = Date.now()): string {
+  // `lastSeenOn` is a UTC date and the wait runs from the end of it, so the story was met at least
+  // three weeks ago. The count is bucketed from the time elapsed since the end of that date, read
+  // when the line is shown (never the API's whole-day figure, which is date arithmetic frozen when
+  // the round began), and never said as an exact number of days.
+  const elapsedDays = isRealDate(revisit.lastSeenOn) ? (now - Date.parse(`${revisit.lastSeenOn}T23:59:59.999Z`)) / DAY_MS : Number.NaN
+  // A malformed or impossible date (Date.parse would roll 02-30 into March), or one ahead of this clock, says nothing about time: say no time.
+  if (!Number.isFinite(elapsedDays) || elapsedDays < 0) return 'You met this story before, about another company.'
+  const weeks = Math.max(3, Math.round(elapsedDays / 7))
+  return `You met this story about ${weeks === 3 ? 'three' : String(weeks)} weeks ago, about another company.`
+}
+
+const DAY_MS = 86_400_000
+
+/** True only for a real calendar date written YYYY-MM-DD: it round-trips to the same year, month and day. */
+function isRealDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const parsed = new Date(`${value}T00:00:00Z`)
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+}
+
+/** Under the start button once no new message is left: rounds bring back stories met before. */
+export const REVISIT_ROUNDS_LINE =
+  'No new round can be made for you now, so your rounds bring back stories you met at least three weeks ago, each about another company.'

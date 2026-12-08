@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw/http'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { queryKeys } from '../api/queryKeys.ts'
 import { deferred } from '../test/deferred.ts'
 import { createFakeAuth, TEST_USER } from '../test/fakeAuth.ts'
@@ -202,7 +202,8 @@ describe('focus on a route change in the app', () => {
     expect(document.activeElement).toBe(main)
   })
 
-  it('leaves a link to a place on the page to the scroll: the heading does not take focus from `#achievements` (a newly mounted layout included)', async () => {
+  it('leaves a link to a place on the page to the scroll: the heading takes focus from `#achievements` without scrolling (a newly mounted layout included)', async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
     const { router, queryClient } = renderApp('/privacy', { auth: createFakeAuth({ signedIn: true }) })
     // The progression cached, so the page is drawn with its sections in the commit that shows it.
     queryClient.setQueryData(queryKeys.progression(TEST_USER.userId), regularLearner)
@@ -210,7 +211,12 @@ describe('focus on a route change in the app', () => {
     await act(() => router.navigate('/app/progress#achievements'))
     const heading = await screen.findByRole('heading', { level: 1, name: 'Progress' })
     await screen.findByRole('region', { name: 'Achievements' })
-    expect(heading).not.toHaveFocus()
+    // Focus is in the new page, on its heading, and every focus the app placed on it left the scroll alone.
+    expect(heading).toHaveFocus()
+    const onHeading = focus.mock.calls.filter((_, index) => focus.mock.contexts[index] === heading).map(([options]) => options)
+    expect(onHeading.length).toBeGreaterThan(0)
+    expect(onHeading.every((options) => options?.preventScroll === true)).toBe(true)
+    focus.mockRestore()
     // Without a hash the heading still takes focus.
     await act(() => router.navigate('/app/review'))
     expect(await screen.findByRole('heading', { level: 1, name: 'Review' })).toHaveFocus()

@@ -1,3 +1,4 @@
+import { appliedStyle } from '../../test/appliedStyle.ts'
 import { screen, within } from '@testing-library/react'
 import { beforeAll, describe, expect, it } from 'vitest'
 import organizationsFixture from '../../../../backend/tests/fixtures/organizations.json'
@@ -84,7 +85,11 @@ describe('hero example', () => {
     const message = email.querySelector('[data-sim="email"]')
     if (!(message instanceof HTMLElement)) throw new Error('The hero email has no simulated message.')
     expect(within(message).getByText('Microsoft', { selector: '[data-wordmark]' })).toBeInTheDocument()
-    expect(message.style.getPropertyValue('--button-fill')).toBe('#0067B8')
+    // The message's button colour is a class (styleClass.ts), not a style attribute the policy would block.
+    expect([...message.classList].some((name) => name.startsWith('s-'))).toBe(true)
+    expect(message.getAttribute('style')).toBeNull()
+    // And it reached the element: the computed style, through the rule the class names in an installed stylesheet.
+    expect(appliedStyle(message).getPropertyValue('--button-fill')).toBe('#0067B8')
     expect(email.querySelector('svg[data-logo]')).toBeNull()
     // The sender picture is the neutral initial of an unverified sender, never the brand:
     // a mail app would not show Microsoft's logo beside a lookalike address.

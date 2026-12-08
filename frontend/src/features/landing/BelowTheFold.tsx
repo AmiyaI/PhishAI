@@ -4,16 +4,43 @@ import { Link } from 'react-router'
 import { Reveal } from '../../components/Reveal.tsx'
 // The sections' own styles come with this chunk, never in the first paint's stylesheet.
 import '../../styles/sections.css'
+import { faqPage, jsonLdText } from '../../site/seo/structuredData.ts'
 import { useSignupMode, WAITLIST_PATH } from '../../site/signupMode.ts'
 import { DemoSection } from '../demo/DemoSection.tsx'
 import { waitlistEntry } from '../waitlist/content.ts'
 import { KeyFeaturesSection } from './KeyFeaturesSection.tsx'
-import { faq, finalCta, tagline } from './content.ts'
+import { about, faq, finalCta, tagline } from './content.ts'
 import { PrismSection } from './PrismSection.tsx'
 import { useSettledScroll } from './settledScroll.ts'
 import { StakesSection } from './StakesSection.tsx'
 import { StepsSection } from './StepsSection.tsx'
 import { TraceSection } from './TraceSection.tsx'
+
+/** The plain answer to "what is PhishAI?", for people, search engines and assistants alike. */
+function About() {
+  return (
+    <section aria-labelledby="about-heading" className="mx-auto w-full max-w-6xl px-4 pb-24 pt-8 sm:px-6">
+      <div className="grid gap-8 lg:grid-cols-12">
+        <Reveal className="flex flex-col gap-4 lg:col-span-5">
+          <h2 id="about-heading" className="heading-4 sm:heading-3">
+            {about.heading}
+          </h2>
+          <p className="body-3 text-ink-muted">{about.paragraph}</p>
+        </Reveal>
+        <Reveal className="lg:col-span-7" delay={80}>
+          <dl className="grid gap-2 sm:grid-cols-2">
+            {about.facts.map((fact) => (
+              <div key={fact.label} className="flex flex-col gap-1 rounded-2xl bg-surface p-6">
+                <dt className="caption-3 text-ink-muted">{fact.label}</dt>
+                <dd className="body-3">{fact.text}</dd>
+              </div>
+            ))}
+          </dl>
+        </Reveal>
+      </div>
+    </section>
+  )
+}
 
 function Faq() {
   const mode = useSignupMode()
@@ -21,18 +48,9 @@ function Faq() {
     question: item.question,
     answer: (mode === 'waitlist' ? waitlistEntry.faqAnswers[item.question] : undefined) ?? item.answer,
   }))
-  const schema = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: items.map((item) => ({
-      '@type': 'Question',
-      name: item.question,
-      acceptedAnswer: { '@type': 'Answer', text: item.answer },
-    })),
-  }
   return (
     <section id="faq" aria-labelledby="faq-heading" className="mx-auto w-full max-w-6xl px-4 py-24 sm:px-6">
-      <script type="application/ld+json">{JSON.stringify(schema)}</script>
+      <script type="application/ld+json">{jsonLdText(faqPage(items))}</script>
       <div className="grid gap-12 lg:grid-cols-12">
         <Reveal className="lg:col-span-4">
           <h2 id="faq-heading" className="heading-4 sm:heading-3">
@@ -99,6 +117,7 @@ export function BelowTheFold({ scrolledByVisitor }: { scrolledByVisitor?: RefObj
   useSettledScroll(root, scrolledByVisitor)
   return (
     <div ref={root} className="contents">
+      <About />
       <StakesSection />
       <DemoSection />
       <KeyFeaturesSection />

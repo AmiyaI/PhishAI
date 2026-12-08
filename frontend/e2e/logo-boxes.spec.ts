@@ -1,6 +1,7 @@
 // The logo boxes the site crops each logo to (src/scenario/brand/logoBoxes.ts) are what
 // the browser measures for its path. Run with UPDATE_LOGO_BOXES=1 to rewrite the table.
 import { expect, test } from '@playwright/test'
+import { liveApp } from './support.ts'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { LOGO_BOXES_PATH, TOLERANCE, renderLogoBoxes, rounded, type Box } from '../scripts/logo-boxes.ts'
 import { LOGO_BOXES } from '../src/scenario/brand/logoBoxes.ts'
@@ -8,6 +9,7 @@ import { LOGOS } from '../src/scenario/brand/logos.ts'
 
 test('every logo box is what the browser measures for its path', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-light', 'The geometry is the same in every project.')
+  liveApp(page)
   await page.goto('/privacy')
   const measured: Record<string, Box> = {}
   for (const [slug, icon] of Object.entries(LOGOS)) {

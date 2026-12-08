@@ -46,6 +46,8 @@
       "demo-fit.spec.ts › phones › answer buttons stay reachable: Phone call",
       "demo-fit.spec.ts › phones › answer buttons stay reachable: Website",
       "demo-fit.spec.ts › the hero's action brings the visitor to the demo, just below the floating header",
+      "focus-sound.spec.ts › the focus sounds › each bed is the noise it names, equally loud, and gentle at its loudest setting",
+      "focus-sound.spec.ts › the focus sounds › fades in, follows the volume, fades out on stop and goes silent",
       "landing-art.spec.ts › every picture ships the pixels it renders at, at 1366x657 and 2x",
       "landing-art.spec.ts › every picture ships the pixels it renders at, at 1440x900 and 2x",
       "landing-art.spec.ts › every picture ships the pixels it renders at, at 1920x1080 and 2x",
@@ -142,6 +144,8 @@
       "demo-fit.spec.ts › laptop viewports › demo fits 1920x1080: Phone call",
       "demo-fit.spec.ts › laptop viewports › demo fits 1920x1080: Website",
       "demo-fit.spec.ts › the hero's action brings the visitor to the demo, just below the floating header",
+      "focus-sound.spec.ts › the focus sounds › each bed is the noise it names, equally loud, and gentle at its loudest setting",
+      "focus-sound.spec.ts › the focus sounds › fades in, follows the volume, fades out on stop and goes silent",
       "hero.spec.ts › a keyboard user reaches the animation control on the second Tab, beside the skip link, and nothing shows until then",
       "hero.spec.ts › the hero leads with the fish and one action on the first screen at 1280x600",
       "hero.spec.ts › the hero leads with the fish and one action on the first screen at 1280x720",
@@ -219,7 +223,8 @@
       "stakes.spec.ts › wide screens › holds the stage while the facts advance with the scroll, one at a time, and lets go at both ends",
       "stakes.spec.ts › wide screens › labels each dot with its figure on wide screens, so the rail reads as a table of contents",
       "stakes.spec.ts › wide screens › pins only a stage that fits under the header, and lays the facts out static on a short window",
-      "stakes.spec.ts › wide screens › shows every sourced figure at its true value on every frame while it arrives, facts and AI strip alike"
+      "stakes.spec.ts › wide screens › shows every sourced figure at its true value on every frame while it arrives, facts and AI strip alike",
+      "swap.spec.ts › a visitor inside the pinned \"why this matters\" section stays at the same distance below its heading after the swap"
     ],
     "phone-dark-waitlist": [
       "waitlist-screenshots.spec.ts › waitlist pages"
@@ -278,6 +283,8 @@
       "demo-fit.spec.ts › laptop viewports › demo fits 1920x1080: Phone call",
       "demo-fit.spec.ts › laptop viewports › demo fits 1920x1080: Website",
       "demo-fit.spec.ts › the hero's action brings the visitor to the demo, just below the floating header",
+      "focus-sound.spec.ts › the focus sounds › each bed is the noise it names, equally loud, and gentle at its loudest setting",
+      "focus-sound.spec.ts › the focus sounds › fades in, follows the volume, fades out on stop and goes silent",
       "hero.spec.ts › a keyboard user reaches the animation control on the second Tab, beside the skip link, and nothing shows until then",
       "hero.spec.ts › the hero leads with the fish and one action on the first screen at 1280x600",
       "hero.spec.ts › the hero leads with the fish and one action on the first screen at 1280x720",
@@ -355,7 +362,8 @@
       "stakes.spec.ts › wide screens › holds the stage while the facts advance with the scroll, one at a time, and lets go at both ends",
       "stakes.spec.ts › wide screens › labels each dot with its figure on wide screens, so the rail reads as a table of contents",
       "stakes.spec.ts › wide screens › pins only a stage that fits under the header, and lays the facts out static on a short window",
-      "stakes.spec.ts › wide screens › shows every sourced figure at its true value on every frame while it arrives, facts and AI strip alike"
+      "stakes.spec.ts › wide screens › shows every sourced figure at its true value on every frame while it arrives, facts and AI strip alike",
+      "swap.spec.ts › a visitor inside the pinned \"why this matters\" section stays at the same distance below its heading after the swap"
     ],
     "phone-light-waitlist": [
       "waitlist-screenshots.spec.ts › waitlist pages"

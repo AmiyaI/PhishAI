@@ -26,7 +26,9 @@ from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.levels import level_start
 from phishai.domain.progression.pool import (
+    ITEMS_PER_TEMPLATE,
     FillInProgressError,
+    NextRound,
     OutOfPracticeError,
     PoolAlreadySufficientError,
     PoolExhaustedError,
@@ -317,7 +319,7 @@ def test_a_learner_with_nothing_left_to_make_is_told_so(
 ) -> None:
     service = _service(store, clock)
     store.pool[ItemUse.PRACTICE].clear()
-    monkeypatch.setattr(progression_service, "practice_left", lambda *_, **__: False)
+    monkeypatch.setattr(progression_service, "next_round", lambda *_, **__: NextRound.NONE)
     with pytest.raises(OutOfPracticeError) as refused:
         service.start_round(USER, "round-0001", "UTC")
     assert refused.value.practice is not None
@@ -508,6 +510,39 @@ def test_overlapping_fills_charge_once_and_add_one_item(
     assert store.reserved[ItemUse.PRACTICE] == []
 
 
+def test_a_fill_whose_storage_fails_after_the_charge_still_answers_and_is_not_paid_twice(
+    store: FakeProgressionStore, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of the itemsNeeded fix: no response-building read follows a successful
+    publication, so the storage failing once the model has answered (busy, throttled)
+    cannot turn a paid, published fill into an error that makes the site pay for the same
+    need again."""
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    _one_short(store)
+
+    def fail(*_: object, **__: object) -> None:
+        raise ServiceBusyError
+
+    def storage_fails() -> None:
+        for name in ("get_learner", "get_pool", "get_served", "get_pool_entry"):
+            monkeypatch.setattr(store, name, fail)
+        monkeypatch.setattr(quota, "available", fail)
+
+    generator.during.append(storage_fails)
+    assert service.add_pool_item(USER).items_needed == 0
+    assert quota.charged == [(USER, QuotaKind.POOL)]
+    assert generator.calls == 1
+    assert len(store.pool[ItemUse.PRACTICE]) == ONE_SHORT + 1
+    assert store.reserved[ItemUse.PRACTICE] == []
+    monkeypatch.undo()  # the storage is back: the retry the site makes
+    assert service.practice(USER).items_needed == 0
+    with pytest.raises(PoolAlreadySufficientError):  # refused before any charge
+        service.add_pool_item(USER)
+    assert quota.charged == [(USER, QuotaKind.POOL)]
+    assert generator.calls == 1
+
+
 def test_a_fill_planned_from_a_stale_pool_plans_again_and_never_duplicates(
     store: FakeProgressionStore, clock: Clock
 ) -> None:
@@ -577,21 +612,31 @@ def test_fills_that_keep_losing_the_reservation_are_busy_and_charge_nothing(
 def test_the_filler_publishes_every_template_and_voices_every_clip_then_idles(
     store: FakeProgressionStore, clock: Clock
 ) -> None:
-    """Every template once, each pooled voice item's clip right after it (one paid call a
-    run, all under the filler's own principal), then nothing is paid at all."""
+    """Every template once, then its revisit variants (up to ITEMS_PER_TEMPLATE items, one
+    per company its entry admits), each pooled voice item's clip right after it (one paid
+    call a run, all under the filler's own principal), then nothing is paid at all."""
     quota, generator, audio = Quota(limit=10_000), Generator(), FakeAudio()
     service = _filling(store, clock, quota, generator, audio)
-    templates = {t for v in Verdict for c in ScenarioType for t in template_catalog(v, c)}
-    voice = {t for v in Verdict for t in template_catalog(v, ScenarioType.VOICE)}
+    sizes = {
+        (v, c, t): min(ITEMS_PER_TEMPLATE, len(template_companies(v, c)[t]))
+        for v in Verdict
+        for c in ScenarioType
+        for t in template_catalog(v, c)
+    }
+    templates = {t for (_, _, t) in sizes}
+    stocked = sum(sizes.values())
+    voiced = sum(n for (_, c, _), n in sizes.items() if c is ScenarioType.VOICE)
     outcomes = []
     while (result := service.stock_pool()).outcome is not StockOutcome.STOCKED:
         outcomes.append(result.outcome)
-        assert len(outcomes) <= len(templates) + len(voice)
-    assert outcomes.count(StockOutcome.FILLED) == len(templates) == generator.calls
-    assert outcomes.count(StockOutcome.VOICED) == len(voice)
+        assert len(outcomes) <= stocked + voiced
+    assert outcomes.count(StockOutcome.FILLED) == stocked == generator.calls
+    assert outcomes.count(StockOutcome.VOICED) == voiced
     assert quota.charged == [(POOL_FILLER, QuotaKind.POOL)] * len(outcomes)
     items = [e.item for e in store.pool[ItemUse.PRACTICE]]
     assert {i.template_id for i in items} == templates
+    # Every template before any variant: the first len(templates) items are one each.
+    assert len({i.template_id for i in items[: len(templates)]}) == len(templates)
     owner = pool_audio_owner(ItemUse.PRACTICE)
     assert {i.id for i in items if i.channel is ScenarioType.VOICE} == {
         key.removeprefix(f"{owner}/") for key in audio.objects
@@ -717,6 +762,23 @@ def test_a_parked_item_keeps_its_template_and_counts_toward_readiness(
     templates = [e.item.template_id for e in store.pool[ItemUse.PRACTICE]]
     assert parked.template_id not in templates
     assert len(set(templates)) == len(templates) == 5
+
+
+def test_a_parked_fill_reports_what_the_next_read_reports(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """Second review: a parked item keeps its reservation in storage, and the read counted
+    both the parked item and its reservation, so the fill said N and the read N - 1 (then
+    N again once the reservation lapsed). One template is one unit of supply."""
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    store.busy_publishes = 1
+    filled = service.add_pool_item(USER).items_needed
+    assert len(store.parked[ItemUse.PRACTICE]) == 1
+    assert len(store.reserved[ItemUse.PRACTICE]) == 1  # the reservation outlives the parking
+    assert filled == service.practice(USER).items_needed == FIRST_ROUND - 1
+    clock.now += timedelta(minutes=10)  # the reservation lapses
+    assert service.practice(USER).items_needed == filled
 
 
 def test_an_item_that_cannot_be_saved_says_it_was_counted(
@@ -864,26 +926,28 @@ def _play_out(
 
 
 def _full_pool(store: FakeProgressionStore, audio: FakeAudio, *, rejected: str) -> None:
-    """One item for every catalog template, about a company its entry admits, voiced;
-    except `rejected`, whose item is about a company it does not admit (YouTube)."""
+    """Every catalog template stocked in full (ITEMS_PER_TEMPLATE items, or as many as its
+    entry admits companies, each about another), voiced; except `rejected`, whose only item
+    is about a company it does not admit (YouTube)."""
     n = 0
     for verdict in Verdict:
         for channel in ScenarioType:
             base = next(s for s in SCENARIOS.values() if s.type is channel and s.answer is verdict)
             for t in template_catalog(verdict, channel):
-                company = (
-                    "youtube" if t == rejected else min(template_companies(verdict, channel)[t])
-                )
-                copy = base.model_copy(
-                    update={
-                        "id": f"full-{n:03d}",
-                        "organization": ScenarioOrganization.of(ORGANIZATIONS_BY_ID[company]),
-                    }
-                )
-                n += 1
-                store.add(ItemUse.PRACTICE, copy, pool_item(copy, t, ItemUse.PRACTICE))
-                if channel is ScenarioType.VOICE:
-                    audio.synthesize(pool_audio_owner(ItemUse.PRACTICE), copy.id, "clip")
+                admitted = sorted(template_companies(verdict, channel)[t])
+                companies = ["youtube"] if t == rejected else admitted[:ITEMS_PER_TEMPLATE]
+                for generation, company in enumerate(companies):
+                    copy = base.model_copy(
+                        update={
+                            "id": f"full-{n:04d}",
+                            "organization": ScenarioOrganization.of(ORGANIZATIONS_BY_ID[company]),
+                        }
+                    )
+                    n += 1
+                    item = pool_item(copy, t, ItemUse.PRACTICE, generation=generation)
+                    store.add(ItemUse.PRACTICE, copy, item)
+                    if channel is ScenarioType.VOICE:
+                        audio.synthesize(pool_audio_owner(ItemUse.PRACTICE), copy.id, "clip")
 
 
 def test_two_fills_racing_to_replace_a_withdrawn_template_pay_once(
@@ -892,8 +956,10 @@ def test_two_fills_racing_to_replace_a_withdrawn_template_pay_once(
     """Every catalog template has a live item but one, whose only item is about a company
     its entry no longer admits (a genuine sign-in alert about YouTube). Two filler runs
     plan its replacement from the same pool read: the second reserves first and publishes
-    generation 1 for an admitted company; the first's reservation fails, it plans again,
-    finds nothing left and pays nothing."""
+    generation 1 for an admitted company; the first's reservation fails, it plans again
+    from the newer pool, where the replacement is taken, and publishes the template's next
+    revisit variant instead (generation 2, about another company), never a second
+    replacement. Once its variants are in, nothing is left and nothing is paid."""
     template = "tpl-email-new-signin-alert"
     quota, generator, audio = Quota(limit=10_000), Generator(), FakeAudio()
     _full_pool(store, audio, rejected=template)
@@ -902,14 +968,19 @@ def test_two_fills_racing_to_replace_a_withdrawn_template_pay_once(
     store.before_reserve.append(lambda: rivals.append(service.stock_pool()))
     first = service.stock_pool()
     assert [r.outcome for r in rivals] == [StockOutcome.FILLED]
-    assert first.outcome is StockOutcome.STOCKED
-    assert generator.calls == 1
-    assert quota.charged == [(POOL_FILLER, QuotaKind.POOL)]
+    assert first.outcome is StockOutcome.FILLED
+    assert generator.calls == 2
     items = [e.item for e in store.pool[ItemUse.PRACTICE] if e.item.template_id == template]
-    assert [i.generation for i in items] == [0, 1]
+    assert [i.generation for i in items] == [0, 1, 2]
     assert withdrawn(items[0])
-    assert not withdrawn(items[1])
-    assert items[1].organization != "youtube"
+    assert not any(withdrawn(i) for i in items[1:])
+    assert "youtube" not in {i.organization for i in items[1:]}
+    assert items[1].organization != items[2].organization
+    while (result := service.stock_pool()).outcome is not StockOutcome.STOCKED:
+        assert result.outcome is StockOutcome.FILLED
+    items = [e.item for e in store.pool[ItemUse.PRACTICE] if e.item.template_id == template]
+    assert len([i for i in items if not withdrawn(i)]) == ITEMS_PER_TEMPLATE
+    assert quota.charged == [(POOL_FILLER, QuotaKind.POOL)] * generator.calls
     assert service.stock_pool() == StockResult(StockOutcome.STOCKED)
 
 
