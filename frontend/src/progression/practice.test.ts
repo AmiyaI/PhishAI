@@ -34,6 +34,9 @@ describe('the next step on the home screen', () => {
   })
 
   it('says out of practice as its own state', () => {
-    expect(nextStep({ practice: { status: 'out_of_practice', itemsNeeded: 0, fillsAvailable: 0, freshRoundsLeft: 0 } }, NOW)).toEqual({ kind: 'out-of-practice' })
+    expect(nextStep({ practice: { status: 'out_of_practice', itemsNeeded: 0, fillsAvailable: 0, freshRoundsLeft: 0 } }, NOW)).toEqual({ kind: 'out-of-practice', nextRevisitAt: null })
+    // Contract 1.9.0: when stories met before come back.
+    const at = '2026-12-24T00:00:00Z'
+    expect(nextStep({ practice: { status: 'out_of_practice', itemsNeeded: 0, fillsAvailable: 0, freshRoundsLeft: 0, nextRevisitAt: at } }, NOW)).toEqual({ kind: 'out-of-practice', nextRevisitAt: at })
   })
 })

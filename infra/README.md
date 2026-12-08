@@ -518,8 +518,10 @@ environment come from `environments.json`.
 ### Practice pool
 
 The pool's target is every template of the scenario library published once
-(235 today, 65 of them voice). The owner stocks an environment with the seed,
-and the scheduled filler then publishes templates added to the library later.
+(235 today, 65 of them voice), then up to three live items of each (revisit
+variants). The owner stocks an environment with the seed, and the scheduled
+filler then publishes templates added to the library later and keeps the variants
+up.
 
 Seed (`backend/scripts/seed_practice_pool.py`, owner only, paid). It takes
 `--environment` and `--account`, and before any write or paid call checks
@@ -611,7 +613,12 @@ and 46 clips, 7.49 US dollars (hard ceiling 16.04 for 191 calls), and at most
 159 fills and 52 clips over the sampled company draws, 8.34 US dollars (hard
 ceiling 17.72 for 211 calls). Content revalidation can only withdraw more, up
 to all 145, so the worst case is the full seed: 235 fills and 65 clips, 11.34
-US dollars (hard ceiling 25.20 for 300 calls).
+US dollars (hard ceiling 25.20 for 300 calls). The seed then also stocks each
+template's revisit variants (spaced revisits; every template before any
+variant): 413 fills and 104 clips more with today's library, 19.06 US dollars
+(hard ceiling 43.43 for 517 calls), which the dry run counts separately
+("revisit variants") and which is a separate run, after the owner approves the
+spend.
 
 Filler. `scheduler.tf` creates an EventBridge rule
 (`<project>-<environment>-pool-filler`) that invokes the API function every

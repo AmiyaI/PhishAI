@@ -30,8 +30,8 @@ analyzer's `model` quota) after a reservation made the fill visible to every oth
 request and before the model is called.
 """
 
-from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from random import Random
@@ -52,10 +52,11 @@ from phishai.domain.models import Scenario, ScenarioType, Verdict
 from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.fixits import FixIt, FixItState, state_of
-from phishai.domain.progression.items import ItemUse, PoolItem
+from phishai.domain.progression.items import ItemUse, PoolItem, Revisit
 from phishai.domain.progression.modules import MODULES
 from phishai.domain.progression.pool import (
     FillTarget,
+    NextRound,
     OutOfPracticeError,
     PoolExhaustedError,
     Reservation,
@@ -64,25 +65,39 @@ from phishai.domain.progression.pool import (
     fresh_rounds_left,
     items_needed,
     live_reservations,
+    next_round,
     plan_fill,
     plan_template,
+    plan_variant,
     pool_item,
-    practice_left,
     stock_target,
     unavailable_templates,
 )
-from phishai.domain.progression.rounds import Round, compose_round, is_expired
+from phishai.domain.progression.rounds import (
+    Round,
+    RoundPlan,
+    compose_revisits,
+    compose_round,
+    is_expired,
+)
 from phishai.domain.progression.skill import preferred_tiers
 from phishai.domain.progression.standing import (
     NO_PLACES,
+    NO_REVISITS,
     Counted,
     ItemState,
     Places,
+    PremiseSeen,
+    RevisitItems,
     counted,
     item_state,
     new_to_learner,
+    premises_seen,
+    revisit_moments,
+    revisits_for_learner,
     taken_by,
     withdrawn,
+    without_templates,
 )
 from phishai.domain.progression.views import (
     CorrectionView,
@@ -148,7 +163,7 @@ type _Pool = tuple[PoolItem, ...]
 
 
 class _StockedError(Exception):
-    """Internal: the filler found every template published; nothing to reserve or count."""
+    """Internal: the filler found every template and its variants published; nothing to do."""
 
 
 class PoolItemMissingError(RuntimeError):
@@ -185,12 +200,24 @@ class _Practice:
     them (its unanswered items as new, `open_places` their places by channel): what every
     count the learner reads is computed from, never what a round is composed from."""
 
+    # What was read of the learner, whole (the days each premise was met included): what a
+    # fill recomputes its response from, over the pool it changed (_practice_of).
+    counted: Counted
     seen_ids: frozenset[str]
     seen_templates: frozenset[str]
     pool: tuple[PoolItem, ...]
     reserved: tuple[Reservation, ...]
     held: dict[str, fx.CheckPair]
+    next: NextRound
     open_places: Places = NO_PLACES
+    # Spaced revisits, read the way the new items are (standing.Counted): what the learner
+    # met of each premise, the modules whose premises may come back in rounds, the templates
+    # on their lists, and the revisits a round may take now (never a premise held for a
+    # check), whose supply `next` reads with the new items' (pool.next_round).
+    premises: Mapping[str, PremiseSeen] = field(default_factory=dict)
+    revisit_modules: frozenset[ScenarioType] = frozenset()
+    in_view: frozenset[str] = frozenset()
+    revisits: RevisitItems = NO_REVISITS
 
     @property
     def round_seen_ids(self) -> frozenset[str]:
@@ -217,7 +244,7 @@ class StockOutcome(StrEnum):
 
     FILLED = "filled"  # one item generated for a template the pool did not hold
     VOICED = "voiced"  # the clip of one pooled voice item rendered
-    STOCKED = "stocked"  # every template published and every clip rendered: nothing paid
+    STOCKED = "stocked"  # every template and variant published, every clip rendered
     QUOTA = "quota"  # the day's pool quota is used up: nothing generated
     BUSY = "busy"  # the pool stayed contended: nothing generated, the next run retries
     FAILED = "failed"  # the model's output was unusable or blocked, or could not be saved:
@@ -250,6 +277,18 @@ def _unanswered(open_: ln.OpenRound | None) -> tuple[PoolItem, ...]:
     if open_ is None or open_.kind is not ln.RoundKind.PRACTICE:
         return ()
     return tuple(s.item for s in open_.round.items if s.item.id not in open_.answers)
+
+
+def _revisiting(open_: ln.OpenRound | None) -> frozenset[str]:
+    """The ids of the open practice round's items that are spaced revisits."""
+    if open_ is None or open_.kind is not ln.RoundKind.PRACTICE:
+        return frozenset()
+    return frozenset(s.item.id for s in open_.round.items if s.revisit is not None)
+
+
+def _revisit(round_: Round, item_id: str) -> Revisit | None:
+    """What makes the round's item a spaced revisit, if it is one."""
+    return next((s.revisit for s in round_.items if s.item.id == item_id), None)
 
 
 def _late(record: ln.ClosedRecord) -> ln.RoundExpiredError | ln.RoundClosedError:
@@ -377,35 +416,105 @@ class ProgressionService:
         The items of the open practice round not answered yet are counted as
         standing.Counted says (what a start over that round does, whatever kinds it drew),
         so nothing read from it depends on a kind the round has not told; with none, it is
-        what the learner has really met, which rounds are composed from."""
-        seen = self._seen(user_id, state.served_count, _unanswered(state.open_round))
+        what the learner has really met, which rounds are composed from.
+
+        New items and spaced revisits are read together, here and nowhere else: the pairs
+        held for fix-it checks (new, else returning), the revisits a round may take (the
+        premises held for checks left out) and what the next round is made of
+        (pool.next_round), so readiness, `itemsNeeded`, fill admission, the start of a round
+        and the checks that read them cannot disagree."""
+        open_ = state.open_round
+        seen = self._seen(
+            user_id,
+            state.served_count,
+            _unanswered(open_),
+            revisiting=_revisiting(open_),
+            served_on=open_.round.opened_at.astimezone(UTC).date() if open_ else None,
+        )
         snapshot = self._pool()
+        now = self._clock()
         return self._practice_of(
-            state, seen, snapshot.items, tuple(live_reservations(snapshot.reserved, self._clock()))
+            state, seen, snapshot.items, tuple(live_reservations(snapshot.reserved, now)), now
         )
 
-    @staticmethod
     def _practice_of(
+        self,
         state: ln.LearnerState,
         seen: Counted,
         pool: tuple[PoolItem, ...],
         reserved: tuple[Reservation, ...],
+        now: datetime,
     ) -> _Practice:
         """What a learner may be served from what was read: no I/O, so the snapshot, and
         what a fill reports of the pool it just changed, are the one computation."""
+        tiers = preferred_tiers(state.skill)
+        premises = premises_seen(pool, seen.ids, seen.templates, seen.days)
+        in_view = ln.templates_in_view(state, {i.id: i for i in pool})
+        modules = ln.revisit_modules(state)
+        everything = self._revisits(pool, seen, premises, in_view=in_view, modules=MODULES, at=now)
         held = fx.holds(
             state.fix_its,
             new_to_learner(pool, seen.ids, seen.templates),
-            preferred_tiers(state.skill),
+            tiers,
             seen.open_places,
+            returning=everything,
         )
-        return _Practice(
+        practice = _Practice(
             seen_ids=seen.ids,
             seen_templates=seen.templates,
+            counted=seen,
             pool=pool,
             reserved=reserved,
             held=held,
+            next=NextRound.NONE,
             open_places=seen.open_places,
+            premises=premises,
+            revisit_modules=modules,
+            in_view=in_view,
+        )
+        return self._with_next(practice, seen, now)
+
+    @staticmethod
+    def _revisits(
+        pool: Collection[PoolItem],
+        seen: Counted,
+        premises: Mapping[str, PremiseSeen],
+        *,
+        in_view: frozenset[str],
+        modules: Collection[ScenarioType],
+        at: datetime,
+    ) -> RevisitItems:
+        return revisits_for_learner(
+            list(pool), seen.ids, premises, now=at, modules=modules, in_view=in_view
+        )
+
+    def _with_next(self, practice: _Practice, seen: Counted, at: datetime) -> _Practice:
+        """`practice` with the revisits a round may take at `at` (those due, in the modules
+        whose history allows them, never a premise held for a check) and what its next
+        round is made of."""
+        held_templates = {i.template_id for i in fx.held_items(practice.held)}
+        round_revisits = without_templates(
+            self._revisits(
+                practice.pool,
+                seen,
+                practice.premises,
+                in_view=practice.in_view,
+                modules=practice.revisit_modules,
+                at=at,
+            ),
+            held_templates,
+        )
+        with_revisits = replace(practice, revisits=round_revisits)
+        return replace(
+            with_revisits,
+            next=next_round(
+                practice.pool,
+                list(practice.reserved),
+                with_revisits.round_seen_ids,
+                with_revisits.round_seen_templates,
+                revisits=round_revisits,
+                open_places=taken_by(practice.open_places),
+            ),
         )
 
     def _pool(self) -> PoolSnapshot:
@@ -421,13 +530,27 @@ class ProgressionService:
         return snapshot
 
     def _seen(
-        self, user_id: str, served_from: int, unanswered: Collection[PoolItem] = ()
+        self,
+        user_id: str,
+        served_from: int,
+        unanswered: Collection[PoolItem] = (),
+        *,
+        revisiting: Collection[str] = (),
+        served_on: date | None = None,
     ) -> Counted:
         """What the learner has been served, each alias met standing for its entry too
         (canonical_seen), as every readiness, fill and round rule reads it: with the
-        `unanswered` items' places counted by channel alone (standing.counted)."""
+        `unanswered` items' places counted by channel alone (standing.counted), a spaced
+        revisit among them (`revisiting`) as still due to come back."""
         served = self._store.get_served(user_id, served_from)
-        return counted(served.ids, served.templates, unanswered)
+        return counted(
+            served.ids,
+            served.templates,
+            unanswered,
+            served_days=served.days,
+            revisiting=revisiting,
+            served_on=served_on,
+        )
 
     def _entry(self, item_id: str) -> PoolEntry:
         entry = self._store.get_pool_entry(PRACTICE, item_id)
@@ -449,7 +572,12 @@ class ProgressionService:
         for served in round_.items:
             scenario = self._entry(served.item.id).scenario
             recorded = answers.get(served.item.id)
-            result = GradedView.of(scenario, recorded.verdict, recorded.xp) if recorded else None
+            # A revisit is said only of a graded item (GradedView.revisit).
+            result = (
+                GradedView.of(scenario, recorded.verdict, recorded.xp, revisit=served.revisit)
+                if recorded
+                else None
+            )
             correction = (corrections or {}).get(served.item.id)
             view = scenario.view()
             items.append(
@@ -525,20 +653,22 @@ class ProgressionService:
             public = public or practice
             told = before if abandoned else state  # the state the decision was read from
             check = None
+            revisits: dict[str, Revisit] = {}
             if fix_it_check:
-                check, items = self._check_items(state, practice, fix_it_id, now, public)
+                check, items, revisits = self._check_items(state, practice, fix_it_id, now, public)
             else:
                 try:
                     if abandoned:
                         self._admit(user_id, told, public)
-                    items = self._round_items(state, practice)
+                    plan = self._round_plan(state, practice)
                 except (OutOfPracticeError, PoolExhaustedError) as error:
                     # Explained by what the start was decided on: what the learner reads
                     # when a round with unanswered items is open; otherwise the state with
                     # the open round closed (its fix-its holding their pairs), which the
                     # store does not hold yet.
                     raise error.explained(self._practice_view(user_id, told, public)) from None
-            served = ln.serve(items, practice.seen_ids, practice.seen_templates)
+                items, revisits = plan.items, dict(plan.revisits)
+            served = ln.serve(items, practice.seen_ids, practice.seen_templates, revisits)
             new_state, _ = ln.start(
                 state, served, round_id=round_id, now=now, corrections=corrections, check=check
             )
@@ -575,35 +705,37 @@ class ProgressionService:
         learner can read says a round can start (PoolExhaustedError, OutOfPracticeError)."""
         if self._practice_view(user_id, state, public).status is PracticeStatus.READY:
             return
-        if not practice_left(
-            public.pool,
-            list(public.reserved),
-            public.round_seen_ids,
-            public.round_seen_templates,
-            open_places=taken_by(public.open_places),
-        ):
-            raise OutOfPracticeError
-        raise PoolExhaustedError
-
-    def _round_items(self, state: ln.LearnerState, practice: _Practice) -> tuple[PoolItem, ...]:
-        """An ordinary round's items, never one held for a fix-it check."""
-        assert not practice.open_places  # noqa: S101 - composed from what was really met
-        plan = compose_round(
-            new_to_learner(practice.pool, practice.round_seen_ids, practice.round_seen_templates),
-            weak_categories=ln.weakest_categories(state),
-            tiers=preferred_tiers(state.skill),
-            rng=self._rng,
-        )
-        if not plan.items:  # the new items offer fewer than min_size places (standing.Supply)
-            if not practice_left(
-                practice.pool,
-                list(practice.reserved),
-                practice.round_seen_ids,
-                practice.round_seen_templates,
-            ):
-                raise OutOfPracticeError
+        if public.next is NextRound.FILL:
             raise PoolExhaustedError
-        return plan.items
+        raise OutOfPracticeError
+
+    def _round_plan(self, state: ln.LearnerState, practice: _Practice) -> RoundPlan:
+        """An ordinary round, never an item held for a fix-it check: of new items while one
+        can be made (pool.next_round), else of spaced revisits only, both composed the same
+        way (channel, then a coin for the kind, then the item)."""
+        assert not practice.open_places  # noqa: S101 - composed from what was really met
+        weak, tiers = ln.weakest_categories(state), preferred_tiers(state.skill)
+        match practice.next:
+            case NextRound.NEW:
+                plan = compose_round(
+                    new_to_learner(
+                        practice.pool, practice.round_seen_ids, practice.round_seen_templates
+                    ),
+                    weak_categories=weak,
+                    tiers=tiers,
+                    rng=self._rng,
+                )
+            case NextRound.REVISITS:
+                plan = compose_revisits(
+                    practice.revisits, weak_categories=weak, tiers=tiers, rng=self._rng
+                )
+            case NextRound.FILL:
+                raise PoolExhaustedError
+            case NextRound.NONE:
+                raise OutOfPracticeError
+        if not plan.items:  # what next_round counted composes: never reached unless it lied
+            raise PoolExhaustedError
+        return plan
 
     def _check_items(
         self,
@@ -612,9 +744,10 @@ class ProgressionService:
         fix_it_id: str | None,
         now: datetime,
         public: _Practice,
-    ) -> tuple[ln.FixItCheckOf, tuple[PoolItem, ...]]:
+    ) -> tuple[ln.FixItCheckOf, tuple[PoolItem, ...], dict[str, Revisit]]:
         """The check of the fix-it named, or of the oldest ready one: its held pair, in an
-        order drawn at random, so neither place says which item is the similar one. Ready
+        order drawn at random, so neither place says which item is the similar one, with
+        what makes each item a revisit when the pair is a returning one. Ready
         as the learner can read it (`public`, standing.Counted, when the start closes a
         round with items left unanswered); the pair is then held from what they really
         met (`practice`), which holds one whenever `public` does."""
@@ -636,7 +769,7 @@ class ProgressionService:
         check = ln.FixItCheckOf(
             fix_it_id=fix_it.id, similar_id=pair.similar.id, contrast_id=pair.contrast.id
         )
-        return check, tuple(items)
+        return check, tuple(items), dict(pair.revisits)
 
     def _open_view(self, state: ln.LearnerState) -> RoundView:
         """The learner's open round, as expired once past its expiry (answers refused)."""
@@ -679,7 +812,11 @@ class ProgressionService:
         now = self._clock()
 
         type Answered = tuple[
-            ln.RecordedAnswer, XpChange, ln.LearnerState, ln.RoundCorrections | None
+            ln.RecordedAnswer,
+            XpChange,
+            ln.LearnerState,
+            ln.RoundCorrections | None,
+            Revisit | None,
         ]
 
         def change(state: ln.LearnerState) -> tuple[_Change | None, Answered]:
@@ -689,17 +826,19 @@ class ProgressionService:
                     state, round_id=round_id, item_id=item_id, verdict=verdict, now=now
                 )
             except ln.RoundNotOpenError:
-                recorded, phase = self._recorded_in_closed(user_id, round_id, item_id)
-                return None, (recorded, unchanged, state, phase)
+                record = self._closed_record(user_id, round_id)
+                recorded, phase = self._recorded_in_closed(record, item_id)
+                return None, (recorded, unchanged, state, phase, _revisit(record.round, item_id))
             open_ = new_state.open_round
             assert open_ is not None  # noqa: S101 - answering keeps the round open
             phase = ln.corrections_of(open_.round, open_.answers, open_.corrections)
+            revisit = _revisit(open_.round, item_id)
             if not outcome.new:
-                return None, (outcome.recorded, unchanged, state, phase)
+                return None, (outcome.recorded, unchanged, state, phase, revisit)
             xp = XpChange.of(state.total_xp, new_state.total_xp)
-            return _Change(state=new_state), (outcome.recorded, xp, new_state, phase)
+            return _Change(state=new_state), (outcome.recorded, xp, new_state, phase, revisit)
 
-        recorded, xp, state, phase = self._mutate(user_id, change)
+        recorded, xp, state, phase, revisit = self._mutate(user_id, change)
         entry = self._entry(item_id)
         return GradedView.of(
             entry.scenario,
@@ -708,6 +847,7 @@ class ProgressionService:
             xp,
             module=recorded.module or ln.unscored_change(state, entry.item),
             corrections=phase,
+            revisit=revisit,
         )
 
     def _closed_record(self, user_id: str, round_id: str) -> ln.ClosedRecord:
@@ -716,13 +856,13 @@ class ProgressionService:
             raise ln.RoundNotOpenError
         return record
 
+    @staticmethod
     def _recorded_in_closed(
-        self, user_id: str, round_id: str, item_id: str
+        record: ln.ClosedRecord, item_id: str
     ) -> tuple[ln.RecordedAnswer, ln.RoundCorrections | None]:
         """The answer a closed round recorded for the item (a retry after the round
         closed) and the round's correction phase; refused when the round closed without
         it, not found otherwise."""
-        record = self._closed_record(user_id, round_id)
         recorded = record.answers.get(item_id)
         if recorded is not None:
             return recorded, ln.corrections_of(record.round, record.answers, record.corrections)
@@ -897,6 +1037,7 @@ class ProgressionService:
                 tiers=tiers,
                 rng=self._rng,
                 open_places=taken_by(seen.open_places),
+                revisits_ready=practice.next is NextRound.REVISITS,
             )
             return target, plan_fill(
                 target,
@@ -923,13 +1064,10 @@ class ProgressionService:
         kept = fill.outcome is not PoolAddOutcome.DUPLICATE
         after = self._practice_of(
             state,
-            Counted(
-                ids=practice.seen_ids,
-                templates=practice.seen_templates,
-                open_places=practice.open_places,
-            ),
+            practice.counted,
             (*fill.pool, fill.item) if kept else fill.pool,
             practice.reserved,
+            self._clock(),
         )
         return PoolFillView(items_needed=self._items_needed(after))
 
@@ -938,11 +1076,11 @@ class ProgressionService:
         call for the shared pool. A pooled voice item without its clip comes first (its
         clip is rendered once, for everyone, so learners never wait on the small `audio`
         quota for it); otherwise one item is generated for a template the pool does not
-        hold yet (stock_target). Counted against the `pool` quota under the filler's own
-        principal and daily cap, which leaves room under the global limit for learners'
-        fills (or by `charge`, which the seed script passes to enforce its own cap).
-        Generates nothing, and counts nothing, once every template is published and every
-        voice item has its clip."""
+        hold yet, then a revisit variant (stock_target). Counted against the `pool` quota under
+        the filler's own principal and daily cap, which leaves room under the global limit for
+        learners' fills (or by `charge`, which the seed script passes to enforce its own cap).
+        Generates nothing, and counts nothing, once every template and its revisit variants
+        (pool.variants_left) are published and every voice item has its clip."""
         adopted = self._store.adopt_parked(PRACTICE)
         pay = charge or (
             lambda: self._quota.consume_system(
@@ -956,6 +1094,8 @@ class ProgressionService:
             target = stock_target(pool, reserved, rng=self._rng)
             if target is None:
                 raise _StockedError
+            if target.template_id is not None:  # a revisit variant
+                return target, plan_variant(target, pool, rng=self._rng)
             return target, plan_fill(
                 target,
                 weak_categories=(),
@@ -1089,7 +1229,10 @@ class ProgressionService:
 
     @staticmethod
     def _items_needed(practice: _Practice) -> int:
-        """New scenarios needed before a round can start: what every read and fill reports."""
+        """New scenarios needed before a round can start: what every read and fill reports.
+        None while a round can start as it is, of new items or of revisits."""
+        if practice.next in (NextRound.NEW, NextRound.REVISITS):
+            return 0
         return items_needed(
             practice.pool,
             practice.round_seen_ids,
@@ -1106,14 +1249,20 @@ class ProgressionService:
         seen_ids, seen_templates = practice.round_seen_ids, practice.round_seen_templates
         reserved = list(practice.reserved)
         pool, places = practice.pool, taken_by(practice.open_places)
+        now = self._clock()
         needed = self._items_needed(practice)
-        if not practice_left(pool, reserved, seen_ids, seen_templates, open_places=places):
-            status = PracticeStatus.OUT_OF_PRACTICE
-        elif needed == 0:
-            status = PracticeStatus.READY
-        else:
-            status = PracticeStatus.PREPARING
-        checks = ln.fix_it_summary(state, self._clock(), practice.held).ready
+        next_revisit = None
+        match practice.next:
+            case NextRound.NEW | NextRound.REVISITS:  # what startRound composes now
+                status = PracticeStatus.READY
+            case NextRound.FILL:
+                status = PracticeStatus.PREPARING
+            case NextRound.NONE:
+                # No fill can make a round of new items, and too few revisits are due: the
+                # only way back is time.
+                status = PracticeStatus.OUT_OF_PRACTICE
+                next_revisit = self._next_revisit_at(state, practice, now)
+        checks = ln.fix_it_summary(state, now, practice.held).ready
         return PracticeView(
             status=status,
             items_needed=needed,
@@ -1122,7 +1271,50 @@ class ProgressionService:
                 pool, reserved, seen_ids, seen_templates, open_places=places
             ),
             fix_it_checks_ready=checks,
+            next_revisit_at=next_revisit,
         )
+
+    def _next_revisit_at(
+        self, state: ln.LearnerState, practice: _Practice, now: datetime
+    ) -> datetime | None:
+        """The earliest instant a round of revisits can start by time alone, with the pool
+        and the learner's lists as they are now: of the moments more revisits come due, the
+        first at which the whole read (the pairs held for fix-it checks included, which
+        time also changes) says NextRound.REVISITS, so what is promised is what a start
+        then does."""
+        seen = Counted(
+            ids=practice.seen_ids,
+            templates=practice.seen_templates,
+            open_places=practice.open_places,
+        )
+        tiers = preferred_tiers(state.skill)
+        moments = revisit_moments(
+            practice.pool,
+            practice.seen_ids,
+            practice.premises,
+            after=now,
+            modules=MODULES,
+            in_view=practice.in_view,
+        )
+        for moment in moments:
+            held = fx.holds(
+                state.fix_its,
+                new_to_learner(practice.pool, seen.ids, seen.templates),
+                tiers,
+                seen.open_places,
+                returning=self._revisits(
+                    practice.pool,
+                    seen,
+                    practice.premises,
+                    in_view=practice.in_view,
+                    modules=MODULES,
+                    at=moment,
+                ),
+            )
+            then = self._with_next(replace(practice, held=held), seen, moment)
+            if then.next is NextRound.REVISITS:
+                return moment
+        return None
 
     # Fix-its and records
 

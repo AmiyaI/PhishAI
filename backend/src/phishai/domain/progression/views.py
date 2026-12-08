@@ -73,6 +73,10 @@ class GradedView(DomainModel):
     levels_gained: tuple[int, ...] | None = None
     module: ModuleChange | None = None  # in the answerRoundItem response only
     corrections: RoundCorrections | None = None  # likewise, when the round has the phase
+    # Set when the item was a spaced revisit. Only ever on a graded result: no response field
+    # says an item is a revisit before it is answered, so the label is told after the answer
+    # it could not have helped with (docs/progression.md, Spaced revisits).
+    revisit: Revisit | None = None
 
     @classmethod
     def of(
@@ -84,6 +88,7 @@ class GradedView(DomainModel):
         *,
         module: ModuleChange | None = None,
         corrections: RoundCorrections | None = None,
+        revisit: Revisit | None = None,
     ) -> Self:
         graded = grade(scenario, verdict)
         return cls(
@@ -98,6 +103,7 @@ class GradedView(DomainModel):
             levels_gained=change.levels_gained if change else None,
             module=module,
             corrections=corrections,
+            revisit=revisit,
         )
 
 
@@ -207,6 +213,9 @@ class PracticeView(DomainModel):
     fills_available: Count
     fresh_rounds_left: Count
     fix_it_checks_ready: Count = 0  # fix-it checks startRound can open now
+    # When out of practice: the earliest a spaced revisit round can start by time alone, with
+    # the pool and the learner's lists as they are now; None when none will.
+    next_revisit_at: Instant | None = None
 
 
 class OpenRoundView(DomainModel):
@@ -362,11 +371,6 @@ class AnswerRecordView(AnswerEntry):
     model_config = ConfigDict(extra="forbid")
 
     seq: Count
-    # Stored (release 1 reads it) but not yet in the contract's AnswerRecord, which forbids
-    # other properties: a response says only what the contract declares. The release that
-    # serves revisits declares it and drops this line (tests/api/test_stored_items_served.py
-    # serves every stored learner and fails on a field the contract does not name).
-    revisit: Revisit | None = Field(default=None, exclude=True)
 
 
 class ModuleEventRecordView(ModuleEvent):

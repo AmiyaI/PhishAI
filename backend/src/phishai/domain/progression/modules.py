@@ -6,8 +6,9 @@ answers exist in each, so each module can be scored on phishing and genuine item
 
 The record. Per module, the learner's last `record_size` (8) new phishing and last 8 new
 genuine first answers in rounds. Only an item new to the learner counts (its answer was not
-known); an item left unanswered when its round closes counts as wrong, as it does for the
-skill estimate. Corrections, reviews and repeats never enter it: the answer was shown.
+known; a revisit's first answer enters too, never the history); an item left unanswered when
+its round closes counts as wrong, as it does for the skill estimate. Corrections, reviews
+and repeats never enter it: the answer was shown.
 
 The score (`assess`), all in exact fractions:
 - caught share = phishing caught / phishing in the record;
@@ -249,6 +250,9 @@ class Missing(DomainModel):
     genuine_mistakes: Count
     harder_phishing: Count
     harder_genuine: Count
+    # Right new answers in a row still needed for 100 (new_answers_right).
+    new_phishing: Count = 0
+    new_genuine: Count = 0
 
 
 class Assessment(DomainModel):
@@ -312,6 +316,8 @@ def assess(
         genuine_mistakes=len(g) - sum(g),
         harder_phishing=max(0, rules.harder_needed - record.phishing_history.harder_correct),
         harder_genuine=max(0, rules.harder_needed - record.genuine_history.harder_correct),
+        new_phishing=rules.record_size - new_answers_right(record, Verdict.PHISHING, rules),
+        new_genuine=rules.record_size - new_answers_right(record, Verdict.LEGITIMATE, rules),
     )
     bar = history_bar_met(record, rules)
     harder = missing.harder_phishing + missing.harder_genuine > 0

@@ -13396,41 +13396,50 @@
        "phishing": [
         {
          "correct": true,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": true,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": true,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": true,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": false,
-         "tier": 3
+         "tier": 3,
+         "revisit": null
         }
        ],
        "genuine": [
         {
          "correct": false,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": true,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": false,
-         "tier": 2
+         "tier": 2,
+         "revisit": null
         },
         {
          "correct": true,
-         "tier": 2
+         "tier": 2,
+         "revisit": null
         }
        ]
       },
@@ -13455,7 +13464,9 @@
        "phishingMistakes": 1,
        "genuineMistakes": 2,
        "harderPhishing": 2,
-       "harderGenuine": 1
+       "harderGenuine": 1,
+       "newPhishing": 8,
+       "newGenuine": 7
       },
       "openFixIts": 2,
       "firstProficientAt": null,
@@ -13474,33 +13485,40 @@
        "phishing": [
         {
          "correct": true,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": false,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": false,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": false,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         }
        ],
        "genuine": [
         {
          "correct": true,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": false,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": false,
-         "tier": 2
+         "tier": 2,
+         "revisit": null
         }
        ]
       },
@@ -13525,7 +13543,9 @@
        "phishingMistakes": 3,
        "genuineMistakes": 2,
        "harderPhishing": 2,
-       "harderGenuine": 2
+       "harderGenuine": 2,
+       "newPhishing": 8,
+       "newGenuine": 8
       },
       "openFixIts": 5,
       "firstProficientAt": null,
@@ -13544,7 +13564,8 @@
        "phishing": [
         {
          "correct": true,
-         "tier": 3
+         "tier": 3,
+         "revisit": null
         }
        ],
        "genuine": []
@@ -13569,7 +13590,9 @@
        "phishingMistakes": 0,
        "genuineMistakes": 0,
        "harderPhishing": 1,
-       "harderGenuine": 2
+       "harderGenuine": 2,
+       "newPhishing": 7,
+       "newGenuine": 8
       },
       "openFixIts": 0,
       "firstProficientAt": null,
@@ -13588,7 +13611,8 @@
      "itemsNeeded": 8,
      "fillsAvailable": 1,
      "freshRoundsLeft": 22,
-     "fixItChecksReady": 0
+     "fixItChecksReady": 0,
+     "nextRevisitAt": null
     },
     "openRound": {
      "id": "0d5e1a2b-0000-4000-8000-000000000004",
@@ -13609,7 +13633,8 @@
     "itemsNeeded": 8,
     "fillsAvailable": 1,
     "freshRoundsLeft": 22,
-    "fixItChecksReady": 0
+    "fixItChecksReady": 0,
+    "nextRevisitAt": null
    },
    "view getFixIts USER#6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f": {
     "items": [
@@ -14672,7 +14697,8 @@
        "level": null,
        "levelsGained": null,
        "module": null,
-       "corrections": null
+       "corrections": null,
+       "revisit": null
       },
       "correction": null
      },
@@ -14918,6 +14944,104 @@
      "tpl-web-drive-share-from-colleague",
      "tpl-web-marketplace-payout-settings",
      "tpl-web-membership-page-signed-in"
+    ],
+    "days": [
+     [
+      "tpl-email-account-closure-reply-id",
+      "2026-11-23"
+     ],
+     [
+      "tpl-email-blocked-signin-attempt",
+      "2026-11-24"
+     ],
+     [
+      "tpl-email-calendar-autodebit-warning",
+      "2026-11-25"
+     ],
+     [
+      "tpl-email-code-reply-to-approve",
+      "2026-11-23"
+     ],
+     [
+      "tpl-email-colleague-shared-file",
+      "2026-11-23"
+     ],
+     [
+      "tpl-email-job-application-received",
+      "2026-11-25"
+     ],
+     [
+      "tpl-email-job-offer-details",
+      "2026-11-23"
+     ],
+     [
+      "tpl-email-maintenance-notice",
+      "2026-11-23"
+     ],
+     [
+      "tpl-email-password-reset-requested",
+      "2026-11-25"
+     ],
+     [
+      "tpl-email-payment-unauthorized-account",
+      "2026-11-24"
+     ],
+     [
+      "tpl-email-prize-reply-gift-card-fee",
+      "2026-11-23"
+     ],
+     [
+      "tpl-voice-account-hacked-password",
+      "2026-11-23"
+     ],
+     [
+      "tpl-voice-bank-confirms-no-money-needed",
+      "2026-11-25"
+     ],
+     [
+      "tpl-voice-device-account-code-readout",
+      "2026-11-25"
+     ],
+     [
+      "tpl-voice-interview-scheduling-call",
+      "2026-11-25"
+     ],
+     [
+      "tpl-voice-learner-calls-bill-number-charge-question",
+      "2026-11-23"
+     ],
+     [
+      "tpl-voice-parcel-seized-inspector-threat",
+      "2026-11-25"
+     ],
+     [
+      "tpl-voice-read-back-code",
+      "2026-11-25"
+     ],
+     [
+      "tpl-web-account-recovery-requested",
+      "2026-11-25"
+     ],
+     [
+      "tpl-web-authenticator-code-prompt",
+      "2026-11-25"
+     ],
+     [
+      "tpl-web-clickfix-human-check",
+      "2026-11-25"
+     ],
+     [
+      "tpl-web-drive-share-from-colleague",
+      "2026-11-25"
+     ],
+     [
+      "tpl-web-marketplace-payout-settings",
+      "2026-11-25"
+     ],
+     [
+      "tpl-web-membership-page-signed-in",
+      "2026-11-25"
+     ]
     ]
    },
    "view getProgression USER#6f1c2d3e-4b5a-4c7d-8e9f-000000000000": {
@@ -15105,29 +15229,35 @@
        "phishing": [
         {
          "correct": false,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": false,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": false,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": false,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": false,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         }
        ],
        "genuine": [
         {
          "correct": false,
-         "tier": 2
+         "tier": 2,
+         "revisit": null
         }
        ]
       },
@@ -15152,7 +15282,9 @@
        "phishingMistakes": 5,
        "genuineMistakes": 1,
        "harderPhishing": 2,
-       "harderGenuine": 2
+       "harderGenuine": 2,
+       "newPhishing": 8,
+       "newGenuine": 8
       },
       "openFixIts": 6,
       "firstProficientAt": null,
@@ -15171,13 +15303,15 @@
        "phishing": [
         {
          "correct": false,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         }
        ],
        "genuine": [
         {
          "correct": false,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         }
        ]
       },
@@ -15202,7 +15336,9 @@
        "phishingMistakes": 1,
        "genuineMistakes": 1,
        "harderPhishing": 2,
-       "harderGenuine": 2
+       "harderGenuine": 2,
+       "newPhishing": 8,
+       "newGenuine": 8
       },
       "openFixIts": 2,
       "firstProficientAt": null,
@@ -15240,7 +15376,9 @@
        "phishingMistakes": 0,
        "genuineMistakes": 0,
        "harderPhishing": 2,
-       "harderGenuine": 2
+       "harderGenuine": 2,
+       "newPhishing": 8,
+       "newGenuine": 8
       },
       "openFixIts": 0,
       "firstProficientAt": null,
@@ -15259,7 +15397,8 @@
      "itemsNeeded": 0,
      "fillsAvailable": 1,
      "freshRoundsLeft": 26,
-     "fixItChecksReady": 0
+     "fixItChecksReady": 0,
+     "nextRevisitAt": null
     },
     "openRound": null
    },
@@ -15268,7 +15407,8 @@
     "itemsNeeded": 0,
     "fillsAvailable": 1,
     "freshRoundsLeft": 26,
-    "fixItChecksReady": 0
+    "fixItChecksReady": 0,
+    "nextRevisitAt": null
    },
    "view getFixIts USER#6f1c2d3e-4b5a-4c7d-8e9f-000000000000": {
     "items": [
@@ -16236,6 +16376,40 @@
      "tpl-email-prize-reply-gift-card-fee",
      "tpl-voice-account-disable-code",
      "tpl-voice-interview-scheduling-call"
+    ],
+    "days": [
+     [
+      "tpl-email-code-confirm-on-page",
+      "2026-11-25"
+     ],
+     [
+      "tpl-email-code-reply-to-approve",
+      "2026-11-25"
+     ],
+     [
+      "tpl-email-job-offer-details",
+      "2026-11-25"
+     ],
+     [
+      "tpl-email-password-reset-requested",
+      "2026-11-25"
+     ],
+     [
+      "tpl-email-payment-unauthorized-account",
+      "2026-11-25"
+     ],
+     [
+      "tpl-email-prize-reply-gift-card-fee",
+      "2026-11-25"
+     ],
+     [
+      "tpl-voice-account-disable-code",
+      "2026-11-25"
+     ],
+     [
+      "tpl-voice-interview-scheduling-call",
+      "2026-11-25"
+     ]
     ]
    },
    "view getProgression USER#8d1f6a2e-0000-4000-8000-0000000000a3": {
@@ -16428,45 +16602,55 @@
        "phishing": [
         {
          "correct": true,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": true,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": true,
-         "tier": 3
+         "tier": 3,
+         "revisit": null
         },
         {
          "correct": false,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": true,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": true,
-         "tier": 3
+         "tier": 3,
+         "revisit": null
         }
        ],
        "genuine": [
         {
          "correct": true,
-         "tier": 2
+         "tier": 2,
+         "revisit": null
         },
         {
          "correct": true,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": true,
-         "tier": 2
+         "tier": 2,
+         "revisit": null
         },
         {
          "correct": true,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         }
        ]
       },
@@ -16491,7 +16675,9 @@
        "phishingMistakes": 1,
        "genuineMistakes": 0,
        "harderPhishing": 1,
-       "harderGenuine": 1
+       "harderGenuine": 1,
+       "newPhishing": 5,
+       "newGenuine": 6
       },
       "openFixIts": 1,
       "firstProficientAt": null,
@@ -16510,11 +16696,13 @@
        "phishing": [
         {
          "correct": true,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         },
         {
          "correct": true,
-         "tier": 1
+         "tier": 1,
+         "revisit": null
         }
        ],
        "genuine": []
@@ -16539,7 +16727,9 @@
        "phishingMistakes": 0,
        "genuineMistakes": 0,
        "harderPhishing": 2,
-       "harderGenuine": 2
+       "harderGenuine": 2,
+       "newPhishing": 7,
+       "newGenuine": 8
       },
       "openFixIts": 0,
       "firstProficientAt": null,
@@ -16577,7 +16767,9 @@
        "phishingMistakes": 0,
        "genuineMistakes": 0,
        "harderPhishing": 2,
-       "harderGenuine": 2
+       "harderGenuine": 2,
+       "newPhishing": 8,
+       "newGenuine": 8
       },
       "openFixIts": 0,
       "firstProficientAt": null,
@@ -16596,7 +16788,8 @@
      "itemsNeeded": 0,
      "fillsAvailable": 1,
      "freshRoundsLeft": 27,
-     "fixItChecksReady": 0
+     "fixItChecksReady": 0,
+     "nextRevisitAt": null
     },
     "openRound": null
    },
@@ -16605,7 +16798,8 @@
     "itemsNeeded": 0,
     "fillsAvailable": 1,
     "freshRoundsLeft": 27,
-    "fixItChecksReady": 0
+    "fixItChecksReady": 0,
+    "nextRevisitAt": null
    },
    "view getFixIts USER#8d1f6a2e-0000-4000-8000-0000000000a3": {
     "items": [
@@ -16890,6 +17084,10 @@
        "at": "2026-12-15T22:00:15+00:00",
        "seconds": 15.0,
        "rulesVersion": 1,
+       "revisit": {
+        "lastSeenOn": "2026-11-23",
+        "daysSinceSeen": 22
+       },
        "seq": 6
       },
       {
@@ -16909,6 +17107,10 @@
        "at": "2026-12-15T22:00:30+00:00",
        "seconds": 15.0,
        "rulesVersion": 1,
+       "revisit": {
+        "lastSeenOn": "2026-11-23",
+        "daysSinceSeen": 22
+       },
        "seq": 7
       },
       {
@@ -16928,6 +17130,10 @@
        "at": "2026-12-15T22:00:45+00:00",
        "seconds": 15.0,
        "rulesVersion": 1,
+       "revisit": {
+        "lastSeenOn": "2026-11-23",
+        "daysSinceSeen": 22
+       },
        "seq": 8
       },
       {
@@ -16947,6 +17153,10 @@
        "at": "2026-12-15T22:01:00+00:00",
        "seconds": 15.0,
        "rulesVersion": 1,
+       "revisit": {
+        "lastSeenOn": "2026-11-23",
+        "daysSinceSeen": 22
+       },
        "seq": 9
       },
       {
@@ -16966,6 +17176,10 @@
        "at": "2026-12-15T22:01:15+00:00",
        "seconds": 15.0,
        "rulesVersion": 1,
+       "revisit": {
+        "lastSeenOn": "2026-11-23",
+        "daysSinceSeen": 22
+       },
        "seq": 10
       },
       {
@@ -16985,6 +17199,10 @@
        "at": "2026-12-15T22:01:30+00:00",
        "seconds": 15.0,
        "rulesVersion": 1,
+       "revisit": {
+        "lastSeenOn": "2026-11-23",
+        "daysSinceSeen": 22
+       },
        "seq": 11
       }
      ],
@@ -17070,6 +17288,56 @@
      "tpl-email-job-application-received",
      "tpl-email-job-offer-details",
      "tpl-voice-parcel-seized-inspector-threat"
+    ],
+    "days": [
+     [
+      "tpl-email-code-reply-to-approve",
+      "2026-11-23"
+     ],
+     [
+      "tpl-email-code-reply-to-approve",
+      "2026-12-15"
+     ],
+     [
+      "tpl-email-colleague-shared-file",
+      "2026-11-23"
+     ],
+     [
+      "tpl-email-colleague-shared-file",
+      "2026-12-15"
+     ],
+     [
+      "tpl-email-device-id-locked",
+      "2026-11-23"
+     ],
+     [
+      "tpl-email-device-id-locked",
+      "2026-12-15"
+     ],
+     [
+      "tpl-email-job-application-received",
+      "2026-11-23"
+     ],
+     [
+      "tpl-email-job-application-received",
+      "2026-12-15"
+     ],
+     [
+      "tpl-email-job-offer-details",
+      "2026-11-23"
+     ],
+     [
+      "tpl-email-job-offer-details",
+      "2026-12-15"
+     ],
+     [
+      "tpl-voice-parcel-seized-inspector-threat",
+      "2026-11-23"
+     ],
+     [
+      "tpl-voice-parcel-seized-inspector-threat",
+      "2026-12-15"
+     ]
     ]
    },
    "quota USER#waitlist:400294e76de546bcf71db991238c8bd7 QUOTA#waitlist#2026-11-25": {
