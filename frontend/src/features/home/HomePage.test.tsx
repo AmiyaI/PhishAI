@@ -61,7 +61,7 @@ describe('Home', () => {
     // 13: the catalog less the hidden Comeback and the certificate.
     expect(screen.getByText('0 of 13 earned')).toBeInTheDocument()
     expect(screen.getByText('Next: Identify a phishing message correctly.')).toBeInTheDocument()
-    expect(screen.getByText('Answer both phishing and real messages to see how your calls lean.')).toBeInTheDocument()
+    expect(screen.getByText('Your lean shows once you have answered both phishing and real messages.')).toBeInTheDocument()
   })
 
   it('resumes an open round before anything else, saying how far it got and when it closes', async () => {

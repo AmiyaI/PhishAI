@@ -125,7 +125,9 @@ order, the grades); within the library's own bound for the company, which
 generation binds to an item (below). An item's difficulty is not shown
 before its answer (contract 1.9.0: a round's item not answered yet comes
 without it, and the answer tells it, so the site's "Hard" tag appears once
-the item is answered); rounds keep it following the learner inside each
+the item is answered; after a miss the heading reads "a hard one" and a
+plain sentence, "This was one of the harder ones.", follows the outcome, never
+the bare word beside it); rounds keep it following the learner inside each
 kind, so shown before the answer it could tell the answer. Five leaks are ruled
 out, each held by a test that fails on the rule that allowed it
 (`test_composition_leaks.py` at the domain,

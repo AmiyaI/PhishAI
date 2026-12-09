@@ -435,7 +435,10 @@ e2e/            Playwright specs and API mocks
   one `addPracticePoolItem` at a time, within the fills today's limits allowed,
   waiting out a busy answer for its `Retry-After` and stopping after three, on a
   quota refusal or on `out_of_practice` (`features/round/poolFill.ts`), so it
-  never spins. Answers show a pending state, never a guessed result, and one
+  never spins. After each fill it reads the progression again and takes what is
+  still needed and the fills left from that read, never from the fill's own
+  count, which can lag the read after a fully wrong round; a read that fails
+  stops it (nothing lost) until the count can be read. Answers show a pending state, never a guessed result, and one
   answer per item is sent however often it is pressed. Rewards are earned
   moments on one intensity ladder (`src/reward/ladder.ts`: Steady, Tick, Glint,
   Glow, Refraction, Spectrum), the only table of their timing, their sound and

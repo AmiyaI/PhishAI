@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Calibration } from '../api/types.ts'
-import { calibrationLine, calibrationRatesLine, calibrationSample, otherXpLine, formatDay, freezeLine, percent, revisitLine, roundStatusNote, score, streakChangeLine, streakStatusLine } from './copy.ts'
+import { calibrationLine, calibrationRatesLine, calibrationSample, otherXpLine, formatDay, freezeLine, percent, revisitLine, roundCallsLine, roundStatusNote, score, streakChangeLine, streakStatusLine } from './copy.ts'
 
 const calibration = (over: Partial<Calibration> = {}): Calibration => ({ hits: 3, misses: 1, falseAlarms: 0, correctRejections: 4, ...over })
 
@@ -68,10 +68,47 @@ describe('progression copy', () => {
   })
 
   it('puts the lean in one sentence, and says how to see it before there is one', () => {
-    expect(calibrationLine(calibration())).toMatch(/Answer both/)
+    // Both kinds answered but no lean sent: never claims a kind is missing.
+    expect(calibrationLine(calibration())).toBe('Your lean is not available for these answers yet.')
+    expect(calibrationLine(calibration())).not.toMatch(/once you have answered both/)
     expect(calibrationLine(calibration({ bias: 'cautious' }))).toMatch(/^You lean cautious/)
     expect(calibrationLine(calibration({ bias: 'balanced' }))).toMatch(/^You lean neither way/)
     expect(calibrationLine(calibration({ bias: 'trusting' }))).toMatch(/^You lean trusting/)
+  })
+
+  it('says what has been seen, never what to do, while the lean waits on a kind of message a round may not hold', () => {
+    const none = { hits: 0, misses: 0, falseAlarms: 0, correctRejections: 0 }
+    const onlyPhishing = calibrationLine({ ...none, hits: 2, misses: 1 })
+    const onlyReal = calibrationLine({ ...none, correctRejections: 3 })
+    expect(onlyPhishing).toBe('Your recent answers are all to phishing messages. Your lean shows once they include some real messages too.')
+    expect(onlyReal).toBe('Your recent answers are all to real messages. Your lean shows once they include some phishing messages too.')
+    expect(calibrationLine(none)).toBe('Your lean shows once you have answered both phishing and real messages.')
+    for (const line of [onlyPhishing, onlyReal, calibrationLine(none)]) expect(line).not.toMatch(/^Answer/)
+  })
+
+  it.each([
+    [0, /^This round had only real messages/],
+    [1, /this one had 1 phishing, so it names none/],
+    [2, /this one had 2 phishing, so it names none/],
+    [3, /^You lean /],
+  ])('reads a mixed round with %i of the scarcer kind from the counts, not from the lean being absent', (count, expected) => {
+    // The API names a round's lean only from 3 answers of each kind (backend ROUND_BIAS_MIN_PER_KIND).
+    const bias = count >= 3 ? ({ bias: 'balanced' } as const) : {}
+    const line = roundCallsLine({ hits: count, misses: 0, falseAlarms: 1, correctRejections: 5, ...bias })
+    expect(line).toMatch(expected)
+    expect(line).not.toMatch(/once you have answered both/)
+    // The same with the scarcer kind real.
+    const mirrored = roundCallsLine({ hits: 5, misses: 0, falseAlarms: 0, correctRejections: count, ...bias })
+    if (count > 0 && count < 3) expect(mirrored).toMatch(new RegExp(`this one had ${String(count)} real, so it names none`))
+  })
+
+  it('reads a round of one kind plainly, and a round with no answers not at all', () => {
+    const none = { hits: 0, misses: 0, falseAlarms: 0, correctRejections: 0 }
+    expect(roundCallsLine({ ...none, hits: 3, misses: 5 })).toMatch(/^This round had only phishing messages, so it says nothing about how you treat real ones\./)
+    expect(roundCallsLine({ ...none, correctRejections: 8 })).toMatch(/^This round had only real messages, so it says nothing about how you treat phishing\./)
+    expect(roundCallsLine(none)).toBeNull()
+    // A mixed round keeps the lean's own sentence.
+    expect(roundCallsLine(calibration({ bias: 'balanced' }))).toBe(calibrationLine(calibration({ bias: 'balanced' })))
   })
 
   it('says nothing about accuracy in the lean, so poor but symmetric results are not praised', () => {

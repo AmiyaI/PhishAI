@@ -10,7 +10,7 @@ import { ApiError } from '../../api/client.ts'
  * (`fillsAvailable`), stops on a quota refusal, an out of practice answer or a failed
  * generation, and after three busy answers in a row (each waited out for its Retry-After).
  */
-export type FillStop = 'quota' | 'out-of-practice' | 'limit' | 'busy' | 'failed'
+export type FillStop = 'quota' | 'out-of-practice' | 'limit' | 'busy' | 'failed' | 'unread'
 
 export type FillState = {
   status: 'filling' | 'waiting' | 'ready' | 'stopped'
@@ -30,7 +30,16 @@ export type FillState = {
 }
 
 export type FillEvent =
-  | { type: 'filled'; itemsNeeded: number }
+  /**
+   * A scenario was written, and the progression read after it says what is still needed and how
+   * many fills are left today. Never the fill's own count: after a fully wrong round it can lag
+   * the read, so neither what is shown nor whether to go on is taken from it.
+   */
+  | { type: 'filled'; itemsNeeded: number; fillsAvailable: number }
+  /** A scenario was written, but the read that says what is still needed failed: the count is not known, so preparing stops until it is read again. */
+  | { type: 'unread'; error: unknown }
+  /** The progression was read again after `unread`: the counts it holds now. */
+  | { type: 'checked'; itemsNeeded: number; fillsAvailable: number }
   /** 409 conflict: the pool already holds a round for this learner. */
   | { type: 'pool-ready' }
   /** `error` carries what the API said with it (its `practice`, when practice returns). */
@@ -61,9 +70,19 @@ function stopped(state: FillState, stop: FillStop, error: unknown = null): FillS
 export function fillReducer(state: FillState, event: FillEvent): FillState {
   switch (event.type) {
     case 'filled': {
-      const next = { ...state, made: state.made + 1, fillsLeft: state.fillsLeft - 1, itemsNeeded: event.itemsNeeded, busy: 0, retryAt: null }
+      const next = { ...state, made: state.made + 1, fillsLeft: Math.min(state.fillsLeft - 1, event.fillsAvailable), itemsNeeded: event.itemsNeeded, busy: 0, retryAt: null }
       if (event.itemsNeeded <= 0) return { ...next, status: 'ready' }
       return next.fillsLeft <= 0 ? stopped(next, 'limit') : { ...next, status: 'filling' }
+    }
+    case 'unread': {
+      // The write counts once, however many times the read after it is tried again.
+      const again = state.stop === 'unread'
+      return stopped({ ...state, made: again ? state.made : state.made + 1, fillsLeft: again ? state.fillsLeft : state.fillsLeft - 1, busy: 0 }, 'unread', event.error)
+    }
+    case 'checked': {
+      const next = { ...state, fillsLeft: event.fillsAvailable, itemsNeeded: event.itemsNeeded, busy: 0, retryAt: null, stop: null, error: null }
+      if (event.itemsNeeded <= 0) return { ...next, status: 'ready' }
+      return event.fillsAvailable <= 0 ? stopped(next, 'limit') : { ...next, status: 'filling' }
     }
     case 'pool-ready':
       return { ...state, status: 'ready', itemsNeeded: 0, retryAt: null }

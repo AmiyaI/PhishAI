@@ -4,7 +4,7 @@ import { levelStart } from '../progression/levels.ts'
 import { HARD_DIFFICULTY } from '../progression/rules.ts'
 import { PLANNED, achievement, levelAt, roundWith, summaryOf } from '../test/progression.ts'
 import { GLINTS_PER_ROUND, rankOf } from './ladder.ts'
-import { answerMoments, answeredDifficulty, earnsLight, GLOW_MIN_RIGHT, hardLine, isHard, levelBarMotion, nextTitleLine, runAt, summaryMoment } from './moments.ts'
+import { answerMoments, answeredDifficulty, earnsLight, GLOW_MIN_RIGHT, HARD_MISS_LINE, hardLine, isHard, levelBarMotion, nextTitleLine, runAt, summaryMoment } from './moments.ts'
 
 const flip = (verdict: Verdict): Verdict => (verdict === 'phishing' ? 'legitimate' : 'phishing')
 
@@ -41,6 +41,18 @@ describe('a hard item', () => {
   it('missed is a plain miss: no light, no hard line', () => {
     const [first] = answerMoments(round([false], [0]))
     expect(first).toMatchObject({ step: 'steady', hardCatch: false, hard: null, xp: 0 })
+  })
+
+  it('a miss on a hard one says so once, kindly: a fact about the message, never a verdict beside the miss', () => {
+    const [first] = answerMoments(round([false], [0]))
+    expect(first?.hardMiss).toBe(HARD_MISS_LINE)
+    expect(HARD_MISS_LINE).toBe('This was one of the harder ones.')
+    // Said after the XP and before the count, whole sentences, so a reader never hears the miss and "Hard" as one run.
+    expect(first?.said).toBe('No XP for this one. This was one of the harder ones. 1 of 8 answered.')
+    expect(first?.said).not.toMatch(/Hard\.|Not quite\. Hard/)
+    // Not on an easy miss, nor on any right answer.
+    expect(answerMoments(round([false], []))[0]?.hardMiss).toBeNull()
+    expect(answerMoments(round([true], [0]))[0]?.hardMiss).toBeNull()
   })
 })
 

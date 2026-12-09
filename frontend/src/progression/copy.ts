@@ -109,13 +109,43 @@ export function roundStatusNote(status: RoundStatus): string | null {
  * phishing and clears half the real messages leans balanced and is not doing well.
  */
 export function calibrationLine(calibration: Calibration): string {
-  if (!calibration.bias) return 'Answer both phishing and real messages to see how your calls lean.'
+  if (!calibration.bias) {
+    // A round can hold only one kind (each place is a fair coin), so a learner cannot choose to answer both: say what has been seen, not what to do.
+    const phishing = calibration.hits + calibration.misses
+    const real = calibration.correctRejections + calibration.falseAlarms
+    if (phishing > 0 && real === 0) return 'Your recent answers are all to phishing messages. Your lean shows once they include some real messages too.'
+    if (real > 0 && phishing === 0) return 'Your recent answers are all to real messages. Your lean shows once they include some phishing messages too.'
+    if (phishing === 0 && real === 0) return 'Your lean shows once you have answered both phishing and real messages.'
+    // Both kinds answered and still no lean (the API names one for recent answers once each kind was answered): never say a kind is missing.
+    return 'Your lean is not available for these answers yet.'
+  }
   const lines: Record<CalibrationBias, string> = {
     cautious: 'You lean cautious: you are more likely to flag a real message as phishing than to let phishing through.',
     balanced: 'You lean neither way: you flag real messages as phishing about as often as you let phishing through.',
     trusting: 'You lean trusting: you are more likely to let phishing through than to flag a real message as phishing.',
   }
   return lines[calibration.bias]
+}
+
+/** Answers of each kind a round needs before the API names its lean (`ROUND_BIAS_MIN_PER_KIND`, backend `domain/progression/rounds.py`). A learner's overall lean needs one of each. */
+export const ROUND_BIAS_MIN_PER_KIND = 3
+
+/**
+ * What one round's counts say about its calls, for the round summary. A round's kinds are
+ * coins, so it can hold one kind only, or few of one: it says which, from the counts and never
+ * from the lean being absent. A round with no answers says nothing (null).
+ */
+export function roundCallsLine(calibration: Calibration): string | null {
+  const phishing = calibration.hits + calibration.misses
+  const real = calibration.correctRejections + calibration.falseAlarms
+  if (phishing === 0 && real === 0) return null
+  if (real === 0) return 'This round had only phishing messages, so it says nothing about how you treat real ones. Your lean builds across rounds, on Progress.'
+  if (phishing === 0) return 'This round had only real messages, so it says nothing about how you treat phishing. Your lean builds across rounds, on Progress.'
+  if (Math.min(phishing, real) < ROUND_BIAS_MIN_PER_KIND) {
+    const few = phishing < real ? `${String(phishing)} phishing` : `${String(real)} real`
+    return `A round names a lean only from at least ${String(ROUND_BIAS_MIN_PER_KIND)} messages of each kind, and this one had ${few}, so it names none. Your lean builds across rounds, on Progress.`
+  }
+  return calibrationLine(calibration)
 }
 
 /** The two rates the lean comes from, in words, or null before there is a pair of them. */

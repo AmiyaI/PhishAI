@@ -166,7 +166,7 @@ describe('progress page', () => {
     expect((await region('Red flags')).getByText(/show up here after your first round/)).toBeInTheDocument()
     expect((await region('Achievements')).getByText('0 of 13 earned')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Start your first round' })).toHaveAttribute('href', '/app/round')
-    expect((await region('How your calls lean')).getByText(/Answer both phishing and real messages/)).toBeInTheDocument()
+    expect((await region('How your calls lean')).getByText(/Your lean shows once you have answered both phishing and real messages\./)).toBeInTheDocument()
   })
 
   it('does not offer a first round to a learner who has played', async () => {

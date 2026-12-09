@@ -318,12 +318,15 @@ export function summaryOf({
   status = 'counts',
   streak = { change: 'extended', days: 1, longest: 1 },
   earned = ['first_catch', 'clean_round'],
+  calibration,
 }: {
   xpBefore?: number
   right?: number
   status?: RoundSummary['status']
   streak?: RoundSummary['streak']
   earned?: readonly AchievementId[]
+  /** The round's calibration in place of the one the planned items give, for a round that held one kind of message only. */
+  calibration?: RoundSummary['calibration']
 } = {}): RoundSummary {
   const answers = PLANNED.slice(0, right).reduce((total, planned) => total + tierXp(plannedDifficulty(planned)), 0)
   const counts = status === 'counts'
@@ -341,7 +344,7 @@ export function summaryOf({
     totalXp: xpBefore + total,
     level,
     levelsGained: Array.from({ length: level.level - before }, (_, index) => before + index + 1),
-    calibration: {
+    calibration: calibration ?? {
       hits: PLANNED.slice(0, right).filter((planned) => planned.answer === 'phishing').length,
       misses: wrong.filter((planned) => planned.answer === 'phishing').length,
       falseAlarms: wrong.filter((planned) => planned.answer === 'legitimate').length,

@@ -18,7 +18,7 @@ import { ResultPanel } from '../../scenario/ResultPanel.tsx'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
 import { useCallAudio } from '../../scenario/useCallAudio.ts'
 import { VerdictButtons } from '../../scenario/VerdictButtons.tsx'
-import { AnswerLight, AnswerMoment, HardLine } from './AnswerMoment.tsx'
+import { AnswerLight, AnswerMoment, HardLine, HardMissLine } from './AnswerMoment.tsx'
 import { revisitLine } from '../../progression/copy.ts'
 import { ANSWER_ERRORS, COMPLETE_ERRORS } from './copy.ts'
 import { RoundBar } from './RoundBar.tsx'
@@ -29,9 +29,12 @@ import { answeredCount } from './roundState.ts'
  * miss stings less. Never before the answer: how hard an item is would then be something seen
  * before answering, and rounds keep the metadata seen then from telling the answer
  * (docs/progression.md, Rounds). It sits inside the message's heading, so a screen reader hears
- * it as words ("Message 3 of 8, Hard"), not a colour.
+ * it as words ("Message 3 of 8, Hard"; after a miss "Message 3 of 8, a hard one", with the
+ * outcome's own sentence under it), not a colour.
  */
-function HardTag() {
+function HardTag({ missed }: { missed: boolean }) {
+  // After a miss the sentence under the outcome says it once, in kind words (HardMissLine); the heading keeps the fact for a screen reader only, with no pill beside "Not quite".
+  if (missed) return <span className="sr-only">, a hard one</span>
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 caption-3 text-ink">
       <MountainsIcon aria-hidden size={14} weight="bold" className="text-accent-ink" />
@@ -100,7 +103,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h1 data-focus-handoff ref={headingRef} tabIndex={-1} className="flex items-center gap-3 heading-6 focus:outline-none">
           Message {index + 1} of {round.items.length}
-          {hard && <HardTag />}
+          {hard && <HardTag missed={result?.correct === false} />}
         </h1>
         <Link to="/app" className="btn btn-ghost btn-sm -me-3">
           Save and leave
@@ -136,7 +139,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
           // An answer shown with no press here (kept from another device) follows what led to the message.
           focusClaim={answered?.itemId === scenario.id ? answered.claim : claim}
           award={result.xpAwarded > 0 ? <span className="moment-answer-award caption-1 text-accent-ink tabular-nums">{formatAward(result.xpAwarded)}</span> : undefined}
-          lead={moment.hard ? <HardLine line={moment.hard} /> : undefined}
+          lead={moment.hard ? <HardLine line={moment.hard} /> : moment.hardMiss ? <HardMissLine line={moment.hardMiss} /> : undefined}
           backdrop={moment.correct ? <AnswerLight /> : undefined}
           // The outcome, the XP, the hard catch, the run and the count, once, through the round's one announcer.
           announce={{ key: `${round.id}:${String(index)}:result`, said: moment.said }}

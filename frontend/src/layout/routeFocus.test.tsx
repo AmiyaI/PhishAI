@@ -1,9 +1,10 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw/http'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { queryKeys } from '../api/queryKeys.ts'
 import { deferred } from '../test/deferred.ts'
-import { createFakeAuth } from '../test/fakeAuth.ts'
+import { createFakeAuth, TEST_USER } from '../test/fakeAuth.ts'
 import { API_URL } from '../test/fixtures.ts'
 import { regularLearner } from '../test/progression.ts'
 import { renderApp } from '../test/render.tsx'
@@ -199,5 +200,51 @@ describe('focus on a route change in the app', () => {
     await screen.findByRole('heading', { level: 1, name: 'Level 3 · Observer' })
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(document.activeElement).toBe(main)
+  })
+
+  it('hands focus to the heading of a page that loaded late without scrolling when the link named a place on it', async () => {
+    const gate = deferred()
+    server.use(
+      http.get(`${API_URL}/v1/me/progression`, async () => {
+        await gate.promise
+        return HttpResponse.json(regularLearner)
+      }),
+    )
+    const { router } = openApp('/app/review')
+    await screen.findByRole('heading', { level: 1, name: 'Review' })
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    await act(() => router.navigate('/app#streak'))
+    // Still loading: the main region holds focus, placed without scrolling.
+    const main = document.querySelector('main')
+    expect(document.activeElement).toBe(main)
+    gate.release()
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Level 3 · Observer' })
+    await waitFor(() => {
+      expect(heading).toHaveFocus()
+    })
+    const placed = focus.mock.calls.filter((_, index) => focus.mock.contexts[index] === heading || focus.mock.contexts[index] === main).map(([options]) => options)
+    expect(placed.length).toBeGreaterThanOrEqual(2)
+    expect(placed.every((options) => options?.preventScroll === true)).toBe(true)
+    focus.mockRestore()
+  })
+
+  it('leaves a link to a place on the page to the scroll: the heading takes focus from `#achievements` without scrolling (a newly mounted layout included)', async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    const { router, queryClient } = renderApp('/privacy', { auth: createFakeAuth({ signedIn: true }) })
+    // The progression cached, so the page is drawn with its sections in the commit that shows it.
+    queryClient.setQueryData(queryKeys.progression(TEST_USER.userId), regularLearner)
+    await screen.findByRole('heading', { level: 1 })
+    await act(() => router.navigate('/app/progress#achievements'))
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Progress' })
+    await screen.findByRole('region', { name: 'Achievements' })
+    // Focus is in the new page, on its heading, and every focus the app placed on it left the scroll alone.
+    expect(heading).toHaveFocus()
+    const onHeading = focus.mock.calls.filter((_, index) => focus.mock.contexts[index] === heading).map(([options]) => options)
+    expect(onHeading.length).toBeGreaterThan(0)
+    expect(onHeading.every((options) => options?.preventScroll === true)).toBe(true)
+    focus.mockRestore()
+    // Without a hash the heading still takes focus.
+    await act(() => router.navigate('/app/review'))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Review' })).toHaveFocus()
   })
 })

@@ -9,7 +9,7 @@ import type { FocusClaim } from '../../components/focusHandoff.ts'
 import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
 import { BadgeArt } from '../../progression/badges/BadgeArt.tsx'
-import { calibrationLine, roundStatusNote, score, streakChangeLine } from '../../progression/copy.ts'
+import { roundCallsLine, roundStatusNote, score, streakChangeLine } from '../../progression/copy.ts'
 import { formatAward, levelName, levelProgressLine, nextLevelLine } from '../../progression/levels.ts'
 import { LADDER, stepStyle } from '../../reward/ladder.ts'
 import { summaryMoment, type Reveal } from '../../reward/moments.ts'
@@ -133,6 +133,7 @@ export function RoundSummary({ summary, itemCount, claim, onNextRound, next, sta
   const missed = summary.calibration.misses + summary.calibration.falseAlarms
   const phishing = summary.calibration.hits + summary.calibration.misses
   const genuine = summary.calibration.correctRejections + summary.calibration.falseAlarms
+  const callsLine = roundCallsLine(summary.calibration)
 
   // The results arrive after the completion: focus moves to them unless the learner moved it or
   // pressed anything else meanwhile, and then they are announced instead (focusHandoff.ts). The
@@ -298,21 +299,23 @@ export function RoundSummary({ summary, itemCount, claim, onNextRound, next, sta
               </div>
             </dl>
           </Block>
-          <Block title="How you called it">
-            <ul className="flex flex-col gap-1 body-6 tabular-nums">
-              {phishing > 0 && (
-                <li>
-                  Phishing caught: {summary.calibration.hits} of {phishing}
-                </li>
-              )}
-              {genuine > 0 && (
-                <li>
-                  Real messages cleared: {summary.calibration.correctRejections} of {genuine}
-                </li>
-              )}
-            </ul>
-            <p className="body-6 text-ink-muted">{calibrationLine(summary.calibration)}</p>
-          </Block>
+          {callsLine && (
+            <Block title="How you called it">
+              <ul className="flex flex-col gap-1 body-6 tabular-nums">
+                {phishing > 0 && (
+                  <li>
+                    Phishing caught: {summary.calibration.hits} of {phishing}
+                  </li>
+                )}
+                {genuine > 0 && (
+                  <li>
+                    Real messages cleared: {summary.calibration.correctRejections} of {genuine}
+                  </li>
+                )}
+              </ul>
+              <p className="body-6 text-ink-muted">{callsLine}</p>
+            </Block>
+          )}
         </div>
 
         <div className="flex flex-col gap-4">

@@ -5,14 +5,14 @@ const run = (state: FillState, ...events: FillEvent[]) => events.reduce(fillRedu
 
 describe('preparing a round', () => {
   it('fills while scenarios are needed and stops the moment a round can start', () => {
-    const state = run(startFilling(3, 5), { type: 'filled', itemsNeeded: 2 }, { type: 'filled', itemsNeeded: 1 })
+    const state = run(startFilling(3, 5), { type: 'filled', itemsNeeded: 2, fillsAvailable: 4 }, { type: 'filled', itemsNeeded: 1, fillsAvailable: 3 })
     expect(state).toMatchObject({ status: 'filling', made: 2, itemsNeeded: 1, fillsLeft: 3 })
     expect(fillProgress(state)).toEqual({ done: 2, total: 3 })
-    expect(run(state, { type: 'filled', itemsNeeded: 0 })).toMatchObject({ status: 'ready', made: 3 })
+    expect(run(state, { type: 'filled', itemsNeeded: 0, fillsAvailable: 2 })).toMatchObject({ status: 'ready', made: 3 })
   })
 
   it('never makes more fills than today’s limits allowed when it began', () => {
-    const state = run(startFilling(5, 2), { type: 'filled', itemsNeeded: 4 }, { type: 'filled', itemsNeeded: 3 })
+    const state = run(startFilling(5, 2), { type: 'filled', itemsNeeded: 4, fillsAvailable: 1 }, { type: 'filled', itemsNeeded: 3, fillsAvailable: 0 })
     expect(state).toMatchObject({ status: 'stopped', stop: 'limit', made: 2, fillsLeft: 0 })
     expect(startFilling(3, 0)).toMatchObject({ status: 'stopped', stop: 'limit' })
   })
@@ -29,7 +29,7 @@ describe('preparing a round', () => {
     const resumed = run(waiting, { type: 'resume' })
     expect(resumed).toMatchObject({ status: 'filling', retryAt: null })
     // A success clears the busy count.
-    expect(run(resumed, { type: 'filled', itemsNeeded: 2 }).busy).toBe(0)
+    expect(run(resumed, { type: 'filled', itemsNeeded: 2, fillsAvailable: 3 }).busy).toBe(0)
   })
 
   it('gives up after three busy answers in a row rather than spinning', () => {
@@ -47,8 +47,29 @@ describe('preparing a round', () => {
   })
 
   it('tries again from the latest counts when the learner asks, keeping what was made', () => {
-    const stopped = run(startFilling(3, 4), { type: 'filled', itemsNeeded: 2 }, { type: 'failed', error: null })
+    const stopped = run(startFilling(3, 4), { type: 'filled', itemsNeeded: 2, fillsAvailable: 3 }, { type: 'failed', error: null })
     expect(run(stopped, { type: 'retry', itemsNeeded: 2, fillsAvailable: 3 })).toMatchObject({ status: 'filling', made: 1, fillsLeft: 3, stop: null })
+  })
+
+  it('takes both counts from the read after a fill: what is needed is the read’s, and the fills left are never more than it says', () => {
+    // The read says 3 are still needed and 1 fill is left, whatever the budget counted down from.
+    const state = run(startFilling(3, 5), { type: 'filled', itemsNeeded: 3, fillsAvailable: 1 })
+    expect(state).toMatchObject({ status: 'filling', itemsNeeded: 3, fillsLeft: 1, made: 1 })
+    expect(run(state, { type: 'filled', itemsNeeded: 2, fillsAvailable: 0 })).toMatchObject({ status: 'stopped', stop: 'limit', itemsNeeded: 2, fillsLeft: 0, made: 2 })
+    expect(fillProgress(state)).toEqual({ done: 1, total: 4 })
+    // A read that says nothing is needed ends preparing, whatever any earlier count was.
+    expect(run(startFilling(3, 5), { type: 'filled', itemsNeeded: 0, fillsAvailable: 4 })).toMatchObject({ status: 'ready', itemsNeeded: 0 })
+  })
+
+  it('stops when the read after a fill failed, counts the write once, and goes on only from a read that succeeds', () => {
+    const error = new Error('read')
+    const unread = run(startFilling(3, 4), { type: 'unread', error })
+    expect(unread).toMatchObject({ status: 'stopped', stop: 'unread', made: 1, fillsLeft: 3, itemsNeeded: 3, error })
+    // Another failed read is the same write, counted once.
+    expect(run(unread, { type: 'unread', error })).toMatchObject({ made: 1, fillsLeft: 3, stop: 'unread' })
+    expect(run(unread, { type: 'checked', itemsNeeded: 2, fillsAvailable: 3 })).toMatchObject({ status: 'filling', stop: null, error: null, itemsNeeded: 2, fillsLeft: 3, made: 1 })
+    expect(run(unread, { type: 'checked', itemsNeeded: 0, fillsAvailable: 3 })).toMatchObject({ status: 'ready' })
+    expect(run(unread, { type: 'checked', itemsNeeded: 2, fillsAvailable: 0 })).toMatchObject({ status: 'stopped', stop: 'limit' })
   })
 
   it('ignores a resume that arrives when it is not waiting', () => {
