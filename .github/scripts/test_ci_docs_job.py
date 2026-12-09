@@ -6,6 +6,7 @@ Run: pytest .github/scripts/test_ci_docs_job.py
 from __future__ import annotations
 
 import json
+import re
 import os
 import subprocess
 import textwrap
@@ -100,6 +101,51 @@ READS = {
 def _triggers(name: str) -> tuple[str, ...]:
     _, own, prefixes = _components()[name]
     return (own, *prefixes)
+
+
+# How the frontend's tests name a file outside frontend/: a URL two folders up from
+# scripts/, src/ or e2e/, or the `read('<path from the repository root>')` helper of its
+# scripts.
+_FRONTEND_READS = (
+    re.compile(r"new URL\(\s*['`]\.\./\.\./([A-Za-z0-9_./-]+)['`]"),
+    re.compile(r"\bread\(\s*'((?:backend|docs|api|infra|\.github)/[A-Za-z0-9_./-]+|[A-Z]+\.md)'"),
+)
+
+
+def _frontend_reads() -> dict[str, str]:
+    """Every file outside frontend/ that a frontend test or script opens, and one place that does."""
+    found: dict[str, str] = {}
+    for folder in ("scripts", "src", "e2e"):
+        for source in sorted((REPO_ROOT / "frontend" / folder).rglob("*.ts*")):
+            text = source.read_text()
+            for pattern in _FRONTEND_READS:
+                for match in pattern.finditer(text):
+                    path = match.group(1)
+                    if not path.startswith("frontend/"):
+                        found.setdefault(path, str(source.relative_to(REPO_ROOT)))
+    return found
+
+
+def test_every_file_the_frontend_s_tests_read_triggers_the_frontend_job() -> None:
+    """Read from the frontend's own sources, so a new cross-folder read is covered the day it
+    is written: the landing page's figure is derived from the pretext library, the library
+    grew, and the change merged without the frontend job that would have failed."""
+    reads = _frontend_reads()
+    # The scan finds the reads this was written for.
+    for known in (
+        "backend/src/phishai/domain/pretext_library.py",
+        "backend/tests/fixtures/organizations.json",
+        "docs/progression.md",
+        "infra/hosting.tf",
+        "api/openapi.yaml",
+        "SECURITY.md",
+    ):
+        assert known in reads, known
+    triggers = _triggers("frontend")
+    uncovered = {path: where for path, where in reads.items() if (REPO_ROOT / path).is_file() and not any(path.startswith(t) for t in triggers)}
+    assert uncovered == {}
+    # A read built from a variable (e2e/support.ts reads `backend/${path}`) names no file: those folders are triggers whole.
+    assert {"backend/src/phishai/data/", "backend/tests/fixtures/"} <= set(triggers)
 
 
 @pytest.mark.parametrize(("job", "path"), [(j, p) for j, paths in READS.items() for p in paths])

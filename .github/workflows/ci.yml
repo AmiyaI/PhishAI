@@ -94,6 +94,13 @@ jobs:
 
           failed=false
           # component|marker file|own folder|other path prefixes that trigger it
+          # (the frontend's tests also hold the site's copy and rules to files
+          # outside its folder: the pretext library and its model for the
+          # landing page's figures, the generation and round rules, three of
+          # the guides, SECURITY.md, the environments and the function's
+          # contract; test_ci_docs_job.py finds every such read in the
+          # frontend's sources and fails when one does not start the job: a
+          # library that grew past the landing page's figure merged green)
           # (the frontend's tests read the demo pool and the sample generated
           # scenarios the backend ships, to check every red flag highlights,
           # and backend/tests/fixtures/organizations.json, the companies with
@@ -130,7 +137,7 @@ jobs:
             echo "$name=$run" >> "$GITHUB_OUTPUT"
           done <<'COMPONENTS'
           backend|backend/uv.lock|backend/|api/openapi.yaml api/release-gates.json api/compatibility/ .github/scripts/compat_probe.py infra/function-contract.json frontend/public/voiceovers/ .github/workflows/ci.yml
-          frontend|frontend/pnpm-lock.yaml|frontend/|amplify.yml customHttp.yml api/openapi.yaml infra/cognito.tf infra/hosting.tf backend/src/phishai/data/ backend/tests/fixtures/ .github/workflows/ci.yml
+          frontend|frontend/pnpm-lock.yaml|frontend/|amplify.yml customHttp.yml api/openapi.yaml infra/cognito.tf infra/hosting.tf infra/environments.json infra/function-contract.json backend/src/phishai/data/ backend/tests/fixtures/ backend/src/phishai/domain/pretext_library.py backend/src/phishai/domain/pretext_model.py backend/src/phishai/domain/generation.py backend/src/phishai/domain/progression/rounds.py docs/progression.md docs/design-rules.md docs/discoverability.md SECURITY.md .github/workflows/ci.yml
           infra|infra/versions.tf|infra/|api/openapi.yaml .github/workflows/ci.yml
           api|api/openapi.yaml|api/|.github/workflows/ci.yml
           workflows|.github/workflows/ci.yml|.github/|amplify.yml customHttp.yml infra/ api/ frontend/public/voiceovers/
