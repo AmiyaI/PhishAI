@@ -181,7 +181,12 @@ def test_the_browser_install_is_bounded_retried_once_and_still_fails_the_shard()
     assert "continue-on-error" not in step
     # The only commands allowed to fail are the clean up between attempts.
     forgiven = [line.strip() for line in step["run"].splitlines() if "|| true" in line]
-    assert forgiven == ["sudo pkill -KILL -x apt-get || true", "sudo pkill -KILL -x dpkg || true", "sudo dpkg --configure -a || true"]
+    assert forgiven == [
+        "sudo pkill -KILL -x apt-get || true",
+        "sudo pkill -KILL -x dpkg || true",
+        "sudo dpkg --configure -a || true",
+        'echo "http://archive.ubuntu.com/ubuntu/" | sudo tee /etc/apt/apt-mirrors.txt > /dev/null || true',
+    ]
     assert step["run"].rstrip().endswith("exit 1")
     attempt = re.search(r"timeout -k (\d+) (\d+) pnpm exec playwright install --with-deps chromium firefox webkit", step["run"])
     assert attempt is not None
@@ -227,6 +232,6 @@ def test_the_browser_install_script_retries_once_and_reports(tmp_path: Path, sta
     # After each attempt that did not install the browsers, apt is ended and dpkg settled.
     failed_attempts = sum(1 for status in statuses if status != 0)
     done = cleaned.read_text().splitlines() if cleaned.exists() else []
-    assert done == ["pkill -KILL -x apt-get", "pkill -KILL -x dpkg", "dpkg --configure -a"] * failed_attempts
+    assert done == ["pkill -KILL -x apt-get", "pkill -KILL -x dpkg", "dpkg --configure -a", "tee /etc/apt/apt-mirrors.txt"] * failed_attempts
     # Never a third attempt.
     assert len(plan.read_text().split()) == max(0, len(statuses) - 2) or run.returncode == 0

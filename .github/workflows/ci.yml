@@ -332,6 +332,11 @@ jobs:
             sudo pkill -KILL -x apt-get || true
             sudo pkill -KILL -x dpkg || true
             sudo dpkg --configure -a || true
+            # Where it hangs is apt fetching the system packages from the
+            # runner's regional mirror at a few kilobytes a second (second run
+            # of this step, shard 3: both attempts). The next attempt takes them
+            # from the main archive instead; what was fetched is kept.
+            echo "http://archive.ubuntu.com/ubuntu/" | sudo tee /etc/apt/apt-mirrors.txt > /dev/null || true
           done
           echo "::error::Playwright browsers could not be installed in two attempts"
           exit 1
