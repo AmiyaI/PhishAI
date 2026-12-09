@@ -552,7 +552,10 @@ run it again to retry. About one generation in fifty to a hundred fails (the
 model's filter refuses it, or its output fails validation twice), so a long
 run can pass `--max-failures N` to go on past the first N failed calls and
 stop at the next: an item may then be tried again in the same run, every try
-a paid call under the same `--max-calls`, so the hard ceiling is unchanged.
+a paid call under the same `--max-calls`, so the hard ceiling is unchanged
+(the estimate is then a floor). Two failed calls in a row stop the run whatever
+N is: a missing clip is always the next work, so one that cannot be rendered
+would otherwise take every allowed failure.
 Run it again after library entries are added (dev's
 filler stays off): it publishes the templates the pool has no live item of,
 new entries and replacements of withdrawn items (an item whose company its
@@ -618,7 +621,7 @@ facts reject (15 voice), about 55 together (17 or 18 voice): about 145 fills
 and 46 clips, 7.49 US dollars (hard ceiling 16.04 for 191 calls), and at most
 159 fills and 52 clips over the sampled company draws, 8.34 US dollars (hard
 ceiling 17.72 for 211 calls). Content revalidation can only withdraw more, up
-to all 145, so the worst case is the full seed: 235 fills and 65 clips, 11.34
+to all 145, so the worst case was the full seed of the library at that date: 235 fills and 65 clips, 11.34
 US dollars (hard ceiling 25.20 for 300 calls). The seed then also stocks each
 template's revisit variants (spaced revisits; every template before any
 variant): 423 fills and 108 clips more with today's library, 19.65 US dollars

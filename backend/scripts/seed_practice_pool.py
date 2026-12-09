@@ -12,7 +12,9 @@ run go on past the first N such calls (the model's filter or its own validation 
 about one generation in fifty to a hundred, and a long seed would otherwise be many runs):
 the item may then be tried again in the same run, each try a paid call counted under the
 same --max-calls, so the hard ceiling printed is unchanged; the run stops at the next
-failure after N.
+failure after N, and at two failures in a row whatever N is (a clip is always the first
+work taken, so one that cannot be rendered would otherwise take every allowed failure and
+keep the fills from running).
 
 Which environment. --environment names one of infra/environments.json, and everything
 else is derived from it and checked before any write or paid call: the expected names
@@ -190,6 +192,8 @@ BUSY_PAUSE_SECONDS = 5
 MAX_BUSY_RUNS = 3
 # The outcomes of a run that finished the item it paid for.
 _FINISHED = frozenset({StockOutcome.FILLED, StockOutcome.VOICED})
+# Paid calls in a row that did not finish their item: the run stops, whatever --max-failures allows.
+MAX_FAILURES_IN_A_ROW = 2
 _ACCOUNT = re.compile(r"^\d{12}$")
 
 
@@ -626,9 +630,12 @@ def seed(
     timed out call, which may have been billed, or an item paid for and not saved) stops
     the seed, so no item is paid for twice in one run: run it again to retry. With
     `max_failures` the run goes on past that many such calls and stops at the next: an item
-    may then be paid for again in the run, every try under the same `max_calls`."""
+    may then be paid for again in the run, every try under the same `max_calls`. Two such
+    calls in a row stop it whatever is allowed: the filler takes a missing clip first, so a
+    clip that cannot be rendered is the next work every time."""
     paid = 0
     failures = 0
+    in_a_row = 0
 
     def charge() -> None:
         nonlocal paid
@@ -648,9 +655,15 @@ def seed(
         outcomes[result.outcome.value] += 1
         outcomes["adopted"] += result.adopted
         sys.stdout.write(f"paid calls: {paid}\n")
+        if result.outcome is StockOutcome.FAILED and paid == before:
+            # Nothing was paid, so nothing bounds a retry: never go round on it.
+            outcomes["stopped"] += 1
+            sys.stdout.write("Stopped: the filler failed before any paid call. Run again.\n")
+            return outcomes
         if paid > before and result.outcome not in _FINISHED:
             failures += 1
-            if failures > max_failures:
+            in_a_row += 1
+            if failures > max_failures or in_a_row >= MAX_FAILURES_IN_A_ROW:
                 outcomes["stopped"] += 1
                 sys.stdout.write(
                     "Stopped: a paid call did not finish its item. Run again to retry.\n"
@@ -660,6 +673,8 @@ def seed(
                 f"A paid call did not finish its item ({failures} of {max_failures} allowed):"
                 " going on.\n"
             )
+        elif paid > before:
+            in_a_row = 0
         if result.outcome is StockOutcome.STOCKED:
             return outcomes
         if result.outcome is StockOutcome.BUSY:
@@ -839,6 +854,12 @@ def _run_templates(
     sys.stdout.write(
         f"{estimate(left, args.max_calls, clip_usd)}\n{hard_ceiling(args.max_calls, clip_usd)}\n"
     )
+    if args.max_failures:
+        sys.stdout.write(
+            f"Up to {args.max_failures} failed paid calls are allowed before the run stops: an"
+            " item tried again is paid for again, so the estimate is a floor; the hard ceiling"
+            " holds.\n"
+        )
     outcomes = seed(service, args.max_calls, max_failures=args.max_failures)
     sys.stdout.write(f"Outcomes: {dict(outcomes)}\n")
     left = work_left(service, repository)

@@ -386,9 +386,11 @@ def test_a_run_allowed_failures_goes_on_past_them_and_finishes(script: Any) -> N
     assert script.work_left(service, store) == script.Left(fills=0, clips=0)
 
 
-def test_a_run_stops_at_the_failure_after_those_it_was_allowed(script: Any) -> None:
-    """--max-failures 2 and a generator that always fails: three paid attempts, not the cap's
-    ten."""
+def test_a_generator_that_always_fails_is_tried_twice_however_many_failures_are_allowed(
+    script: Any,
+) -> None:
+    """--max-failures 2 and a generator that always fails: two paid attempts in a row end the
+    run, not the cap's ten."""
 
     class Failing(Generator):
         def generate(self, *_: object) -> Any:
@@ -398,13 +400,14 @@ def test_a_run_stops_at_the_failure_after_those_it_was_allowed(script: Any) -> N
     generator = Failing()
     service = _service(FakeProgressionStore(), generator, FakeAudio())
     outcomes = script.seed(service, 10, max_failures=2)
-    assert generator.calls == 3
-    assert outcomes["failed"] == 3
+    # Two in a row end it before the third that two allowed failures would otherwise reach.
+    assert generator.calls == 2
+    assert outcomes["failed"] == 2
     assert outcomes["stopped"] == 1
 
 
 def test_allowed_failures_are_paid_calls_under_the_same_cap(script: Any) -> None:
-    """A cap of 4 and any number of failures allowed: the fifth call is never made."""
+    """A cap of 1 and any number of failures allowed: the second call is never made."""
 
     class Failing(Generator):
         def generate(self, *_: object) -> Any:
@@ -413,10 +416,55 @@ def test_allowed_failures_are_paid_calls_under_the_same_cap(script: Any) -> None
 
     generator = Failing()
     service = _service(FakeProgressionStore(), generator, FakeAudio())
-    outcomes = script.seed(service, 4, max_failures=100)
-    assert generator.calls == 4
+    outcomes = script.seed(service, 1, max_failures=100)
+    assert generator.calls == 1
     assert outcomes["cap"] == 1
     assert outcomes["stopped"] == 0
+
+
+def test_two_failures_in_a_row_stop_the_run_whatever_is_allowed(script: Any) -> None:
+    """A clip that cannot be rendered is the filler's next work every time: with 100 failures
+    allowed it is tried twice, not 101 times, and the run says it stopped."""
+    audio = _FailingAudio()
+    _, service = _one_clip_left(script, audio)
+    outcomes = script.seed(service, 1_000, max_failures=100)
+    assert audio.attempts == 2
+    assert outcomes["failed"] == 2
+    assert outcomes["stopped"] == 1
+
+
+def test_failures_apart_do_not_count_as_in_a_row(script: Any) -> None:
+    """A success between two failures starts the count over."""
+
+    class Flaky(Generator):
+        tries = 0
+
+        def generate(self, *args: Any) -> Any:
+            self.tries += 1
+            if self.tries in {1, 3, 5}:
+                raise UpstreamUnavailableError
+            return super().generate(*args)
+
+    store, generator = FakeProgressionStore(), Flaky()
+    service = _service(store, generator, FakeAudio())
+    outcomes = script.seed(service, 10_000, max_failures=3)
+    assert outcomes["failed"] == 3
+    assert outcomes["stopped"] == 0
+    assert script.work_left(service, store) == script.Left(fills=0, clips=0)
+
+
+def test_a_run_with_failures_allowed_says_the_estimate_is_a_floor(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store = FakeProgressionStore()
+    service = _service(store, Generator(), FakeAudio())
+    monkeypatch.setattr(script, "verify", lambda args, region: _resolve(script, args.environment))
+    monkeypatch.setattr(script, "build_service", lambda _: (service, store))
+    args = ["--environment", "dev", "--account", ACCOUNT, "--max-calls", "10", "--confirm-cost"]
+    assert script.main([*args, "--max-failures", "3"]) == 0
+    out = capsys.readouterr().out
+    assert "Up to 3 failed paid calls are allowed" in out
+    assert "the hard ceiling holds" in out
 
 
 def test_a_negative_number_of_allowed_failures_is_refused_before_any_paid_call(
