@@ -179,7 +179,9 @@ def test_the_browser_install_is_bounded_retried_once_and_still_fails_the_shard()
     installed the step, and so the shard and ci-ok, still fail."""
     step = _step("frontend-e2e", "Install Playwright browsers")
     assert "continue-on-error" not in step
-    assert "|| true" not in step["run"]
+    # The only commands allowed to fail are the clean up between attempts.
+    forgiven = [line.strip() for line in step["run"].splitlines() if "|| true" in line]
+    assert forgiven == ["sudo pkill -KILL -x apt-get || true", "sudo pkill -KILL -x dpkg || true", "sudo dpkg --configure -a || true"]
     assert step["run"].rstrip().endswith("exit 1")
     attempt = re.search(r"timeout -k (\d+) (\d+) pnpm exec playwright install --with-deps chromium firefox webkit", step["run"])
     assert attempt is not None
@@ -213,9 +215,18 @@ def test_the_browser_install_script_retries_once_and_reports(tmp_path: Path, sta
         exit "$status"
         """))
     fake.chmod(0o755)
+    # The clean up between attempts runs under sudo on the runner: here it is recorded, not run.
+    cleaned = tmp_path / "cleaned"
+    sudo = bin_dir / "sudo"
+    sudo.write_text(f'#!/bin/bash\necho "$*" >> "{cleaned}"\n')
+    sudo.chmod(0o755)
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
     run = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
     assert run.returncode == code, run.stdout + run.stderr
     assert said in run.stdout
+    # After each attempt that did not install the browsers, apt is ended and dpkg settled.
+    failed_attempts = sum(1 for status in statuses if status != 0)
+    done = cleaned.read_text().splitlines() if cleaned.exists() else []
+    assert done == ["pkill -KILL -x apt-get", "pkill -KILL -x dpkg", "dpkg --configure -a"] * failed_attempts
     # Never a third attempt.
     assert len(plan.read_text().split()) == max(0, len(statuses) - 2) or run.returncode == 0

@@ -314,6 +314,14 @@ jobs:
             else
               echo "::warning::Playwright browser install: attempt ${attempt} failed with status ${status}"
             fi
+            # The system packages are installed by apt under sudo, which the
+            # signal of an unprivileged timeout does not reach: a stopped attempt
+            # leaves it holding the package lock, and the next one cannot start
+            # (first run of this step, shard 2). End it and let dpkg finish what
+            # it had begun before trying again.
+            sudo pkill -KILL -x apt-get || true
+            sudo pkill -KILL -x dpkg || true
+            sudo dpkg --configure -a || true
           done
           echo "::error::Playwright browsers could not be installed in two attempts"
           exit 1
