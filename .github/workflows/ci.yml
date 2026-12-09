@@ -292,8 +292,22 @@ jobs:
       # Every Playwright project runs Desktop Chrome but one: Firefox with scroll
       # driven animations switched off, for the landing page's fallback path.
       # Any shard can draw those tests, so every shard installs both.
+      # The download sometimes hangs on the hosted runner (it ran into the job's
+      # limit before any test started, about every other run on 2026-12-08). It
+      # takes 45 seconds to 2 and a half minutes when it works, so an attempt is
+      # stopped at 3 minutes and made once more; a second failure fails the shard
+      # here, in minutes, with the reason.
       - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps chromium firefox webkit
+        timeout-minutes: 7
+        run: |
+          for attempt in 1 2; do
+            if timeout 180 pnpm exec playwright install --with-deps chromium firefox webkit; then
+              exit 0
+            fi
+            echo "::warning::Playwright browser install: attempt ${attempt} failed or did not finish in 3 minutes"
+          done
+          echo "::error::Playwright browsers could not be installed in two attempts"
+          exit 1
       - name: End-to-end tests
         env:
           E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
