@@ -1020,14 +1020,14 @@ owner accepted the residual figure on 2026-11-27, **on the 235 template
 library**: about 1 learner in 270 of the guessers reaches 80 in some module, the
 same rate as without revisits, though not the same learners (Codex's
 reproductions were the two pinned tests). **On the 252 template library the
-measured figures differ and the acceptance has not been renewed for them:** over
-3,000 guessers (seeds 1 to 3, learners 0 to 999 each), 5 reach 80 in some module
+measured figures differ:** over 3,000 guessers (seeds 1 to 3, learners 0 to 999 each), 5 reach 80 in some module
 without revisits (1 in 600, 0.17 percent), all by luck on new items in the first
 9 days, and 11 with them (1 in 273, 0.37 percent): 5 the same way, and 6 in a
 returning round, on days 24 to 28 (a score of 87 each time). So revisits about
 double the rate, rather than leave it unchanged. On the 270 of the table below
-(90 on each of seeds 1 to 3) it was 0 and 2. Needs the owner's
-re-acknowledgement.
+(90 on each of seeds 1 to 3) it was 0 and 2. **The owner accepted these
+figures on 2026-12-08:** about 1 guesser in 273 who remembers every premise
+reaches 80 in some module with revisits, against 1 in 600 without.
 
 ### Why these numbers
 
