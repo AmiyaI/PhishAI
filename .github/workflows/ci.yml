@@ -262,8 +262,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
-    # Measured 4.0 to 6.0 minutes a shard, 1.5 of them setup (runs 45738089798
-    # and 45739133211); 15 leaves room for retries and a slow runner.
+    # Measured 9 to 11 minutes a shard on 2026-12-08 (run of 74a953f9: about 1.5
+    # of setup and browsers, 6 to 10 of tests; 4 to 6 in all when the limit was
+    # set); 15 leaves room for one retried browser install or a slow runner.
     timeout-minutes: 15
     permissions:
       contents: read
@@ -294,17 +295,25 @@ jobs:
       # Any shard can draw those tests, so every shard installs both.
       # The download sometimes hangs on the hosted runner (it ran into the job's
       # limit before any test started, about every other run on 2026-12-08). It
-      # takes 45 seconds to 2 and a half minutes when it works, so an attempt is
-      # stopped at 3 minutes and made once more; a second failure fails the shard
-      # here, in minutes, with the reason.
+      # takes 45 seconds to 2 minutes 20 when it works, so an attempt is stopped
+      # at 2 minutes 45 (killed 10 seconds later if it does not stop) and made
+      # once more; a second failure fails the shard here, in minutes, with the
+      # reason. A retry after a hang leaves the tests about 8 minutes of the
+      # job's 15: a slow shard can still run out, and is rerun as before.
       - name: Install Playwright browsers
         timeout-minutes: 7
         run: |
           for attempt in 1 2; do
-            if timeout 180 pnpm exec playwright install --with-deps chromium firefox webkit; then
+            status=0
+            timeout -k 10 165 pnpm exec playwright install --with-deps chromium firefox webkit || status=$?
+            if [ "$status" -eq 0 ]; then
               exit 0
             fi
-            echo "::warning::Playwright browser install: attempt ${attempt} failed or did not finish in 3 minutes"
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+              echo "::warning::Playwright browser install: attempt ${attempt} did not finish in 2 minutes 45 and was stopped"
+            else
+              echo "::warning::Playwright browser install: attempt ${attempt} failed with status ${status}"
+            fi
           done
           echo "::error::Playwright browsers could not be installed in two attempts"
           exit 1
