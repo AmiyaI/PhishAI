@@ -172,3 +172,77 @@ def test_every_job_has_a_time_limit_and_a_shard_fits_in_fifteen_minutes() -> Non
     # a retry or a slow runner. A shard that needs longer means the suite
     # outgrew the split: add a shard rather than raise this ceiling.
     assert jobs["frontend-e2e"]["timeout-minutes"] <= 15
+
+
+def test_the_browser_install_is_bounded_retried_once_and_still_fails_the_shard() -> None:
+    """A hung download is stopped and tried once more; when the browsers cannot be
+    installed the step, and so the shard and ci-ok, still fail."""
+    step = _step("frontend-e2e", "Install Playwright browsers")
+    assert "continue-on-error" not in step
+    # The only commands allowed to fail are the clean up between attempts.
+    forgiven = [line.strip() for line in step["run"].splitlines() if "|| true" in line]
+    assert forgiven == [
+        "sudo pkill -KILL -x apt-get || true",
+        "sudo pkill -KILL -x dpkg || true",
+        "sudo timeout -k 5 30 env DEBIAN_FRONTEND=noninteractive dpkg --configure -a || true",
+        'echo "http://archive.ubuntu.com/ubuntu/" | sudo tee /etc/apt/apt-mirrors.txt > /dev/null || true',
+    ]
+    assert step["run"].rstrip().endswith("exit 1")
+    attempt = re.search(r"timeout -k (\d+) (\d+) pnpm exec playwright install --with-deps chromium firefox webkit", step["run"])
+    assert attempt is not None
+    kill_after, limit = int(attempt.group(1)), int(attempt.group(2))
+    attempts = len(re.search(r"for attempt in ([\d ]+); do", step["run"]).group(1).split())
+    assert attempts == 2
+    # The step's own limit covers every attempt, and the job's covers the step.
+    assert attempts * (limit + kill_after) <= step["timeout-minutes"] * 60
+    assert step["timeout-minutes"] < _ci()["jobs"]["frontend-e2e"]["timeout-minutes"]
+
+
+@pytest.mark.parametrize(("statuses", "code", "said"), [
+    ([0], 0, ""),
+    ([124, 0], 0, "attempt 1 did not finish"),
+    ([1, 0], 0, "attempt 1 failed with status 1"),
+    ([124, 124], 1, "could not be installed in two attempts"),
+    ([1, 137], 1, "could not be installed in two attempts"),
+])
+def test_the_browser_install_script_retries_once_and_reports(tmp_path: Path, statuses: list[int], code: int, said: str) -> None:
+    """The step's script with `timeout` replaced by one that exits as told, attempt by attempt."""
+    step = _step("frontend-e2e", "Install Playwright browsers")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    plan = tmp_path / "plan"
+    plan.write_text("\n".join(map(str, statuses)) + "\n")
+    fake = bin_dir / "timeout"
+    fake.write_text(textwrap.dedent(f"""\
+        #!/bin/bash
+        status=$(head -n 1 "{plan}")
+        tail -n +2 "{plan}" > "{plan}.next" && mv "{plan}.next" "{plan}"
+        exit "$status"
+        """))
+    fake.chmod(0o755)
+    # The clean up between attempts runs under sudo on the runner: here it is recorded, not run.
+    cleaned = tmp_path / "cleaned"
+    sudo = bin_dir / "sudo"
+    sudo.write_text(f'#!/bin/bash\necho "$*" >> "{cleaned}"\n')
+    sudo.chmod(0o755)
+    pgrep = bin_dir / "pgrep"
+    pgrep.write_text("#!/bin/bash\nexit 1\n")  # nothing of that name is running
+    pgrep.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    run = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
+    assert run.returncode == code, run.stdout + run.stderr
+    assert said in run.stdout
+    # After each attempt that did not install the browsers, apt is ended and dpkg settled.
+    failed_attempts = sum(1 for status in statuses if status != 0)
+    done = cleaned.read_text().splitlines() if cleaned.exists() else []
+    # Only before another attempt: once after a failed first attempt, never after the second.
+    between = 1 if statuses[0] != 0 else 0
+    assert failed_attempts >= between
+    assert done == [
+        "pkill -KILL -x apt-get",
+        "pkill -KILL -x dpkg",
+        "timeout -k 5 30 env DEBIAN_FRONTEND=noninteractive dpkg --configure -a",
+        "tee /etc/apt/apt-mirrors.txt",
+    ] * between
+    # Never a third attempt.
+    assert len(plan.read_text().split()) == max(0, len(statuses) - 2) or run.returncode == 0

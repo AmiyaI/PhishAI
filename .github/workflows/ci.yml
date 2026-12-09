@@ -272,8 +272,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
-    # Measured 4.0 to 6.0 minutes a shard, 1.5 of them setup (runs 45738089798
-    # and 45739133211); 15 leaves room for retries and a slow runner.
+    # Measured 9 to 11 minutes a shard on 2026-12-08 (run of 74a953f9: about 1.5
+    # of setup and browsers, 6 to 10 of tests; 4 to 6 in all when the limit was
+    # set); 15 leaves room for one retried browser install or a slow runner.
     timeout-minutes: 15
     permissions:
       contents: read
@@ -302,8 +303,53 @@ jobs:
       # Every Playwright project runs Desktop Chrome but one: Firefox with scroll
       # driven animations switched off, for the landing page's fallback path.
       # Any shard can draw those tests, so every shard installs both.
+      # The download sometimes hangs on the hosted runner (it ran into the job's
+      # limit before any test started, about every other run on 2026-12-08). It
+      # takes 45 seconds to 2 minutes 20 when it works, so an attempt is stopped
+      # at 2 minutes 45 (killed 10 seconds later if it does not stop) and made
+      # once more; a second failure fails the shard here, in minutes, with the
+      # reason. A retry after a hang leaves the tests about 8 minutes of the
+      # job's 15: a slow shard can still run out, and is rerun as before.
       - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps chromium firefox webkit
+        timeout-minutes: 8
+        run: |
+          for attempt in 1 2; do
+            status=0
+            timeout -k 10 165 pnpm exec playwright install --with-deps chromium firefox webkit || status=$?
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+              echo "::warning::Playwright browser install: attempt ${attempt} did not finish in 2 minutes 45 and was stopped"
+            else
+              echo "::warning::Playwright browser install: attempt ${attempt} failed with status ${status}"
+            fi
+            if [ "$attempt" -eq 2 ]; then
+              break
+            fi
+            # The system packages are installed by apt under sudo, which the
+            # signal of an unprivileged timeout does not reach: a stopped attempt
+            # leaves it holding the package lock, and the next one cannot start
+            # (first run of this step, shard 2). End it, wait until it is gone
+            # (at most 20 seconds), and let dpkg finish what it had begun, asking
+            # nothing and for at most 30 seconds.
+            sudo pkill -KILL -x apt-get || true
+            sudo pkill -KILL -x dpkg || true
+            for _ in 1 2 3 4 5 6 7 8 9 10; do
+              if ! pgrep -x 'apt-get|dpkg' > /dev/null; then
+                break
+              fi
+              sleep 2
+            done
+            sudo timeout -k 5 30 env DEBIAN_FRONTEND=noninteractive dpkg --configure -a || true
+            # Where it hangs is apt fetching the system packages from the
+            # runner's regional mirror at a few kilobytes a second (second run
+            # of this step, shard 3: both attempts). The next attempt takes them
+            # from the main archive alone; what was fetched is kept.
+            echo "http://archive.ubuntu.com/ubuntu/" | sudo tee /etc/apt/apt-mirrors.txt > /dev/null || true
+          done
+          echo "::error::Playwright browsers could not be installed in two attempts"
+          exit 1
       - name: End-to-end tests
         env:
           E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
