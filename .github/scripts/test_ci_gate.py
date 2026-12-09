@@ -184,7 +184,7 @@ def test_the_browser_install_is_bounded_retried_once_and_still_fails_the_shard()
     assert forgiven == [
         "sudo pkill -KILL -x apt-get || true",
         "sudo pkill -KILL -x dpkg || true",
-        "sudo dpkg --configure -a || true",
+        "sudo timeout -k 5 30 env DEBIAN_FRONTEND=noninteractive dpkg --configure -a || true",
         'echo "http://archive.ubuntu.com/ubuntu/" | sudo tee /etc/apt/apt-mirrors.txt > /dev/null || true',
     ]
     assert step["run"].rstrip().endswith("exit 1")
@@ -225,6 +225,9 @@ def test_the_browser_install_script_retries_once_and_reports(tmp_path: Path, sta
     sudo = bin_dir / "sudo"
     sudo.write_text(f'#!/bin/bash\necho "$*" >> "{cleaned}"\n')
     sudo.chmod(0o755)
+    pgrep = bin_dir / "pgrep"
+    pgrep.write_text("#!/bin/bash\nexit 1\n")  # nothing of that name is running
+    pgrep.chmod(0o755)
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
     run = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
     assert run.returncode == code, run.stdout + run.stderr
@@ -232,6 +235,14 @@ def test_the_browser_install_script_retries_once_and_reports(tmp_path: Path, sta
     # After each attempt that did not install the browsers, apt is ended and dpkg settled.
     failed_attempts = sum(1 for status in statuses if status != 0)
     done = cleaned.read_text().splitlines() if cleaned.exists() else []
-    assert done == ["pkill -KILL -x apt-get", "pkill -KILL -x dpkg", "dpkg --configure -a", "tee /etc/apt/apt-mirrors.txt"] * failed_attempts
+    # Only before another attempt: once after a failed first attempt, never after the second.
+    between = 1 if statuses[0] != 0 else 0
+    assert failed_attempts >= between
+    assert done == [
+        "pkill -KILL -x apt-get",
+        "pkill -KILL -x dpkg",
+        "timeout -k 5 30 env DEBIAN_FRONTEND=noninteractive dpkg --configure -a",
+        "tee /etc/apt/apt-mirrors.txt",
+    ] * between
     # Never a third attempt.
     assert len(plan.read_text().split()) == max(0, len(statuses) - 2) or run.returncode == 0
