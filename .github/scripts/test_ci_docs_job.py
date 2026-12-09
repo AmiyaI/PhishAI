@@ -77,6 +77,9 @@ READS = {
         ".github/scripts/compat_probe.py",  # the same, run with real pydantic models
         "infra/function-contract.json",  # tests/contract/test_function_contract.py
         "frontend/public/voiceovers/demo-voice-01.mp3",  # tests/unit/test_demo_audio.py
+        "infra/README.md",  # tests/unit/test_waitlist_retention.py
+        ".github/scripts/release_gates.py",  # tests/unit/test_stored_schema.py
+        "api/CHANGELOG.md",  # tests/contract/test_contract.py
     ],
     "frontend": [
         "api/openapi.yaml",
@@ -103,49 +106,82 @@ def _triggers(name: str) -> tuple[str, ...]:
     return (own, *prefixes)
 
 
-# How the frontend's tests name a file outside frontend/: a URL two folders up from
-# scripts/, src/ or e2e/, or the `read('<path from the repository root>')` helper of its
-# scripts.
-_FRONTEND_READS = (
-    re.compile(r"new URL\(\s*['`]\.\./\.\./([A-Za-z0-9_./-]+)['`]"),
-    re.compile(r"\bread\(\s*'((?:backend|docs|api|infra|\.github)/[A-Za-z0-9_./-]+|[A-Z]+\.md)'"),
-)
+# How the frontend's sources name something outside frontend/: a relative path that climbs
+# out of the folder (in `new URL(...)`, an `import` or a `from`), whole or up to the first
+# `${...}`; and a helper called `read` given a path from the repository root.
+_RELATIVE = re.compile(r"""(?:new URL\(|from|import\()\s*['"`]((?:\.\./)+[^'"`$]*)""")
+_READ_HELPER = re.compile(r"""\bread\(\s*['"]([^'"]+)['"]""")
+_FRONTEND_SOURCES = (".ts", ".tsx", ".js", ".mjs", ".cjs")
+_NOT_SOURCES = {"node_modules", "dist", "docs", "public", "test-results", "playwright-report", "blob-report"}
 
 
 def _frontend_reads() -> dict[str, str]:
-    """Every file outside frontend/ that a frontend test or script opens, and one place that does."""
+    """What the frontend's sources open outside frontend/, as paths from the repository root
+    (a folder ends with a slash: a path with a variable part names the folder it starts in),
+    each with one place that opens it."""
+    frontend = REPO_ROOT / "frontend"
     found: dict[str, str] = {}
-    for folder in ("scripts", "src", "e2e"):
-        for source in sorted((REPO_ROOT / "frontend" / folder).rglob("*.ts*")):
-            text = source.read_text()
-            for pattern in _FRONTEND_READS:
-                for match in pattern.finditer(text):
-                    path = match.group(1)
-                    if not path.startswith("frontend/"):
-                        found.setdefault(path, str(source.relative_to(REPO_ROOT)))
+    for source in sorted(frontend.rglob("*")):
+        relative = source.relative_to(frontend)
+        if source.suffix not in _FRONTEND_SOURCES or not source.is_file():
+            continue
+        if any(part in _NOT_SOURCES or part.startswith(".") for part in relative.parts):
+            continue
+        text = source.read_text()
+        where = str(source.relative_to(REPO_ROOT))
+        for match in _RELATIVE.finditer(text):
+            written = match.group(1)
+            target = (source.parent / written).resolve()
+            if target == frontend or frontend in target.parents:
+                continue
+            if target == REPO_ROOT:
+                continue  # the root itself: the files are named through the `read` helper or a second URL
+            path = str(target.relative_to(REPO_ROOT))
+            whole = text[match.end()] in "'\"`"  # the literal ended, so it names one file or folder
+            found.setdefault(path if whole and target.is_file() else f"{path}/" if target.is_dir() else path, where)
+        if re.search(r"\bfunction read\(|\bconst read\b", text):
+            for match in _READ_HELPER.finditer(text):
+                path = match.group(1)
+                # A helper of the same name that reads something else (a theme by its name) names no path.
+                if ("/" in path or "." in path) and not path.startswith("frontend/"):
+                    found.setdefault(path, where)
     return found
 
 
-def test_every_file_the_frontend_s_tests_read_triggers_the_frontend_job() -> None:
-    """Read from the frontend's own sources, so a new cross-folder read is covered the day it
-    is written: the landing page's figure is derived from the pretext library, the library
-    grew, and the change merged without the frontend job that would have failed."""
+def test_every_file_the_frontend_s_sources_read_triggers_the_frontend_job() -> None:
+    """Read from the frontend's own sources, so a new read outside its folder is covered the
+    day it is written: the landing page's figure is derived from the pretext library, the
+    library grew, and the change merged without the frontend job that would have failed.
+    The forms found are those above; a path put together another way is not seen."""
     reads = _frontend_reads()
-    # The scan finds the reads this was written for.
+    # The scan finds each form it was written for.
     for known in (
-        "backend/src/phishai/domain/pretext_library.py",
-        "backend/tests/fixtures/organizations.json",
-        "docs/progression.md",
-        "infra/hosting.tf",
-        "api/openapi.yaml",
-        "SECURITY.md",
+        "backend/src/phishai/domain/pretext_library.py",  # read('...')
+        "docs/progression.md",  # read('...')
+        "backend/src/phishai/domain/progression/rounds.py",  # new URL('../../...')
+        "infra/hosting.tf",  # new URL('../../...')
+        "SECURITY.md",  # new URL('../../...')
+        "backend/tests/fixtures/organizations.json",  # import ... from '../../../...'
+        "backend/",  # new URL(`../../backend/${path}`): a folder, its files named by a variable
     ):
-        assert known in reads, known
+        assert known in reads, (known, sorted(reads))
     triggers = _triggers("frontend")
-    uncovered = {path: where for path, where in reads.items() if (REPO_ROOT / path).is_file() and not any(path.startswith(t) for t in triggers)}
+    missing = {path: where for path, where in reads.items() if not (REPO_ROOT / path).exists()}
+    assert missing == {}, "a frontend source names a path that is not there"
+    uncovered = {}
+    for path, where in reads.items():
+        if path == "backend/":
+            continue  # e2e/support.ts: its callers' folders are held below
+        if not any(path.startswith(trigger) for trigger in triggers):
+            uncovered[path] = where
     assert uncovered == {}
-    # A read built from a variable (e2e/support.ts reads `backend/${path}`) names no file: those folders are triggers whole.
-    assert {"backend/src/phishai/data/", "backend/tests/fixtures/"} <= set(triggers)
+    # e2e/support.ts reads `backend/${path}` with paths under these two folders, which are triggers whole.
+    support = (REPO_ROOT / "frontend" / "e2e" / "support.ts").read_text()
+    named = set(re.findall(r"backendJson\(\s*'([^']+)'", support))
+    assert named, "e2e/support.ts no longer reads the backend's files this way"
+    assert all(any(f"backend/{path}".startswith(trigger) for trigger in triggers) for path in named), named
+    # scripts/hosting.ts names these two from the repository root.
+    assert {"amplify.yml", "customHttp.yml"} <= set(triggers)
 
 
 @pytest.mark.parametrize(("job", "path"), [(j, p) for j, paths in READS.items() for p in paths])
