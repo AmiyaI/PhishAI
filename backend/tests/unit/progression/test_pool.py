@@ -729,19 +729,19 @@ def test_every_mastery_achievement_can_be_earned_from_the_pool() -> None:
 
 
 def test_fresh_rounds_left_counts_the_items_cells_holding_both_kinds_can_serve() -> None:
-    """A new learner can have about 28 rounds of new scenarios from the library: each
-    channel's scarcer kind (49 emails, 30 calls, 33 sign-in pages) can pair with as many
-    of the other kind in common cells, 224 items, 28 rounds of 8. None once every genuine
+    """A new learner can have about 30 rounds of new scenarios from the library: each
+    channel's scarcer kind (49 emails, 35 calls, 38 sign-in pages) can pair with as many
+    of the other kind in common cells, 244 items, 30 rounds of 8. None once every genuine
     template was met."""
     pairs = sum(min(len(template_catalog(v, c)) for v in Verdict) for c in ScenarioType)
-    assert pairs == 112
-    assert fresh_rounds_left([], [], set(), set()) == 2 * pairs // 8 == 28
+    assert pairs == 122
+    assert fresh_rounds_left([], [], set(), set()) == 2 * pairs // 8 == 30
     genuine = {t for c in ScenarioType for t in template_catalog(LEGITIMATE, c)}
     assert fresh_rounds_left([], [], set(), genuine) == 0
     # Templates in the pool count once, whether published or still to be generated.
     phishing = sorted(template_catalog(PHISHING, EMAIL))[0]
     pool = [item("p0", answer=PHISHING, template=phishing)]
-    assert fresh_rounds_left(pool, [], set(), set()) == 28
+    assert fresh_rounds_left(pool, [], set(), set()) == 30
 
 
 # The catalog and cells come from the generator's own selection (generation.plannable), and
@@ -928,13 +928,13 @@ def test_a_fill_is_about_a_company_its_entry_admits_and_a_lane_call_teaches_its_
 
 
 # What a pooled round shows: items of one channel near the learner's tier, each template at
-# most once, about half of each class (3 to 5 of 8). Over each cell's templates at 50/50,
-# with the kind of story and whether there is a link observed, the best guess is right
-# 67.0, 62.4 and 60.5 percent of the time for email tiers 1 to 3, 67.1, 58.7 and 60.3 for
-# calls and 58.1, 55.8 and 56.2 for pages: within the bound on what generation plans show
-# a learner (test_pretext_library, MAX_COHORT_BALANCED_ACCURACY). Over every item a learner
-# is served in rounds until out of new practice, it is the channel-wide measure (60.5,
-# 57.5 and 55.7 in a simulation of the filler and 400 learners, 50.4 percent phishing).
+# most once, each place's kind a fair coin of its own (so a round holds half of each class on
+# average, and any number from 0 to 8 of either). Over each cell's templates at 50/50, with
+# the kind of story and whether there is a link observed, the best guess is right 66.7,
+# 63.0 and 62.1 percent of the time for email tiers 1 to 3, 68.8, 62.9 and 59.4 for calls
+# and 60.8, 57.5 and 56.1 for pages: within the bound on what generation plans show a
+# learner (test_pretext_library, MAX_COHORT_BALANCED_ACCURACY). Over every template once it
+# is the channel-wide measure (60.5, 58.5 and 57.0, test_pretext_library).
 
 
 def _balanced_guess(cell: Mapping[Verdict, Sequence[Pretext]]) -> float:
@@ -1012,7 +1012,7 @@ def test_a_dev_shaped_pool_leaves_new_entries_and_replacements_to_fill() -> None
     left = {t for v in Verdict for c in ScenarioType for t in generatable(v, c, unavailable)}
     catalog = {t for v in Verdict for c in ScenarioType for t in template_catalog(v, c)}
     assert left == (catalog - set(stored)) | replaced
-    assert len(catalog - set(stored)) == 90
+    assert len(catalog - set(stored)) == 107
     assert all(claim_generation(pool, t) == 1 for t in replaced)
     unknown = pool[stored.index(sorted(replaced)[0])].model_copy(
         update={"organization": None, "checked": None, "premise": None}

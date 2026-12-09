@@ -101,6 +101,19 @@ class Capability(StrEnum):
     DEVICE_CODE_SIGNIN = "device_code_signin"  # a TV or CLI shows a code typed on its site
     ACCOUNT_RECOVERY = "account_recovery"  # a recovery process that emails about requests
     ACCOUNT_STATUS = "account_status"  # removed posts and reviews on an account status page
+    # One behaviour each, from the page that says it (read 2026-11-27).
+    STORAGE_PLAN_PAGE = "storage_plan_page"  # a signed-in page to see storage and get more
+    # a page listing who has access to a file, with a way to remove access
+    SHARING_ACCESS_PAGE = "sharing_access_page"
+    # a screen showing a filed return as pending, accepted or rejected, with emails when
+    # the status changes
+    EFILE_STATUS_PAGE = "efile_status_page"
+    # a status page with the status of each component and past incidents with updates
+    STATUS_COMPONENTS_PAGE = "status_components_page"
+    TECH_SUPPORT_LINE = "tech_support_line"  # a phone line for its website or forms not working
+    LOCKED_ACCOUNT_CALL = "locked_account_call"  # a locked account is reset by calling
+    ABROAD_CARD_NUMBER = "abroad_card_number"  # a number for calls from abroad, on the card
+    CALLS_RECORDED = "calls_recorded"  # support calls are recorded, with no opt out
 
 
 _K = Capability
@@ -203,6 +216,12 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
             _K.PHONE_SUPPORT: OWN_BUSINESS,
             _K.STATEMENTS: OWN_BUSINESS,
+            # read 2026-11-27: the number for calls from outside the U.S. "also appears on the
+            # back of your Discover Card".
+            _K.ABROAD_CARD_NUMBER: "https://www.discover.com/credit-cards/help-center/",
+            # read 2026-11-27: "We do not offer the option to opt out of the call being
+            # recorded."
+            _K.CALLS_RECORDED: "https://www.discover.com/credit-cards/help-center/",
         },
         "paypal": {
             _K.MERCHANT_PAYMENTS: OWN_BUSINESS,
@@ -297,6 +316,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
             _K.PHONE_SUPPORT: "https://www.usps.com/help/contact-us.htm",
             _K.TWO_STEP: "https://faq.usps.com/articles/Knowledge/Multifactor-Authentication-MFA",
+            # read 2026-11-27: Technical Support, for when "a website application or form
+            # doesn't work properly".
+            _K.TECH_SUPPORT_LINE: "https://www.usps.com/help/contact-us.htm",
         },
         "netflix": {
             # read 2026-11-25: 'Reset your password' and 'Password updated' emails.
@@ -414,6 +436,10 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.WORK_ACCOUNTS: (
                 "https://knowledge.workspace.google.com/admin/support/contact-google-workspace-support"
             ),
+            # read 2026-11-27: sign in to see storage; "Get more storage with Google One".
+            _K.STORAGE_PLAN_PAGE: "https://support.google.com/drive/answer/6374270",
+            # read 2026-11-27: "click Manage access"; "Remove access".
+            _K.SHARING_ACCESS_PAGE: "https://support.google.com/drive/answer/2494822",
         },
         "apple": {
             _K.ACCOUNT_RECOVERY: "https://support.apple.com/en-us/118574",
@@ -469,6 +495,8 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.SUPPORT_TICKETS: "https://help.dropbox.com/business/customer-support-levels",
             _K.TWO_STEP: "https://help.dropbox.com/account-access/enable-2-factor-authentication",
             _K.WORK_ACCOUNTS: "https://help.dropbox.com/business/customer-support-levels",
+            # read 2026-11-27: components with statuses; incidents with updates.
+            _K.STATUS_COMPONENTS_PAGE: "https://status.dropbox.com",
         },
         "box": {
             _K.AUTHENTICATOR_APP: "https://support.box.com/hc/en-us/articles/360043697154",
@@ -484,10 +512,12 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.PASSWORD_SIGNIN: (
                 "https://support.box.com/hc/en-us/articles/360043695174-Logging-in-to-Box"
             ),
-            _K.STATUS_PAGE: "https://support.box.com/hc/en-us/articles/24153084493715-Box-Status",
+            _K.STATUS_PAGE: "https://status.box.com",
             _K.SUBSCRIPTION: "https://www.box.com/pricing",
             _K.TWO_STEP: "https://support.box.com/hc/en-us/articles/360043697154",
             _K.WORK_ACCOUNTS: "https://www.box.com/pricing",
+            # read 2026-11-27: components with statuses; past incidents with updates.
+            _K.STATUS_COMPONENTS_PAGE: "https://status.box.com",
         },
         "zoom": {
             _K.ACCOUNT_RECOVERY: (
@@ -727,6 +757,8 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
                 "https://www.target.com/help/articles/target-account/reset-password"
             ),
             _K.SUBSCRIPTION: "https://www.target.com/help/article/000200047",
+            # read 2026-11-27: "If your account is locked, call Target.com Guest Services".
+            _K.LOCKED_ACCOUNT_CALL: "https://www.target.com/help/article/000062263",
         },
         "ebay": {
             _K.AUTHENTICATOR_APP: (
@@ -848,6 +880,11 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.TAX_SOFTWARE: OWN_BUSINESS,
             _K.TWO_STEP: (
                 "https://quickbooks.intuit.com/learn-support/en-us/intuit-account-settings/turn-on-or-turn-off-two-step-verification/00/185808"
+            ),
+            # read 2026-11-27: "you'll see its status on the Tax Home screen of your account";
+            # "We'll also send you emails letting you know when your e-file status changes."
+            _K.EFILE_STATUS_PAGE: (
+                "https://ttlc.intuit.com/turbotax-support/en-us/help-article/electronic-filing/check-e-file-status/L9XhHDPtD_US_en_US"
             ),
         },
         "steam": {

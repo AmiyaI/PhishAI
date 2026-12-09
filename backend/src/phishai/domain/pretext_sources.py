@@ -233,5 +233,50 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         # USPS FAQ, "Scams & Scheme Alerts" (vishing: impostors posing as Postal Inspectors),
         # undated (read 2026-11-24).
         "V50": "https://faq.usps.com/articles/Knowledge/Scams-Scheme-Alerts",
+        # TurboTax Support, "How do I check my e-file status?" (pending, accepted or rejected;
+        # the Tax Home screen; emails on status changes), undated (read 2026-11-27).
+        "P58": (
+            "https://ttlc.intuit.com/turbotax-support/en-us/help-article/electronic-filing/check-e-file-status/L9XhHDPtD_US_en_US"
+        ),
+        # Google Drive Help, "Share and manage access to files and folders in Google Drive"
+        # (Manage access, Remove access), undated (read 2026-11-27).
+        "P57": "https://support.google.com/drive/answer/2494822",
+        # Google Account Help, "See devices with account access" (Manage all devices, sign out),
+        # undated (read 2026-11-27).
+        "P59": "https://support.google.com/accounts/answer/3067630",
+        # Netflix Help Center, "How to sign out of a device" (Manage Access and Devices, Sign Out
+        # of All Devices), undated (read 2026-11-27).
+        "P60": "https://help.netflix.com/en/node/128180",
+        # Dropbox status page (components, incidents, subscriptions), read 2026-11-27.
+        "P61": "https://status.dropbox.com",
+        # Box status page (component statuses, past incidents with updates, subscriptions),
+        # read 2026-11-27.
+        "P63": "https://status.box.com",
+        # Apple Support, the Apple Account device list ("you can remove it from the list"),
+        # undated (read 2026-11-27).
+        "P65": "https://support.apple.com/en-us/102649",
+        # Dropbox Help, the device list and remote sign-out ("Your devices are listed under
+        # Devices"), undated (read 2026-11-27).
+        "P66": "https://help.dropbox.com/security/device-list-remote-sign-out",
+        # Zoom Support, the devices and sessions where an account is signed in ("sign out
+        # from individual or multiple devices"), undated (read 2026-11-27).
+        "P68": "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0077145",
+        # Google Drive Help, checking and getting more storage (the signed-in account's
+        # storage page and Google One), undated (read 2026-11-27).
+        "P56": "https://support.google.com/drive/answer/6374270",
+        # Apple Support, phone support by country ("Connect with live support"), undated (read
+        # 2026-11-27).
+        "V51": "https://support.apple.com/en-us/106932",
+        # Target Help, sign-in help (a locked account, passkeys), undated (read 2026-11-27).
+        "V53": "https://www.target.com/help/article/000062263",
+        # USPS, contact page (customer service and technical support lines), undated (read
+        # 2026-11-27).
+        "V55": "https://www.usps.com/help/contact-us.htm",
+        # Discover, help center (live agents, the number on the back of the card), undated
+        # (read 2026-11-27).
+        "V56": "https://www.discover.com/credit-cards/help-center/",
+        # Netflix Help Center, the page on messages that ask for personal information
+        # (Netflix never asks for payment through a third party), undated (read 2026-11-27).
+        "E62": "https://help.netflix.com/en/node/65674",
     }
 )

@@ -4160,6 +4160,241 @@ PRETEXTS: tuple[Pretext, ...] = (
         sources=("V15", "V18"),
         needs=(_K.SUPPORT_CALLBACK,),
     ),
+    # Added so that no company's name says much about the answer: genuine calls the learner
+    # placed to a number the company publishes itself (each company's own page says it
+    # takes calls), for companies that had mostly phishing calls, and one phishing call for
+    # a bank that had mostly genuine ones.
+    _legit(
+        "voice-learner-calls-locked-account-guest-services",
+        _C.VOICE,
+        _F.ACCOUNT_RECOVERY,
+        _A.NOTHING,
+        "the company's guest services line",
+        (
+            "a call the learner placed to the Guest Services number on the company's sign-in "
+            "help page because their account is locked"
+        ),
+        {_S.RETAIL},
+        (2, 4),
+        (
+            "the learner placed the call to the number on the company's own help page",
+            "the learner started the call, nobody called them first",
+        ),
+        link=False,
+        basis=(
+            "Target Help (if an account is locked, call Guest Services to reset); FTC "
+            "phishing guidance (contact the company through a number you know is real)"
+        ),
+        sources=("V53", "V6"),
+        needs=(_K.PHONE_SUPPORT, _K.LOCKED_ACCOUNT_CALL),
+        placed_by_learner=True,
+    ),
+    _legit(
+        "voice-learner-calls-device-maker-support-number",
+        _C.VOICE,
+        _F.TECH_SUPPORT,
+        _A.NOTHING,
+        "the device maker's support line",
+        (
+            "a call the learner placed to the phone support number for their country, taken "
+            "from the company's own support page, with a question about their device"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (1, 3),
+        (
+            "the learner placed the call to the number on the company's own support page",
+            "the learner started the call, nobody called them first",
+        ),
+        link=False,
+        basis=(
+            "Apple Support (get phone support by choosing your country or region); FTC on "
+            "tech support scams (real tech companies do not contact you first, and many offer "
+            "support online or by phone)"
+        ),
+        sources=("V51", "V38"),
+        needs=(_K.PHONE_SUPPORT, _K.DEVICE_MAKER),
+        placed_by_learner=True,
+    ),
+    _legit(
+        "voice-learner-calls-carrier-technical-support-line",
+        _C.VOICE,
+        _F.TECH_SUPPORT,
+        _A.NOTHING,
+        "the carrier's technical support line",
+        (
+            "a call the learner placed to the technical support number on the carrier's "
+            "contact page because a form on its website would not work"
+        ),
+        {_S.DELIVERY},
+        (1, 3),
+        (
+            "the learner placed the call to the number on the carrier's own contact page",
+            "the learner started the call, nobody called them first",
+        ),
+        link=False,
+        basis=(
+            "USPS Contact Us (a technical support line for when a website application or form "
+            "does not work properly); FTC consumer alert on customer service imposters (find "
+            "support through the company's own site)"
+        ),
+        sources=("V55", "V48"),
+        needs=(_K.PHONE_SUPPORT, _K.TECH_SUPPORT_LINE),
+        placed_by_learner=True,
+    ),
+    _legit(
+        "voice-learner-calls-card-number-abroad",
+        _C.VOICE,
+        _F.CUSTOMER_SUPPORT,
+        _A.CALL_OFFICIAL_NUMBER,
+        "the card issuer's customer service line",
+        (
+            "a call the learner placed from abroad to the number for calls from outside the "
+            "country, which is also printed on the back of their card, to ask a question "
+            "about using the card there"
+        ),
+        {_S.BANK},
+        (1, 3),
+        (
+            "the learner placed the call to the number printed on their own card",
+            "the learner started the call, nobody called them first",
+        ),
+        link=False,
+        basis=(
+            "Discover Help Center (from outside the U.S. call the number that also appears on "
+            "the back of the card); FTC phishing guidance (contact the company through a "
+            "number you know is real)"
+        ),
+        sources=("V56", "V6"),
+        needs=(_K.PHONE_SUPPORT, _K.ABROAD_CARD_NUMBER),
+        placed_by_learner=True,
+    ),
+    _legit(
+        "voice-learner-calls-card-number-recorded-call",
+        _C.VOICE,
+        _F.STATEMENT_OR_NOTICE,
+        _A.CALL_OFFICIAL_NUMBER,
+        "the card issuer's customer service line",
+        (
+            "a call the learner placed to the number on the back of their card with a "
+            "question about their statement, on a call the issuer records with no option "
+            "to opt out"
+        ),
+        {_S.BANK},
+        (1, 3),
+        (
+            "the learner placed the call to the number printed on their own card",
+            "a call the learner placed being recorded is not a warning sign",
+        ),
+        link=False,
+        basis=(
+            "Discover Help Center (live agents around the clock; calls are recorded with no "
+            "option to opt out); FTC phishing guidance (contact the company through a number "
+            "you know is real)"
+        ),
+        sources=("V56", "V6"),
+        needs=(_K.PHONE_SUPPORT, _K.CALLS_RECORDED, _K.STATEMENTS),
+        placed_by_learner=True,
+    ),
+    _phish(
+        "voice-tax-refund-held-gift-card-fee",
+        _C.VOICE,
+        _F.STATEMENT_OR_NOTICE,
+        _A.PAY,
+        "the tax software's refund desk",
+        (
+            "a call saying the learner's tax refund is held and will be released once they "
+            "pay a processing fee with store gift cards and read out the numbers"
+        ),
+        {_S.TAX},
+        (1, 3),
+        {
+            _I.IMPERSONATION,
+            _I.PAYMENT_OR_GIFT_CARD_REQUEST,
+            _I.URGENCY_OR_THREAT,
+            _I.TOO_GOOD_TO_BE_TRUE,
+        },
+        link=False,
+        basis=(
+            "Adapted from IRS Tax Tip 2025-46 (the IRS never asks a taxpayer to pay with a "
+            "prepaid or gift card and does not leave urgent or threatening messages); the "
+            "refund-held story is this entry's own combination"
+        ),
+        sources=("E16",),
+        needs=(_K.TAX_SOFTWARE,),
+    ),
+    _phish(
+        "voice-bank-fraud-alert-recording-call-this-number",
+        _C.VOICE,
+        _F.BANK_FRAUD_ALERT,
+        _A.CALL_BACK,
+        "the bank's fraud team",
+        (
+            "a recorded message about unusual card activity that gives a phone number and says "
+            "to call it within the hour or the card will be closed"
+        ),
+        {_S.BANK},
+        (1, 3),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis=(
+            "Adapted from FTC Data Spotlight on false alarms (callers pose as your bank about "
+            "suspicious activity; hang up and contact the organization using a number you "
+            "already know is real); the recorded message and the deadline are this entry's "
+            "own details"
+        ),
+        sources=("V2",),
+        needs=(_K.FRAUD_ALERT_CALLS,),
+    ),
+    _phish(
+        "voice-money-app-account-crypto-deposit-protect",
+        _C.VOICE,
+        _F.MONEY_APP_TRANSFER,
+        _A.MOVE_MONEY,
+        "the app's security team",
+        (
+            "a call about unusual activity on the learner's account that says the only way to "
+            "protect their money is to withdraw cash and deposit it at a bitcoin machine "
+            "using a QR code the caller texts"
+        ),
+        {_S.PAYMENT},
+        (1, 3),
+        {_I.IMPERSONATION, _I.MONEY_TRANSFER_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis=(
+            "FTC Data Spotlight on Bitcoin ATMs (calls about suspicious activity, then cash "
+            "deposited at a machine with a QR code the scammer texts); which companies the "
+            "call is written about is this entry's own choice"
+        ),
+        sources=("V3",),
+        needs=(_K.CRYPTO,),
+    ),
+    _phish(
+        "voice-card-points-expiring-gift-fee",
+        _C.VOICE,
+        _F.PRIZE_OR_REWARD,
+        _A.PAY,
+        "the card's rewards desk",
+        (
+            "a friendly call saying the learner's card reward points expire today and can be "
+            "swapped for a gift if they pay a small shipping charge by card over the phone"
+        ),
+        {_S.BANK},
+        (1, 3),
+        {
+            _I.IMPERSONATION,
+            _I.PAYMENT_OR_GIFT_CARD_REQUEST,
+            _I.TOO_GOOD_TO_BE_TRUE,
+            _I.URGENCY_OR_THREAT,
+        },
+        link=False,
+        basis=(
+            "Adapted from FTC on fake prize scams (shipping, handling and processing fees to "
+            "claim a prize; real prizes are free); the card-points story is this entry's own "
+            "combination"
+        ),
+        sources=("V47",),
+        needs=(_K.REWARDS_POINTS,),
+    ),
     # WEB, phishing
     _phish(
         "web-signin-copy-unusual-activity",
@@ -4883,6 +5118,78 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("P51",),
         needs=(_K.BOOKINGS,),
+    ),
+    # Added so that no company's name says much about the answer: a card lure for the
+    # streaming plans that had only genuine card pages, and a fraud-alert lure for the banks
+    # that had mostly genuine pages.
+    _phish(
+        "web-streaming-card-on-file-recheck",
+        _C.WEB,
+        _F.PAYMENT_METHOD,
+        _A.SHARE_PERSONAL_INFO,
+        "the company's billing page",
+        (
+            "a page claiming the learner's membership is on hold after a failed charge, which "
+            "asks them to add a new card with the billing address and date of birth to keep "
+            "the membership"
+        ),
+        {_S.STREAMING},
+        (1, 3),
+        {_I.PERSONAL_INFORMATION_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis=(
+            "Adapted from Netflix Help Center (Netflix never asks for payment through a "
+            "third-party site or for payment details in a message) and FTC phishing "
+            "guidance (a claim of a problem with your payment information is a common "
+            "tactic); written for streaming plans in general, and Spotify has no page of its "
+            "own here"
+        ),
+        sources=("E62", "V6"),
+        needs=(_K.SAVED_CARD, _K.SUBSCRIPTION),
+    ),
+    _phish(
+        "web-bank-fraud-alert-popup-call-number",
+        _C.WEB,
+        _F.BANK_FRAUD_ALERT,
+        _A.CALL_BACK,
+        "the bank's fraud team",
+        (
+            "a banner on a bank-branded page claiming suspicious activity on the account, "
+            "which shows a phone number and says to call it at once to stop the transfers"
+        ),
+        {_S.BANK},
+        (1, 3),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis=(
+            "Adapted from FTC Data Spotlight on false alarms (fake security alerts that give a "
+            "number to call) and FTC tech support scams (a real warning never asks you to "
+            "call a number); the bank-branded banner is this entry's own combination"
+        ),
+        sources=("V2", "V38"),
+        needs=(_K.FRAUD_ALERT_CALLS,),
+    ),
+    _phish(
+        "web-gaming-points-shop-reward-fee",
+        _C.WEB,
+        _F.PRIZE_OR_REWARD,
+        _A.PAY,
+        "the game store's rewards page",
+        (
+            "a page saying the learner's reward points will expire tonight and can be swapped "
+            "for a free gift if they pay a small shipping and handling charge by card"
+        ),
+        {_S.GAMING},
+        (1, 3),
+        {_I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.TOO_GOOD_TO_BE_TRUE, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis=(
+            "Adapted from FTC on fake prize scams (fees for shipping and handling to claim a "
+            "prize; real prizes are free); the points-shop story is this entry's own "
+            "combination"
+        ),
+        sources=("V47",),
+        needs=(_K.REWARDS_POINTS,),
     ),
     # WEB, legitimate
     _legit(
@@ -5712,6 +6019,143 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("P51", "P25"),
         needs=(_K.BOOKINGS,),
+    ),
+    # Added so that no company's name says much about the answer: pages the learner reached
+    # on their own (the app, a bookmark, a typed address), for companies that had mostly
+    # phishing pages.
+    _legit(
+        "web-storage-upgrade-from-own-account",
+        _C.WEB,
+        _F.SUBSCRIPTION,
+        _A.USE_OFFICIAL_APP,
+        "the company's storage settings",
+        (
+            "the storage page of the learner's own signed-in account, which the learner "
+            "opened to see how much of their storage is used, with a link to get more "
+            "storage and nothing to enter but their own choice"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (1, 2),
+        (
+            "reached after the learner signed in on their own",
+            "the learner chose to look at their storage",
+            "no password, code or card number asked again",
+        ),
+        link=True,
+        basis=(
+            "Google Drive Help (sign in to see your storage; a link to get more storage with "
+            "Google One); FTC consumer alert on cloud storage scam messages (check the account "
+            "itself)"
+        ),
+        sources=("P56", "E56"),
+        needs=(_K.STORAGE_PLAN_PAGE,),
+    ),
+    _legit(
+        "web-devices-page-sign-out-in-settings",
+        _C.WEB,
+        _F.ACCOUNT_SECURITY,
+        _A.USE_OFFICIAL_APP,
+        "the company's devices page",
+        (
+            "the devices page in the learner's own account settings, opened by the learner to "
+            "see the devices listed for their account and to remove or sign out one they no "
+            "longer use, with nothing to enter beyond that choice"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.STREAMING},
+        (2, 4),
+        (
+            "reached after the learner signed in on their own",
+            "the learner chose to review their devices",
+            "no password, code or payment asked for signing a device out",
+        ),
+        link=True,
+        basis=(
+            "Google Account Help (Manage all devices lists where the account was signed in and "
+            "lets the user sign a device out); Netflix Help Center (a Manage Access and Devices "
+            "page lists recent devices and signs one or all out); Apple, Dropbox and Zoom "
+            "help pages (each lists the devices or sessions signed in and lets the user "
+            "remove or sign one out)"
+        ),
+        sources=("P59", "P60", "P65", "P66", "P68"),
+        needs=(_K.DEVICE_LIST,),
+        forbids=(_K.DEVICE_CODE_SIGNIN,),
+    ),
+    _legit(
+        "web-status-page-typed-address",
+        _C.WEB,
+        _F.STATEMENT_OR_NOTICE,
+        _A.NOTHING,
+        "the company's service status page",
+        (
+            "the company's status page, which the learner opened by typing its address "
+            "after the service seemed slow, showing the status of its components and its "
+            "recent incidents with their updates"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (1, 2),
+        (
+            "the learner opened it on their own, by a typed or saved address",
+            "shows component statuses and incident updates only",
+        ),
+        link=True,
+        basis=(
+            "Dropbox status page (component statuses, incident updates and optional "
+            "subscriptions by email, text or Slack); Box status page (component statuses and "
+            "past incidents with updates)"
+        ),
+        sources=("P61", "P63"),
+        needs=(_K.STATUS_COMPONENTS_PAGE,),
+    ),
+    _legit(
+        "web-tax-software-return-pending-status",
+        _C.WEB,
+        _F.TAX_FILING,
+        _A.NOTHING,
+        "the tax software's home screen",
+        (
+            "the home screen of the learner's own tax-software account showing a filed "
+            "return as pending while the tax agency processes it, with a note that emails "
+            "follow when the status changes, and nothing to pay or enter"
+        ),
+        {_S.TAX},
+        (2, 4),
+        (
+            "reached by the learner on their own, in their own account",
+            "shows a status only, which changes when the tax agency has processed the return",
+            "asks for no fee, ID number, card or one-time code",
+        ),
+        link=True,
+        basis=(
+            "TurboTax Support (after e-filing a return is pending until the IRS accepts or "
+            "rejects it; the status is on the Tax Home screen and emails follow status "
+            "changes). The IRS's own warning (E50) is about emails that claim to be from the "
+            "IRS, not about the tax software's"
+        ),
+        sources=("P58", "E50"),
+        needs=(_K.TAX_SOFTWARE, _K.EFILE_STATUS_PAGE),
+    ),
+    _legit(
+        "web-sharing-manage-access-own-account",
+        _C.WEB,
+        _F.DOCUMENT_SHARE,
+        _A.NOTHING,
+        "the company's sharing settings",
+        (
+            "the sharing settings of a file in the learner's own account, opened by the "
+            "learner to see who has access and to remove one person, with nothing to enter "
+            "but their own choice"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (1, 2),
+        (
+            "reached by the learner on their own, from their own file",
+            "the learner chose to review who has access",
+            "no password, code or payment asked",
+        ),
+        link=True,
+        basis=("Google Drive Help (find who has access under Manage access, and remove access)"),
+        sources=("P57",),
+        needs=(_K.SHARING_ACCESS_PAGE,),
     ),
     # SMS, phishing
     _phish(

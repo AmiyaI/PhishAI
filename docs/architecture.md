@@ -151,13 +151,13 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   decision, 2026-11-23: generated once, served to many, two learners may see
   the same scenario), so starting, answering and completing a round never
   call a model. The pool's target is the catalog: every template (pretext
-  library entry the generator can plan, 235 today) published once, since a learner meets each
+  library entry the generator can plan, 252 today) published once, since a learner meets each
   template once as new and items are never used up, and then up to three live items of
   each (a revisit variant: another item of the premise about another company its
-  entry admits, 413 more with today's library, 104 of them voice), so a premise a
+  entry admits, 423 more with today's library, 108 of them voice), so a premise a
   learner met can come back (`docs/progression.md`, Spaced revisits). The one-time seed
   (`backend/scripts/seed_practice_pool.py`) publishes all of it and renders
-  the clip of every voice item (65 today), under its own call cap, never the
+  the clip of every voice item (74 today), under its own call cap, never the
   daily quota. After that, a scheduled filler (owner's decision, 2026-11-24;
   an EventBridge schedule invokes the function with a fixed internal event,
   not an HTTP route, every 4 hours) makes at most one paid call a run: the
@@ -203,15 +203,15 @@ Both environments together: about 91 US dollars a month, against the one
 account wide 10 dollar budget alert. The alert is a notice, not a cap; the
 global quotas of each environment are the caps, and lowering dev's in
 `infra/environments/dev.tfvars` lowers its share. The one-time seed of an environment
-costs at most 235 fills x 2.5 cents (5.88, at most 470 Converse calls) plus
-65 clips x 8.4 cents (5.46): **about 11.34 US dollars**, typically under half (most fills need one call). That estimate pays for each
+costs at most 252 fills x 2.5 cents (6.30, at most 504 Converse calls) plus
+74 clips x 8.4 cents (6.22): **about 12.52 US dollars**, typically under half (most fills need one call). That estimate pays for each
 item once: a paid call that fails (and a call that timed out may still be
 billed) stops the seed's run, so no item is paid for twice in one run. The
 hard ceiling the seed also prints is its `--max-calls` cap with every call
 billed as a clip, failed ones included: 25.20 US dollars for 300 calls. A
 top-up pays only for the templates it has no live item of; the revisit variants
-(spaced revisits; every template is published before any variant) are 413 fills
-and 104 clips more, **19.06 US dollars** (hard ceiling 43.43 for 517 calls), a
+(spaced revisits; every template is published before any variant) are 423 fills
+and 108 clips more, **19.65 US dollars** (hard ceiling 44.60 for 531 calls), a
 separate run of the seed after the owner approves the spend. The dry run,
 after the free `--backfill`, gives the exact figure. After the seed the pool
 spends only on templates added to the library, on learners who are ahead of
@@ -385,9 +385,9 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   nothing, not even a keypress (the FTC warns that pressing a key on a
   robocall brings more calls), except the bank's fraud alert, which has a
   researched genuine form. Text message entries (19) are library data only
-  until that channel exists. Of the others, 235 are live templates, 123
-  phishing and 112 genuine (email 51 and 49, calls 35 and 30, pages 37 and
-  33); 17 more keep their ids but are no longer served (an alias of the entry
+  until that channel exists. Of the others, 252 are live templates, 130
+  phishing and 122 genuine (email 51 and 49, calls 39 and 35, pages 40 and
+  38); 17 more keep their ids but are no longer served (an alias of the entry
   they duplicate, or retired because no company here was confirmed to do what
   they describe, or because the premise was rewritten into a different story,
   which gets a new id), and 1 call waits for a game company confirmed to take
@@ -455,7 +455,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   the plan; the explanation must quote it exactly (validation rejects one
   that does not), so the learner is taught the real-world reason. Knowing a
   never-calls company is calling adds at most half the share (10 points) to a
-  balanced guess, measured 6.4 at most. Pages and emails have no such lane:
+  balanced guess, measured 6.1 at most. Pages and emails have no such lane:
   every company has genuine pages and emails, but a company plays a channel
   only with both answers there: a genuine page with a password field needs a
   sourced `PASSWORD_SIGNIN` (Cash App and WhatsApp sign in with codes, so
@@ -465,15 +465,15 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   email that shares a kind of story with its phishing ones.
 - **Balanced kinds of story.** Every family a channel uses holds both answers,
   in shares no more than 8 points apart (one entry moves a share about 3
-  points; measured at most 5.2), so no kind of story teaches "this is always
+  points; measured at most 6.6), so no kind of story teaches "this is always
   phishing" (fake support callbacks, for one, sit beside real support calls).
   Knowing only the channel and the family, the best guess is right at most 60
   percent of the time for a round that is half phishing, over the channel's
-  templates (email 56.5, calls 57.4, pages 55.8) and over generated plans with every company that plays the
-  channel drawn alike and no targets (55.5, 57.5 and 54.6). For the 70/30 mix,
+  templates (email 56.5, calls 58.5, pages 57.0) and over generated plans with every company that plays the
+  channel drawn alike and no targets (55.5, 57.0 and 54.4). For the 70/30 mix,
   always guessing phishing is already right 70 percent of the time, so the
   bound there is that the family adds at most one point to it (it adds at
-  most 0.6). A family may only be one-sided with the reason the real world has
+  most 0.85, the calls' plans). A family may only be one-sided with the reason the real world has
   it so (none is today).
 - **Links tell nothing either, and never ask to sign in.** A genuine email has
   a link exactly when its premise plans one, on the company's own domain (or
@@ -495,22 +495,23 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   (never-calls lane included) and the story as `choose_pretext` draws it, and
   the learner observing the kind of story and whether there is a link.
   Targeting narrows the stories to those that teach the targets, so a cohort
-  is the worst case: the guess is right at most 70.5 (email), 68.1 (calls) and
-  63.4 (pages) percent of the time in a half phishing round (the reviewed
+  is the worst case: the guess is right at most 70.3 (email), 67.5 (calls) and
+  63.9 (pages) percent of the time in a half phishing round (the reviewed
   email cohort, difficulty 5 with code and remote access targets, was 80.0:
   phishing code emails always had a link and genuine ones never), 57 to 62 on
-  average, and at 70/30 the story and link add at most 6.5 points. The tests
+  average, and at 70/30 the story and link add at most 6.4 points. The tests
   hold the worst cohort to 75, the average to 64 and the 70/30 lift to 8, and
   with the company observed too (a learner who remembers each company's
-  phishing stories) the worst cohort to 82 (measured 78.7). Rounds draw from
-  the shared practice pool these plans fill, one item per template, about
-  half of each class: over each pool cell's templates (a channel at a tier)
-  at 50/50 the story and link guess 58 to 67 percent (`test_pool.py` holds
-  it to the same 75), and over all a learner is served until out of new
-  practice (a simulation of the filler and 400 learners, 50.4 percent
-  phishing) 60.5, 57.5 and 55.7, the template measure. Phishing calls about a
-  never-calls company are 3 to 14 percent of the pooled phishing calls (7.6
-  on average over 20 simulated pools), below the 20 percent of plans, since
+  phishing stories) the worst cohort to 82 (measured 77.9 for email, 75.6 for calls and 66.6 for pages). Rounds draw from
+  the shared practice pool these plans fill, one item per template, each
+  place's kind a coin of its own (half of each class on average): over each pool cell's templates (a channel at a tier)
+  at 50/50 the story and link guess 56.1 to 68.8 percent (`test_pool.py` holds
+  it to the same 75). Over every template once, the story and link together
+  guess 60.5 percent of emails, 58.5 of calls and 57.0 of pages, and the story
+  alone 56.5, 58.5 and 57.0 (against 56.5, 57.4 and 55.8 before the 17 entries
+  of 2026-11-27). Phishing calls about a never-calls company are 5 to 15
+  percent of the pooled phishing calls (8.3 on average over
+  `filler_pool("1:0")` to `"1:19"`), below the 20 percent of plans, since
   only the calls its statement covers are planned for it. A constructed
   history can still exhaust a pool unevenly, so these are not guarantees
   about rounds.
@@ -526,8 +527,8 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   step of difficulty outside an entry's range halves its weight. No family
   takes more than 30 percent of a window (40 when it is aimed at the
   learner's targets, or an equal share where a company has fewer families):
-  at difficulty 1 and 2 at most 25.2
-  percent of emails, 27.1 of calls and 28.7 of pages (19.7, 37.0 and 36.4
+  at difficulty 1 and 2 at most 25.4
+  percent of emails, 26.8 of calls and 28.4 of pages (20.4, 36.6 and 36.5
   with a new learner's targets, which aim at the channel's first indicators),
   and a third for any company. A phishing premise that can show one of the
   learner's targets weighs eight times as much (the nearest such premise joins

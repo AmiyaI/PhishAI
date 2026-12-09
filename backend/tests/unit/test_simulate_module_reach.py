@@ -12,9 +12,11 @@ from typing import Any
 import pytest
 
 from phishai.domain.models import ScenarioType, Verdict
+from phishai.domain.pretext_library import PRETEXTS
 from phishai.domain.pretexts import never_calls_organizations
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression import modules as md
+from phishai.domain.progression.standing import template_id
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "simulate_module_reach.py"
 
@@ -40,18 +42,18 @@ def _run(learner: int, accuracy: float, **changes: Any) -> Any:
 def test_the_pool_is_the_one_the_filler_builds() -> None:
     """Every catalog template once, each about a company and at a tier its entry admits."""
     pool = SIM.filler_pool("1:0")
-    assert len({i.template_id for i in pool}) == len(pool) == 235
+    assert len({i.template_id for i in pool}) == len(pool) == 252
     assert SIM.filler_pool("1:0") is pool  # built once per seed
 
 
 def test_the_pool_with_variants_stocks_each_template_up_to_three_about_other_companies() -> None:
     """The pool the filler builds once every template is published goes on with each
-    template's revisit variants (413 more items with today's library), and the pool without
+    template's revisit variants (423 more items with today's library), and the pool without
     them is the one the rules before had, item for item."""
     first = SIM.filler_pool("1:0")
     full = SIM.filler_pool("1:0", True)
     assert full[: len(first)] == first
-    assert len(full) - len(first) == 413
+    assert len(full) - len(first) == 423
     by_template: dict[str, list[Any]] = {}
     for item in full:
         by_template.setdefault(item.template_id, []).append(item)
@@ -80,30 +82,32 @@ def test_most_guessers_who_remember_every_premise_reach_nothing_and_one_reaches_
     """The strongest blind play (a coin on new items, every revisit remembered, checks by
     the opposite of the first answer's grade): the history bar is over new items, which
     memory cannot lift, so most reach nothing; one that passes the bar on a short history
-    by luck reaches 87 in a returning round (the second review's reproduction, PINNED: a
-    later rule change that moves it is deliberate, docs/progression.md, The residual
-    risk)."""
+    by luck reaches 87 in a returning round (PINNED: a later rule change, or a library
+    change, that moves it is deliberate, docs/progression.md, The residual risk). The
+    earlier reproduction (seed 2, learner 62, web, day 29) was found on the 235 template
+    library and no longer reaches 80 on the 252 template one; this one was found on the 252
+    template library by searching 1,000 guessers on each of seeds 1 to 3."""
     for learner in range(3):
         reach = _run(learner, 0.5, rules=SIM.Rules.REVISITS, player=SIM.Player.GUESSER)
         assert not reach.proficient
-    job = SIM.Job(2, 62, SIM.Rules.REVISITS, SIM.Player.GUESSER, SIM.Way.DAILY, 0.5)
-    # Instrument the play: after every round, the web module's score and how many of the
+    job = SIM.Job(1, 634, SIM.Rules.REVISITS, SIM.Player.GUESSER, SIM.Way.DAILY, 0.5)
+    # Instrument the play: after every round, the voice module's score and how many of the
     # round's items were returning ones.
     seen: list[tuple[int, int, int | None, str]] = []
     real = SIM._Learner.play_round
 
     def watched(self: Any, items: Any, now: Any, **kwargs: Any) -> Any:
         ended = real(self, items, now, **kwargs)
-        view = ln.module_view(self.state, ScenarioType.WEB)
+        view = ln.module_view(self.state, ScenarioType.VOICE)
         seen.append((self.day, len(kwargs.get("revisits") or ()), view.score, view.status.value))
         return ended
 
     monkeypatch.setattr(SIM._Learner, "play_round", watched)
     lucky = SIM.run(job)
-    assert lucky.proficient == {ScenarioType.WEB: 29}
+    assert lucky.proficient == {ScenarioType.VOICE: 27}
     promoted = next(r for r in seen if r[3] in {"proficient", "mastered"})
-    # Day 29, the score 87, in a round of seven returning items (the rest new or checks).
-    assert promoted == (29, 7, 87, "proficient")
+    # Day 27, the score 87, in a round of eight returning items (a round of revisits only).
+    assert promoted == (27, 8, 87, "proficient")
 
 
 def test_a_perfect_learner_masters_every_module_however_they_play() -> None:
@@ -185,7 +189,7 @@ def test_in_simulated_play_channels_and_positions_say_nothing() -> None:
     # A call about a company that says it never phones is phishing: the lesson, not a leak.
     assert found.company_never_calls > 0.99
     # Every other item: the library's known limit (docs/progression.md, Known limits),
-    # 58.0 percent from the company alone with the library's frequencies, pinned a point
+    # 56.7 percent from the company alone with the library's frequencies, pinned a point
     # above so no library change raises it unnoticed.
     assert found.company_rest <= COMPANY_REST_PIN, found.company_rest
 
@@ -193,16 +197,18 @@ def test_in_simulated_play_channels_and_positions_say_nothing() -> None:
 # The company's advantage outside the never-calls lane, measured on this branch's library
 # and pinned a point above (docs/progression.md, Known limits: the work list that lowers
 # it is the library's). Lower them when a library change lowers the measure.
-COMPANY_REST_PIN = 0.590
-COMPANY_BY_CHANNEL_PIN = {"email": 0.567, "voice": 0.653, "web": 0.572}
+COMPANY_REST_PIN = 0.577
+COMPANY_BY_CHANNEL_PIN = {"email": 0.567, "voice": 0.593, "web": 0.557}
 
 
 def test_the_company_tells_no_more_than_the_known_limit_in_any_channel() -> None:
     """Over whole pools (every template once, three pools the filler builds), guessing each
     item's kind from its company with the library's frequencies (12 other pools): emails
-    55.7 percent, calls 64.3 (outside the never-calls lane), sign-in pages 56.2, each
-    pinned a point above. Entries narrowed to the companies their story fits moved emails
-    and pages up three points and calls down two (docs/progression.md, Known limits)."""
+    56.7 percent, calls 58.3 (outside the never-calls lane), sign-in pages 54.7, each
+    pinned a point above (the email pin stays at origin/dev's, 56.7, which the measure,
+    56.67, just meets). The three pools are one draw: a library change moves each
+    figure by a few points either way, so means over many pools are in docs/progression.md
+    (Known limits)."""
     library = SIM._library_company_counts(12)
     never = {o.id for o in never_calls_organizations(ScenarioType.VOICE)}
     companies = len({c for _, c, _ in library})
@@ -233,6 +239,54 @@ def test_the_company_tells_no_more_than_the_known_limit_in_any_channel() -> None
             channel,
             float(right / items),
         )
+
+
+# What the company and the story family tell together. A guesser learns from 12 filler pools
+# how often each (company, story family) pair holds each kind, then is scored on 24 held-out
+# pools (balanced over the two kinds, the never-calls lane left out). The company alone and
+# the family alone are each pinned elsewhere; together they are the strongest cue a learner
+# who knows the library has, and a library change that lowers one can raise the other
+# (docs/progression.md, Known limits). Pinned a point above the measure.
+COMBINED_CUE_PIN = {"email": 0.650, "voice": 0.690, "web": 0.645}
+
+
+def _combined_cue(channel: ScenarioType, held_out: int = 24) -> float:
+    family = {template_id(p): p.family.value for p in PRETEXTS}
+    never = {o.id for o in never_calls_organizations(ScenarioType.VOICE)}
+
+    def rows(prefix: str, k: int) -> list[tuple[str, str, Verdict]]:
+        return [
+            (i.organization or "", family[i.template_id], i.answer)
+            for i in SIM.filler_pool(f"{prefix}{k}")
+            if i.channel is channel
+            and not (channel is ScenarioType.VOICE and i.organization in never)
+        ]
+
+    learned: dict[tuple[str, str], dict[Verdict, int]] = {}
+    for k in range(12):
+        for org, fam, answer in rows("library:", k):
+            learned.setdefault((org, fam), dict.fromkeys(Verdict, 0))[answer] += 1
+    kinds = {v: sum(c[v] for c in learned.values()) for v in Verdict}
+    right = {v: Fraction(0) for v in Verdict}
+    total = dict.fromkeys(Verdict, 0)
+    for k in range(held_out):
+        for org, fam, answer in rows("1:", k):
+            counts = learned.get((org, fam), dict.fromkeys(Verdict, 0))
+            score = {v: Fraction(counts[v] + 1, kinds[v] + len(learned)) for v in Verdict}
+            total[answer] += 1
+            if score[Verdict.PHISHING] == score[Verdict.LEGITIMATE]:
+                right[answer] += Fraction(1, 2)
+            else:
+                other = Verdict.PHISHING if answer is Verdict.LEGITIMATE else Verdict.LEGITIMATE
+                right[answer] += score[answer] > score[other]
+    return float(sum(right[v] / total[v] for v in Verdict) / 2)
+
+
+@pytest.mark.parametrize("channel", list(ScenarioType))
+def test_the_company_and_the_story_family_together_tell_no_more_than_the_known_limit(
+    channel: ScenarioType,
+) -> None:
+    assert _combined_cue(channel) <= COMBINED_CUE_PIN[channel.value], channel
 
 
 def test_the_table_and_the_audit_print(capsys: pytest.CaptureFixture[str]) -> None:
