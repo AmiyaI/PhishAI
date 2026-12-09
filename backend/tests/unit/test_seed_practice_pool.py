@@ -364,6 +364,75 @@ def test_a_failed_fill_stops_the_seed(script: Any) -> None:
     assert outcomes["failed"] == outcomes["stopped"] == 1
 
 
+def test_a_run_allowed_failures_goes_on_past_them_and_finishes(script: Any) -> None:
+    """--max-failures 2 and a generator the model refuses twice: the run pays for both, goes
+    on, and publishes everything; nothing says it stopped."""
+
+    class Flaky(Generator):
+        tries = 0
+
+        def generate(self, *args: Any) -> Any:
+            self.tries += 1
+            if self.tries in {2, 5}:
+                raise UpstreamUnavailableError
+            return super().generate(*args)
+
+    store, generator = FakeProgressionStore(), Flaky()
+    service = _service(store, generator, FakeAudio())
+    outcomes = script.seed(service, 10_000, max_failures=2)
+    assert outcomes["failed"] == 2
+    assert outcomes["stopped"] == 0
+    assert outcomes["stocked"] == 1
+    assert script.work_left(service, store) == script.Left(fills=0, clips=0)
+
+
+def test_a_run_stops_at_the_failure_after_those_it_was_allowed(script: Any) -> None:
+    """--max-failures 2 and a generator that always fails: three paid attempts, not the cap's
+    ten."""
+
+    class Failing(Generator):
+        def generate(self, *_: object) -> Any:
+            self.calls += 1
+            raise UpstreamUnavailableError
+
+    generator = Failing()
+    service = _service(FakeProgressionStore(), generator, FakeAudio())
+    outcomes = script.seed(service, 10, max_failures=2)
+    assert generator.calls == 3
+    assert outcomes["failed"] == 3
+    assert outcomes["stopped"] == 1
+
+
+def test_allowed_failures_are_paid_calls_under_the_same_cap(script: Any) -> None:
+    """A cap of 4 and any number of failures allowed: the fifth call is never made."""
+
+    class Failing(Generator):
+        def generate(self, *_: object) -> Any:
+            self.calls += 1
+            raise UpstreamUnavailableError
+
+    generator = Failing()
+    service = _service(FakeProgressionStore(), generator, FakeAudio())
+    outcomes = script.seed(service, 4, max_failures=100)
+    assert generator.calls == 4
+    assert outcomes["cap"] == 1
+    assert outcomes["stopped"] == 0
+
+
+def test_a_negative_number_of_allowed_failures_is_refused_before_any_paid_call(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    generator = Generator()
+    store = FakeProgressionStore()
+    service = _service(store, generator, FakeAudio())
+    monkeypatch.setattr(script, "verify", lambda args, region: _resolve(script, args.environment))
+    monkeypatch.setattr(script, "build_service", lambda _: (service, store))
+    args = ["--environment", "dev", "--account", ACCOUNT, "--max-calls", "10", "--confirm-cost"]
+    assert script.main([*args, "--max-failures", "-1"]) == 2
+    assert generator.calls == 0
+    assert "--max-failures" in capsys.readouterr().err
+
+
 def test_a_paid_run_prints_the_estimate_and_the_hard_ceiling_of_its_cap(
     script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

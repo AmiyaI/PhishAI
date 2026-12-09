@@ -518,7 +518,7 @@ environment come from `environments.json`.
 ### Practice pool
 
 The pool's target is every template of the scenario library published once
-(235 today, 65 of them voice), then up to three live items of each (revisit
+(252 today, 74 of them voice), then up to three live items of each (revisit
 variants). The owner stocks an environment with the seed, and the scheduled
 filler then publishes templates added to the library later and keeps the variants
 up.
@@ -541,13 +541,19 @@ uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT
 
 The dry run prints what is left, the estimate and the hard ceiling, for
 free. The estimate is the work left within the cap, each item paid for
-once: on an empty pool, 235 fills and 65 clips, at most about 11.34 US
-dollars at list prices (`docs/architecture.md`, Cost controls). The hard
+once: on an empty pool, 252 fills and 74 clips for the templates, at most
+about 12.52 US dollars at list prices, and then their revisit variants
+(`docs/architecture.md`, Cost controls). The hard
 ceiling is what the cap alone allows, every one of `--max-calls` calls
 billed at the dearer kind's most (a clip, 8.4 cents), failed calls included
 since a call that timed out may still be billed: 25.20 US dollars for 300. A
 paid call that fails stops the run, so no item is paid for twice in one run;
-run it again to retry. Run it again after library entries are added (dev's
+run it again to retry. About one generation in fifty to a hundred fails (the
+model's filter refuses it, or its output fails validation twice), so a long
+run can pass `--max-failures N` to go on past the first N failed calls and
+stop at the next: an item may then be tried again in the same run, every try
+a paid call under the same `--max-calls`, so the hard ceiling is unchanged.
+Run it again after library entries are added (dev's
 filler stays off): it publishes the templates the pool has no live item of,
 new entries and replacements of withdrawn items (an item whose company its
 entry no longer admits, or whose entry's premise changed since it was
@@ -615,8 +621,8 @@ ceiling 17.72 for 211 calls). Content revalidation can only withdraw more, up
 to all 145, so the worst case is the full seed: 235 fills and 65 clips, 11.34
 US dollars (hard ceiling 25.20 for 300 calls). The seed then also stocks each
 template's revisit variants (spaced revisits; every template before any
-variant): 413 fills and 104 clips more with today's library, 19.06 US dollars
-(hard ceiling 43.43 for 517 calls), which the dry run counts separately
+variant): 423 fills and 108 clips more with today's library, 19.65 US dollars
+(hard ceiling 44.60 for 531 calls), which the dry run counts separately
 ("revisit variants") and which is a separate run, after the owner approves the
 spend.
 
