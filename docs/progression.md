@@ -1028,8 +1028,8 @@ returning round, on days 24 to 28 (a score of 87 each time). So revisits about
 double the rate, rather than leave it unchanged. On the 270 of the table below
 (90 on each of seeds 1 to 3) it was 0 and 2. **The owner accepted these
 figures on 2026-12-08:** about 1 guesser in 273 who remembers every premise
-reaches 80 in some module with revisits, against 1 in 600 without, and none
-reaches Mastered.
+reaches 80 in some module with revisits, against 1 in 600 without; none of the
+270 in the table below reaches 100.
 
 ### Why these numbers
 
