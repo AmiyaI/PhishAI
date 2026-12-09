@@ -43,6 +43,17 @@ afterEach(() => {
   window.sessionStorage.clear()
 })
 
-afterAll(() => {
+// The clock as it is before any test replaces it with a fake one.
+const laterForReal = globalThis.setTimeout
+
+afterAll(async () => {
+  // What the last test left queued runs now, while there is still a document: the query library batches its notifications in a
+  // timer, and one that fired after this file's window was taken away threw "window is not defined" from React, which fails the
+  // whole run with every test passing (firstVisit.test.tsx in CI, 2026-12-09). Two turns: the batch, then what it schedules.
+  for (let turn = 0; turn < 2; turn += 1) {
+    await new Promise<void>((resolve) => {
+      laterForReal(resolve, 0)
+    })
+  }
   server.close()
 })
