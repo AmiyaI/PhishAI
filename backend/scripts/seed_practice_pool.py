@@ -7,7 +7,14 @@ validation sends a rejected scenario back once, plus guardrail text units) or on
 voice item's clip (one Polly synthesis). Before the first it prints the estimate (the
 work left within the cap, each item paid for once) and the hard ceiling (every capped call
 billed at the dearer kind's most, failed ones included). A paid call that does not finish
-its item stops the run, so no item is paid for twice in one run.
+its item stops the run, so no item is paid for twice in one run. --max-failures N lets a
+run go on past the first N such calls (the model's filter or its own validation refuses
+about one generation in fifty to a hundred, and a long seed would otherwise be many runs):
+the item may then be tried again in the same run, each try a paid call counted under the
+same --max-calls, so the hard ceiling printed is unchanged; the run stops at the next
+failure after N, and at two failures in a row whatever N is (a clip is always the first
+work taken, so one that cannot be rendered would otherwise take every allowed failure and
+keep the fills from running).
 
 Which environment. --environment names one of infra/environments.json, and everything
 else is derived from it and checked before any write or paid call: the expected names
@@ -185,6 +192,8 @@ BUSY_PAUSE_SECONDS = 5
 MAX_BUSY_RUNS = 3
 # The outcomes of a run that finished the item it paid for.
 _FINISHED = frozenset({StockOutcome.FILLED, StockOutcome.VOICED})
+# Paid calls in a row that did not finish their item: the run stops, whatever --max-failures allows.
+MAX_FAILURES_IN_A_ROW = 2
 _ACCOUNT = re.compile(r"^\d{12}$")
 
 
@@ -610,13 +619,23 @@ def backfill(repository: Revalidator, floor: int, *, dry_run: bool) -> tuple[int
 
 
 def seed(
-    service: ProgressionService, max_calls: int, sleep: Callable[[float], None] = time.sleep
+    service: ProgressionService,
+    max_calls: int,
+    sleep: Callable[[float], None] = time.sleep,
+    *,
+    max_failures: int = 0,
 ) -> Counter[str]:
     """Run the filler until everything is published and voiced or the cap is reached;
     returns the outcomes counted. A run that paid but did not finish its item (a failed or
     timed out call, which may have been billed, or an item paid for and not saved) stops
-    the seed, so no item is paid for twice in one run: run it again to retry."""
+    the seed, so no item is paid for twice in one run: run it again to retry. With
+    `max_failures` the run goes on past that many such calls and stops at the next: an item
+    may then be paid for again in the run, every try under the same `max_calls`. Two such
+    calls in a row stop it whatever is allowed: the filler takes a missing clip first, so a
+    clip that cannot be rendered is the next work every time."""
     paid = 0
+    failures = 0
+    in_a_row = 0
 
     def charge() -> None:
         nonlocal paid
@@ -636,10 +655,26 @@ def seed(
         outcomes[result.outcome.value] += 1
         outcomes["adopted"] += result.adopted
         sys.stdout.write(f"paid calls: {paid}\n")
-        if paid > before and result.outcome not in _FINISHED:
+        if result.outcome is StockOutcome.FAILED and paid == before:
+            # Nothing was paid, so nothing bounds a retry: never go round on it.
             outcomes["stopped"] += 1
-            sys.stdout.write("Stopped: a paid call did not finish its item. Run again to retry.\n")
+            sys.stdout.write("Stopped: the filler failed before any paid call. Run again.\n")
             return outcomes
+        if paid > before and result.outcome not in _FINISHED:
+            failures += 1
+            in_a_row += 1
+            if failures > max_failures or in_a_row >= MAX_FAILURES_IN_A_ROW:
+                outcomes["stopped"] += 1
+                sys.stdout.write(
+                    "Stopped: a paid call did not finish its item. Run again to retry.\n"
+                )
+                return outcomes
+            sys.stdout.write(
+                f"A paid call did not finish its item ({failures} of {max_failures} allowed):"
+                " going on.\n"
+            )
+        elif paid > before:
+            in_a_row = 0
         if result.outcome is StockOutcome.STOCKED:
             return outcomes
         if result.outcome is StockOutcome.BUSY:
@@ -702,6 +737,8 @@ def paid_run_refusal(args: argparse.Namespace, left: Left) -> str | None:
         return "this makes paid Bedrock and Polly calls. Pass --confirm-cost."
     if args.max_calls < 1:
         return "pass --max-calls, the most paid calls to make."
+    if args.max_failures < 0:
+        return "--max-failures is the number of failed paid calls to go on past: 0 or more."
     if left.unverified:
         return (
             "some pool descriptors were not judged under the content rules in force, so"
@@ -732,6 +769,13 @@ def main(argv: list[str]) -> int:
         help="publish every template not yet in the pool and render its voice clips (the default)",
     )
     parser.add_argument("--max-calls", type=int, default=0, help="cap on paid calls this run")
+    parser.add_argument(
+        "--max-failures",
+        type=int,
+        default=0,
+        help="go on past this many paid calls that did not finish their item (default 0: stop"
+        " at the first); each is still counted under --max-calls",
+    )
     parser.add_argument("--confirm-cost", action="store_true", help="acknowledge paid calls")
     parser.add_argument("--dry-run", action="store_true", help="print what is left, free")
     parser.add_argument(
@@ -810,7 +854,13 @@ def _run_templates(
     sys.stdout.write(
         f"{estimate(left, args.max_calls, clip_usd)}\n{hard_ceiling(args.max_calls, clip_usd)}\n"
     )
-    outcomes = seed(service, args.max_calls)
+    if args.max_failures:
+        sys.stdout.write(
+            f"Up to {args.max_failures} failed paid calls are allowed before the run stops: an"
+            " item tried again is paid for again, so the estimate is a floor; the hard ceiling"
+            " holds.\n"
+        )
+    outcomes = seed(service, args.max_calls, max_failures=args.max_failures)
     sys.stdout.write(f"Outcomes: {dict(outcomes)}\n")
     left = work_left(service, repository)
     sys.stdout.write(f"Still left: {left.fills} templates, {left.clips} voice clips.\n")
