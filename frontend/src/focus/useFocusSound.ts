@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { onLearnerStorageCleanup, readSetting, readStoredSetting, storeSetting } from '../reward/sound/soundStore.ts'
+import { adoptLegacyOff, onLearnerStorageCleanup, readSetting, readStoredSetting, storeSetting } from '../reward/sound/soundStore.ts'
 import type { Player } from './ambient.ts'
 import { RETIRE_AFTER } from './fades.ts'
 import { focusKeys, readMix, writeKind, writeVolume, type Mix, type SoundKind } from './storage.ts'
@@ -173,6 +173,8 @@ export function useFocusSound(owner: string, playing: boolean, master: Master): 
   /** Only inside a press or a key: makes the AudioContext the first time, resumes it after that, then plays if sound is still wanted. */
   const unlock = useCallback(async () => {
     if (!inGesture()) return
+    // Before anything is made or resumed: a page whose off has not reached it yet creates nothing.
+    if (!consented() || !audibleNow.current()) return
     if (!context.current) {
       const Context = audioContextClass()
       if (!Context) return
@@ -225,6 +227,8 @@ export function useFocusSound(owner: string, playing: boolean, master: Master): 
   // The setting is read again while it plays, when another tab changes it, and when this page is shown again.
   useEffect(() => {
     const changed = (event: StorageEvent) => {
+      // A tab of the old build turns the sound off by removing its entry: that is an off, kept as one.
+      adoptLegacyOff(owner, event)
       if (event.key === keys.ambient || event.key === null) apply()
     }
     const returned = () => {
@@ -245,7 +249,7 @@ export function useFocusSound(owner: string, playing: boolean, master: Master): 
       document.removeEventListener('visibilitychange', returned)
       if (check !== null) window.clearInterval(check)
     }
-  }, [keys, playing, apply, flush])
+  }, [keys, owner, playing, apply, flush])
 
   // Leaving the app (signing out unmounts this): silence at once and close the audio.
   useEffect(

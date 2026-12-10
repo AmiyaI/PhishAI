@@ -462,7 +462,11 @@ e2e/            Playwright specs and API mocks
   (`src/reward/sound/`, design rules B7): sound is on by default and vibration
   off (the owner's decisions of 2026-12-10), each with its own setting, kept
   per learner on the device (removed on sign out with the other per account
-  entries). A choice is a stored `on` or `off` (`soundStore.ts`); no stored
+  entries, except an explicit off of the sound or the focus sound, which stays
+  for that account until another account signs in; a learner of the earlier
+  build, whose off was an absent entry, has it written as an explicit off once:
+  `migrateLegacyChoices`; an off that could not be saved is also held in the
+  tab's own storage). A choice is a stored `on` or `off` (`soundStore.ts`); no stored
   choice reads as the default, and an explicit off is honoured. Where storage
   cannot be read, or would not keep an off (the default is only taken after a
   write works), nothing sounds. One speaker button in the header of the signed

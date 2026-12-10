@@ -22,13 +22,29 @@
   padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 24.9375rem) {
+@media (width < 25rem) {
   .focus-dock {
     min-width: calc(var(--spacing) * 10);
     width: calc(var(--spacing) * 10);
     padding-inline: 0;
   }
   .focus-dock-time {
+    display: none;
+  }
+}
+
+/*
+ * The header's sound control (HeaderSound): in the bar from 22.5rem (360 px), in the menu under
+ * it. The two conditions are exact complements, so at no width are both hidden or both shown;
+ * src/styles/headerSound.test.ts holds them to it.
+ */
+@media (width < 22.5rem) {
+  .focus-header-sound-bar {
+    display: none;
+  }
+}
+@media (width >= 22.5rem) {
+  .focus-header-sound-menu {
     display: none;
   }
 }

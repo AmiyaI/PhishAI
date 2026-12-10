@@ -11,7 +11,7 @@ import { mockMatchMedia } from '../../test/media.ts'
 import { LADDER, type Step } from '../ladder.ts'
 import { HeaderSound } from './SoundControls.tsx'
 import { SoundProvider } from './SoundProvider.tsx'
-import { keepSoundSettingsOf, soundKeys, useFeedback, type Feedback } from './soundStore.ts'
+import { forgetStorageProbe, keepSoundSettingsOf, readStoredSetting, soundKeys, storeSetting, useFeedback, type Feedback } from './soundStore.ts'
 
 const engine = { play: vi.fn(), stop: vi.fn() }
 const loadEngine = () => Promise.resolve({ createEngine: () => engine, hapticOf: (step: Step) => LADDER[step].haptic } as unknown as typeof import('./engine.ts'))
@@ -166,10 +166,10 @@ describe('silence when the choice cannot be kept or read', () => {
     renderSound()
     await pressAndStart()
     // Writing works for the probe but the off itself is refused.
-    const original = Storage.prototype.setItem.bind(window.localStorage)
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
+    const original: (this: Storage, key: string, value: string) => void = Reflect.get(Storage.prototype, 'setItem')
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
       if (key === SOUND) throw new Error('refused')
-      original(key, value)
+      original.call(this, key, value)
     })
     await userEvent.click(screen.getByRole('button', { name: 'Sound on, turn off' }))
     expect(probe.feedback?.sound).toBe(false)
@@ -242,5 +242,228 @@ describe('the master switch tells the focus sound and chime', () => {
     expect(probe.feedback?.audible()).toBe(true)
     window.localStorage.setItem(SOUND, 'off')
     expect(probe.feedback?.audible()).toBe(false)
+  })
+})
+
+const FOCUS_AMBIENT = `phishai-sound:${LEARNER}:focus-ambient`
+const OFFER = `phishai-sound:${LEARNER}:offer`
+const MIGRATED = `phishai-sound:${LEARNER}:migrated`
+
+describe('a learner of the build before sound was on by default keeps their off (review of #55, finding 1)', () => {
+  it('reads sound and focus sound as off when the one time offer was made and nothing was turned on, writes the offs, and drops the dead offer entry', () => {
+    window.localStorage.setItem(OFFER, 'made')
+    renderSound()
+    expect(probe.feedback?.sound).toBe(false)
+    expect(window.localStorage.getItem(SOUND)).toBe('off')
+    expect(window.localStorage.getItem(FOCUS_AMBIENT)).toBe('off')
+    expect(window.localStorage.getItem(OFFER)).toBeNull()
+    expect(window.localStorage.getItem(MIGRATED)).not.toBeNull()
+  })
+
+  it('does the same for a learner whose only trace is a focus preference', () => {
+    window.localStorage.setItem(`phishai-sound:${LEARNER}:focus-kind`, 'rain')
+    renderSound()
+    expect(probe.feedback?.sound).toBe(false)
+    expect(window.localStorage.getItem(FOCUS_AMBIENT)).toBe('off')
+  })
+
+  it('keeps a stored on as on, and still turns the focus sound off (its absence was its off)', () => {
+    window.localStorage.setItem(SOUND, 'on')
+    renderSound()
+    expect(probe.feedback?.sound).toBe(true)
+    expect(window.localStorage.getItem(FOCUS_AMBIENT)).toBe('off')
+  })
+
+  it('gives a learner with no trace the default, and a focus preference they set later is not read as a trace', () => {
+    const view = renderSound()
+    expect(probe.feedback?.sound).toBe(true)
+    expect(window.localStorage.getItem(SOUND)).toBeNull()
+    expect(window.localStorage.getItem(MIGRATED)).not.toBeNull()
+    view.unmount()
+    window.localStorage.setItem(`phishai-sound:${LEARNER}:focus-kind`, 'pink')
+    renderSound()
+    expect(probe.feedback?.sound).toBe(true)
+    expect(window.localStorage.getItem(FOCUS_AMBIENT)).toBeNull()
+  })
+
+  it('is idempotent: a second run changes nothing', () => {
+    window.localStorage.setItem(OFFER, 'made')
+    const view = renderSound()
+    const after = JSON.stringify(Object.entries(window.localStorage).sort())
+    view.unmount()
+    renderSound()
+    expect(JSON.stringify(Object.entries(window.localStorage).sort())).toBe(after)
+  })
+
+  it('is silent where the offs cannot be written', () => {
+    window.localStorage.setItem(OFFER, 'made')
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    renderSound()
+    expect(probe.feedback?.sound).toBe(false)
+    act(() => {
+      probe.feedback?.play('tick', 0)
+    })
+    expect(engine.play).not.toHaveBeenCalled()
+  })
+
+  it('takes the removal of an entry that was on, by a tab of the old build, as an off, and writes it back as one', async () => {
+    window.localStorage.setItem(SOUND, 'on')
+    renderSound()
+    await pressAndStart()
+    window.localStorage.removeItem(SOUND)
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: SOUND, oldValue: 'on', newValue: null }))
+    })
+    expect(window.localStorage.getItem(SOUND)).toBe('off')
+    expect(probe.feedback?.sound).toBe(false)
+    act(() => {
+      probe.feedback?.play('tick', 0)
+    })
+    expect(engine.play).not.toHaveBeenCalled()
+  })
+
+  it('does not take a cleanup as an off: with the learner’s marker gone, the removal is only a removal', () => {
+    window.localStorage.setItem(SOUND, 'on')
+    renderSound()
+    window.localStorage.removeItem(SOUND)
+    window.localStorage.removeItem(MIGRATED)
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: SOUND, oldValue: 'on', newValue: null }))
+    })
+    expect(window.localStorage.getItem(SOUND)).toBeNull()
+  })
+})
+
+describe('an explicit off survives a sign out (review of #55, finding 2)', () => {
+  it('keeps the off of the sound and the focus sound, with the marker, and clears everything else', () => {
+    window.localStorage.setItem(OFFER, 'made')
+    renderSound()
+    window.localStorage.setItem(VIBRATION, 'on')
+    window.localStorage.setItem(`phishai-sound:${LEARNER}:focus-kind`, 'rain')
+    window.sessionStorage.setItem(`phishai-sound:${LEARNER}:focus-timer`, '{}')
+    keepSoundSettingsOf(null)
+    expect(Object.keys(window.localStorage).sort()).toEqual([FOCUS_AMBIENT, MIGRATED, SOUND].sort())
+    expect(Object.keys(window.sessionStorage)).toEqual([])
+  })
+
+  it('does not keep an on, and removes the marker of a learner with no off', () => {
+    renderSound()
+    window.localStorage.setItem(SOUND, 'on')
+    keepSoundSettingsOf(null)
+    expect(Object.keys(window.localStorage).filter((key) => key.startsWith('phishai-sound:'))).toEqual([])
+  })
+
+  it('has the same learner signing in again still off, without re-reading it as a legacy trace', () => {
+    window.localStorage.setItem(SOUND, 'off')
+    renderSound().unmount()
+    keepSoundSettingsOf(null)
+    renderSound()
+    expect(probe.feedback?.sound).toBe(false)
+    // Its focus sound was off in the old build too (absent), and stays so.
+    expect(window.localStorage.getItem(FOCUS_AMBIENT)).toBe('off')
+  })
+
+  it('keeps a mute of sound alone from turning a focus sound the learner never touched off', () => {
+    const view = renderSound()
+    act(() => {
+      probe.feedback?.setSound(false)
+    })
+    view.unmount()
+    keepSoundSettingsOf(null)
+    renderSound()
+    expect(probe.feedback?.sound).toBe(false)
+    expect(window.localStorage.getItem(FOCUS_AMBIENT)).toBeNull()
+  })
+
+  it('removes it when another account signs in', () => {
+    window.localStorage.setItem(SOUND, 'off')
+    renderSound().unmount()
+    keepSoundSettingsOf(null)
+    keepSoundSettingsOf('another-learner')
+    expect(Object.keys(window.localStorage).filter((key) => key.startsWith('phishai-sound:'))).toEqual([])
+    renderSound()
+    expect(probe.feedback?.sound).toBe(true)
+  })
+})
+
+describe('storage probing and an off that could not be saved (review of #55, findings 4 and 6)', () => {
+  it('probes by writing once per page, not on every read, and again after a write failed', () => {
+    const set = vi.spyOn(Storage.prototype, 'setItem')
+    renderSound()
+    const probes = () => set.mock.calls.filter(([key]) => key === 'phishai-sound:device:probe').length
+    expect(probes()).toBe(1)
+    for (let at = 0; at < 5; at++) {
+      act(() => {
+        probe.feedback?.audible()
+      })
+    }
+    expect(probes()).toBe(1)
+    // A write that fails is noticed, so the next read of the default asks again.
+    set.mockImplementationOnce(() => {
+      throw new Error('full')
+    })
+    storeSetting(VIBRATION, true)
+    act(() => {
+      window.localStorage.removeItem(SOUND)
+      probe.feedback?.audible()
+    })
+    expect(probes()).toBe(2)
+  })
+
+  it('reads the default as unknown (silence) when the probe key could not be removed again', () => {
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    renderSound()
+    expect(probe.feedback?.sound).toBe(false)
+    expect(readStoredSetting(SOUND, true)).toBeNull()
+  })
+
+  it('holds an off that could not be saved over an earlier stored on, across a reload, until a save works', () => {
+    window.localStorage.setItem(SOUND, 'on')
+    const original: (this: Storage, key: string, value: string) => void = Reflect.get(Storage.prototype, 'setItem')
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === SOUND) throw new Error('refused')
+      original.call(this, key, value)
+    })
+    expect(storeSetting(SOUND, false)).toBe(false)
+    // Storage still says on, but this tab's record of the off wins, in a new page of the tab too.
+    expect(window.localStorage.getItem(SOUND)).toBe('on')
+    forgetStorageProbe()
+    expect(readStoredSetting(SOUND, true)).toBe(false)
+    renderSound()
+    expect(probe.feedback?.sound).toBe(false)
+    set.mockRestore()
+    expect(storeSetting(SOUND, true)).toBe(true)
+    expect(readStoredSetting(SOUND, true)).toBe(true)
+  })
+
+  it('stays silent and says so when nothing can be written at all', async () => {
+    window.localStorage.setItem(SOUND, 'on')
+    renderSound()
+    await pressAndStart()
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Sound on, turn off' }))
+    expect(probe.feedback?.sound).toBe(false)
+    expect(screen.getByText(/could not save the sound setting/)).toBeInTheDocument()
+    act(() => {
+      probe.feedback?.play('tick', 0)
+    })
+    expect(engine.play).not.toHaveBeenCalled()
+  })
+})
+
+describe('a stale page creates no audio (review of #55, finding 5)', () => {
+  it('makes no AudioContext on a press when its off has not reached it yet', () => {
+    renderSound()
+    expect(probe.feedback?.sound).toBe(true)
+    window.localStorage.setItem(SOUND, 'off')
+    fireEvent.pointerDown(window)
+    fireEvent.click(window)
+    expect(made).toHaveLength(0)
   })
 })

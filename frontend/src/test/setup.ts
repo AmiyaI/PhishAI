@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll } from 'vitest'
 import { loadLogos } from '../scenario/brand/logoStore.ts'
+import { forgetStorageProbe } from '../reward/sound/soundStore.ts'
 import { installStyleSheetForTests } from '../site/styleClass.ts'
 import { server } from './server.ts'
 
@@ -41,6 +42,7 @@ afterEach(() => {
   server.resetHandlers()
   window.localStorage.clear()
   window.sessionStorage.clear()
+  forgetStorageProbe()
 })
 
 afterAll(() => {

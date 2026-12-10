@@ -681,8 +681,8 @@ describe('consent read from storage at the moment of output, across pages (Codex
         realRemove(key)
       })
       /** What may be output now: the last value saved is on, and storage can be read. */
-      // Sound with no stored choice is on, where storage would keep an off (and can be read); vibration with none is off.
-      const allowed = (key: string) => !failing.reads && (realGet(key) === 'on' || (key === SOUND_STORAGE_KEY && realGet(key) === null && !failing.writes))
+      // Sound with no stored choice is on (and can be read); vibration with none is off. Whether storage would keep an off is probed once per page (soundDefaults.test.tsx holds that), so writes failing later does not by itself silence a page that has no off to keep.
+      const allowed = (key: string) => !failing.reads && (realGet(key) === 'on' || (key === SOUND_STORAGE_KEY && realGet(key) === null))
       const steps: string[] = []
       const violations: string[] = []
       engine.play.mockImplementation((step: Step) => {
@@ -902,8 +902,8 @@ describe('the line that a setting could not be saved (Codex’s fourth pass on #
         if (failing.writes) throw new Error('blocked')
         realRemove(key)
       })
-      // Sound with no stored choice is on, where storage would keep an off (and can be read); vibration with none is off.
-      const allowed = (key: string) => !failing.reads && (realGet(key) === 'on' || (key === SOUND_STORAGE_KEY && realGet(key) === null && !failing.writes))
+      // Sound with no stored choice is on (and can be read); vibration with none is off. Whether storage would keep an off is probed once per page (soundDefaults.test.tsx holds that), so writes failing later does not by itself silence a page that has no off to keep.
+      const allowed = (key: string) => !failing.reads && (realGet(key) === 'on' || (key === SOUND_STORAGE_KEY && realGet(key) === null))
       const steps: string[] = []
       const violations: string[] = []
       engine.play.mockImplementation((step: Step) => {

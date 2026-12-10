@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Step } from '../ladder.ts'
 import type { Engine } from './engine.ts'
-import { FeedbackContext, ON_BY_DEFAULT, readSetting, readStoredSetting, soundKeys, storeSetting, unsavedLine, type Feedback, type Unsaved } from './soundStore.ts'
+import { adoptLegacyOff, FeedbackContext, migrateLegacyChoices, ON_BY_DEFAULT, readSetting, readStoredSetting, soundKeys, storeSetting, unsavedLine, type Feedback, type Unsaved } from './soundStore.ts'
 import { stopVibration, vibrate, vibrationSupported } from './vibration.ts'
 
 type EngineModule = typeof import('./engine.ts')
@@ -72,6 +72,10 @@ const importEngine = () => import('./engine.ts')
  */
 export function SoundProvider({ children, owner, place = '', loadEngine = importEngine }: Props) {
   const keys = useMemo(() => soundKeys(owner), [owner])
+  // Before the first read: a learner of the build before sound was on by default keeps the off that was an absent entry (soundStore.ts).
+  useState(() => {
+    migrateLegacyChoices(owner)
+  })
   const [sound, setSoundOn] = useState(() => readSetting(keys.sound, ON_BY_DEFAULT.sound))
   const [vibration, setVibrationOn] = useState(() => readSetting(keys.vibration, ON_BY_DEFAULT.vibration))
   const [canVibrate] = useState(vibrationSupported)
@@ -171,6 +175,8 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
   /** Only inside a press or a key: makes the AudioContext the first time, resumes it after that. Resolves true once it runs and sound is still wanted. */
   const unlock = useCallback((): Promise<boolean> => {
     if (!inGesture()) return Promise.resolve(false)
+    // Before anything is made or resumed: a page whose off has not reached it yet creates nothing.
+    if (!consented('sound')) return Promise.resolve(false)
     if (!context.current) {
       const Context = audioContextClass()
       if (!Context) return Promise.resolve(false)
@@ -220,6 +226,8 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
   // a hidden tab, which may have missed the event) reads its settings again as it returns.
   useEffect(() => {
     const changed = (event: StorageEvent) => {
+      // A tab of the old build turns a setting off by removing it: that is an off, kept as one.
+      adoptLegacyOff(owner, event)
       if (event.key === keys.sound || event.key === null) consented('sound')
       if (event.key === keys.vibration || event.key === null) consented('vibration')
     }
@@ -236,7 +244,7 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
       window.removeEventListener('pageshow', returned)
       document.removeEventListener('visibilitychange', returned)
     }
-  }, [keys, consented])
+  }, [keys, owner, consented])
 
   // Another page: whatever was on its way for the last one is cancelled.
   useEffect(() => {
@@ -289,9 +297,9 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
       held.current = now
       if (kind === 'sound') setSoundOn(now)
       else setVibrationOn(now)
-      // A save that worked clears what was said of this setting; an on that could not be kept says so; an off holds here regardless.
-      fail(kind, on && !saved ? 'write' : null)
-      return !on || saved
+      // A save that worked clears what was said of this setting; one that could not be kept says so (an off then holds here and in this tab's own storage regardless).
+      fail(kind, saved ? null : 'write')
+      return saved
     },
     [keys, fail],
   )

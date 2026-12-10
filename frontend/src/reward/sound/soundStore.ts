@@ -32,29 +32,61 @@ export const VIBRATION_ON_BY_DEFAULT = false
 /** The default of a setting, by kind. */
 export const ON_BY_DEFAULT = { sound: SOUND_ON_BY_DEFAULT, vibration: VIBRATION_ON_BY_DEFAULT } as const
 
+/** This tab's own storage, where a choice that localStorage refused is kept (see `heldOffKey`). */
+function tabStore(): Storage | null {
+  try {
+    return window.sessionStorage
+  } catch {
+    return null
+  }
+}
+
+/** This tab's record that an off could not be saved: read with the setting, so a stored `on` (or the default) never outvotes it. */
+function heldOffKey(key: string): string {
+  return `${key}:held-off`
+}
+
+/** Set once a write has been seen to work; cleared by any failed write. A failed probe is never cached, so storage coming back is noticed. */
+let keepsChoices = false
+
+/** For tests: a fresh page has not probed yet. */
+export function forgetStorageProbe(): void {
+  keepsChoices = false
+}
+
 /**
- * Whether this browser can keep a choice at all: it takes a write now. A default of "on" is only
- * taken where it can be: with storage that refuses writes, a learner's off could not be kept, so
- * nothing stands in for their consent and the answer is no.
+ * Whether this browser can keep a choice at all: it takes a write. Probed once per page, and again
+ * after any write failed, so reads do not write and other tabs hear nothing of it. A default of
+ * "on" is only taken where it can be: with storage that refuses writes, a learner's off could not
+ * be kept, so nothing stands in for their consent and the answer is no. A probe key that could not
+ * be removed again is a failure too.
  */
 function canKeepChoices(): boolean {
+  if (keepsChoices) return true
   const probe = `${PREFIX}${DEVICE}:probe`
   try {
     window.localStorage.setItem(probe, '1')
     window.localStorage.removeItem(probe)
-    return true
+    keepsChoices = true
   } catch {
-    return false
+    keepsChoices = false
   }
+  return keepsChoices
 }
 
 /**
  * The setting as stored now, or null when it cannot be known: storage cannot be read (blocked), or
  * nothing is stored for a setting that is on by default and storage would not keep an off. A
- * stored value that is not `on` or `off` is off. Null is never on: nobody can say what the learner
+ * stored value that is not `on` or `off` is off, and so is a setting whose off this tab could not
+ * save (it holds, whatever else is stored). Null is never on: nobody can say what the learner
  * chose, so the answer is silence.
  */
 export function readStoredSetting(key: string, onByDefault = false): boolean | null {
+  try {
+    if (tabStore()?.getItem(heldOffKey(key)) === '1') return false
+  } catch {
+    // The tab's record cannot be read: the setting's own value decides.
+  }
   try {
     const value = window.localStorage.getItem(key)
     if (value === null) return onByDefault ? (canKeepChoices() ? true : null) : false
@@ -68,14 +100,82 @@ export function readSetting(key: string, onByDefault = false): boolean {
   return readStoredSetting(key, onByDefault) === true
 }
 
-/** Stores the choice, on or off, as a value of its own; false when storage refused it (an off that could not be saved then holds for this page's visit only). */
+/**
+ * Stores the choice, on or off, as a value of its own; false when storage refused it. An off that
+ * could not be saved is also kept in this tab's own storage, so a reload of the tab does not bring
+ * back an earlier stored on or the default; with nothing writable at all, the page holds it alone
+ * (SoundProvider, useFocusSound).
+ */
 export function storeSetting(key: string, on: boolean): boolean {
   try {
     window.localStorage.setItem(key, on ? 'on' : 'off')
-    return true
+  } catch {
+    keepsChoices = false
+    if (!on) {
+      try {
+        tabStore()?.setItem(heldOffKey(key), '1')
+      } catch {
+        // Nothing can be written: the page's own record is all there is.
+      }
+    }
+    return false
+  }
+  try {
+    tabStore()?.removeItem(heldOffKey(key))
+  } catch {
+    // Nothing to clear.
+  }
+  return true
+}
+
+const legacyOfferKey = (owner: string) => `${PREFIX}${owner}:offer`
+const migratedKey = (owner: string) => `${PREFIX}${owner}:migrated`
+const ambientKey = (owner: string) => `${PREFIX}${owner}:focus-ambient`
+
+/**
+ * Before sound was on by default an off was an ABSENT entry and only `on` was written, so absence
+ * must not be read as on for a learner who has used that build. Run once per learner on this
+ * device (where the provider first reads their settings): when anything of theirs is already
+ * stored (the one time offer `made`, a focus preference, a sound or vibration setting), a missing
+ * sound or focus sound entry is written as an explicit `off`, the dead offer entry is removed, and
+ * a marker says it is done. A learner with no trace gets the default. Idempotent; where an off
+ * cannot be written it is held for the tab (storeSetting), and where nothing can be written the
+ * default cannot be taken (readStoredSetting): silence.
+ */
+export function migrateLegacyChoices(owner: string): void {
+  try {
+    const store = window.localStorage
+    const marker = migratedKey(owner)
+    if (store.getItem(marker) !== null) return
+    const mine = `${PREFIX}${owner}:`
+    const traced = store.getItem(legacyOfferKey(owner)) === 'made' || Object.keys(store).some((key) => key.startsWith(mine) && key !== marker)
+    if (traced) {
+      for (const key of [soundKeys(owner).sound, ambientKey(owner)]) if (store.getItem(key) === null) storeSetting(key, false)
+    }
+    store.removeItem(legacyOfferKey(owner))
+    store.setItem(marker, '1')
+  } catch {
+    // Not done: tried again next time.
+  }
+}
+
+/**
+ * A tab still running the old build turns a setting off by REMOVING its entry. The storage event
+ * of such a removal (the entry was `on`, and the learner's marker is still there, which a sign out
+ * or another account's sign in would have removed with everything else) is an off: written back as
+ * an explicit `off`. Returns whether it was one. What remains: a removal this page was never told
+ * of (a hidden tab that missed the event) reads as the default until the learner turns it off.
+ */
+export function adoptLegacyOff(owner: string, event: StorageEvent): boolean {
+  const key = event.key
+  if (key === null || (key !== soundKeys(owner).sound && key !== ambientKey(owner)) || event.oldValue !== 'on' || event.newValue !== null) return false
+  try {
+    if (window.localStorage.getItem(migratedKey(owner)) === null || window.localStorage.getItem(key) !== null) return false
   } catch {
     return false
   }
+  storeSetting(key, false)
+  return true
 }
 
 /** What else holds a learner's entries and must let go when they are removed (the focus timer's memory): told which learner's stay. */
@@ -89,11 +189,19 @@ export function onLearnerStorageCleanup(listener: (kept: string | null) => void)
   }
 }
 
+/** An explicit off of the sound or the focus sound: what survives a sign out. */
+function isKeptOff(store: Storage, key: string): boolean {
+  return /:(sound|focus-ambient)$/.test(key) && store.getItem(key) === 'off'
+}
+
 /**
- * Removes every learner's entries but those of `owner`: all of them when it is null (signed out). The
- * device's own scope stays. The ONE cleanup for the learner's device storage: it visits localStorage
- * (the sound and focus preferences) and this tab's sessionStorage (the focus timer), and tells what
- * holds the same in memory, in the same call, so nothing of a learner outlives them in this tab.
+ * Removes every learner's entries but those of `owner`. Signed out (`owner` null), what stays is
+ * each account's explicit off of the sound and of the focus sound, and the marker that goes with
+ * them, so a learner who turned sound off still has it off when they sign in again; another
+ * account signing in removes all of the others' entries, those included. The device's own scope
+ * stays. The ONE cleanup for the learner's device storage: it visits localStorage (the sound and
+ * focus preferences) and this tab's sessionStorage (the focus timer), and tells what holds the same
+ * in memory, in the same call, so nothing of a learner outlives them in this tab.
  */
 export function keepSoundSettingsOf(owner: string | null): void {
   const kept = owner === null ? null : `${PREFIX}${owner}:`
@@ -101,7 +209,16 @@ export function keepSoundSettingsOf(owner: string | null): void {
   for (const open of [() => window.localStorage, () => window.sessionStorage]) {
     try {
       const store = open()
-      for (const key of Object.keys(store)) if (key.startsWith(PREFIX) && !key.startsWith(device) && (kept === null || !key.startsWith(kept))) store.removeItem(key)
+      const local = store === window.localStorage
+      for (const key of Object.keys(store)) {
+        if (!key.startsWith(PREFIX) || key.startsWith(device) || (kept !== null && key.startsWith(kept))) continue
+        if (kept === null && local) {
+          if (isKeptOff(store, key)) continue
+          const marked = key.endsWith(':migrated') && [`${key.slice(0, -'migrated'.length)}sound`, `${key.slice(0, -'migrated'.length)}focus-ambient`].some((entry) => isKeptOff(store, entry))
+          if (marked) continue
+        }
+        store.removeItem(key)
+      }
     } catch {
       // Nothing to remove.
     }
