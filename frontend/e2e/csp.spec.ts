@@ -8,9 +8,8 @@ import { SHIPPED_DEMO_AUDIO_URL, callScenario } from '../src/test/fixtures.ts'
 import { parseCsp } from '../scripts/hosting.ts'
 import { E2E_API_URL, E2E_AUDIO_ORIGIN } from './env.ts'
 import { POOL_AUDIO_URL } from './learner.ts'
-import { soundKeys } from '../src/reward/sound/soundStore.ts'
 import { enforcePolicy, POLICY, violations } from './policy.ts'
-import { DANA, json, learner, mockApi, signIn } from './support.ts'
+import { json, learner, mockApi, signIn } from './support.ts'
 
 /** CSP reports and uncaught errors the browser logs, which also cover reports from before a navigation. */
 let browserErrors: string[] = []
@@ -160,9 +159,8 @@ test('the signed in app runs under the deployed policy, including call audio', a
 
 test('the reward sounds play under the deployed policy, and no audio starts before a press', async ({ page, isMobile }) => {
   // Synthesised in the page (src/reward/sound): no audio file, so no media-src entry and no change to the policy.
-  await page.addInitScript((key) => {
-    // The signed in learner's own setting (settings are per learner on the device).
-    window.localStorage.setItem(key, 'on')
+  await page.addInitScript(() => {
+    // Sound is on by default: nothing is stored for it here.
     window.localStorage.setItem('phishai-rounds-note', 'seen')
     const audio = { made: [] as boolean[], notes: 0 }
     Object.assign(window, { audioLog: audio })
@@ -177,7 +175,7 @@ test('the reward sounds play under the deployed policy, and no audio starts befo
         return super.createOscillator()
       }
     }
-  }, soundKeys(DANA.sub).sound)
+  })
   const fake = learner({ openAnswered: 0 })
   await mockApi(page, { learner: fake })
   await page.goto('/app/round')
@@ -189,7 +187,7 @@ test('the reward sounds play under the deployed policy, and no audio starts befo
   if (isMobile) await right.tap()
   else await right.click()
   await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
-  // One context, made inside the answer's press; the right answer's tick is synthesised once its moment starts.
+  // One context, made inside the answer's press: the reward sounds'. The focus sound makes none, as no focus phase runs. The right answer's tick is synthesised once its moment starts.
   await expect.poll(async () => (await log()).notes).toBeGreaterThan(0)
   expect((await log()).made).toEqual([true])
   expect(await violations(page)).toEqual([])
@@ -214,18 +212,22 @@ test('the focus timer and its focus sound run under the deployed policy, and no 
     }
   })
   await page.goto('/app/analyze')
-  await page.getByRole('navigation', { name: 'App' }).getByRole('button', { name: 'Focus timer' }).click()
+  const dock = page.getByRole('navigation', { name: 'App' }).getByRole('button', { name: 'Focus timer' })
+  await expect(dock).toBeVisible()
+  const log = () => page.evaluate(() => (window as unknown as { audioLog: { made: boolean[]; sources: number } }).audioLog)
+  // On by default, and still no audio before a press.
+  expect(await log()).toEqual({ made: [], sources: 0 })
+  await dock.click()
   const panel = page.getByRole('region', { name: 'Focus timer' })
   await expect(panel).toBeVisible()
-  const log = () => page.evaluate(() => (window as unknown as { audioLog: { made: boolean[]; sources: number } }).audioLog)
-  expect(await log()).toEqual({ made: [], sources: 0 })
+  // Opening the panel is a press, but no focus phase runs: the reward sounds' context (on by default) is made, the focus sound's is not.
+  expect((await log()).sources).toBe(0)
+  const before = (await log()).made.length
   await panel.getByRole('button', { name: 'Start' }).click()
-  // Running, with its sound off: still no audio.
-  expect(await log()).toEqual({ made: [], sources: 0 })
-  await panel.getByRole('switch', { name: 'Focus sound' }).click()
-  // One context, made inside the press that turned the sound on, and the bed's noise started on it.
+  // Start is the press that makes the focus sound's context (inside it), and the bed's noise starts on it.
   await expect.poll(async () => (await log()).sources).toBeGreaterThan(0)
-  expect((await log()).made).toEqual([true])
+  expect((await log()).made.length).toBe(before + 1)
+  expect((await log()).made.every(Boolean)).toBe(true)
   await panel.getByRole('radio', { name: 'Soft rain' }).check({ force: true })
   await panel.getByRole('button', { name: 'Pause' }).click()
   expect(await violations(page)).toEqual([])

@@ -155,3 +155,53 @@ describe('footer', () => {
     expect(footer.notice).toMatch(/Logos come from Simple Icons/)
   })
 })
+
+describe('the sound switch in the signed in header (the owner’s decision of 2026-12-10)', () => {
+  it('is in the bar of every signed in page, beside the focus timer and the theme button, on by default', async () => {
+    for (const path of ['/app/analyze', '/app/progress']) {
+      const view = renderApp(path, { auth: createFakeAuth({ signedIn: true }) })
+      const nav = await screen.findByRole('navigation', { name: 'App' })
+      const speaker = await within(nav).findByRole('button', { name: 'Sound on, turn off' })
+      expect(speaker).toHaveAttribute('data-header-sound', 'bar')
+      // After the timer and before the theme button, so the bar's order is stable.
+      const buttons = within(nav).getAllByRole('button')
+      const at = (name: RegExp | string) => buttons.findIndex((button) => (typeof name === 'string' ? button.getAttribute('aria-label') === name : name.test(button.getAttribute('aria-label') ?? '')))
+      expect(at(/^Focus timer/)).toBeLessThan(buttons.indexOf(speaker))
+      expect(buttons.indexOf(speaker)).toBeLessThan(at(/^Switch to (light|dark) theme$/))
+      view.unmount()
+    }
+  })
+
+  it('is not in the public header', async () => {
+    renderApp('/', { auth: createFakeAuth() })
+    await screen.findByRole('navigation', { name: 'Main' })
+    expect(screen.queryByRole('button', { name: /^Sound (on|off), turn/ })).toBeNull()
+  })
+
+  it('mutes and unmutes with one press, says so politely, and keeps the choice as an explicit off', async () => {
+    const auth = createFakeAuth({ signedIn: true })
+    renderApp('/app/analyze', { auth })
+    const nav = await screen.findByRole('navigation', { name: 'App' })
+    await userEvent.click(await within(nav).findByRole('button', { name: 'Sound on, turn off' }))
+    const off = within(nav).getByRole('button', { name: 'Sound off, turn on' })
+    const status = document.querySelector('[data-sound-status]')
+    expect(status).toHaveAttribute('aria-live', 'polite')
+    expect(status).toHaveTextContent('Sound off.')
+    expect(Object.keys(window.localStorage).filter((key) => key.endsWith(':sound')).map((key) => window.localStorage.getItem(key))).toEqual(['off'])
+    // The footer's setting is the same one.
+    expect(within(screen.getByRole('contentinfo')).getByRole('switch', { name: 'Sound' })).not.toBeChecked()
+    await userEvent.click(off)
+    expect(status).toHaveTextContent('Sound on.')
+  })
+
+  it('is in the menu as well, where the stylesheet shows it under 360 px, with its state in words', async () => {
+    renderApp('/app/analyze', { auth: createFakeAuth({ signedIn: true }) })
+    await screen.findByRole('navigation', { name: 'App' })
+    const menu = screen.getByRole('dialog', { name: 'Menu', hidden: true })
+    const inMenu = within(menu).getByRole('switch', { name: 'Sound', hidden: true })
+    expect(inMenu).toHaveAttribute('data-header-sound', 'menu')
+    expect(inMenu).toBeChecked()
+    expect(inMenu).toHaveTextContent('SoundOn')
+    expect(inMenu).toHaveClass('focus-header-sound-menu')
+  })
+})

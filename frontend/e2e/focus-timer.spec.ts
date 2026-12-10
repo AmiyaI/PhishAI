@@ -25,26 +25,27 @@ function spyOnAudio() {
   const log = { contexts: [] as AudioContext[], targets: [] as number[], resumes: [] as boolean[], suspends: 0, closes: 0 }
   Object.assign(window, { audioLog: log })
   const Native = window.AudioContext
+  // Sound is on by default, so the reward sounds make a context of their own at the first press ('interactive'); only the focus sound's ('playback') is watched here.
   window.AudioContext = class extends Native {
     constructor(options?: AudioContextOptions) {
       super(options)
-      log.contexts.push(this)
+      if (options?.latencyHint === 'playback') log.contexts.push(this)
     }
   }
   // Every resume, and whether it came inside a press (browsers only start audio from one).
   const resume: (this: AudioContext) => Promise<void> = Reflect.get(AudioContext.prototype, 'resume')
   AudioContext.prototype.resume = function (this: AudioContext) {
-    log.resumes.push(navigator.userActivation.isActive)
+    if (log.contexts.includes(this)) log.resumes.push(navigator.userActivation.isActive)
     return resume.call(this)
   }
   const suspend: (this: AudioContext) => Promise<void> = Reflect.get(AudioContext.prototype, 'suspend')
   AudioContext.prototype.suspend = function (this: AudioContext) {
-    log.suspends += 1
+    if (log.contexts.includes(this)) log.suspends += 1
     return suspend.call(this)
   }
   const close: (this: AudioContext) => Promise<void> = Reflect.get(AudioContext.prototype, 'close')
   AudioContext.prototype.close = function (this: AudioContext) {
-    log.closes += 1
+    if (log.contexts.includes(this)) log.closes += 1
     return close.call(this)
   }
   const aim: (this: AudioParam, target: number, start: number, constant: number) => AudioParam = Reflect.get(AudioParam.prototype, 'setTargetAtTime')
@@ -342,7 +343,7 @@ test.describe('the focus timer', () => {
     await shot(page, 'round-with-break')
   })
 
-  test('focus sound is off until turned on, and a setting of another learner never reaches this one', async ({ page }) => {
+  test('focus sound is on by default, makes no audio before a press, keeps an off, and a setting of another learner never reaches this one', async ({ page }) => {
     await page.addInitScript(() => {
       const audio = { made: 0 }
       Object.assign(window, { audioLog: audio })
@@ -350,34 +351,67 @@ test.describe('the focus timer', () => {
       window.AudioContext = class extends Native {
         constructor(options?: AudioContextOptions) {
           super(options)
-          audio.made += 1
+          // The focus sound's context ('playback'); the reward sounds make theirs ('interactive') at the first press, which is not what is counted here.
+          if (options?.latencyHint === 'playback') audio.made += 1
         }
       }
-      window.localStorage.setItem('phishai-sound:someone-else:focus-ambient', 'on')
+      // Another account's mute, left on this device: it must reach no one else.
+      window.localStorage.setItem('phishai-sound:someone-else:focus-ambient', 'off')
+      window.localStorage.setItem('phishai-sound:someone-else:sound', 'off')
     })
-    const { panel } = await open(page)
-    const sound = panel.getByRole('switch', { name: 'Focus sound' })
-    await expect(sound).toHaveAttribute('aria-checked', 'false')
+    const made = () => page.evaluate(() => (window as unknown as { audioLog: { made: number } }).audioLog.made)
+    await page.goto('/app/analyze')
+    const dock = page.getByRole('navigation', { name: 'App' }).getByRole('button', { name: /^Focus timer/ })
+    await expect(dock).toBeVisible()
+    // On by default, and not a sound of the page's own before the learner's first press.
+    await page.waitForTimeout(1000)
+    expect(await made()).toBe(0)
     // Another account's entries are removed when this one signs in (the reward sound settings' own cleanup).
     await expect.poll(() => page.evaluate(() => window.localStorage.getItem('phishai-sound:someone-else:focus-ambient'))).toBeNull()
-    await panel.getByRole('button', { name: 'Start' }).click()
-    await pass(page, 2000)
-    expect(await page.evaluate(() => (window as unknown as { audioLog: { made: number } }).audioLog.made)).toBe(0)
-    await sound.click()
+    await dock.click()
+    const panel = page.getByRole('region', { name: 'Focus timer' })
+    const sound = panel.getByRole('switch', { name: 'Focus sound' })
     await expect(sound).toHaveAttribute('aria-checked', 'true')
     await expect(panel.getByRole('radio', { name: 'Brown noise' })).toBeChecked()
     await shot(page, 'panel-sound-on')
-    expect(await page.evaluate((key) => window.localStorage.getItem(key), KEYS.ambient)).toBe('on')
+    // A press with no focus phase running makes no focus audio: the press that starts one does.
+    await page.waitForTimeout(500)
+    expect(await made()).toBe(0)
+    await panel.getByRole('button', { name: 'Start' }).click()
+    await expect.poll(made).toBeGreaterThan(0)
+    // An off is a stored value, and survives a reload.
+    await sound.click()
+    await expect(sound).toHaveAttribute('aria-checked', 'false')
+    expect(await page.evaluate((key) => window.localStorage.getItem(key), KEYS.ambient)).toBe('off')
+    await page.reload()
+    await page.getByRole('navigation', { name: 'App' }).getByRole('button', { name: /^Focus timer/ }).click()
+    await expect(page.getByRole('region', { name: 'Focus timer' }).getByRole('switch', { name: 'Focus sound' })).toHaveAttribute('aria-checked', 'false')
+  })
+
+  test('with the header’s Sound off the focus sound is silent, its own switch untouched, and the panel says so', async ({ page }) => {
+    await page.addInitScript(spyOnAudio)
+    const nav = page.getByRole('navigation', { name: 'App' })
+    await page.goto('/app/analyze')
+    await nav.getByRole('button', { name: 'Sound on, turn off' }).click()
+    await nav.getByRole('button', { name: /^Focus timer/ }).click()
+    const panel = page.getByRole('region', { name: 'Focus timer' })
+    await expect(panel.getByRole('switch', { name: 'Focus sound' })).toHaveAttribute('aria-checked', 'true')
+    await expect(panel.getByText(/^Sound is off, so the focus sound and the chime/)).toBeVisible()
+    await panel.getByRole('button', { name: 'Start' }).click()
+    await pass(page, 3000)
+    // A context may exist (the press that muted it found sound on), but nothing runs on it and no bed is aimed at.
+    expect(await states(page)).not.toContain('running')
+    expect(await aimed(page)).not.toContain(1)
   })
 
   test('the sound follows the timer through the real controls: in on Start, out and asleep on Pause and Skip, closed on sign out, with the title cleaned up', async ({ page }) => {
     await page.addInitScript(spyOnAudio)
     const device = await audioDevice(page)
     const { panel } = await open(page)
-    await panel.getByRole('switch', { name: 'Focus sound' }).click()
-    // Turned on with no phase running: the audio is made in the press and goes back to sleep, and no level is aimed at.
-    await expectAudio(page, 'asleep')
-    if (device) expect(await aimed(page)).not.toContain(1)
+    // On by default, but opening the panel starts no phase: no audio is made, and no level is aimed at.
+    await pass(page, 2000)
+    expect(await states(page)).toEqual([])
+    expect(await aimed(page)).toEqual([])
     await panel.getByRole('button', { name: 'Start' }).click()
     await expectAudio(page, 'playing')
     if (device) expect(await aimed(page)).toContain(1)
@@ -443,7 +477,6 @@ test.describe('the focus timer', () => {
       await dock.click()
       const panel = page.getByRole('region', { name: 'Focus timer' })
       // Everything the panel can hold is showing: the sound's choices and the lengths.
-      await panel.getByRole('switch', { name: 'Focus sound' }).click()
       await panel.getByText('Lengths').click()
       await expect(panel.getByRole('radio', { name: 'Soft rain' })).toBeAttached()
       const reference = await places()
@@ -512,10 +545,44 @@ test.describe('the focus timer', () => {
     })
   }
 
+  // The header's sound control is in the bar from 360 px and in the menu under it; the timer shows its time from 420 px (src/styles/focus.css). One width each side of both edges.
+  for (const width of [359, 360, 419, 420]) {
+    test(`at ${String(width)} px exactly one sound control is shown, the timer shows its time only from 420 px, and the bar holds everything`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/app/progress')
+      const nav = page.getByRole('navigation', { name: 'App' })
+      await expect(nav.getByRole('button', { name: /^Focus timer/ })).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      // Nothing leaves the screen or the bar.
+      const fit = await page.evaluate(() => {
+        const bar = document.querySelector('nav[aria-label="App"]')?.getBoundingClientRect()
+        const controls = [...document.querySelectorAll('nav[aria-label="App"] a, nav[aria-label="App"] button')].map((element) => element.getBoundingClientRect()).filter((box) => box.width > 0)
+        return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, viewport: document.documentElement.clientWidth, barRight: bar?.right ?? 0, rights: controls.map((box) => box.right) }
+      })
+      expect(fit.overflow).toBeLessThanOrEqual(0)
+      expect(fit.barRight).toBeLessThanOrEqual(fit.viewport)
+      // Inside the bar with room to spare: a control touching the bar's edge is a bar with nothing left for a wider font.
+      for (const right of fit.rights) expect(right).toBeLessThanOrEqual(fit.barRight - 4)
+      const time = nav.locator('.focus-dock-time')
+      if (width < 420) await expect(time).toBeHidden()
+      else await expect(time).toBeVisible()
+      // The menu is open, so both places are in the page: exactly one of the two controls shows.
+      await nav.getByRole('button', { name: 'Open menu' }).click()
+      const bar = page.locator('[data-header-sound="bar"]')
+      const menu = page.locator('[data-header-sound="menu"]')
+      expect([await bar.isVisible(), await menu.isVisible()].filter(Boolean)).toHaveLength(1)
+      if (width < 360) await expect(menu).toBeVisible()
+      else await expect(bar).toBeVisible()
+      // Whichever is shown works: one press mutes, and the other place says the same.
+      await (width < 360 ? menu : bar).click()
+      await expect(page.getByText('Sound off.', { exact: true })).toBeAttached()
+      expect(await page.evaluate((key) => window.localStorage.getItem(key), `phishai-sound:${DANA.sub}:sound`)).toBe('off')
+    })
+  }
+
   test('the wrapped sound choices answer the arrow keys like radio buttons, and keep the choice', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 })
     const { panel } = await open(page, '/app/progress')
-    await panel.getByRole('switch', { name: 'Focus sound' }).click()
     const brown = panel.getByRole('radio', { name: 'Brown noise' })
     const pink = panel.getByRole('radio', { name: 'Pink noise' })
     const rain = panel.getByRole('radio', { name: 'Soft rain' })
@@ -538,7 +605,6 @@ test.describe('the focus timer', () => {
 
   test('the volume fill follows the volume: it ends at the thumb at 0, 50 and 100, in both directions of travel', async ({ page }) => {
     const { panel } = await open(page, '/app/progress')
-    await panel.getByRole('switch', { name: 'Focus sound' }).click()
     const slider = panel.getByRole('slider', { name: /Volume/ })
     const fill = panel.locator('.focus-volume-fill')
     const track = panel.locator('.focus-volume-track')

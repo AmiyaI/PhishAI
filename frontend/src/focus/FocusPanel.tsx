@@ -92,8 +92,6 @@ type Props = {
   id: string
   timer: FocusTimer
   sound: FocusSound
-  /** The reward sounds are on: the phase chime then sounds too (it follows that setting alone). */
-  chimeOn: boolean
   onClose: () => void
   ref?: Ref<HTMLElement>
 }
@@ -103,12 +101,16 @@ type Props = {
  * lengths. It sits under the header as a plain region, never a dialog: nothing behind it is made
  * inert, focus is never taken, and it opens only when the learner presses the header control.
  */
-export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
+export function FocusPanel({ id, timer, sound, onClose, ref }: Props) {
   const { timer: state, status, left, lengths, timerSaved, lengthsSaved } = timer
   const soundHeading = useId()
   const volumeId = useId()
   const share = state.total > 0 ? 1 - left / state.total : 0
-  const primary = status === 'running' ? { name: 'Pause', icon: <PauseIcon aria-hidden size={18} weight="fill" />, press: timer.pauseTimer } : { name: status === 'paused' ? 'Resume' : 'Start', icon: <PlayIcon aria-hidden size={18} weight="fill" />, press: timer.startTimer }
+  const primary = status === 'running' ? { name: 'Pause', icon: <PauseIcon aria-hidden size={18} weight="fill" />, press: timer.pauseTimer } : { name: status === 'paused' ? 'Resume' : 'Start', icon: <PlayIcon aria-hidden size={18} weight="fill" />, press: () => {
+      // Only a focus phase plays: the press that starts or resumes one primes the audio inside it, before the timer starts.
+      if (state.phase === 'focus') sound.prime()
+      timer.startTimer()
+    } }
 
   return (
     <section
@@ -205,13 +207,14 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
           </>
         )}
         <p className="caption-5 text-ink-muted">Plays while a focus phase runs, fading in and out. Even the loudest setting is gentle.</p>
+        {sound.waiting && <p className="caption-5 text-ink-muted">The sound starts with your next press.</p>}
         {sound.unsaved && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_UNSAVED}</p>}
         {sound.unsavedOff && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_OFF_UNSAVED}</p>}
         {sound.mixUnsaved && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_MIX_UNSAVED}</p>}
         {sound.unavailable && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_UNAVAILABLE}</p>}
       </div>
 
-      {!chimeOn && <p className="caption-5 text-ink-muted">For a soft chime when a phase ends, turn on Sound in the page footer.</p>}
+      {sound.muted && <p className="caption-5 text-ink-muted">Sound is off, so the focus sound and the chime at the end of a phase are silent. The speaker in the header (in the menu on a narrow phone) turns it on.</p>}
 
       <details className="group rounded-xl bg-surface-2">
         <summary className="cursor-pointer rounded-xl p-3 title-4">Lengths</summary>

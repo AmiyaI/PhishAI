@@ -2211,7 +2211,8 @@ describe('sound in a round', () => {
     vi.unstubAllGlobals()
   })
 
-  it('is silent unless turned on: no audio is even started', async () => {
+  it('is silent for a learner who turned it off: no audio is even started', async () => {
+    window.localStorage.setItem(soundKeys(TEST_USER.userId).sound, 'off')
     roundServer({ open: roundWith() })
     renderRound()
     await heading('Message 1 of 8')
@@ -2222,6 +2223,33 @@ describe('sound in a round', () => {
     expect(soundEngine.play).not.toHaveBeenCalled()
   })
 
+  it('is on for a learner who never chose: the answer’s own press starts the audio and the right answer sounds once', async () => {
+    roundServer({ open: roundWith() })
+    renderRound()
+    await heading('Message 1 of 8')
+    expect(contexts).toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    // The answer's press starts the reward sounds' audio; the focus sound makes none, as no focus phase runs.
+    expect(contexts).toHaveLength(1)
+    await screen.findByRole('heading', { name: 'Correct' })
+    await waitFor(() => {
+      expect(played()).toEqual(['tick:0'])
+    })
+  })
+
+  it('has its sound switch in the header, not the round bar, and no offer after a right answer', async () => {
+    roundServer({ open: roundWith() })
+    renderRound()
+    await heading('Message 1 of 8')
+    const header = screen.getByRole('navigation', { name: 'App' })
+    expect(within(header).getByRole('button', { name: 'Sound on, turn off' })).toBeInTheDocument()
+    expect(document.querySelector('.moment-bar')?.querySelector('button')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { name: 'Correct' })
+    expect(screen.queryByRole('group', { name: /Sound can mark right answers/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'No thanks' })).toBeNull()
+  })
+
   it('with sound on, plays a right answer once, as its moment starts, after the answer’s own press started the audio', async () => {
     soundOn()
     roundServer({ open: roundWith() })
@@ -2229,6 +2257,7 @@ describe('sound in a round', () => {
     await heading('Message 1 of 8')
     expect(contexts).toHaveLength(0)
     await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    // A learner of the earlier build who turned sound on: the focus sound's off was an absent entry, written as off, so only the reward audio starts.
     expect(contexts).toHaveLength(1)
     await screen.findByRole('heading', { name: 'Correct' })
     await waitFor(() => {
@@ -2292,128 +2321,6 @@ describe('sound in a round', () => {
     fireEvent.pointerDown(document.body)
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(soundEngine.play).not.toHaveBeenCalled()
-  })
-
-  it('offers sound once, after the first right answer (not a miss), below the feedback and without taking focus', async () => {
-    roundServer({ open: roundWith() })
-    const view = renderRound()
-    const offer = () => screen.queryByRole('group', { name: 'Sound can mark right answers and milestones. It is off now.' })
-    await heading('Message 1 of 8')
-    // A miss first: no offer.
-    await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
-    await screen.findByRole('heading', { name: 'Not quite' })
-    expect(offer()).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
-    await heading('Message 2 of 8')
-    await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
-    const correct = await screen.findByRole('heading', { name: 'Correct' })
-    expect(offer()).toBeInTheDocument()
-    expect(correct).toHaveFocus()
-    await userEvent.click(within(offer() ?? document.body).getByRole('button', { name: 'No thanks' }))
-    const line = screen.getByText(/Sound stays off/)
-    expect(line).toHaveFocus()
-    expect(window.localStorage.getItem(soundKeys(TEST_USER.userId).sound)).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
-    await heading('Message 3 of 8')
-    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
-    await screen.findByRole('heading', { name: 'Correct' })
-    expect(offer()).toBeNull()
-    // Never again, after a reload either.
-    view.unmount()
-    renderRound()
-    await heading('Message 4 of 8')
-    await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
-    await screen.findByRole('heading', { name: 'Correct' })
-    expect(offer()).toBeNull()
-  })
-
-  it('turns sound on from the offer in one press: the audio starts there, a tick says so, and the speaker shows it on', async () => {
-    roundServer({ open: roundWith() })
-    renderRound()
-    await heading('Message 1 of 8')
-    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
-    await screen.findByRole('heading', { name: 'Correct' })
-    await userEvent.click(screen.getByRole('button', { name: 'Turn on sound' }))
-    expect(contexts).toHaveLength(1)
-    await waitFor(() => {
-      expect(played()).toContain('tick:0')
-    })
-    expect(screen.getByText(/Sound is on/)).toHaveFocus()
-    expect(screen.getAllByRole('switch', { name: 'Sound' })[0]).toBeChecked()
-    expect(window.localStorage.getItem(soundKeys(TEST_USER.userId).sound)).toBe('on')
-    // Said once: by the line that took focus, not again by the settings' region (the independent review of #32); the round keeps its one region.
-    expect(document.querySelector('[data-sound-status]')?.textContent).toBe('')
-    expect(document.querySelectorAll('main [aria-live="polite"]')).toHaveLength(1)
-  })
-
-  it('places the offer before Next message, in reading and focus order, so a learner meets it before moving on (the independent review of #32)', async () => {
-    roundServer({ open: roundWith() })
-    renderRound()
-    await heading('Message 1 of 8')
-    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
-    await screen.findByRole('heading', { name: 'Correct' })
-    const offer = screen.getByRole('group', { name: 'Sound can mark right answers and milestones. It is off now.' })
-    const next = screen.getByRole('button', { name: 'Next message' })
-    expect(offer.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // Tab order: the offer's buttons come before Next.
-    const turnOn = within(offer).getByRole('button', { name: 'Turn on sound' })
-    expect(turnOn.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
-
-  it('counts the offer as made only once it was seen: moved past unseen, it comes back with the next right answer (the independent review of #32)', async () => {
-    // An observer the test drives: the offer is below the fold until it says otherwise.
-    const observers: { callback: IntersectionObserverCallback; targets: Element[] }[] = []
-    class Observer {
-      targets: Element[] = []
-      constructor(public callback: IntersectionObserverCallback) {
-        observers.push(this)
-      }
-      observe(target: Element) {
-        this.targets.push(target)
-      }
-      disconnect() {
-        this.targets = []
-      }
-      unobserve() {
-        this.targets = []
-      }
-      takeRecords() {
-        return []
-      }
-    }
-    vi.stubGlobal('IntersectionObserver', Observer)
-    roundServer({ open: roundWith() })
-    renderRound()
-    const offer = () => screen.queryByRole('group', { name: 'Sound can mark right answers and milestones. It is off now.' })
-    await heading('Message 1 of 8')
-    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
-    await screen.findByRole('heading', { name: 'Correct' })
-    expect(offer()).toBeInTheDocument()
-    // Never scrolled into view: the learner taps Next.
-    await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
-    expect(window.localStorage.getItem(soundKeys(TEST_USER.userId).offer)).toBeNull()
-    await heading('Message 2 of 8')
-    await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
-    await screen.findByRole('heading', { name: 'Correct' })
-    expect(offer()).toBeInTheDocument()
-    // Now it is seen, for long enough to be read: made, once and for all.
-    const element = offer()
-    act(() => {
-      for (const observer of observers) {
-        if (element && observer.targets.includes(element)) observer.callback([{ isIntersecting: true, intersectionRatio: 1, target: element } as unknown as IntersectionObserverEntry], observer as unknown as IntersectionObserver)
-      }
-    })
-    await waitFor(
-      () => {
-        expect(window.localStorage.getItem(soundKeys(TEST_USER.userId).offer)).toBe('made')
-      },
-      { timeout: 3000 },
-    )
-    await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
-    await heading('Message 3 of 8')
-    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
-    await screen.findByRole('heading', { name: 'Correct' })
-    expect(offer()).toBeNull()
   })
 
   it('keeps playing with the animations paused: motion and sound are separate settings', async () => {

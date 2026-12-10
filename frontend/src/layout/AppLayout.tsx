@@ -5,6 +5,7 @@ import { scrollKey } from '../site/scrollKey.ts'
 import { useAuth, useSignedInUser } from '../auth/useAuth.ts'
 import '../styles/focus.css'
 import { MotionToggle } from '../motion/MotionToggle.tsx'
+import { HeaderSound } from '../reward/sound/SoundControls.tsx'
 import { SoundProvider } from '../reward/sound/SoundProvider.tsx'
 import { Footer, FOOTER_ACTION } from './Footer.tsx'
 import { SiteHeader, type NavItem } from './SiteHeader.tsx'
@@ -43,7 +44,7 @@ export function AppLayout() {
   }
 
   return (
-    // The learner's sound and vibration, for every signed in page (off unless turned on), per account on this device; a new account starts afresh.
+    // The learner's sound and vibration, for every signed in page (sound on unless turned off, vibration off unless turned on), per account on this device; a new account starts afresh.
     <SoundProvider key={userId} owner={userId} place={pathname}>
       <SkipLink />
       <SkipMotion />
@@ -55,24 +56,31 @@ export function AppLayout() {
         items={ITEMS}
         onMenuChange={setMenuOpen}
         dock={
-          // Holds the control's place while it loads, so the bar does not shift when it arrives.
-          <Suspense fallback={<span aria-hidden className="focus-dock" />}>
-            <FocusDock owner={userId} menuOpen={menuOpen} />
-          </Suspense>
+          <>
+            {/* Holds the control's place while it loads, so the bar does not shift when it arrives. */}
+            <Suspense fallback={<span aria-hidden className="focus-dock" />}>
+              <FocusDock owner={userId} menuOpen={menuOpen} />
+            </Suspense>
+            {/* The sound switch, on every page: the master for every sound. Under 360 px the menu carries it. */}
+            <HeaderSound />
+          </>
         }
         actions={(close, place) => (
-          <button
-            type="button"
-            className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}
-            disabled={signingOut}
-            aria-busy={signingOut}
-            onClick={() => {
-              void handleSignOut(close)
-            }}
-          >
-            <SignOutIcon aria-hidden size={18} weight="bold" />
-            {signingOut ? 'Signing out' : 'Sign out'}
-          </button>
+          <>
+            {place === 'menu' && <HeaderSound place="menu" />}
+            <button
+              type="button"
+              className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}
+              disabled={signingOut}
+              aria-busy={signingOut}
+              onClick={() => {
+                void handleSignOut(close)
+              }}
+            >
+              <SignOutIcon aria-hidden size={18} weight="bold" />
+              {signingOut ? 'Signing out' : 'Sign out'}
+            </button>
+          </>
         )}
       />
       <div inert={menuOpen} className="flex min-h-dvh flex-col">

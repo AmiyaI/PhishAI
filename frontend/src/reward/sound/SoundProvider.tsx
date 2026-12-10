@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Step } from '../ladder.ts'
 import type { Engine } from './engine.ts'
-import { FeedbackContext, readOfferMade, readSetting, readStoredSetting, soundKeys, storeOfferMade, storeSetting, unsavedLine, type Feedback, type Unsaved } from './soundStore.ts'
+import { FeedbackContext, migrateLegacyChoices, ON_BY_DEFAULT, readSetting, readStoredSetting, soundKeys, storeSetting, unsavedLine, type Feedback, type Unsaved } from './soundStore.ts'
 import { stopVibration, vibrate, vibrationSupported } from './vibration.ts'
 
 type EngineModule = typeof import('./engine.ts')
@@ -34,8 +34,8 @@ type Props = {
 const importEngine = () => import('./engine.ts')
 
 /**
- * The signed in app's reward sounds and vibration (design rules B7, Sound and vibration). Both
- * are off by default and have their own settings, separate from the motion controller: the tab
+ * The signed in app's reward sounds and vibration (design rules B7, Sound and vibration). Sound
+ * is on by default and vibration off, each with its own setting, separate from the motion controller: the tab
  * being hidden, reduced motion or the motion pause neither turn them on nor off.
  *
  * - No AudioContext before a press. It is made, or resumed, only inside a press or a key
@@ -47,10 +47,15 @@ const importEngine = () => import('./engine.ts')
  *   that an inactive page gets late or not at all, so the copy may be stale. The page then
  *   follows what it read (its switches, and audio suspended when sound went off), and does so
  *   too when it is shown again (pageshow, or back from hidden). It cannot fail open: output is
- *   allowed only when the stored setting can be read at that moment and says on. Storage that
+ *   allowed only when the stored setting can be read at that moment and says on (no stored
+ *   choice reads as on, but only where storage would keep an off: soundStore.ts). Storage that
  *   cannot be read, or an on that could not be saved, is off, shown off, with a plain line that
  *   the choice could not be saved (unsavedLine), for that setting alone; nothing in memory stands in for consent. An
- *   off this page could not save stays off here until the learner turns it on again. And
+ *   off this page could not save stays off here until the learner turns it on again; it is also
+ *   recorded in the tab's session storage, so a reload of the tab keeps it. Where nothing at all
+ *   can be written and an earlier on is stored, the mute holds only while the page lives and the
+ *   on is read again after a reload: a known limit (soundDefaults.test.tsx), said to the learner
+ *   as "could not save". And
  *   turning a setting off, skipping a moment, moving to another page or leaving the app cancels
  *   anything still on its way (a confirmation waiting for the synthesiser or for the audio to
  *   resume). Audio that resumes after sound was turned off is suspended again at once.
@@ -71,12 +76,14 @@ const importEngine = () => import('./engine.ts')
  */
 export function SoundProvider({ children, owner, place = '', loadEngine = importEngine }: Props) {
   const keys = useMemo(() => soundKeys(owner), [owner])
-  const [sound, setSoundOn] = useState(() => readSetting(keys.sound))
-  const [vibration, setVibrationOn] = useState(() => readSetting(keys.vibration))
+  // Before the first read: a learner of the build before sound was on by default keeps the off that was an absent entry (soundStore.ts).
+  useState(() => {
+    migrateLegacyChoices(owner)
+  })
+  const [sound, setSoundOn] = useState(() => readSetting(keys.sound, ON_BY_DEFAULT.sound))
+  const [vibration, setVibrationOn] = useState(() => readSetting(keys.vibration, ON_BY_DEFAULT.vibration))
   const [canVibrate] = useState(vibrationSupported)
   const [unavailable, setUnavailable] = useState(false)
-  const [offerFor, setOfferFor] = useState<string | null>(null)
-  const offerMade = useRef(readOfferMade(keys.offer))
   const [said, setSaid] = useState('')
   /** The settings as they are now, for output decided later than the render that asked for it. */
   const soundOn = useRef(sound)
@@ -89,7 +96,11 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
    * the next save that succeeds, an off, or a read that finds it on after all). Each setting is
    * said for itself (unsavedLine), and only while it is off (`unsaved`).
    */
-  const [failures, setFailures] = useState<Record<Kind, 'read' | 'write' | null>>({ sound: null, vibration: null })
+  const [failures, setFailures] = useState<Record<Kind, 'read' | 'write' | null>>(() => ({
+    // Sound is on unless the learner said otherwise, so a page that cannot know says so from its first render (silent, with the reason).
+    sound: readStoredSetting(keys.sound, ON_BY_DEFAULT.sound) === null ? 'read' : null,
+    vibration: null,
+  }))
   const fail = useCallback((kind: Kind, reason: 'read' | 'write' | null, only?: 'read' | 'write') => {
     setFailures((current) => (current[kind] === reason || (only !== undefined && current[kind] !== only) ? current : { ...current, [kind]: reason }))
   }, [])
@@ -121,7 +132,7 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
    */
   const consented = useCallback(
     (kind: Kind): boolean => {
-      const stored = readStoredSetting(keys[kind])
+      const stored = readStoredSetting(keys[kind], ON_BY_DEFAULT[kind])
       const on = stored === true && !unsavedOff.current[kind]
       const held = kind === 'sound' ? soundOn : vibrationOn
       if (stored === null && held.current) fail(kind, 'read')
@@ -168,6 +179,8 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
   /** Only inside a press or a key: makes the AudioContext the first time, resumes it after that. Resolves true once it runs and sound is still wanted. */
   const unlock = useCallback((): Promise<boolean> => {
     if (!inGesture()) return Promise.resolve(false)
+    // Before anything is made or resumed: a page whose off has not reached it yet creates nothing.
+    if (!consented('sound')) return Promise.resolve(false)
     if (!context.current) {
       const Context = audioContextClass()
       if (!Context) return Promise.resolve(false)
@@ -219,13 +232,11 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
     const changed = (event: StorageEvent) => {
       if (event.key === keys.sound || event.key === null) consented('sound')
       if (event.key === keys.vibration || event.key === null) consented('vibration')
-      if (event.key === keys.offer || event.key === null) offerMade.current ||= readOfferMade(keys.offer)
     }
     const returned = () => {
       if (document.visibilityState === 'hidden') return
       consented('sound')
       consented('vibration')
-      offerMade.current ||= readOfferMade(keys.offer)
     }
     window.addEventListener('storage', changed)
     window.addEventListener('pageshow', returned)
@@ -274,12 +285,6 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
     [canVibrate, load, consented],
   )
 
-  const madeOffer = useCallback(() => {
-    if (offerMade.current) return
-    offerMade.current = true
-    storeOfferMade(keys.offer)
-  }, [keys])
-
   /**
    * Saves a setting the learner chose here. An on counts only once storage holds it and reads it
    * back; an on it cannot keep is off, and an off it cannot save holds here (unsavedOff). Returns
@@ -287,16 +292,16 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
    */
   const choose = useCallback(
     (kind: Kind, on: boolean): boolean => {
-      const saved = storeSetting(keys[kind], on) && readStoredSetting(keys[kind]) === on
+      const saved = storeSetting(keys[kind], on) && readStoredSetting(keys[kind], ON_BY_DEFAULT[kind]) === on
       unsavedOff.current[kind] = !on && !saved
       const now = on && saved
       const held = kind === 'sound' ? soundOn : vibrationOn
       held.current = now
       if (kind === 'sound') setSoundOn(now)
       else setVibrationOn(now)
-      // A save that worked clears what was said of this setting; an on that could not be kept says so; an off holds here regardless.
-      fail(kind, on && !saved ? 'write' : null)
-      return !on || saved
+      // A save that worked clears what was said of this setting; one that could not be kept says so (an off then holds here and in this tab's own storage regardless).
+      fail(kind, saved ? null : 'write')
+      return saved
     },
     [keys, fail],
   )
@@ -304,15 +309,13 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
   const setSound = useCallback(
     (on: boolean, { said }: { said?: string } = {}) => {
       const taken = choose('sound', on)
-      // The learner chose: the offer has nothing left to ask.
-      madeOffer()
       if (!taken) {
         quiet()
-        // The words go where the learner chose (the offer's own line), or to the region.
+        // The words go to the region.
         if (said !== '') say(unsavedLine({ sound: true, vibration: false }) ?? '')
         return false
       }
-      // An empty `said` leaves the words to the caller (the offer's own line says what changed).
+      // An empty `said` says nothing in the region.
       if (said !== '') say(said ?? (on ? 'Sound on.' : 'Sound off.'))
       if (!on) {
         quiet()
@@ -326,21 +329,20 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
       })
       return true
     },
-    [choose, madeOffer, say, unlock, quiet, consented],
+    [choose, say, unlock, quiet, consented],
   )
 
   const setVibration = useCallback(
     (on: boolean, { said }: { said?: string } = {}) => {
       const taken = choose('vibration', on)
-      madeOffer()
       if (!taken) {
         cancel()
         stopVibration()
-        // The words go where the learner chose (the offer's own line), or to the region.
+        // The words go to the region.
         if (said !== '') say(unsavedLine({ sound: false, vibration: true }) ?? '')
         return false
       }
-      // An empty `said` leaves the words to the caller (the offer says both settings at once).
+      // An empty `said` says nothing in the region.
       if (said !== '') say(said ?? (on ? 'Vibration on.' : 'Vibration off.'))
       if (!on) {
         cancel()
@@ -355,31 +357,15 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
       })
       return true
     },
-    [choose, madeOffer, say, load, cancel, canVibrate, consented],
+    [choose, say, load, cancel, canVibrate, consented],
   )
 
-  const claimOffer = useCallback((event: string) => {
-    if (offerMade.current) return
-    setOfferFor((current) => current ?? event)
-  }, [])
-
-  const offerSeen = useCallback(
-    (event: string) => {
-      setOfferFor((current) => current ?? event)
-      madeOffer()
-    },
-    [madeOffer],
-  )
-
-  const releaseOffer = useCallback((event: string) => {
-    // Seen or answered, it stays made; unseen, the next right answer may show it.
-    if (offerMade.current) return
-    setOfferFor((current) => (current === event ? null : current))
-  }, [])
+  /** Whether sound is allowed now: the master for the focus sound and the chime. */
+  const audible = useCallback(() => consented('sound'), [consented])
 
   const value = useMemo<Feedback>(
-    () => ({ sound, vibration, canVibrate, unsaved, unavailable, setSound, setVibration, offerFor, claimOffer, offerSeen, releaseOffer, play, stop }),
-    [sound, vibration, canVibrate, unsaved, unavailable, setSound, setVibration, offerFor, claimOffer, offerSeen, releaseOffer, play, stop],
+    () => ({ sound, vibration, canVibrate, unsaved, unavailable, setSound, setVibration, audible, play, stop }),
+    [sound, vibration, canVibrate, unsaved, unavailable, setSound, setVibration, audible, play, stop],
   )
   return (
     <FeedbackContext value={value}>

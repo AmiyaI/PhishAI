@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockMatchMedia } from '../../test/media.ts'
 import { LADDER, type Step } from '../ladder.ts'
-import { SoundToggle } from './SoundControls.tsx'
+import { HeaderSound } from './SoundControls.tsx'
 import { SoundAndMotion, VIBRATION_SUPPORT } from './SoundSettings.tsx'
 import { SoundProvider } from './SoundProvider.tsx'
 import { keepSoundSettingsOf, soundKeys, unsavedLine, useFeedback, type Feedback } from './soundStore.ts'
@@ -23,7 +23,7 @@ const loadEngine = async () => {
 }
 
 const LEARNER = 'sub-learner'
-const { sound: SOUND_STORAGE_KEY, vibration: VIBRATION_STORAGE_KEY, offer: OFFER_STORAGE_KEY } = soundKeys(LEARNER)
+const { sound: SOUND_STORAGE_KEY, vibration: VIBRATION_STORAGE_KEY } = soundKeys(LEARNER)
 
 /** Every AudioContext the page made. */
 let made: FakeContext[] = []
@@ -50,8 +50,10 @@ class FakeContext {
 
 /** What the page's provider holds, as the last render saw it. */
 const probe: { feedback: Feedback | null } = { feedback: null }
-/** The round bar's speaker (the footer's group has a Sound switch too, for the same setting). */
-const speaker = () => screen.getAllByRole('switch', { name: 'Sound' })[0] ?? document.body
+/** The footer's Sound switch. */
+const speaker = () => screen.getByRole('switch', { name: 'Sound' })
+/** The header's speaker button. */
+const header = () => screen.getByRole('button', { name: /^Sound (on|off), turn (on|off)$/ })
 function Probe() {
   const value = useFeedback()
   useLayoutEffect(() => {
@@ -65,7 +67,7 @@ function renderSound(owner = LEARNER) {
     <MotionProvider>
       <SoundProvider owner={owner} loadEngine={loadEngine}>
         <Probe />
-        <SoundToggle />
+        <HeaderSound />
         <SoundAndMotion action="" />
       </SoundProvider>
     </MotionProvider>,
@@ -101,6 +103,8 @@ beforeEach(() => {
   engine.stop.mockClear()
   mockMatchMedia()
   vi.stubGlobal('AudioContext', FakeContext)
+  // Sound is on by default (soundDefaults.test.tsx holds that). The mechanics below start from a learner who chose off, as most of them are about turning it on.
+  window.localStorage.setItem(SOUND_STORAGE_KEY, 'off')
 })
 
 afterEach(() => {
@@ -112,7 +116,7 @@ afterEach(() => {
 })
 
 describe('sound and vibration', () => {
-  it('are off by default, and nothing plays then', () => {
+  it('play nothing for a learner who chose off, and make no audio', () => {
     renderSound()
     expect(probe.feedback?.sound).toBe(false)
     expect(probe.feedback?.vibration).toBe(false)
@@ -160,7 +164,7 @@ describe('sound and vibration', () => {
     expect(window.localStorage.getItem(SOUND_STORAGE_KEY)).toBe('on')
     expect(screen.getByText('Sound on.')).toBeInTheDocument()
     await userEvent.click(speaker())
-    expect(window.localStorage.getItem(SOUND_STORAGE_KEY)).toBeNull()
+    expect(window.localStorage.getItem(SOUND_STORAGE_KEY)).toBe('off')
     expect(screen.getByText('Sound off.')).toBeInTheDocument()
     expect(engine.stop).toHaveBeenCalled()
   })
@@ -186,7 +190,7 @@ describe('sound and vibration', () => {
     await waitFor(() => {
       expect(made[0]?.state).toBe('running')
     })
-    window.localStorage.removeItem(SOUND_STORAGE_KEY)
+    window.localStorage.setItem(SOUND_STORAGE_KEY, 'off')
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', { key: SOUND_STORAGE_KEY }))
     })
@@ -214,11 +218,6 @@ describe('sound and vibration', () => {
     })
     renderSound()
     expect(probe.feedback?.sound).toBe(false)
-    // The offer still works: it is shown, and answering it counts.
-    act(() => {
-      probe.feedback?.claimOffer('answer:a')
-    })
-    expect(probe.feedback?.offerFor).toBe('answer:a')
     await userEvent.click(speaker())
     await settle()
     // Consent that cannot be kept is no consent: off, the switch says so, and so do words beside it.
@@ -230,7 +229,7 @@ describe('sound and vibration', () => {
     // Beside the settings, and said once by the region.
     expect(screen.getByRole('group', { name: 'Sound and motion' })).toHaveTextContent(line)
     expect(document.querySelector('[data-sound-status]')?.textContent).toBe(line)
-    expect(speaker()).toHaveAttribute('title', line)
+    expect(header()).toHaveAttribute('title', line)
     expect(engine.play).not.toHaveBeenCalled()
   })
 
@@ -243,59 +242,16 @@ describe('sound and vibration', () => {
     expect(probe.feedback?.sound).toBe(true)
   })
 
-  it('offer sound once, ever, to this learner on this device: shown with the first event that claims it, made once seen, and to none after', () => {
-    const view = renderSound()
-    act(() => {
-      probe.feedback?.claimOffer('answer:first')
-      probe.feedback?.claimOffer('answer:second')
-    })
-    expect(probe.feedback?.offerFor).toBe('answer:first')
-    // Claimed is not made: only seen (or answered) is.
-    expect(window.localStorage.getItem(OFFER_STORAGE_KEY)).toBeNull()
-    act(() => {
-      probe.feedback?.offerSeen('answer:first')
-    })
-    expect(window.localStorage.getItem(OFFER_STORAGE_KEY)).toBe('made')
-    view.unmount()
-    renderSound()
-    act(() => {
-      probe.feedback?.claimOffer('answer:third')
-    })
-    expect(probe.feedback?.offerFor).toBeNull()
-  })
-
-  it('make the offer again with the next event when it left the screen unseen', () => {
-    renderSound()
-    act(() => {
-      probe.feedback?.claimOffer('answer:first')
-    })
-    act(() => {
-      probe.feedback?.releaseOffer('answer:first')
-    })
-    expect(probe.feedback?.offerFor).toBeNull()
-    act(() => {
-      probe.feedback?.claimOffer('answer:second')
-    })
-    expect(probe.feedback?.offerFor).toBe('answer:second')
-  })
-
-  it('count a setting the learner changed themselves as the offer answered', async () => {
-    renderSound()
-    await userEvent.click(speaker())
-    expect(window.localStorage.getItem(OFFER_STORAGE_KEY)).toBe('made')
-  })
-
-  it('belong to the learner: on a shared device the next account hears nothing it did not turn on, and is offered the choice itself (the independent review of #32)', async () => {
+  it('belong to the learner: on a shared device the next account starts from the defaults, never from what the last chose (the independent review of #32)', async () => {
     const first = renderSound('sub-first')
-    await userEvent.click(speaker())
+    // Sound is on until the first learner mutes it.
     expect(probe.feedback?.sound).toBe(true)
+    await userEvent.click(speaker())
+    expect(probe.feedback?.sound).toBe(false)
+    expect(window.localStorage.getItem(soundKeys('sub-first').sound)).toBe('off')
     first.unmount()
     renderSound('sub-next')
-    expect(probe.feedback?.sound).toBe(false)
-    act(() => {
-      probe.feedback?.claimOffer('answer:a')
-    })
-    expect(probe.feedback?.offerFor).toBe('answer:a')
+    expect(probe.feedback?.sound).toBe(true)
     // Signed out: no learner's entries stay on the device; another sign in keeps only its own.
     keepSoundSettingsOf('sub-next')
     expect(Object.keys(window.localStorage).filter((key) => key.includes('sub-first'))).toEqual([])
@@ -462,6 +418,8 @@ describe('consent at the moment of output (Codex’s review of #32)', () => {
     }
     for (let run = 0; run < 60; run++) {
       window.localStorage.clear()
+      // The model starts from a learner who chose off (the default is on: soundDefaults.test.tsx).
+      window.localStorage.setItem(SOUND_STORAGE_KEY, 'off')
       engine.play.mockReset()
       made = []
       const vibrate = vibrationDevice()
@@ -511,15 +469,15 @@ describe('consent at the moment of output (Codex’s review of #32)', () => {
           } else if (roll < 0.95) {
             truth.sound = false
             steps.push('another tab turns sound off')
-            window.localStorage.removeItem(SOUND_STORAGE_KEY)
+            window.localStorage.setItem(SOUND_STORAGE_KEY, 'off')
             window.dispatchEvent(new StorageEvent('storage', { key: SOUND_STORAGE_KEY }))
           } else {
             // Its storage event is a task of its own, and an inactive page gets it late: none here.
             truth.sound = false
             truth.vibration = false
             steps.push('another tab turns both off, its event not yet delivered')
-            window.localStorage.removeItem(SOUND_STORAGE_KEY)
-            window.localStorage.removeItem(VIBRATION_STORAGE_KEY)
+            window.localStorage.setItem(SOUND_STORAGE_KEY, 'off')
+            window.localStorage.setItem(VIBRATION_STORAGE_KEY, 'off')
           }
           for (let turn = 0; turn < Math.floor(random() * 4); turn++) await Promise.resolve()
         })
@@ -560,8 +518,8 @@ describe('consent read from storage at the moment of output, across pages (Codex
   it('plays nothing when another page turned both off and this one plays before the storage event arrives (Codex’s ordering)', async () => {
     const vibrate = await bothOn()
     // Another tab writes both off; this page's storage events are queued, not yet delivered.
-    window.localStorage.removeItem(SOUND_STORAGE_KEY)
-    window.localStorage.removeItem(VIBRATION_STORAGE_KEY)
+    window.localStorage.setItem(SOUND_STORAGE_KEY, 'off')
+    window.localStorage.setItem(VIBRATION_STORAGE_KEY, 'off')
     act(() => {
       probe.feedback?.play('glow', 0)
     })
@@ -590,8 +548,8 @@ describe('consent read from storage at the moment of output, across pages (Codex
       probe.feedback?.setSound(true)
       probe.feedback?.setVibration(true)
     })
-    window.localStorage.removeItem(SOUND_STORAGE_KEY)
-    window.localStorage.removeItem(VIBRATION_STORAGE_KEY)
+    window.localStorage.setItem(SOUND_STORAGE_KEY, 'off')
+    window.localStorage.setItem(VIBRATION_STORAGE_KEY, 'off')
     download.release()
     await settle()
     expect(engine.play).not.toHaveBeenCalled()
@@ -600,7 +558,7 @@ describe('consent read from storage at the moment of output, across pages (Codex
 
   it('follows the stored settings when the page is shown again (pageshow, or back from hidden), and suspends audio turned off meanwhile', async () => {
     await bothOn()
-    window.localStorage.removeItem(SOUND_STORAGE_KEY)
+    window.localStorage.setItem(SOUND_STORAGE_KEY, 'off')
     // A page kept in the back/forward cache, or a hidden tab, may never get the event: it reads storage as it returns.
     act(() => {
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
@@ -608,7 +566,7 @@ describe('consent read from storage at the moment of output, across pages (Codex
     expect(probe.feedback?.sound).toBe(false)
     expect(probe.feedback?.vibration).toBe(true)
     expect(made[0]?.state).toBe('suspended')
-    window.localStorage.removeItem(VIBRATION_STORAGE_KEY)
+    window.localStorage.setItem(VIBRATION_STORAGE_KEY, 'off')
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
     act(() => {
       document.dispatchEvent(new Event('visibilitychange'))
@@ -644,8 +602,8 @@ describe('consent read from storage at the moment of output, across pages (Codex
 
   it('never brings back a withdrawal it saw: off in another tab, then storage fails, and nothing plays (Codex’s third pass, first reproduction)', async () => {
     const vibrate = await bothOn()
-    window.localStorage.removeItem(SOUND_STORAGE_KEY)
-    window.localStorage.removeItem(VIBRATION_STORAGE_KEY)
+    window.localStorage.setItem(SOUND_STORAGE_KEY, 'off')
+    window.localStorage.setItem(VIBRATION_STORAGE_KEY, 'off')
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', { key: SOUND_STORAGE_KEY }))
       window.dispatchEvent(new StorageEvent('storage', { key: VIBRATION_STORAGE_KEY }))
@@ -678,7 +636,7 @@ describe('consent read from storage at the moment of output, across pages (Codex
     for (const value of ['on', null] as const) {
       for (const key of [SOUND_STORAGE_KEY, VIBRATION_STORAGE_KEY]) {
         if (value) window.localStorage.setItem(key, value)
-        else window.localStorage.removeItem(key)
+        else window.localStorage.setItem(key, 'off')
         act(() => {
           window.dispatchEvent(new StorageEvent('storage', { key }))
         })
@@ -723,7 +681,8 @@ describe('consent read from storage at the moment of output, across pages (Codex
         realRemove(key)
       })
       /** What may be output now: the last value saved is on, and storage can be read. */
-      const allowed = (key: string) => !failing.reads && realGet(key) === 'on'
+      // Sound with no stored choice is on (and can be read); vibration with none is off. Whether storage would keep an off is probed once per page (soundDefaults.test.tsx holds that), so writes failing later does not by itself silence a page that has no off to keep.
+      const allowed = (key: string) => !failing.reads && (realGet(key) === 'on' || (key === SOUND_STORAGE_KEY && realGet(key) === null))
       const steps: string[] = []
       const violations: string[] = []
       engine.play.mockImplementation((step: Step) => {
@@ -750,8 +709,7 @@ describe('consent read from storage at the moment of output, across pages (Codex
           } else if (roll < 0.35) {
             const on = random() < 0.5
             steps.push(`other tab: ${name} ${on ? 'on' : 'off'}`)
-            if (on) realSet(key, 'on')
-            else realRemove(key)
+            realSet(key, on ? 'on' : 'off')
             queued.push(key)
           } else if (roll < 0.45) {
             steps.push('queued events delivered')
@@ -790,7 +748,7 @@ describe('a synthesiser that cannot be downloaded (Codex’s review of #32)', ()
     renderSound()
     await settle()
     expect(probe.feedback?.unavailable).toBe(true)
-    expect(speaker()).toHaveAttribute('title', 'Sound could not load. It tries again with your next press.')
+    expect(header()).toHaveAttribute('title', 'Sound could not load. It tries again with your next press.')
     fireEvent.pointerUp(window)
     await settle()
     expect(probe.feedback?.unavailable).toBe(false)
@@ -905,7 +863,7 @@ describe('the line that a setting could not be saved (Codex’s fourth pass on #
     expect(group()).not.toHaveTextContent('could not save')
     expect(speaker()).not.toHaveAttribute('title')
     // Off again in the other tab: off, and nothing about a save that failed long ago comes back.
-    window.localStorage.removeItem(SOUND_STORAGE_KEY)
+    window.localStorage.setItem(SOUND_STORAGE_KEY, 'off')
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', { key: SOUND_STORAGE_KEY }))
     })
@@ -944,7 +902,8 @@ describe('the line that a setting could not be saved (Codex’s fourth pass on #
         if (failing.writes) throw new Error('blocked')
         realRemove(key)
       })
-      const allowed = (key: string) => !failing.reads && realGet(key) === 'on'
+      // Sound with no stored choice is on (and can be read); vibration with none is off. Whether storage would keep an off is probed once per page (soundDefaults.test.tsx holds that), so writes failing later does not by itself silence a page that has no off to keep.
+      const allowed = (key: string) => !failing.reads && (realGet(key) === 'on' || (key === SOUND_STORAGE_KEY && realGet(key) === null))
       const steps: string[] = []
       const violations: string[] = []
       engine.play.mockImplementation((step: Step) => {
@@ -970,8 +929,7 @@ describe('the line that a setting could not be saved (Codex’s fourth pass on #
           <MotionProvider>
             <SoundProvider owner={LEARNER} loadEngine={loadEngine}>
               <TabProbe />
-              <SoundToggle />
-              <SoundAndMotion action="" />
+                    <SoundAndMotion action="" />
             </SoundProvider>
           </MotionProvider>,
         )

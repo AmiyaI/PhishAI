@@ -7,9 +7,10 @@
 /*
  * The header's timer control. Its width is the same in every state (ready, running, paused, and
  * while it is still loading, when a placeholder of the same class holds its place), so the bar
- * never shifts: an icon and five tabular figures ("25:00", never more than "90:00"). Under 360
- * pixels there is no room for the figures beside the logo and the two buttons: the control is the
- * icon alone, the same width in every state, and its accessible name still holds the time.
+ * never shifts: an icon and five tabular figures ("25:00", never more than "90:00"). Under 400
+ * pixels there is no room for the figures beside the logo and the sound, theme and menu buttons:
+ * the control is the icon alone, the same width in every state, and its accessible name still
+ * holds the time. (Under 360 pixels the sound button moves into the menu as well: HeaderSound.)
  */
 .focus-dock {
   display: inline-flex;
@@ -21,13 +22,33 @@
   padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 22.4375rem) {
+/* At 400 px the bar held the time with nothing to spare (the last control touched the bar's edge), and a font drawn a little
+   wider pushed it out (the hosted runner's, 2026-12-10). 420 px leaves the bar its padding. */
+@media (width < 26.25rem) {
   .focus-dock {
     min-width: calc(var(--spacing) * 10);
     width: calc(var(--spacing) * 10);
     padding-inline: 0;
   }
   .focus-dock-time {
+    display: none;
+  }
+}
+
+/*
+ * The header's sound control (HeaderSound): in the bar from 22.5rem (360 px), in the menu under
+ * it. The two conditions are exact complements, so at no width are both hidden or both shown;
+ * frontend/scripts/header-sound.test.ts holds them to it. They live in this file, with the other
+ * header rules of the signed in layout, so the landing page's stylesheet never carries them; that
+ * is why they carry the `.focus-` prefix its guard (scripts/design-rules.test.ts) asks of this file.
+ */
+@media (width < 22.5rem) {
+  .focus-header-sound-bar {
+    display: none;
+  }
+}
+@media (width >= 22.5rem) {
+  .focus-header-sound-menu {
     display: none;
   }
 }
