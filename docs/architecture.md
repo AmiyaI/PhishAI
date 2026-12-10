@@ -158,7 +158,11 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   learner met can come back (`docs/progression.md`, Spaced revisits). The one-time seed
   (`backend/scripts/seed_practice_pool.py`) publishes all of it and renders
   the clip of every voice item (74 today), under its own call cap, never the
-  daily quota. After that, a scheduled filler (owner's decision, 2026-11-24;
+  daily quota. Production's pool is not generated again: the owner copies the pool dev
+  already generated and judged into it once, free
+  (`backend/scripts/copy_practice_pool.py`, owner's decision 2026-12-10;
+  `infra/README.md`, Practice pool), through the adapter's own write path, with
+  its clips and nothing about a learner. After that, a scheduled filler (owner's decision, 2026-11-24;
   an EventBridge schedule invokes the function with a fixed internal event,
   not an HTTP route, every 4 hours) makes at most one paid call a run: the
   clip of a pooled voice item that has none, else one fill for a template

@@ -629,6 +629,98 @@ variant): 423 fills and 108 clips more with today's library, 19.65 US dollars
 ("revisit variants") and which is a separate run, after the owner approves the
 spend.
 
+Copy (`backend/scripts/copy_practice_pool.py`, owner only, free). Production's
+practice pool starts empty (owner's decision, 2026-12-10), and generating it again
+costs about 32 US dollars, so the pool already generated and judged in dev is
+copied into prod once, after prod's stack exists (First deploy of prod). It
+makes no Bedrock or Polly call and no paid call of any kind, but it writes to
+prod's table and bucket, so it is the owner's run. Both ends are verified
+before anything is read from a pool or written, by the same checks the seed
+script runs (`backend/scripts/environment_target.py`): the credentials resolve
+to `--account` (STS), each function `<project>-<environment>-api` exists there
+and its own configuration names `<project>-<environment>` as its table and
+`<project>-<environment>-audio-<account>` as its bucket. prod needs
+`--confirm-production`; `--from` and `--to` must differ. From `backend/`, in
+this order:
+
+```sh
+uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --backfill --dry-run
+uv run python scripts/copy_practice_pool.py --from dev --to prod --account <ACCOUNT_ID> --confirm-production --dry-run
+uv run python scripts/copy_practice_pool.py --from dev --to prod --account <ACCOUNT_ID> --confirm-production
+uv run python scripts/copy_practice_pool.py --from dev --to prod --account <ACCOUNT_ID> --confirm-production --dry-run
+uv run python scripts/seed_practice_pool.py --environment prod --account <ACCOUNT_ID> --confirm-production --dry-run
+```
+
+The first line shows whether dev's pool is judged under the rules of this
+checkout (nothing is written). The second prints the plan in counts only: the
+source's items, how many are live and copyable and how many are left out and
+why (withdrawn, unverified, parked, no stored scenario, failing the content
+rules in force, voice without a clip), what the destination already holds, and
+what it would copy. The third copies. The fourth shows nothing left to copy
+("would copy 0 items and 0 clips"). The fifth, the seed's own dry run against
+prod, must show no unverified items and no clip to render for what was copied;
+what it still lists as left is what dev never held (the seed's paid top-up,
+with the owner's approval, as always).
+
+What it copies: every live item of dev's practice pool as this checkout judges
+it (not withdrawn, not parked, not unverified under the content rules in force,
+and its stored scenario passing them again), with its scenario, its place in
+the pool index, its template claim, its company, premise and `checked`
+fingerprint, written through the adapter's own `add_pool_item` (the same
+conditional transaction a fill uses). A voice item's clip is copied bucket to
+bucket under the same key (`pool-audio/practice/<id>.mp3`) before its item is
+written, and an item whose clip is missing, empty or does not match in size
+afterwards is left out rather than copied without a clip (the seed would render
+one at a cost). Item ids are kept: the clip's key derives from the id, learners
+differ between the environments so no id can clash, and the scenario is stored
+under its own id. It copies nothing about a learner (served sets, rounds,
+answers, progression, quotas, profiles, the waitlist), no reservation, no
+parked item, no counter. It never overwrites, withdraws or doubles anything
+prod already holds: an item prod holds (by id) is left as it is, a template
+prod already holds a live item of for the same company, or three live items of
+(`ITEMS_PER_TEMPLATE`), or has a fill in progress for, is left out and
+counted, and each copied item takes the next claim generation of its template
+in prod, so a template dev withdrew and replaced leaves no gap that would make
+prod's own later replacement a duplicate. Running it again copies nothing; a
+run that stops half way (it stops at the first failure, counted by error type
+only) is finished by running it again, and a clip an interrupted run left is
+reused when its size matches. Exit 0 is done (what was left out is counted),
+1 is something that did not finish or check out, 2 is a refusal with nothing
+written.
+
+From a fully stocked dev pool (252 templates, 423 variants, 182 clips) it would
+copy 675 items and 182 clips, fewer by what stops an item: a dev item that is
+unverified (run dev's `--backfill` first), withdrawn, parked, whose clip is
+missing, or one that fails a rule; the figures it prints are the ones to read,
+not this sum.
+
+IAM for the owner's credentials (the account both environments share; no
+deploy role holds these, and none of it is granted to the function):
+
+| Where | Actions | Resource |
+| --- | --- | --- |
+| both | `sts:GetCallerIdentity` | `*` |
+| both | `lambda:GetFunctionConfiguration` | `arn:aws:lambda:<REGION>:<ACCOUNT_ID>:function:phishai-dev-api` and `...:function:phishai-prod-api` |
+| dev table (read) | `dynamodb:GetItem` | `arn:aws:dynamodb:<REGION>:<ACCOUNT_ID>:table/phishai-dev` |
+| prod table (write) | `dynamodb:GetItem`, `dynamodb:PutItem`, `dynamodb:UpdateItem` (the pool transaction is authorized per item action) | `arn:aws:dynamodb:<REGION>:<ACCOUNT_ID>:table/phishai-prod` |
+| dev bucket | `s3:GetObject` | `arn:aws:s3:::phishai-dev-audio-<ACCOUNT_ID>/pool-audio/practice/*` |
+| dev bucket | `s3:ListBucket` (without it a missing clip answers 403, not 404, and the run stops) | `arn:aws:s3:::phishai-dev-audio-<ACCOUNT_ID>` |
+| prod bucket | `s3:GetObject` (HeadObject), `s3:PutObject` | `arn:aws:s3:::phishai-prod-audio-<ACCOUNT_ID>/pool-audio/practice/*` |
+| prod bucket | `s3:ListBucket` | `arn:aws:s3:::phishai-prod-audio-<ACCOUNT_ID>` |
+
+The dry run needs only the reads (and no `PutItem`, `UpdateItem` or
+`s3:PutObject`). No KMS grant: both buckets use SSE-S3.
+
+Does the owner flip `practice_pool_seeded` and redeploy? Not for the pool to be
+served: practice, rounds and readiness read the pool's items from the table
+whatever that variable says, so prod serves the copied items as soon as the
+copy has finished. The variable is only a precondition Terraform checks:
+`pool_filler_enabled = true` is refused without it, and nothing in the function
+or the stack reads it. Flip it, in a reviewed pull request with
+`pool_filler_enabled` (which is what enables the rule and gives the function
+its filler quota), only when the owner wants the filler to run in prod, after
+the seed's dry run against prod shows what is left, as in Filler below.
+
 Filler. `scheduler.tf` creates an EventBridge rule
 (`<project>-<environment>-pool-filler`) that invokes the API function every
 `pool_filler_schedule` with the fixed input

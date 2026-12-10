@@ -166,7 +166,10 @@ gitleaks on every pull request and push (allowlist and reasons in
   `backend/scripts/generate_demo_audio.py`,
   `backend/scripts/seed_practice_pool.py`) refuse to make a paid call without
   `--confirm-cost`. The seed script's `--backfill` makes none but writes to
-  the environment's table, so it is the owner's to run too.
+  the environment's table, so it is the owner's to run too. A fourth,
+  `backend/scripts/copy_practice_pool.py`, makes no paid call: it copies dev's
+  judged practice pool and its clips into prod's table and bucket, so it
+  writes to the destination and is the owner's to run (`--dry-run` first).
 - Never commit secrets, AWS account ids, app ids, personal email addresses,
   machine specific paths or real people's data. CI's secret scan reads the
   whole history, and a pushed secret stays public.
