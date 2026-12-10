@@ -11,7 +11,6 @@ import { formatAward, levelsGainedLine } from '../../progression/levels.ts'
 import { answerMoments, answeredDifficulty, isHard } from '../../reward/moments.ts'
 import { useMomentPlayback } from '../../reward/playback.ts'
 import { answerHarmony, answerLift } from '../../reward/sound/cues.ts'
-import { SoundOffer } from '../../reward/sound/SoundControls.tsx'
 import { useMomentSound } from '../../reward/sound/useMomentSound.ts'
 import { CallAudioButton } from '../../scenario/CallAudioButton.tsx'
 import { ResultPanel } from '../../scenario/ResultPanel.tsx'
@@ -153,8 +152,6 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
             </p>
           )}
           {completeError !== null && <ErrorMessage error={describeError(completeError, COMPLETE_ERRORS)} />}
-          {/* Sound, offered once ever to this learner on this device: after their first right answer, above Next so it is met before moving on, taking no focus. */}
-          <SoundOffer event={event} eligible={moment.correct && playback.fresh} />
         </ResultPanel>
         </AnswerMoment>
       ) : (

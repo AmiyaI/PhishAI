@@ -459,13 +459,19 @@ e2e/            Playwright specs and API mocks
   it follows the motion controller. A moment counts as played when it starts
   (or is skipped), not when it mounts, so one the learner left before it ran
   plays when shown again (`src/reward/playback.ts`). Sound and vibration
-  (`src/reward/sound/`, design rules B7) are off by default and have their own
-  settings, kept per learner on the device (removed on sign out with the
-  other per account entries): a speaker in the round bar, a Sound and motion
-  group in the footer of the signed in pages (with the motion pause, and
-  vibration only on a device that can: Chromium browsers on Android), and one
-  offer, after the learner's first right answer, above Next, counted as made
-  once it was presented (answered, focused, or in view for a moment). Every step's sound is synthesised in the page
+  (`src/reward/sound/`, design rules B7): sound is on by default and vibration
+  off (the owner's decisions of 2026-12-10), each with its own setting, kept
+  per learner on the device (removed on sign out with the other per account
+  entries). A choice is a stored `on` or `off` (`soundStore.ts`); no stored
+  choice reads as the default, and an explicit off is honoured. Where storage
+  cannot be read, or would not keep an off (the default is only taken after a
+  write works), nothing sounds. One speaker button in the header of the signed
+  in pages (`HeaderSound` in `SoundControls.tsx`, beside the focus timer and the
+  theme button; in the menu under 360 px) mutes and unmutes every sound; the
+  round bar has none and nothing is offered. A Sound and motion group in the
+  footer has every setting (with the motion pause, and vibration only on a
+  device that can: Chromium browsers on Android). With sound on by default,
+  the learner's first press anywhere starts the audio. Every step's sound is synthesised in the page
   with the Web Audio API (`synth.ts`: struck glass, built from the modes of a
   glass with a short strike, a synthesised room and a balanced stereo width,
   on one E major pentatonic scale; no audio files and no change to the
@@ -489,9 +495,10 @@ e2e/            Playwright specs and API mocks
 - **The focus timer** (`src/focus/`, design rules B7) is a Pomodoro timer with
   optional focus sounds, in the header of the signed in pages, loaded with the
   signed in layout as its own chunk (the landing page's bundle never carries
-  it) and with its synthesiser a further chunk fetched only once the learner
-  turns focus sound on. A compact control, the same width in every state, shows
-  the time and opens a plain panel (a disclosure, never a dialog); its name holds
+  it) and with its synthesiser a further chunk fetched only at the first press of
+  a learner whose focus sound is on. A compact control, the same width in every state, shows
+  the time (its icon alone under 400 px, to leave room for the header's sound
+  button; its name holds the time) and opens a plain panel (a disclosure, never a dialog); its name holds
   the figures it shows, and the tab title shows the time left while it runs.
   Defaults are focus 25, short break 5, long break 15 after 4 focus blocks,
   adjustable within 5 to 90, 1 to 30, 5 to 60 and 2 to 8 (`timer.ts` `LIMITS`).
@@ -525,8 +532,8 @@ e2e/            Playwright specs and API mocks
   block waiting for Start, which is also the press the browser needs before it
   allows sound. The phase change is said through a polite live region, and the
   tab whose phase ended rings the optional chime, a reward sound
-  (`feedback.play('tick')`), so it follows the Sound setting and nothing sounds
-  unless the learner turned that on (a phase that ended more than 15 seconds ago,
+  (`feedback.play('tick')`), so it follows the Sound setting (the header's speaker)
+  and nothing sounds while the learner has that off (a phase that ended more than 15 seconds ago,
   a tab that was throttled or asleep, is told but not rung). No notification
   permission is requested. **Preferences** are the only thing shared between tabs,
   as plain per learner `localStorage` values, one key for each (`storage.ts`): the
@@ -540,8 +547,10 @@ e2e/            Playwright specs and API mocks
   the timer in memory in the same call, so nothing of a learner outlives them in
   the tab. **Focus sound** (`ambient.ts`): brown noise, pink noise or soft rain,
   synthesised in the page with the Web Audio API (no audio files, no network, no
-  change to the Content-Security-Policy), off by default with its own switch, kind
-  and volume. It follows the same consent rule as the reward sounds
+  change to the Content-Security-Policy), on by default (the owner's decision of
+  2026-12-10) with its own switch, kind and volume, and only while the header's
+  Sound, the master, is on too (`useFocusSound.ts` takes it as `master`, read at
+  the moment of output; the panel says when it is muted). It follows the same consent rule as the reward sounds
   (`useFocusSound.ts`): read from the stored setting at the moment of output, fail
   closed when storage cannot be read, no AudioContext before a press (Start and
   Resume are presses). Each tab's sound is its own. It plays only while a focus

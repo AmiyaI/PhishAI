@@ -92,8 +92,6 @@ type Props = {
   id: string
   timer: FocusTimer
   sound: FocusSound
-  /** The reward sounds are on: the phase chime then sounds too (it follows that setting alone). */
-  chimeOn: boolean
   onClose: () => void
   ref?: Ref<HTMLElement>
 }
@@ -103,7 +101,7 @@ type Props = {
  * lengths. It sits under the header as a plain region, never a dialog: nothing behind it is made
  * inert, focus is never taken, and it opens only when the learner presses the header control.
  */
-export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
+export function FocusPanel({ id, timer, sound, onClose, ref }: Props) {
   const { timer: state, status, left, lengths, timerSaved, lengthsSaved } = timer
   const soundHeading = useId()
   const volumeId = useId()
@@ -211,7 +209,7 @@ export function FocusPanel({ id, timer, sound, chimeOn, onClose, ref }: Props) {
         {sound.unavailable && <p className="caption-5 text-ink-muted">{FOCUS_SOUND_UNAVAILABLE}</p>}
       </div>
 
-      {!chimeOn && <p className="caption-5 text-ink-muted">For a soft chime when a phase ends, turn on Sound in the page footer.</p>}
+      {sound.muted && <p className="caption-5 text-ink-muted">Sound is off, so the focus sound and the chime at the end of a phase are silent. The speaker in the header (in the menu on a narrow phone) turns it on.</p>}
 
       <details className="group rounded-xl bg-surface-2">
         <summary className="cursor-pointer rounded-xl p-3 title-4">Lengths</summary>

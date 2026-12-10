@@ -3,64 +3,78 @@ import type { Step } from '../ladder.ts'
 
 /**
  * The learner's sound and vibration settings, kept on this device only (like the motion pause),
- * never on the server: no new personal data. Both are off unless turned on. The one time offer
- * is remembered once it was seen or answered, so it is never made again.
+ * never on the server: no new personal data. Reward sound is ON for a learner who never chose
+ * (the owner's decision of 2026-12-10) and vibration is off. A choice is a stored value, `on` or
+ * `off`; no stored value means the default. An explicit off is always honoured, and whatever
+ * cannot be read or kept is silence (see `readStoredSetting`).
  *
  * Per learner on this device: each signed in account has its own entries, so on a shared
- * computer the next learner hears nothing they did not turn on and is offered the choice
- * themselves. Every entry but the signed in account's is removed when another signs in, and all
- * of them on sign out (AuthProvider, with the app's other per account device storage). The
- * public demo has no account and no sounds; were it given them, it would use the device's own
- * scope (`DEVICE`), which never carries into an account.
+ * computer the next learner starts from the defaults, never from what the last chose. Every
+ * entry but the signed in account's is removed when another signs in, and all of them on sign
+ * out (AuthProvider, with the app's other per account device storage). The public demo has no
+ * account and no sounds; were it given them, it would use the device's own scope (`DEVICE`),
+ * which never carries into an account.
  */
 export const PREFIX = 'phishai-sound:'
 /** The scope of a page without an account. */
 export const DEVICE = 'device'
 
-export type SoundKeys = { readonly sound: string; readonly vibration: string; readonly offer: string }
+export type SoundKeys = { readonly sound: string; readonly vibration: string }
 
-/** The three entries of one learner (their account's id), or of the device without one. */
+/** The two entries of one learner (their account's id), or of the device without one. */
 export function soundKeys(owner: string): SoundKeys {
-  return { sound: `${PREFIX}${owner}:sound`, vibration: `${PREFIX}${owner}:vibration`, offer: `${PREFIX}${owner}:offer` }
+  return { sound: `${PREFIX}${owner}:sound`, vibration: `${PREFIX}${owner}:vibration` }
 }
 
-export function readSetting(key: string): boolean {
-  return readStoredSetting(key) === true
-}
+/** What each setting is when the learner has not chosen. */
+export const SOUND_ON_BY_DEFAULT = true
+export const VIBRATION_ON_BY_DEFAULT = false
+/** The default of a setting, by kind. */
+export const ON_BY_DEFAULT = { sound: SOUND_ON_BY_DEFAULT, vibration: VIBRATION_ON_BY_DEFAULT } as const
 
-/** The setting as stored now, or null when storage cannot be read (blocked): then nobody can say what another page chose. */
-export function readStoredSetting(key: string): boolean | null {
+/**
+ * Whether this browser can keep a choice at all: it takes a write now. A default of "on" is only
+ * taken where it can be: with storage that refuses writes, a learner's off could not be kept, so
+ * nothing stands in for their consent and the answer is no.
+ */
+function canKeepChoices(): boolean {
+  const probe = `${PREFIX}${DEVICE}:probe`
   try {
-    return window.localStorage.getItem(key) === 'on'
-  } catch {
-    return null
-  }
-}
-
-/** Stores the setting; false when storage refused it (the choice then holds for this page's visit only). */
-export function storeSetting(key: string, on: boolean): boolean {
-  try {
-    if (on) window.localStorage.setItem(key, 'on')
-    else window.localStorage.removeItem(key)
+    window.localStorage.setItem(probe, '1')
+    window.localStorage.removeItem(probe)
     return true
   } catch {
     return false
   }
 }
 
-export function readOfferMade(key: string): boolean {
+/**
+ * The setting as stored now, or null when it cannot be known: storage cannot be read (blocked), or
+ * nothing is stored for a setting that is on by default and storage would not keep an off. A
+ * stored value that is not `on` or `off` is off. Null is never on: nobody can say what the learner
+ * chose, so the answer is silence.
+ */
+export function readStoredSetting(key: string, onByDefault = false): boolean | null {
   try {
-    return window.localStorage.getItem(key) === 'made'
+    const value = window.localStorage.getItem(key)
+    if (value === null) return onByDefault ? (canKeepChoices() ? true : null) : false
+    return value === 'on'
   } catch {
-    return false
+    return null
   }
 }
 
-export function storeOfferMade(key: string): void {
+export function readSetting(key: string, onByDefault = false): boolean {
+  return readStoredSetting(key, onByDefault) === true
+}
+
+/** Stores the choice, on or off, as a value of its own; false when storage refused it (an off that could not be saved then holds for this page's visit only). */
+export function storeSetting(key: string, on: boolean): boolean {
   try {
-    window.localStorage.setItem(key, 'made')
+    window.localStorage.setItem(key, on ? 'on' : 'off')
+    return true
   } catch {
-    // Made for this visit only: the provider remembers it until the page closes.
+    return false
   }
 }
 
@@ -111,7 +125,7 @@ export function unsavedLine(failed: Unsaved): string | null {
 export const SOUND_UNAVAILABLE = 'Sound could not load. It tries again with your next press.'
 
 export type Feedback = {
-  /** Reward sounds are on. Off by default. */
+  /** Reward sounds are on. On by default; an explicit off is kept. */
   sound: boolean
   /** Vibration is on (and only ever acts where `canVibrate`). Off by default. */
   vibration: boolean
@@ -129,14 +143,12 @@ export type Feedback = {
   setSound: (on: boolean, options?: { said?: string }) => boolean
   /** Turns vibration on or off. `said` replaces the confirmation's words; empty, it says nothing. False when turning it on could not be saved: it stays off. */
   setVibration: (on: boolean, options?: { said?: string }) => boolean
-  /** The earned event the one time offer is shown with; null when none is. */
-  offerFor: string | null
-  /** Shows the one time offer with this event (the learner's first right answer here), unless it was already made or is shown with another. */
-  claimOffer: (event: string) => void
-  /** The offer was seen (in view) or answered: it is never made again. */
-  offerSeen: (event: string) => void
-  /** The offer left the screen unseen: the next eligible event may show it. */
-  releaseOffer: (event: string) => void
+  /**
+   * Whether sound is allowed at this moment: the setting as stored now (never a copy) and no off
+   * this page could not save. The master for every other sound (the focus sound, the timer's
+   * chime): they play only while this says yes.
+   */
+  audible: () => boolean
   /** Plays a step's sound (`lift` degrees up, with `harmony` under its last note) and vibration, each only if it is on at this moment. */
   play: (step: Step, lift: number, harmony?: readonly number[]) => void
   /** Stops what is playing, at once, and anything about to play (a confirmation still loading). */

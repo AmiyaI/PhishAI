@@ -101,8 +101,9 @@ describe('the focus timer in the header', () => {
     expect(region).toHaveAttribute('aria-live', 'polite')
     expect(region).toHaveTextContent('')
     expect(within(panel).getByRole('button', { name: 'Skip to the next phase' })).toBeInTheDocument()
+    // On by default (the owner's decision of 2026-12-10).
     const sound = within(panel).getByRole('switch', { name: 'Focus sound' })
-    expect(sound).toHaveAttribute('aria-checked', 'false')
+    expect(sound).toHaveAttribute('aria-checked', 'true')
   })
 
   it('says where skip leads, through the live region', async () => {
@@ -173,13 +174,12 @@ describe('the focus timer in the header', () => {
     })
   })
 
-  it('is off for sound until turned on, keeps the choice per learner, and says when it could not', async () => {
+  it('has its sound on by default, keeps an off per learner, and says when it could not', async () => {
     const { user, panel } = await openTimer()
+    // Nothing stored: on by default.
     expect(window.localStorage.getItem(keys.ambient)).toBeNull()
     const sound = within(panel).getByRole('switch', { name: 'Focus sound' })
-    await user.click(sound)
     expect(sound).toHaveAttribute('aria-checked', 'true')
-    expect(window.localStorage.getItem(keys.ambient)).toBe('on')
     expect(within(panel).getByRole('radio', { name: 'Brown noise' })).toBeChecked()
     await user.click(within(panel).getByRole('radio', { name: 'Soft rain' }))
     expect(window.localStorage.getItem(keys.kind)).toBe('rain')
@@ -187,10 +187,13 @@ describe('the focus timer in the header', () => {
     expect(volume).toHaveAttribute('aria-valuetext', '60 percent')
     await user.click(sound)
     expect(sound).toHaveAttribute('aria-checked', 'false')
-    expect(window.localStorage.getItem(keys.ambient)).toBeNull()
+    // The off is a value of its own, not an absence.
+    expect(window.localStorage.getItem(keys.ambient)).toBe('off')
+    await user.click(sound)
+    expect(window.localStorage.getItem(keys.ambient)).toBe('on')
   })
 
-  it('stays off, with a plain line, when the setting cannot be saved', async () => {
+  it('stays off in this page, with a plain line, when an off cannot be saved', async () => {
     const { user, panel } = await openTimer()
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError')
@@ -198,15 +201,14 @@ describe('the focus timer in the header', () => {
     const sound = within(panel).getByRole('switch', { name: 'Focus sound' })
     await user.click(sound)
     expect(sound).toHaveAttribute('aria-checked', 'false')
-    expect(within(panel).getByText('This browser could not save the focus sound setting, so it stays off.')).toBeInTheDocument()
+    expect(within(panel).getByText('This browser could not save that the focus sound is off, so it is off in this page only.')).toBeInTheDocument()
   })
 
   it('follows a turn off made in another tab', async () => {
-    const { user, panel } = await openTimer()
+    const { panel } = await openTimer()
     const sound = within(panel).getByRole('switch', { name: 'Focus sound' })
-    await user.click(sound)
     expect(sound).toHaveAttribute('aria-checked', 'true')
-    window.localStorage.removeItem(keys.ambient)
+    window.localStorage.setItem(keys.ambient, 'off')
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', { key: keys.ambient }))
     })
@@ -305,9 +307,20 @@ describe('the focus timer in the header', () => {
     expect(short).toHaveValue(5)
   })
 
-  it('names the chime only where it can be acted on: when Sound is off', async () => {
-    const { panel } = await openTimer()
-    expect(within(panel).getByText('For a soft chime when a phase ends, turn on Sound in the page footer.')).toBeInTheDocument()
+  it('says the focus sound and the chime are silent only when the header’s Sound is off, and where to turn it on', async () => {
+    const { user, nav, dock, panel } = await openTimer()
+    const muted = /^Sound is off, so the focus sound and the chime/
+    expect(within(panel).queryByText(muted)).toBeNull()
+    // A press outside the panel closes it; the dock opens it again.
+    await user.click(within(nav).getByRole('button', { name: 'Sound on, turn off' }))
+    await user.click(dock)
+    const again = await screen.findByRole('region', { name: 'Focus timer' })
+    expect(within(again).getByText(muted)).toBeInTheDocument()
+    // The focus sound's own switch is untouched by the master.
+    expect(within(again).getByRole('switch', { name: 'Focus sound' })).toHaveAttribute('aria-checked', 'true')
+    await user.click(within(nav).getByRole('button', { name: 'Sound off, turn on' }))
+    await user.click(dock)
+    expect(within(await screen.findByRole('region', { name: 'Focus timer' })).queryByText(muted)).toBeNull()
   })
 
   it('says it keeps no history and counts for nothing, and offers no score', async () => {

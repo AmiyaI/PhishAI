@@ -7,9 +7,10 @@
 /*
  * The header's timer control. Its width is the same in every state (ready, running, paused, and
  * while it is still loading, when a placeholder of the same class holds its place), so the bar
- * never shifts: an icon and five tabular figures ("25:00", never more than "90:00"). Under 360
- * pixels there is no room for the figures beside the logo and the two buttons: the control is the
- * icon alone, the same width in every state, and its accessible name still holds the time.
+ * never shifts: an icon and five tabular figures ("25:00", never more than "90:00"). Under 400
+ * pixels there is no room for the figures beside the logo and the sound, theme and menu buttons:
+ * the control is the icon alone, the same width in every state, and its accessible name still
+ * holds the time. (Under 360 pixels the sound button moves into the menu as well: HeaderSound.)
  */
 .focus-dock {
   display: inline-flex;
@@ -21,7 +22,7 @@
   padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 22.4375rem) {
+@media (max-width: 24.9375rem) {
   .focus-dock {
     min-width: calc(var(--spacing) * 10);
     width: calc(var(--spacing) * 10);

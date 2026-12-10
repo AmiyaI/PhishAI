@@ -15,9 +15,19 @@ export const FOCUS_SOUND_MIX_UNSAVED = 'This browser could not save the sound or
 /** Said when the synthesiser could not be fetched (offline): nothing is lost, and it tries again. */
 export const FOCUS_SOUND_UNAVAILABLE = 'Focus sound could not load. It tries again with your next press.'
 
+/**
+ * The reward Sound setting, which is the master (design rules B7): the focus sound sounds only
+ * while it allows sound. `on` is what the page shows (and re-runs the decision when it changes);
+ * `audible` is read at the moment of output (SoundProvider's `audible`: the stored setting and
+ * any off that could not be saved, never a copy).
+ */
+export type Master = { readonly on: boolean; readonly audible: () => boolean }
+
 export type FocusSound = {
-  /** The learner turned focus sound on (off until they do). */
+  /** The focus sound's own switch is on (on until the learner turns it off). Whether it sounds also needs the master, `muted` false. */
   on: boolean
+  /** The master Sound setting (the speaker in the header) is off: the focus sound is silent whatever its own switch says. */
+  muted: boolean
   mix: Mix
   unsaved: boolean
   /** Turning it off could not be saved: it stays off in this page whatever storage says. */
@@ -45,9 +55,11 @@ const importAmbient = () => import('./ambient.ts')
 
 /**
  * Ambient sound for a focus phase, under the same consent rule as the reward sounds (design rules
- * B7): off until the learner turns it on, kept per learner on this device, and read from the stored
- * setting at the moment of output, never from a copy in this page. It cannot fail open: sound is
- * allowed only while the stored setting can be read and says on. A setting turned off in another
+ * B7): on unless the learner turns it off, and only while the master Sound setting (the header's
+ * speaker) allows sound too; kept per learner on this device, and read from the stored setting at
+ * the moment of output, never from a copy in this page. It cannot fail open: sound is allowed
+ * only while the stored settings can be read and say on (no stored choice reads as on, but only
+ * where storage would keep an off). A setting turned off in another
  * tab, or removed by signing out, silences it at the next check; storage that cannot be read or
  * written means off, with a plain line saying so.
  *
@@ -57,15 +69,16 @@ const importAmbient = () => import('./ambient.ts')
  * (Start, or Resume), makes or resumes it. The synthesiser (ambient.ts) is its own chunk, fetched
  * only once the sound is on.
  */
-export function useFocusSound(owner: string, playing: boolean): FocusSound {
+export function useFocusSound(owner: string, playing: boolean, master: Master): FocusSound {
   const keys = useMemo(() => focusKeys(owner), [owner])
-  const [on, setOnState] = useState(() => readSetting(keys.ambient))
+  const [on, setOnState] = useState(() => readSetting(keys.ambient, true))
   const [mix, setMixState] = useState(() => readMix(keys))
   const [unsaved, setUnsaved] = useState(false)
   const [unsavedOff, setUnsavedOff] = useState(false)
   const [mixUnsaved, setMixUnsaved] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
   const playingNow = useRef(playing)
+  const audibleNow = useRef(master.audible)
   const mixNow = useRef(mix)
   const context = useRef<AudioContext | null>(null)
   const player = useRef<Player | null>(null)
@@ -81,7 +94,7 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
 
   /** Whether sound is wanted now, as the learner left it in any page: the stored setting, read at this moment. */
   const consented = useCallback((): boolean => {
-    const stored = readStoredSetting(keys.ambient)
+    const stored = readStoredSetting(keys.ambient, true)
     const allowed = stored === true && pendingOn.current !== false
     setOnState((current) => (current === allowed ? current : allowed))
     return allowed
@@ -91,7 +104,8 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
   const soundsNow = useCallback((): boolean => {
     // Read first, playing or not, so the switch always shows what is stored.
     const allowed = consented()
-    return playingNow.current && allowed
+    // Both must say yes at this moment: the focus sound's own switch and the master, each read as it is now (an unreadable one is no).
+    return playingNow.current && allowed && audibleNow.current()
   }, [consented])
 
   /** Starts, adjusts or fades out the sound to match what is wanted right now. Whenever nothing should sound, the audio is also suspended once the fade is over: a page that is quiet holds no running audio. */
@@ -133,7 +147,7 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
   /** Tries again every choice storage has refused, field by field, and says what is still unsaved. */
   const flush = useCallback(() => {
     if (closed.current) return
-    if (pendingOn.current !== null && storeSetting(keys.ambient, pendingOn.current) && readStoredSetting(keys.ambient) === pendingOn.current) pendingOn.current = null
+    if (pendingOn.current !== null && storeSetting(keys.ambient, pendingOn.current) && readStoredSetting(keys.ambient, true) === pendingOn.current) pendingOn.current = null
     if (pendingMix.current.kind !== undefined && writeKind(keys, pendingMix.current.kind)) delete pendingMix.current.kind
     if (pendingMix.current.volume !== undefined && writeVolume(keys, pendingMix.current.volume)) delete pendingMix.current.volume
     setUnsaved(pendingOn.current === true)
@@ -173,7 +187,7 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
     const running = audio.state === 'running' ? Promise.resolve() : audio.resume()
     const [resumed, loaded] = await Promise.all([running.then(() => true, () => false), load()])
     // Turned off, or the app left, while it resumed: nothing plays.
-    if (context.current !== audio || !consented()) {
+    if (context.current !== audio || !consented() || !audibleNow.current()) {
       if (audio.state === 'running' && !playingNow.current) void audio.suspend().catch(() => undefined)
       return
     }
@@ -185,12 +199,13 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
   useEffect(() => {
     playingNow.current = playing
     mixNow.current = mix
+    audibleNow.current = master.audible
     apply()
-  }, [playing, mix, on, apply])
+  }, [playing, mix, on, master.on, master.audible, apply])
 
   // With sound on, the learner's next press anywhere starts the audio: Start and Resume are such presses. Only the events that grant a user activation can.
   useEffect(() => {
-    if (!on) return
+    if (!on || !master.on) return
     const press = () => {
       // The audio is not put to sleep under a press that may be about to start a phase (it is, again, after this press, if nothing starts).
       if (sleep.current !== null) {
@@ -205,7 +220,7 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
     return () => {
       for (const name of events) window.removeEventListener(name, press, { capture: true })
     }
-  }, [on, unlock, apply])
+  }, [on, master.on, unlock, apply])
 
   // The setting is read again while it plays, when another tab changes it, and when this page is shown again.
   useEffect(() => {
@@ -283,5 +298,5 @@ export function useFocusSound(owner: string, playing: boolean): FocusSound {
     [flush],
   )
 
-  return { on, mix, unsaved, unsavedOff, mixUnsaved, unavailable, setOn, setKind, setVolume }
+  return { on, muted: !master.on, mix, unsaved, unsavedOff, mixUnsaved, unavailable, setOn, setKind, setVolume }
 }

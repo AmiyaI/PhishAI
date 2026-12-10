@@ -46,7 +46,7 @@ type Props = {
   /** Rendered at the end of the bar on wide screens and at the foot of the mobile menu. */
   actions: (close: () => void, place: ActionPlace) => ReactNode
   onMenuChange: (open: boolean) => void
-  /** A control at the end of the bar, before the theme switch, on every width (the signed in app's focus timer). Its panel may hang under the bar. */
+  /** Controls at the end of the bar, before the theme switch (the signed in app's focus timer, whose panel may hang under the bar, and the sound switch). */
   dock?: ReactNode
 }
 
