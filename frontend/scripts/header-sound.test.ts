@@ -18,6 +18,12 @@ function hiddenUnder(selector: string): { op: '<' | '>='; rem: number }[] {
   return found
 }
 
+/** Rules for the selector, outside every media block, that hide it. */
+function unconditionalHides(source: string, selector: string): string[] {
+  const outside = source.replace(/@media[^{]*\{[\s\S]*?\n\}/g, '')
+  return [...outside.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter(([, selectors = '', body = '']) => selectors.includes(selector) && /display:\s*none/.test(body)).map(([rule = '']) => rule)
+}
+
 describe('the header sound control’s two places', () => {
   const bar = hiddenUnder('.focus-header-sound-bar')
   const menu = hiddenUnder('.focus-header-sound-menu')
@@ -41,5 +47,15 @@ describe('the header sound control’s two places', () => {
       const shown = [!hidden(hideBar, width), !hidden(hideMenu, width)].filter(Boolean).length
       expect(shown, `${String(width)} px`).toBe(1)
     }
+  })
+
+  it('never hides either one unconditionally: no display none outside a media condition', () => {
+    expect(unconditionalHides(css, '.focus-header-sound-bar')).toEqual([])
+    expect(unconditionalHides(css, '.focus-header-sound-menu')).toEqual([])
+  })
+
+  it('sees an unconditional hide when there is one', () => {
+    expect(unconditionalHides('.focus-header-sound-bar {\n  display: none;\n}\n', '.focus-header-sound-bar')).toHaveLength(1)
+    expect(unconditionalHides('.a { display: none; }\n@media (width < 1rem) {\n  .focus-header-sound-bar {\n    display: none;\n  }\n}\n', '.focus-header-sound-bar')).toEqual([])
   })
 })

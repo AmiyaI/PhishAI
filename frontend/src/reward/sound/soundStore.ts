@@ -49,14 +49,19 @@ function heldOffKey(key: string): string {
 /** Set once a write has been seen to work; cleared by any failed write. A failed probe is never cached, so storage coming back is noticed. */
 let keepsChoices = false
 
-/** For tests: a fresh page has not probed yet. */
+/** Offs this page could not save anywhere: held for as long as the page lives, over whatever storage says. */
+const heldInPage = new Set<string>()
+
+/** For tests: a fresh page has not probed yet and holds nothing. */
 export function forgetStorageProbe(): void {
   keepsChoices = false
+  heldInPage.clear()
 }
 
 /**
- * Whether this browser can keep a choice at all: it takes a write. Probed once per page, and again
- * after any write failed, so reads do not write and other tabs hear nothing of it. A default of
+ * Whether this browser can keep a choice at all: it takes a write. Probed on the first read of a
+ * page and again only after a write failed (never on every read); each probe writes and removes one
+ * device scope key, which other tabs hear as storage events. A default of
  * "on" is only taken where it can be: with storage that refuses writes, a learner's off could not
  * be kept, so nothing stands in for their consent and the answer is no. A probe key that could not
  * be removed again is a failure too.
@@ -82,6 +87,7 @@ function canKeepChoices(): boolean {
  * chose, so the answer is silence.
  */
 export function readStoredSetting(key: string, onByDefault = false): boolean | null {
+  if (heldInPage.has(key)) return false
   try {
     if (tabStore()?.getItem(heldOffKey(key)) === '1') return false
   } catch {
@@ -102,15 +108,17 @@ export function readSetting(key: string, onByDefault = false): boolean {
 
 /**
  * Stores the choice, on or off, as a value of its own; false when storage refused it. An off that
- * could not be saved is also kept in this tab's own storage, so a reload of the tab does not bring
- * back an earlier stored on or the default; with nothing writable at all, the page holds it alone
- * (SoundProvider, useFocusSound).
+ * could not be saved is held by the page, and also recorded in this tab's session storage, so a
+ * reload of the tab does not bring back an earlier stored on or the default. Where neither storage
+ * can be written, it is held only while the page lives: after a reload an earlier stored on is read
+ * again (a known limit, pinned by a test; the learner is told the choice could not be saved).
  */
 export function storeSetting(key: string, on: boolean): boolean {
   try {
     window.localStorage.setItem(key, on ? 'on' : 'off')
   } catch {
     keepsChoices = false
+    if (!on) heldInPage.add(key)
     if (!on) {
       try {
         tabStore()?.setItem(heldOffKey(key), '1')
@@ -120,6 +128,7 @@ export function storeSetting(key: string, on: boolean): boolean {
     }
     return false
   }
+  heldInPage.delete(key)
   try {
     tabStore()?.removeItem(heldOffKey(key))
   } catch {
@@ -138,9 +147,10 @@ const ambientKey = (owner: string) => `${PREFIX}${owner}:focus-ambient`
  * device (where the provider first reads their settings): when anything of theirs is already
  * stored (the one time offer `made`, a focus preference, a sound or vibration setting), a missing
  * sound or focus sound entry is written as an explicit `off`, the dead offer entry is removed, and
- * a marker says it is done. A learner with no trace gets the default. Idempotent; where an off
- * cannot be written it is held for the tab (storeSetting), and where nothing can be written the
- * default cannot be taken (readStoredSetting): silence.
+ * a marker says it is done, and only when every off it needed was saved. A learner with no trace
+ * gets the default. Idempotent; an off that could not be saved is held (storeSetting) and the
+ * migration is tried again at the next mount. A tab of the old build left open across the deploy is
+ * not handled: its removal of an entry reads as the default in a new-build tab.
  */
 export function migrateLegacyChoices(owner: string): void {
   try {
@@ -149,33 +159,17 @@ export function migrateLegacyChoices(owner: string): void {
     if (store.getItem(marker) !== null) return
     const mine = `${PREFIX}${owner}:`
     const traced = store.getItem(legacyOfferKey(owner)) === 'made' || Object.keys(store).some((key) => key.startsWith(mine) && key !== marker)
+    let complete = true
     if (traced) {
-      for (const key of [soundKeys(owner).sound, ambientKey(owner)]) if (store.getItem(key) === null) storeSetting(key, false)
+      for (const key of [soundKeys(owner).sound, ambientKey(owner)]) if (store.getItem(key) === null && !storeSetting(key, false)) complete = false
     }
+    // Done only when every off it needed was saved: otherwise the offer entry and the missing marker make the next mount try again, and meanwhile the unsaved off is held (storeSetting).
+    if (!complete) return
     store.removeItem(legacyOfferKey(owner))
     store.setItem(marker, '1')
   } catch {
     // Not done: tried again next time.
   }
-}
-
-/**
- * A tab still running the old build turns a setting off by REMOVING its entry. The storage event
- * of such a removal (the entry was `on`, and the learner's marker is still there, which a sign out
- * or another account's sign in would have removed with everything else) is an off: written back as
- * an explicit `off`. Returns whether it was one. What remains: a removal this page was never told
- * of (a hidden tab that missed the event) reads as the default until the learner turns it off.
- */
-export function adoptLegacyOff(owner: string, event: StorageEvent): boolean {
-  const key = event.key
-  if (key === null || (key !== soundKeys(owner).sound && key !== ambientKey(owner)) || event.oldValue !== 'on' || event.newValue !== null) return false
-  try {
-    if (window.localStorage.getItem(migratedKey(owner)) === null || window.localStorage.getItem(key) !== null) return false
-  } catch {
-    return false
-  }
-  storeSetting(key, false)
-  return true
 }
 
 /** What else holds a learner's entries and must let go when they are removed (the focus timer's memory): told which learner's stay. */

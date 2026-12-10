@@ -36,7 +36,9 @@
 /*
  * The header's sound control (HeaderSound): in the bar from 22.5rem (360 px), in the menu under
  * it. The two conditions are exact complements, so at no width are both hidden or both shown;
- * src/styles/headerSound.test.ts holds them to it.
+ * frontend/scripts/header-sound.test.ts holds them to it. They live in this file, with the other
+ * header rules of the signed in layout, so the landing page's stylesheet never carries them; that
+ * is why they carry the `.focus-` prefix its guard (scripts/design-rules.test.ts) asks of this file.
  */
 @media (width < 22.5rem) {
   .focus-header-sound-bar {

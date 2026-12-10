@@ -362,18 +362,4 @@ describe('the focus sound is on by default and under the master Sound setting (t
     await settled()
     expect(FakeContext.made).toHaveLength(0)
   })
-
-  it('takes the removal of its entry by a tab of the old build as an off, and writes it back as one (review of #55)', async () => {
-    window.localStorage.setItem(`phishai-sound:${OWNER}:migrated`, '1')
-    window.localStorage.setItem(keys.ambient, 'on')
-    const view = mount(true)
-    press()
-    await settled()
-    window.localStorage.removeItem(keys.ambient)
-    act(() => {
-      window.dispatchEvent(new StorageEvent('storage', { key: keys.ambient, oldValue: 'on', newValue: null }))
-    })
-    expect(window.localStorage.getItem(keys.ambient)).toBe('off')
-    expect(view.result.current.on).toBe(false)
-  })
 })

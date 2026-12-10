@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Step } from '../ladder.ts'
 import type { Engine } from './engine.ts'
-import { adoptLegacyOff, FeedbackContext, migrateLegacyChoices, ON_BY_DEFAULT, readSetting, readStoredSetting, soundKeys, storeSetting, unsavedLine, type Feedback, type Unsaved } from './soundStore.ts'
+import { FeedbackContext, migrateLegacyChoices, ON_BY_DEFAULT, readSetting, readStoredSetting, soundKeys, storeSetting, unsavedLine, type Feedback, type Unsaved } from './soundStore.ts'
 import { stopVibration, vibrate, vibrationSupported } from './vibration.ts'
 
 type EngineModule = typeof import('./engine.ts')
@@ -51,7 +51,11 @@ const importEngine = () => import('./engine.ts')
  *   choice reads as on, but only where storage would keep an off: soundStore.ts). Storage that
  *   cannot be read, or an on that could not be saved, is off, shown off, with a plain line that
  *   the choice could not be saved (unsavedLine), for that setting alone; nothing in memory stands in for consent. An
- *   off this page could not save stays off here until the learner turns it on again. And
+ *   off this page could not save stays off here until the learner turns it on again; it is also
+ *   recorded in the tab's session storage, so a reload of the tab keeps it. Where nothing at all
+ *   can be written and an earlier on is stored, the mute holds only while the page lives and the
+ *   on is read again after a reload: a known limit (soundDefaults.test.tsx), said to the learner
+ *   as "could not save". And
  *   turning a setting off, skipping a moment, moving to another page or leaving the app cancels
  *   anything still on its way (a confirmation waiting for the synthesiser or for the audio to
  *   resume). Audio that resumes after sound was turned off is suspended again at once.
@@ -226,8 +230,6 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
   // a hidden tab, which may have missed the event) reads its settings again as it returns.
   useEffect(() => {
     const changed = (event: StorageEvent) => {
-      // A tab of the old build turns a setting off by removing it: that is an off, kept as one.
-      adoptLegacyOff(owner, event)
       if (event.key === keys.sound || event.key === null) consented('sound')
       if (event.key === keys.vibration || event.key === null) consented('vibration')
     }
@@ -244,7 +246,7 @@ export function SoundProvider({ children, owner, place = '', loadEngine = import
       window.removeEventListener('pageshow', returned)
       document.removeEventListener('visibilitychange', returned)
     }
-  }, [keys, owner, consented])
+  }, [keys, consented])
 
   // Another page: whatever was on its way for the last one is cancelled.
   useEffect(() => {

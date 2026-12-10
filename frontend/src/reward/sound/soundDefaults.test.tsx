@@ -307,33 +307,6 @@ describe('a learner of the build before sound was on by default keeps their off 
     })
     expect(engine.play).not.toHaveBeenCalled()
   })
-
-  it('takes the removal of an entry that was on, by a tab of the old build, as an off, and writes it back as one', async () => {
-    window.localStorage.setItem(SOUND, 'on')
-    renderSound()
-    await pressAndStart()
-    window.localStorage.removeItem(SOUND)
-    act(() => {
-      window.dispatchEvent(new StorageEvent('storage', { key: SOUND, oldValue: 'on', newValue: null }))
-    })
-    expect(window.localStorage.getItem(SOUND)).toBe('off')
-    expect(probe.feedback?.sound).toBe(false)
-    act(() => {
-      probe.feedback?.play('tick', 0)
-    })
-    expect(engine.play).not.toHaveBeenCalled()
-  })
-
-  it('does not take a cleanup as an off: with the learner’s marker gone, the removal is only a removal', () => {
-    window.localStorage.setItem(SOUND, 'on')
-    renderSound()
-    window.localStorage.removeItem(SOUND)
-    window.localStorage.removeItem(MIGRATED)
-    act(() => {
-      window.dispatchEvent(new StorageEvent('storage', { key: SOUND, oldValue: 'on', newValue: null }))
-    })
-    expect(window.localStorage.getItem(SOUND)).toBeNull()
-  })
 })
 
 describe('an explicit off survives a sign out (review of #55, finding 2)', () => {
@@ -465,5 +438,106 @@ describe('a stale page creates no audio (review of #55, finding 5)', () => {
     fireEvent.pointerDown(window)
     fireEvent.click(window)
     expect(made).toHaveLength(0)
+  })
+})
+
+describe('a sign out in another tab never writes an entry or flips a chosen on (second review of #55, item 1)', () => {
+  it('leaves a chosen sound on alone: the other tab’s cleanup removes the entry, and this tab writes nothing', () => {
+    window.localStorage.setItem(SOUND, 'on')
+    window.localStorage.setItem(FOCUS_AMBIENT, 'off')
+    renderSound()
+    // Tab B signs out: its cleanup keeps the focus sound's off and the marker, and removes the sound's on.
+    keepSoundSettingsOf(null)
+    const before = JSON.stringify(Object.entries(window.localStorage).sort())
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: SOUND, oldValue: 'on', newValue: null }))
+    })
+    expect(JSON.stringify(Object.entries(window.localStorage).sort())).toBe(before)
+    expect(window.localStorage.getItem(SOUND)).toBeNull()
+  })
+
+  it('and the mirror: a chosen focus sound on, the sound off, nothing is written', () => {
+    window.localStorage.setItem(SOUND, 'off')
+    window.localStorage.setItem(FOCUS_AMBIENT, 'on')
+    renderSound()
+    keepSoundSettingsOf(null)
+    const before = JSON.stringify(Object.entries(window.localStorage).sort())
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: FOCUS_AMBIENT, oldValue: 'on', newValue: null }))
+    })
+    expect(JSON.stringify(Object.entries(window.localStorage).sort())).toBe(before)
+  })
+})
+
+describe('the migration is done only when every off it needed was saved (second review of #55, item 2)', () => {
+  /** Refuses the writes of the named keys only, and lets everything else through. */
+  function refuse(...names: string[]) {
+    const original: (this: Storage, key: string, value: string) => void = Reflect.get(Storage.prototype, 'setItem')
+    return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (names.includes(key)) throw new Error('refused')
+      original.call(this, key, value)
+    })
+  }
+
+  it('writes no marker when the sound’s off could not be saved while the others were, stays silent for it, and finishes on the next mount', () => {
+    window.localStorage.setItem(OFFER, 'made')
+    const spy = refuse(SOUND)
+    const view = renderSound()
+    expect(window.localStorage.getItem(MIGRATED)).toBeNull()
+    expect(window.localStorage.getItem(FOCUS_AMBIENT)).toBe('off')
+    expect(probe.feedback?.sound).toBe(false)
+    act(() => {
+      probe.feedback?.play('tick', 0)
+    })
+    expect(engine.play).not.toHaveBeenCalled()
+    view.unmount()
+    spy.mockRestore()
+    renderSound()
+    expect(window.localStorage.getItem(SOUND)).toBe('off')
+    expect(window.localStorage.getItem(MIGRATED)).not.toBeNull()
+    expect(window.localStorage.getItem(OFFER)).toBeNull()
+    expect(probe.feedback?.sound).toBe(false)
+  })
+
+  it('and the other way round: the focus sound’s off refused, the sound’s saved, no marker, retried', () => {
+    window.localStorage.setItem(OFFER, 'made')
+    const spy = refuse(FOCUS_AMBIENT)
+    const view = renderSound()
+    expect(window.localStorage.getItem(SOUND)).toBe('off')
+    expect(window.localStorage.getItem(MIGRATED)).toBeNull()
+    view.unmount()
+    spy.mockRestore()
+    renderSound()
+    expect(window.localStorage.getItem(FOCUS_AMBIENT)).toBe('off')
+    expect(window.localStorage.getItem(MIGRATED)).not.toBeNull()
+  })
+
+  it('keeps the offer entry until the migration is done', () => {
+    window.localStorage.setItem(OFFER, 'made')
+    refuse(SOUND)
+    renderSound()
+    expect(window.localStorage.getItem(OFFER)).toBe('made')
+  })
+})
+
+describe('the limit of storage that cannot be written at all (second review of #55, item 4)', () => {
+  it('holds a mute only while the page lives when an earlier on is stored and nothing can be written: a reload hears sound again, and the line says the choice could not be saved', async () => {
+    window.localStorage.setItem(SOUND, 'on')
+    window.localStorage.setItem(MIGRATED, '1')
+    const view = renderSound()
+    await pressAndStart()
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Sound on, turn off' }))
+    // Muted while this page lives, and told plainly that it was not saved.
+    expect(probe.feedback?.sound).toBe(false)
+    expect(screen.getByText(/could not save the sound setting/)).toBeInTheDocument()
+    view.unmount()
+    // A reload empties what the page held in memory.
+    forgetStorageProbe()
+    // The stored on is all there is to read. A known limit, not a promise: nothing could be written to say otherwise.
+    renderSound()
+    expect(probe.feedback?.sound).toBe(true)
   })
 })
