@@ -501,7 +501,7 @@ e2e/            Playwright specs and API mocks
   signed in layout as its own chunk (the landing page's bundle never carries
   it) and with its synthesiser a further chunk fetched only at the first press of
   a learner whose focus sound is on. A compact control, the same width in every state, shows
-  the time (its icon alone under 400 px, to leave room for the header's sound
+  the time (its icon alone under 420 px, to leave room for the header's sound
   button; its name holds the time) and opens a plain panel (a disclosure, never a dialog); its name holds
   the figures it shows, and the tab title shows the time left while it runs.
   Defaults are focus 25, short break 5, long break 15 after 4 focus blocks,

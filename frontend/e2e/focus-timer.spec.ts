@@ -545,9 +545,9 @@ test.describe('the focus timer', () => {
     })
   }
 
-  // The header's sound control is in the bar from 360 px and in the menu under it; the timer shows its time from 400 px (src/styles/focus.css). One width each side of both edges.
-  for (const width of [359, 360, 399, 400]) {
-    test(`at ${String(width)} px exactly one sound control is shown, the timer shows its time only from 400 px, and the bar holds everything`, async ({ page }) => {
+  // The header's sound control is in the bar from 360 px and in the menu under it; the timer shows its time from 420 px (src/styles/focus.css). One width each side of both edges.
+  for (const width of [359, 360, 419, 420]) {
+    test(`at ${String(width)} px exactly one sound control is shown, the timer shows its time only from 420 px, and the bar holds everything`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 })
       await page.goto('/app/progress')
       const nav = page.getByRole('navigation', { name: 'App' })
@@ -561,9 +561,10 @@ test.describe('the focus timer', () => {
       })
       expect(fit.overflow).toBeLessThanOrEqual(0)
       expect(fit.barRight).toBeLessThanOrEqual(fit.viewport)
-      for (const right of fit.rights) expect(right).toBeLessThanOrEqual(fit.barRight + 1)
+      // Inside the bar with room to spare: a control touching the bar's edge is a bar with nothing left for a wider font.
+      for (const right of fit.rights) expect(right).toBeLessThanOrEqual(fit.barRight - 4)
       const time = nav.locator('.focus-dock-time')
-      if (width < 400) await expect(time).toBeHidden()
+      if (width < 420) await expect(time).toBeHidden()
       else await expect(time).toBeVisible()
       // The menu is open, so both places are in the page: exactly one of the two controls shows.
       await nav.getByRole('button', { name: 'Open menu' }).click()

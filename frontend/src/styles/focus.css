@@ -22,7 +22,9 @@
   padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
   font-variant-numeric: tabular-nums;
 }
-@media (width < 25rem) {
+/* At 400 px the bar held the time with nothing to spare (the last control touched the bar's edge), and a font drawn a little
+   wider pushed it out (the hosted runner's, 2026-12-10). 420 px leaves the bar its padding. */
+@media (width < 26.25rem) {
   .focus-dock {
     min-width: calc(var(--spacing) * 10);
     width: calc(var(--spacing) * 10);
