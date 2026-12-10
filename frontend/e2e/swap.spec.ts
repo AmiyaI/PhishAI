@@ -559,6 +559,38 @@ test('a visitor inside the pinned "why this matters" section stays at the same d
   expect(Math.abs((after ?? 9999) - (before ?? 0)), `${String(before)} then ${String(after)}`).toBeLessThan(wideLimit(page))
 })
 
+test('a page opened by its address starts at its top, whatever the page before it in the tab was scrolled to', async ({ page }) => {
+  // Found on the dev site: Terms scrolled down, then Privacy opened by its address, opened part way down.
+  await page.goto('/terms')
+  await page.evaluate(() => {
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
+  })
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(300)
+  // Long enough for the position to be noted, as a visitor who read the page would leave it.
+  await page.waitForTimeout(300)
+  await page.goto('/privacy')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  await page.waitForTimeout(800)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeInViewport()
+})
+
+test('a reload of a page a visitor scrolled keeps their place', async ({ page }) => {
+  await page.goto('/privacy')
+  await page.evaluate(() => {
+    window.scrollTo({ top: 1500, behavior: 'instant' })
+  })
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000)
+  const before = await readingPlace(page)
+  await page.waitForTimeout(300)
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  await page.waitForTimeout(800)
+  const after = await readingPlace(page)
+  expect(after?.key).toBe(before?.key)
+  expect(Math.abs((after?.top ?? 9999) - (before?.top ?? 0))).toBeLessThan(wideLimit(page))
+})
+
 // ---------------------------------------------------------------------------------------------------------------------
 // No control is visible and inert: before the swap each is a working link or is hidden.
 

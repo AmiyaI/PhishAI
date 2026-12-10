@@ -96,6 +96,14 @@ commit. What that costs a visitor, honestly:
   page then grows by about 200 px as it loads and the browser keeps them at its end, so the
   closing heading ends about 50 px higher on the screen than it was (on a wide screen it
   stays where it was).
+- **A page opened by its address starts at its top.** The router keeps each history
+  entry's scroll position in the tab's session storage and calls the entry a document
+  was loaded at "default", so the position one document saved was put back by the next
+  one loaded in the tab, whatever its address (Terms read to its end, then Privacy
+  opened by its address, opened part way down). The first entry is named for its
+  document instead (`frontend/src/site/scrollKey.ts`): a freshly loaded page has
+  nothing saved, and a reload or a return to a page is the browser's to restore, to the
+  static page, which the swap then keeps (`swap.spec.ts`).
 - **Scrolling before the swap is the visitor's, wherever the address points.** The
   first script (`frontend/public/theme-init.js`) notes the first wheel, touch, pointer
   or key input as `data-visitor-input` on the document until the app is ready, because
