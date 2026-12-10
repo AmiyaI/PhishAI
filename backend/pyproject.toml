@@ -93,6 +93,8 @@ addopts = [
     "--cov-fail-under=90",
 ]
 filterwarnings = ["error"]
+# scripts/ holds the owner scripts and the module they share (environment_target.py).
+pythonpath = ["scripts"]
 
 [tool.coverage.run]
 source = ["phishai"]
