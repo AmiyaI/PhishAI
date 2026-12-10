@@ -36,6 +36,8 @@ export type FocusSound = {
   unavailable: boolean
   /** Turns it on or off. Call it from the press itself: turning it on starts the audio there, as browsers require. False when turning it on could not be saved. */
   setOn: (on: boolean) => boolean
+  /** Call it from the press that starts or resumes a focus phase (Start, Resume), before the phase runs: makes or resumes the audio inside that press, as browsers require. Does nothing when the sound or the master is off. */
+  prime: () => void
   setKind: (kind: SoundKind) => void
   setVolume: (volume: number) => void
 }
@@ -65,8 +67,9 @@ const importAmbient = () => import('./ambient.ts')
  *
  * It plays only while `playing` (a focus phase that is running). Pause, a break, a skip and a
  * reset fade it out; leaving the app (signing out unmounts this) closes the audio. No AudioContext
- * exists before a press: the press that turns the sound on, or with it on the next press anywhere
- * (Start, or Resume), makes or resumes it. The synthesiser (ambient.ts) is its own chunk, fetched
+ * exists before it is needed and a press allows it: the press that starts or resumes a phase (Start,
+ * Resume: `prime`), or, with a phase already running, the next press anywhere, makes or resumes it;
+ * a press with no focus phase running makes nothing. The synthesiser (ambient.ts) is its own chunk, fetched
  * only once the sound is on.
  */
 export function useFocusSound(owner: string, playing: boolean, master: Master): FocusSound {
@@ -205,9 +208,9 @@ export function useFocusSound(owner: string, playing: boolean, master: Master): 
     apply()
   }, [playing, mix, on, master.on, master.audible, apply])
 
-  // With sound on, the learner's next press anywhere starts the audio: Start and Resume are such presses. Only the events that grant a user activation can.
+  // While a focus phase runs with the sound on, the learner's next press anywhere starts (or wakes) the audio: a phase restored by a reload has no press of its own. Gated on `playing` on purpose: with no focus phase running, a press makes no audio (the press that starts a phase calls `prime`). Only the events that grant a user activation can.
   useEffect(() => {
-    if (!on || !master.on) return
+    if (!on || !master.on || !playing) return
     const press = () => {
       // The audio is not put to sleep under a press that may be about to start a phase (it is, again, after this press, if nothing starts).
       if (sleep.current !== null) {
@@ -222,7 +225,7 @@ export function useFocusSound(owner: string, playing: boolean, master: Master): 
     return () => {
       for (const name of events) window.removeEventListener(name, press, { capture: true })
     }
-  }, [on, master.on, unlock, apply])
+  }, [on, master.on, playing, unlock, apply])
 
   // The setting is read again while it plays, when another tab changes it, and when this page is shown again.
   useEffect(() => {
@@ -271,12 +274,18 @@ export function useFocusSound(owner: string, playing: boolean, master: Master): 
       const saved = switchSaved()
       const taken = next && saved
       setOnState(taken)
-      if (taken) void unlock()
+      // Audio is made only when there is something to play: a phase running now.
+      if (taken && playingNow.current) void unlock()
       else apply()
       return !next || saved
     },
     [flush, unlock, apply],
   )
+
+  const prime = useCallback(() => {
+    if (closed.current) return
+    void unlock()
+  }, [unlock])
 
   /** A change to the sound's kind or volume: only that field is written; a refusal is said, and the field is tried again with any later change. */
   const setKind = useCallback(
@@ -300,5 +309,5 @@ export function useFocusSound(owner: string, playing: boolean, master: Master): 
     [flush],
   )
 
-  return { on, muted: !master.on, mix, unsaved, unsavedOff, mixUnsaved, unavailable, setOn, setKind, setVolume }
+  return { on, muted: !master.on, mix, unsaved, unsavedOff, mixUnsaved, unavailable, setOn, prime, setKind, setVolume }
 }

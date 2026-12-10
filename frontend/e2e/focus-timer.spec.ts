@@ -351,7 +351,8 @@ test.describe('the focus timer', () => {
       window.AudioContext = class extends Native {
         constructor(options?: AudioContextOptions) {
           super(options)
-          audio.made += 1
+          // The focus sound's context ('playback'); the reward sounds make theirs ('interactive') at the first press, which is not what is counted here.
+          if (options?.latencyHint === 'playback') audio.made += 1
         }
       }
       // Another account's mute, left on this device: it must reach no one else.
@@ -373,7 +374,10 @@ test.describe('the focus timer', () => {
     await expect(sound).toHaveAttribute('aria-checked', 'true')
     await expect(panel.getByRole('radio', { name: 'Brown noise' })).toBeChecked()
     await shot(page, 'panel-sound-on')
-    // The first press is what starts the audio.
+    // A press with no focus phase running makes no focus audio: the press that starts one does.
+    await page.waitForTimeout(500)
+    expect(await made()).toBe(0)
+    await panel.getByRole('button', { name: 'Start' }).click()
     await expect.poll(made).toBeGreaterThan(0)
     // An off is a stored value, and survives a reload.
     await sound.click()
@@ -404,9 +408,10 @@ test.describe('the focus timer', () => {
     await page.addInitScript(spyOnAudio)
     const device = await audioDevice(page)
     const { panel } = await open(page)
-    // On by default: the press that opened the panel made the audio, with no phase running it goes back to sleep, and no level is aimed at.
-    await expectAudio(page, 'asleep')
-    if (device) expect(await aimed(page)).not.toContain(1)
+    // On by default, but opening the panel starts no phase: no audio is made, and no level is aimed at.
+    await pass(page, 2000)
+    expect(await states(page)).toEqual([])
+    expect(await aimed(page)).toEqual([])
     await panel.getByRole('button', { name: 'Start' }).click()
     await expectAudio(page, 'playing')
     if (device) expect(await aimed(page)).toContain(1)
@@ -537,6 +542,40 @@ test.describe('the focus timer', () => {
       await page.keyboard.press('Escape')
       await fits('closed', false)
       await expect(dock).toHaveAccessibleName(/^Focus timer, Short break paused, \d\d:\d\d left$/)
+    })
+  }
+
+  // The header's sound control is in the bar from 360 px and in the menu under it; the timer shows its time from 400 px (src/styles/focus.css). One width each side of both edges.
+  for (const width of [359, 360, 399, 400]) {
+    test(`at ${String(width)} px exactly one sound control is shown, the timer shows its time only from 400 px, and the bar holds everything`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/app/progress')
+      const nav = page.getByRole('navigation', { name: 'App' })
+      await expect(nav.getByRole('button', { name: /^Focus timer/ })).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      // Nothing leaves the screen or the bar.
+      const fit = await page.evaluate(() => {
+        const bar = document.querySelector('nav[aria-label="App"]')?.getBoundingClientRect()
+        const controls = [...document.querySelectorAll('nav[aria-label="App"] a, nav[aria-label="App"] button')].map((element) => element.getBoundingClientRect()).filter((box) => box.width > 0)
+        return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, viewport: document.documentElement.clientWidth, barRight: bar?.right ?? 0, rights: controls.map((box) => box.right) }
+      })
+      expect(fit.overflow).toBeLessThanOrEqual(0)
+      expect(fit.barRight).toBeLessThanOrEqual(fit.viewport)
+      for (const right of fit.rights) expect(right).toBeLessThanOrEqual(fit.barRight + 1)
+      const time = nav.locator('.focus-dock-time')
+      if (width < 400) await expect(time).toBeHidden()
+      else await expect(time).toBeVisible()
+      // The menu is open, so both places are in the page: exactly one of the two controls shows.
+      await nav.getByRole('button', { name: 'Open menu' }).click()
+      const bar = page.locator('[data-header-sound="bar"]')
+      const menu = page.locator('[data-header-sound="menu"]')
+      expect([await bar.isVisible(), await menu.isVisible()].filter(Boolean)).toHaveLength(1)
+      if (width < 360) await expect(menu).toBeVisible()
+      else await expect(bar).toBeVisible()
+      // Whichever is shown works: one press mutes, and the other place says the same.
+      await (width < 360 ? menu : bar).click()
+      await expect(page.getByText('Sound off.', { exact: true })).toBeAttached()
+      expect(await page.evaluate((key) => window.localStorage.getItem(key), `phishai-sound:${DANA.sub}:sound`)).toBe('off')
     })
   }
 

@@ -106,7 +106,7 @@ export function FocusPanel({ id, timer, sound, onClose, ref }: Props) {
   const soundHeading = useId()
   const volumeId = useId()
   const share = state.total > 0 ? 1 - left / state.total : 0
-  const primary = status === 'running' ? { name: 'Pause', icon: <PauseIcon aria-hidden size={18} weight="fill" />, press: timer.pauseTimer } : { name: status === 'paused' ? 'Resume' : 'Start', icon: <PlayIcon aria-hidden size={18} weight="fill" />, press: timer.startTimer }
+  const primary = status === 'running' ? { name: 'Pause', icon: <PauseIcon aria-hidden size={18} weight="fill" />, press: timer.pauseTimer } : { name: status === 'paused' ? 'Resume' : 'Start', icon: <PlayIcon aria-hidden size={18} weight="fill" />, press: () => { sound.prime(); timer.startTimer() } }
 
   return (
     <section

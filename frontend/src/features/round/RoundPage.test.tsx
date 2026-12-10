@@ -2229,8 +2229,8 @@ describe('sound in a round', () => {
     await heading('Message 1 of 8')
     expect(contexts).toHaveLength(0)
     await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
-    // The answer's press starts the reward sounds' audio and the focus sound's (both on by default).
-    expect(contexts).toHaveLength(2)
+    // The answer's press starts the reward sounds' audio; the focus sound makes none, as no focus phase runs.
+    expect(contexts).toHaveLength(1)
     await screen.findByRole('heading', { name: 'Correct' })
     await waitFor(() => {
       expect(played()).toEqual(['tick:0'])

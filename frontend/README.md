@@ -475,7 +475,7 @@ e2e/            Playwright specs and API mocks
   round bar has none and nothing is offered. A Sound and motion group in the
   footer has every setting (with the motion pause, and vibration only on a
   device that can: Chromium browsers on Android). With sound on by default,
-  the learner's first press anywhere starts the audio. Every step's sound is synthesised in the page
+  the learner's first press anywhere starts the reward sounds' audio. Every step's sound is synthesised in the page
   with the Web Audio API (`synth.ts`: struck glass, built from the modes of a
   glass with a short strike, a synthesised room and a balanced stereo width,
   on one E major pentatonic scale; no audio files and no change to the
@@ -556,8 +556,9 @@ e2e/            Playwright specs and API mocks
   Sound, the master, is on too (`useFocusSound.ts` takes it as `master`, read at
   the moment of output; the panel says when it is muted). It follows the same consent rule as the reward sounds
   (`useFocusSound.ts`): read from the stored setting at the moment of output, fail
-  closed when storage cannot be read, no AudioContext before a press (Start and
-  Resume are presses). Each tab's sound is its own. It plays only while a focus
+  closed when storage cannot be read, no AudioContext before it is needed and a press allows it: the press that starts or
+  resumes a phase (Start, Resume; `prime` in `useFocusSound.ts`), or, with a phase already
+  running, the next press anywhere; a press with no focus phase running makes none. Each tab's sound is its own. It plays only while a focus
   phase is running, fades in over about 1.5 s, fades out on pause, a break, skip or
   reset, and then the audio is suspended (not left running); sign out closes it.
   The loudest setting is about -26.5 LUFS integrated (the reward Tick is -25.2)

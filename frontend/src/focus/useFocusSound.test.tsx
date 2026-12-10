@@ -109,7 +109,7 @@ describe('the focus sound is on by default, and a learner can turn it off', () =
 
   it('does not sound when the phase is not a running focus phase', async () => {
     await soundOn(false)
-    expect(players[0]?.start).not.toHaveBeenCalled()
+    expect(players.flatMap((player) => player.start.mock.calls)).toEqual([])
   })
 })
 
@@ -361,5 +361,66 @@ describe('the focus sound is on by default and under the master Sound setting (t
     press()
     await settled()
     expect(FakeContext.made).toHaveLength(0)
+  })
+})
+
+describe('the focus sound makes its audio only when it is about to play (CI of #55)', () => {
+  it('makes no AudioContext on any press while no focus phase runs', async () => {
+    mount(false)
+    press()
+    press()
+    await settled()
+    expect(FakeContext.made).toHaveLength(0)
+  })
+
+  it('makes none when its own switch is turned on with no phase running', async () => {
+    const view = mount(false)
+    act(() => {
+      view.result.current.setOn(true)
+    })
+    await settled()
+    expect(FakeContext.made).toHaveLength(0)
+  })
+
+  it('makes it inside the press that starts a phase: prime() in that press, then the bed starts when the phase runs', async () => {
+    const view = mount(false)
+    // Start or Resume, a press: it primes before the phase is running.
+    act(() => {
+      view.result.current.prime()
+    })
+    await settled()
+    expect(FakeContext.made).toHaveLength(1)
+    expect(FakeContext.made[0]?.state).toBe('running')
+    view.rerender({ on: true, heard: master.on })
+    await settled()
+    expect(players[0]?.start).toHaveBeenLastCalledWith('brown', 60)
+  })
+
+  it('primes nothing when its own switch is off, or the master is off', async () => {
+    window.localStorage.setItem(keys.ambient, 'off')
+    const own = mount(false)
+    act(() => {
+      own.result.current.prime()
+    })
+    own.unmount()
+    window.localStorage.setItem(keys.ambient, 'on')
+    master.on = false
+    const muted = mount(false)
+    act(() => {
+      muted.result.current.prime()
+    })
+    await settled()
+    expect(FakeContext.made).toHaveLength(0)
+  })
+
+  it('does not leave the audio running when the press that primed it started no phase', async () => {
+    const view = mount(false)
+    act(() => {
+      view.result.current.prime()
+    })
+    await settled()
+    await pass(RETIRE_AFTER + 1)
+    expect(FakeContext.made[0]?.state).toBe('suspended')
+    expect(players.flatMap((player) => player.start.mock.calls)).toEqual([])
   })
 })
