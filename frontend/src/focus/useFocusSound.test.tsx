@@ -24,11 +24,14 @@ vi.mock('./ambient.ts', () => ({
 
 class FakeContext {
   static made: FakeContext[] = []
+  /** How many times resume() was asked for, to see it asked inside the press. */
+  static resumed = 0
   state: AudioContextState = 'suspended'
   constructor() {
     FakeContext.made.push(this)
   }
   resume() {
+    FakeContext.resumed += 1
     this.state = 'running'
     return Promise.resolve()
   }
@@ -45,6 +48,7 @@ class FakeContext {
 beforeEach(() => {
   master.on = true
   FakeContext.made = []
+  FakeContext.resumed = 0
   players.length = 0
   vi.stubGlobal('AudioContext', FakeContext)
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
@@ -388,8 +392,10 @@ describe('the focus sound makes its audio only when it is about to play (CI of #
     act(() => {
       view.result.current.prime()
     })
-    await settled()
+    // Made and resumed in the press itself, with no await before either (Safari wants the call inside the gesture).
     expect(FakeContext.made).toHaveLength(1)
+    expect(FakeContext.resumed).toBe(1)
+    await settled()
     expect(FakeContext.made[0]?.state).toBe('running')
     view.rerender({ on: true, heard: master.on })
     await settled()
@@ -424,3 +430,58 @@ describe('the focus sound makes its audio only when it is about to play (CI of #
     expect(players.flatMap((player) => player.start.mock.calls)).toEqual([])
   })
 })
+
+describe('a focus phase restored by a reload (third review of #55)', () => {
+  it('runs silent, with no audio made, until the learner’s next press; then the press makes it and the bed plays', async () => {
+    const view = mount(true)
+    await pass(5)
+    expect(FakeContext.made).toHaveLength(0)
+    expect(players).toHaveLength(0)
+    expect(view.result.current.waiting).toBe(true)
+    press()
+    await settled()
+    expect(FakeContext.made).toHaveLength(1)
+    expect(FakeContext.resumed).toBe(1)
+    expect(players[0]?.start).toHaveBeenLastCalledWith('brown', 60)
+    expect(view.result.current.waiting).toBe(false)
+  })
+
+  it('is not waiting for a press when the sound is off, muted, or no focus phase runs', () => {
+    expect(mount(false).result.current.waiting).toBe(false)
+    master.on = false
+    expect(mount(true).result.current.waiting).toBe(false)
+  })
+
+  it('is not shown as waiting in the press that starts a phase: prime has the audio on its way', async () => {
+    const view = mount(false)
+    act(() => {
+      view.result.current.prime()
+    })
+    view.rerender({ on: true, heard: master.on })
+    expect(view.result.current.waiting).toBe(false)
+    await settled()
+    expect(view.result.current.waiting).toBe(false)
+  })
+})
+
+describe('a sign out cleanup in another tab (third review of #55)', () => {
+  it('leaves a focus sound the learner left on alone, and writes nothing: the removal is only a removal', async () => {
+    window.localStorage.setItem(`phishai-sound:${OWNER}:sound`, 'off')
+    window.localStorage.setItem(`phishai-sound:${OWNER}:migrated`, '1')
+    window.localStorage.setItem(keys.ambient, 'on')
+    const view = mount(true)
+    press()
+    await settled()
+    // The other tab signs out: its cleanup keeps the sound's off and the marker, and removes the focus sound's on.
+    keepSoundSettingsOf(null)
+    const before = JSON.stringify(Object.entries(window.localStorage).sort())
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: keys.ambient, oldValue: 'on', newValue: null, storageArea: window.localStorage }))
+    })
+    expect(JSON.stringify(Object.entries(window.localStorage).sort())).toBe(before)
+    // Nothing was written, and the hook did not decide it was turned off.
+    expect(window.localStorage.getItem(keys.ambient)).toBeNull()
+    expect(view.result.current.on).toBe(true)
+  })
+})
+

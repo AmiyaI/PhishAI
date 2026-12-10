@@ -19,6 +19,13 @@ export const PREFIX = 'phishai-sound:'
 /** The scope of a page without an account. */
 export const DEVICE = 'device'
 
+/** The kinds of entry the sound store writes under a learner's prefix (the focus timer's are in focus/storage.ts); the privacy page names each (browserStorage.test.ts). `:offer` is only ever read and removed. */
+export const SOUND_ENTRY_SUFFIXES = ['sound', 'vibration', 'migrated'] as const
+/** A setting's tab only record is its own key with this suffix, in session storage. */
+export const HELD_OFF_SUFFIX = ':held-off'
+/** Written and removed at once to find out whether a write works; nothing of it is ever kept. */
+export const PROBE_KEY = `${PREFIX}${DEVICE}:probe`
+
 export type SoundKeys = { readonly sound: string; readonly vibration: string }
 
 /** The two entries of one learner (their account's id), or of the device without one. */
@@ -43,7 +50,7 @@ function tabStore(): Storage | null {
 
 /** This tab's record that an off could not be saved: read with the setting, so a stored `on` (or the default) never outvotes it. */
 function heldOffKey(key: string): string {
-  return `${key}:held-off`
+  return `${key}${HELD_OFF_SUFFIX}`
 }
 
 /** Set once a write has been seen to work; cleared by any failed write. A failed probe is never cached, so storage coming back is noticed. */
@@ -68,10 +75,9 @@ export function forgetStorageProbe(): void {
  */
 function canKeepChoices(): boolean {
   if (keepsChoices) return true
-  const probe = `${PREFIX}${DEVICE}:probe`
   try {
-    window.localStorage.setItem(probe, '1')
-    window.localStorage.removeItem(probe)
+    window.localStorage.setItem(PROBE_KEY, '1')
+    window.localStorage.removeItem(PROBE_KEY)
     keepsChoices = true
   } catch {
     keepsChoices = false
@@ -217,6 +223,8 @@ export function keepSoundSettingsOf(owner: string | null): void {
       // Nothing to remove.
     }
   }
+  // What the page holds in memory of an unsaved off goes with the learner's other entries (the tab's record, in session storage, went above); the signed in learner's own stays.
+  for (const key of [...heldInPage]) if (key.startsWith(PREFIX) && !key.startsWith(device) && (kept === null || !key.startsWith(kept))) heldInPage.delete(key)
   for (const listener of [...onCleanup]) listener(owner)
 }
 

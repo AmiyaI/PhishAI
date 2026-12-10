@@ -2,7 +2,8 @@
 // This holds it to what the code stores: every kind of entry the sound store writes is named there, and
 // what survives a sign out is exactly what the section says.
 import { describe, expect, it } from 'vitest'
-import { keepSoundSettingsOf, migrateLegacyChoices, readStoredSetting, soundKeys, storeSetting } from '../../reward/sound/soundStore.ts'
+import { focusKeys } from '../../focus/storage.ts'
+import { HELD_OFF_SUFFIX, PROBE_KEY, SOUND_ENTRY_SUFFIXES, keepSoundSettingsOf, migrateLegacyChoices, readStoredSetting, soundKeys, storeSetting } from '../../reward/sound/soundStore.ts'
 import { privacy } from './content.ts'
 
 const section = privacy.sections.find((candidate) => candidate.heading === 'Cookies and browser storage')
@@ -15,7 +16,7 @@ const ambient = `phishai-sound:${OWNER}:focus-ambient`
 describe('the privacy page and the sound settings’ storage', () => {
   it('says a saved mute survives signing out, and a mute that could not be saved does not', () => {
     expect(text).toMatch(/except a mute you saved/)
-    expect(text).toMatch(/If a mute could not be saved/)
+    expect(text).toMatch(/If a setting you turned off could not be saved/)
     expect(text).toMatch(/removed when you sign out/)
   })
 
@@ -37,5 +38,29 @@ describe('the privacy page and the sound settings’ storage', () => {
     keepSoundSettingsOf(null)
     expect(Object.keys(window.localStorage).sort()).toEqual([`phishai-sound:${OWNER}:migrated`, sound].sort())
     expect(Object.keys(window.sessionStorage)).toEqual([])
+  })
+
+  it('names every kind of entry the code can write under the sound prefix, or lists it as an exception here', () => {
+    const owner = 'sub-kinds'
+    const prefix = `phishai-sound:${owner}:`
+    const focus = focusKeys(owner)
+    const written = [
+      ...SOUND_ENTRY_SUFFIXES,
+      ...[focus.timer, focus.ambient, focus.kind, focus.volume, ...Object.values(focus.length)].map((key) => key.slice(prefix.length)),
+      // A setting's tab only record is its own key with a suffix.
+      HELD_OFF_SUFFIX,
+    ]
+    /** What the privacy text says of each kind: a suffix with no line here fails, so a new kind of entry cannot go unsaid. */
+    const said: readonly [RegExp, RegExp][] = [
+      [/^(sound|vibration)$/, /sound and vibration choices/],
+      [/^migrated$/, /note that your choices were set up/],
+      [/^focus-(ambient|kind|volume|length-.+)$/, /focus timer preferences/],
+      [/^focus-timer$/, /focus timer of that tab/],
+      [new RegExp(`^${HELD_OFF_SUFFIX}$`), /session storage holds a record/],
+    ]
+    const unsaid = written.filter((suffix) => !said.some(([kind, phrase]) => kind.test(suffix) && phrase.test(text)))
+    expect(unsaid).toEqual([])
+    // The one exception: the probe key is written and removed at once, so nothing of it is ever kept.
+    expect(PROBE_KEY.startsWith('phishai-sound:device:')).toBe(true)
   })
 })

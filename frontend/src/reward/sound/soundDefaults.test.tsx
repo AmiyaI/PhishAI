@@ -442,30 +442,21 @@ describe('a stale page creates no audio (review of #55, finding 5)', () => {
 })
 
 describe('a sign out in another tab never writes an entry or flips a chosen on (second review of #55, item 1)', () => {
-  it('leaves a chosen sound on alone: the other tab’s cleanup removes the entry, and this tab writes nothing', () => {
+  it('leaves a chosen sound on alone: the other tab’s cleanup removes the entry, this tab writes nothing and still has sound on', () => {
     window.localStorage.setItem(SOUND, 'on')
     window.localStorage.setItem(FOCUS_AMBIENT, 'off')
     renderSound()
+    expect(probe.feedback?.sound).toBe(true)
     // Tab B signs out: its cleanup keeps the focus sound's off and the marker, and removes the sound's on.
     keepSoundSettingsOf(null)
     const before = JSON.stringify(Object.entries(window.localStorage).sort())
     act(() => {
-      window.dispatchEvent(new StorageEvent('storage', { key: SOUND, oldValue: 'on', newValue: null }))
+      window.dispatchEvent(new StorageEvent('storage', { key: SOUND, oldValue: 'on', newValue: null, storageArea: window.localStorage }))
     })
     expect(JSON.stringify(Object.entries(window.localStorage).sort())).toBe(before)
     expect(window.localStorage.getItem(SOUND)).toBeNull()
-  })
-
-  it('and the mirror: a chosen focus sound on, the sound off, nothing is written', () => {
-    window.localStorage.setItem(SOUND, 'off')
-    window.localStorage.setItem(FOCUS_AMBIENT, 'on')
-    renderSound()
-    keepSoundSettingsOf(null)
-    const before = JSON.stringify(Object.entries(window.localStorage).sort())
-    act(() => {
-      window.dispatchEvent(new StorageEvent('storage', { key: FOCUS_AMBIENT, oldValue: 'on', newValue: null }))
-    })
-    expect(JSON.stringify(Object.entries(window.localStorage).sort())).toBe(before)
+    // Still on in this page: a removal is only a removal. (The focus sound's own mirror is in useFocusSound.test.tsx.)
+    expect(probe.feedback?.sound).toBe(true)
   })
 })
 
@@ -539,5 +530,48 @@ describe('the limit of storage that cannot be written at all (second review of #
     // The stored on is all there is to read. A known limit, not a promise: nothing could be written to say otherwise.
     renderSound()
     expect(probe.feedback?.sound).toBe(true)
+  })
+})
+
+describe('what sign out prunes of an unsaved off (third review of #55, item 3)', () => {
+  /** Refuses the writes of one key only. */
+  function refuse(name: string) {
+    const original: (this: Storage, key: string, value: string) => void = Reflect.get(Storage.prototype, 'setItem')
+    return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === name) throw new Error('refused')
+      original.call(this, key, value)
+    })
+  }
+
+  it('holds the unsaved off while the same learner stays signed in, whatever else is cleaned', () => {
+    const spy = refuse(SOUND)
+    expect(storeSetting(SOUND, false)).toBe(false)
+    spy.mockRestore()
+    keepSoundSettingsOf(LEARNER)
+    expect(readStoredSetting(SOUND, true)).toBe(false)
+    expect(window.sessionStorage.getItem(`${SOUND}:held-off`)).toBe('1')
+  })
+
+  it('drops the page’s hold and the tab’s record at sign out, as the privacy text says', () => {
+    const spy = refuse(SOUND)
+    storeSetting(SOUND, false)
+    spy.mockRestore()
+    keepSoundSettingsOf(null)
+    expect(window.sessionStorage.getItem(`${SOUND}:held-off`)).toBeNull()
+    expect(readStoredSetting(SOUND, true)).toBe(true)
+  })
+
+  it('drops it when another account signs in, and never touches the signed in learner’s own', () => {
+    const spy = refuse(SOUND)
+    storeSetting(SOUND, false)
+    spy.mockRestore()
+    keepSoundSettingsOf('another-learner')
+    expect(readStoredSetting(SOUND, true)).toBe(true)
+    const mine = soundKeys('another-learner').sound
+    const own = refuse(mine)
+    storeSetting(mine, false)
+    own.mockRestore()
+    keepSoundSettingsOf('another-learner')
+    expect(readStoredSetting(mine, true)).toBe(false)
   })
 })

@@ -6,9 +6,9 @@ import { focusKeys, readMix, writeKind, writeVolume, type Mix, type SoundKind } 
 
 type AmbientModule = typeof import('./ambient.ts')
 
-/** Said beside the switch when the sound could not be kept: it stays off. */
 /** Said when the choice to turn the sound off could not be saved: it is off in this page, and a reload could turn it on again. */
 export const FOCUS_SOUND_OFF_UNSAVED = 'This browser could not save that the focus sound is off, so it is off in this page only.'
+/** Said beside the switch when the sound could not be kept: it stays off. */
 export const FOCUS_SOUND_UNSAVED = 'This browser could not save the focus sound setting, so it stays off.'
 /** Said when the kind or volume chosen could not be saved: it holds in this tab, and is tried again with the next change. */
 export const FOCUS_SOUND_MIX_UNSAVED = 'This browser could not save the sound or volume you chose, so it holds in this tab only.'
@@ -28,6 +28,8 @@ export type FocusSound = {
   on: boolean
   /** The master Sound setting (the speaker in the header) is off: the focus sound is silent whatever its own switch says. */
   muted: boolean
+  /** A focus phase is running and the sound is allowed, but no audio is running yet: it starts with the learner's next press (a phase restored by a reload has no press of its own). */
+  waiting: boolean
   mix: Mix
   unsaved: boolean
   /** Turning it off could not be saved: it stays off in this page whatever storage says. */
@@ -80,6 +82,9 @@ export function useFocusSound(owner: string, playing: boolean, master: Master): 
   const [unsavedOff, setUnsavedOff] = useState(false)
   const [mixUnsaved, setMixUnsaved] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
+  const [waiting, setWaiting] = useState(false)
+  /** An unlock is under way (made or resuming the audio in a press): the sound is on its way, not waiting for one. */
+  const starting = useRef(false)
   const playingNow = useRef(playing)
   const audibleNow = useRef(master.audible)
   const mixNow = useRef(mix)
@@ -113,7 +118,9 @@ export function useFocusSound(owner: string, playing: boolean, master: Master): 
 
   /** Starts, adjusts or fades out the sound to match what is wanted right now. Whenever nothing should sound, the audio is also suspended once the fade is over: a page that is quiet holds no running audio. */
   const apply = useCallback(() => {
-    if (!soundsNow()) {
+    const wanted = soundsNow()
+    setWaiting(wanted && context.current?.state !== 'running' && !starting.current)
+    if (!wanted) {
       player.current?.stop()
       sleep.current ??= setTimeout(() => {
         sleep.current = null
@@ -178,27 +185,32 @@ export function useFocusSound(owner: string, playing: boolean, master: Master): 
     if (!inGesture()) return
     // Before anything is made or resumed: a page whose off has not reached it yet creates nothing.
     if (!consented() || !audibleNow.current()) return
-    if (!context.current) {
-      const Context = audioContextClass()
-      if (!Context) return
-      try {
-        context.current = new Context({ latencyHint: 'playback' })
-      } catch {
+    starting.current = true
+    try {
+      if (!context.current) {
+        const Context = audioContextClass()
+        if (!Context) return
+        try {
+          context.current = new Context({ latencyHint: 'playback' })
+        } catch {
+          return
+        }
+      }
+      const audio = context.current
+      // Resumed in the press itself, as Safari requires.
+      const running = audio.state === 'running' ? Promise.resolve() : audio.resume()
+      const [resumed, loaded] = await Promise.all([running.then(() => true, () => false), load()])
+      // Turned off, or the app left, while it resumed: nothing plays.
+      if (context.current !== audio || !consented() || !audibleNow.current()) {
+        if (audio.state === 'running' && !playingNow.current) void audio.suspend().catch(() => undefined)
         return
       }
+      if (!resumed || !loaded) return
+      player.current ??= loaded.createPlayer(audio)
+    } finally {
+      starting.current = false
+      apply()
     }
-    const audio = context.current
-    // Resumed in the press itself, as Safari requires.
-    const running = audio.state === 'running' ? Promise.resolve() : audio.resume()
-    const [resumed, loaded] = await Promise.all([running.then(() => true, () => false), load()])
-    // Turned off, or the app left, while it resumed: nothing plays.
-    if (context.current !== audio || !consented() || !audibleNow.current()) {
-      if (audio.state === 'running' && !playingNow.current) void audio.suspend().catch(() => undefined)
-      return
-    }
-    if (!resumed || !loaded) return
-    player.current ??= loaded.createPlayer(audio)
-    apply()
   }, [load, consented, apply])
 
   useEffect(() => {
@@ -309,5 +321,5 @@ export function useFocusSound(owner: string, playing: boolean, master: Master): 
     [flush],
   )
 
-  return { on, muted: !master.on, mix, unsaved, unsavedOff, mixUnsaved, unavailable, setOn, prime, setKind, setVolume }
+  return { on, muted: !master.on, waiting, mix, unsaved, unsavedOff, mixUnsaved, unavailable, setOn, prime, setKind, setVolume }
 }
