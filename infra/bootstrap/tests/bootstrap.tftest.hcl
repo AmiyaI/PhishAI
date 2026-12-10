@@ -71,8 +71,9 @@ override_resource {
   values = { arn = "arn:aws:iam::111122223333:policy/github-phishai-dev-apply-stack-resources" }
 }
 
-# Both environments provisioned, as after prod's cutover; the default (dev
-# only, until the cutover) is tests/dev_only.tftest.hcl.
+# Both environments provisioned, which is the default of variable
+# environments; what happens when one is not listed, and the isolation of the
+# two, is tests/environments.tftest.hcl.
 variables {
   github_repository    = "example-owner/example-repo"
   github_repository_id = 123456789

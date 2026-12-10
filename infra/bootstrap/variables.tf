@@ -88,13 +88,15 @@ variable "github_oidc_provider" {
 # listed has no deploy role, no read policy and no function boundary, so no
 # workflow can deploy it, not even one that names its predictable role ARN,
 # and nothing GitHub creates on first use (an environment of that name
-# without reviewers) can reach AWS. prod is added at its cutover, after the
-# production GitHub environment exists with required reviewers
-# (infra/README.md, First deploy of prod).
+# without reviewers) can reach AWS. prod was added at its cutover (step 2),
+# after the production GitHub environment existed with required reviewers
+# (infra/README.md, First deploy of prod). An environment that is listed but
+# not yet pinned (variable stack_resources) has an apply role with no
+# permission on any user pool, guardrail, HTTP API or certificate.
 variable "environments" {
-  description = "Environments of infra/environments.json that bootstrap provisions deploy roles, policies, a function boundary and an API access log delivery policy for. dev only until prod's cutover."
+  description = "Environments of infra/environments.json that bootstrap provisions deploy roles, policies, a function boundary and an API access log delivery policy for: dev and prod. Applying a narrower list removes the roles of the environment left out, so never do that in an account where prod is live."
   type        = set(string)
-  default     = ["dev"]
+  default     = ["dev", "prod"]
   nullable    = false
 
   validation {
