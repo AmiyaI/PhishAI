@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useBrowserReady } from '../site/clientState.ts'
 import { Link, Navigate, Outlet, ScrollRestoration, useLocation } from 'react-router'
+import { scrollKey } from '../site/scrollKey.ts'
 import { hasStoredSession } from '../auth/storedSession.ts'
 import { useAuth } from '../auth/useAuth.ts'
 import { hero } from '../features/landing/content.ts'
@@ -71,7 +72,7 @@ export function SiteLayout() {
         </main>
         <Footer />
       </div>
-      <ScrollRestoration />
+      <ScrollRestoration getKey={scrollKey} />
     </>
   )
 }

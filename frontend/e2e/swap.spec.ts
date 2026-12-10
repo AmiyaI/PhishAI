@@ -559,6 +559,77 @@ test('a visitor inside the pinned "why this matters" section stays at the same d
   expect(Math.abs((after ?? 9999) - (before ?? 0)), `${String(before)} then ${String(after)}`).toBeLessThan(wideLimit(page))
 })
 
+test('a page opened by its address starts at its top, whatever the page before it in the tab was scrolled to', async ({ page }) => {
+  // Found on the dev site: Terms scrolled down, then Privacy opened by its address, opened part way down.
+  await page.goto('/terms')
+  await page.evaluate(() => {
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
+  })
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(300)
+  // Long enough for the position to be noted, as a visitor who read the page would leave it.
+  await page.waitForTimeout(300)
+  await page.goto('/privacy')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  await page.waitForTimeout(800)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeInViewport()
+})
+
+test('a reload of a page a visitor scrolled keeps their place', async ({ page }) => {
+  await page.goto('/privacy')
+  await page.evaluate(() => {
+    window.scrollTo({ top: 1500, behavior: 'instant' })
+  })
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000)
+  const before = await readingPlace(page)
+  await page.waitForTimeout(300)
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  await page.waitForTimeout(800)
+  const after = await readingPlace(page)
+  expect(after?.key).toBe(before?.key)
+  expect(Math.abs((after?.top ?? 9999) - (before?.top ?? 0))).toBeLessThan(wideLimit(page))
+})
+
+test('a reload of a signed in page a learner scrolled keeps their place: nothing but the app draws it', async ({ page }) => {
+  await signIn(page)
+  await page.goto('/app/progress')
+  await expect(page.getByRole('heading', { level: 1, name: 'Progress' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Achievements' })).toBeVisible()
+  const top = await page.evaluate(() => {
+    const most = document.documentElement.scrollHeight - window.innerHeight
+    window.scrollTo({ top: Math.min(900, most), behavior: 'instant' })
+    return window.scrollY
+  })
+  expect(top).toBeGreaterThan(300)
+  await page.waitForTimeout(300)
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Achievements' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.scrollY), { timeout: 5000 }).toBeGreaterThan(top - 60)
+  expect(Math.abs((await page.evaluate(() => window.scrollY)) - top)).toBeLessThan(60)
+})
+
+test('going back to a page from another document finds the place it was left at, and the page between started at its top', async ({ page }) => {
+  await page.goto('/terms')
+  await page.evaluate(() => {
+    window.scrollTo({ top: 700, behavior: 'instant' })
+  })
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(600)
+  const before = await readingPlace(page)
+  await page.waitForTimeout(300)
+  await page.goto('/privacy')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  await page.waitForTimeout(500)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  await page.goBack()
+  await expect(page.getByRole('heading', { level: 1, name: 'Terms' })).toBeAttached()
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  await page.waitForTimeout(800)
+  const after = await readingPlace(page)
+  expect(after?.key).toBe(before?.key)
+  expect(Math.abs((after?.top ?? 9999) - (before?.top ?? 0))).toBeLessThan(wideLimit(page))
+})
+
 // ---------------------------------------------------------------------------------------------------------------------
 // No control is visible and inert: before the swap each is a working link or is hidden.
 

@@ -1,6 +1,7 @@
 import { SignOutIcon } from '@phosphor-icons/react'
 import { lazy, Suspense, useRef, useState } from 'react'
 import { Outlet, ScrollRestoration, useLocation } from 'react-router'
+import { scrollKey } from '../site/scrollKey.ts'
 import { useAuth, useSignedInUser } from '../auth/useAuth.ts'
 import '../styles/focus.css'
 import { MotionToggle } from '../motion/MotionToggle.tsx'
@@ -87,7 +88,7 @@ export function AppLayout() {
           }
         />
       </div>
-      <ScrollRestoration />
+      <ScrollRestoration getKey={scrollKey} />
     </SoundProvider>
   )
 }
