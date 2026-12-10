@@ -100,10 +100,11 @@ commit. What that costs a visitor, honestly:
   entry's scroll position in the tab's session storage and calls the entry a document
   was loaded at "default", so the position one document saved was put back by the next
   one loaded in the tab, whatever its address (Terms read to its end, then Privacy
-  opened by its address, opened part way down). The first entry is named for its
-  document instead (`frontend/src/site/scrollKey.ts`): a freshly loaded page has
-  nothing saved, and a reload or a return to a page is the browser's to restore, to the
-  static page, which the swap then keeps (`swap.spec.ts`).
+  opened by its address, opened part way down). The entry is given a name of its own,
+  kept in its history state (`frontend/src/site/scrollKey.ts`): a page opened by its
+  address is a new entry with nothing saved and starts at its top, and a reload or a
+  return to the entry finds its own position again, on the signed in pages too, which
+  the app alone draws (`swap.spec.ts`).
 - **Scrolling before the swap is the visitor's, wherever the address points.** The
   first script (`frontend/public/theme-init.js`) notes the first wheel, touch, pointer
   or key input as `data-visitor-input` on the document until the app is ready, because
