@@ -38,10 +38,16 @@ from phishai.domain.progression.standing import (
 )
 from phishai.ports import PoolAddOutcome
 from phishai.progression_service import ProgressionService
+from tests.adapters.test_progression_store import _CHASE_ALERT, _NETFLIX_YEARLY
 from tests.conftest import REGION
 from tests.plans import pretext
 from tests.pool_templates import practice_demo_pool
-from tests.unit.test_stored_content import YOUTUBE_CODE, stored
+from tests.unit.test_stored_content import (
+    _PHISHING_EMAIL,
+    _PHISHING_FLAGS,
+    YOUTUBE_CODE,
+    stored,
+)
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 ACCOUNT = "111122223333"
@@ -693,7 +699,11 @@ def test_main_prints_the_plan_then_the_result_and_exits_by_how_it_went(
         ),
     )
     monkeypatch.setattr(script, "build_sides", lambda *_: ends)
-    args = ["--from", "dev", "--to", "prod", "--account", ACCOUNT, "--confirm-production"]
+    monkeypatch.setattr(script, "check_release", lambda *_: None)
+    args = [
+        *("--from", "dev", "--to", "prod", "--account", ACCOUNT),
+        *("--deployed-commit", "0" * 40, "--confirm-production"),
+    ]
     assert script.main([*args, "--dry-run"]) == 0
     assert f"would copy {len(stocked)} items" in capsys.readouterr().out
     assert _scan(dest) == {}
@@ -731,3 +741,213 @@ def test_the_stored_scenario_is_judged_again_under_the_rules_this_checkout_runs(
     assert set(_items(dest)) == {"dev-good"}
     assert report.counts[script.Count.FAILS_RULES] == 1
     assert report.problems() == 0
+
+
+SECRET = "SECRET-scenario-text-7e57ed00"
+
+
+def _plain(captured: Any, *forbidden: str) -> None:
+    text = captured.out + captured.err
+    assert "Traceback" not in text
+    assert SECRET not in text
+    for word in forbidden:
+        assert word not in text
+
+
+def test_a_parked_item_in_the_destination_is_adopted_in_the_same_run(
+    script: Any, ends: tuple[Any, Any]
+) -> None:
+    """The destination's index stays busy for the first item: it is stored and parked, the
+    run adopts it, and no reservation or duplicate is left."""
+    source, dest = ends
+    stocked = Stock(source).stocked(templates=1)
+    publish = dest.repository._publish
+    calls = 0
+
+    def busy_once(*args: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return None if calls == 1 else publish(*args)
+
+    dest.repository._publish = busy_once
+    try:
+        report = _copy(script, ends)
+    finally:
+        dest.repository._publish = publish
+    assert report.counts[script.Count.ADOPTED] == 1
+    assert report.problems() == 0
+    snapshot = dest.repository.get_pool(PRACTICE)
+    assert snapshot.count == len(stocked) == len(snapshot.items)  # none left parked
+    assert snapshot.reserved == ()
+    assert len({i.id for i in snapshot.items}) == len(stocked)
+    again = _copy(script, ends)
+    assert again.steps == []
+    assert again.problems() == 0
+
+
+def test_a_parked_item_whose_adoption_failed_is_adopted_by_the_next_run(
+    script: Any, ends: tuple[Any, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, dest = ends
+    stocked = Stock(source).stocked(templates=1)
+    publish = dest.repository._publish
+    calls = 0
+
+    def busy_once(*args: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return None if calls == 1 else publish(*args)
+
+    dest.repository._publish = busy_once
+    real = dest.repository.adopt_parked
+
+    def broken(_use: Any) -> int:
+        raise RuntimeError(SECRET)
+
+    monkeypatch.setattr(dest.repository, "adopt_parked", broken)
+    first = _copy(script, ends)
+    dest.repository._publish = publish
+    assert first.counts[script.Count.FAILED] == 1
+    assert dest.repository.get_pool(PRACTICE).count == len(stocked) - 1  # one still parked
+    monkeypatch.setattr(dest.repository, "adopt_parked", real)
+    second = _copy(script, ends)
+    assert second.counts[script.Count.ADOPTED] == 1
+    assert second.problems() == 0
+    snapshot = dest.repository.get_pool(PRACTICE)
+    assert snapshot.count == len(stocked) == len(snapshot.items)
+    assert snapshot.reserved == ()
+
+
+def test_the_real_content_rules_judge_a_bulk_run_end_to_end(
+    script: Any, ends: tuple[Any, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No stub: scenarios the repo's own fixtures build as the generator would store them,
+    four templates in three channels, judged by standing.revalidated as the destination's
+    code will judge them; two of the four are voice with their clips; an item whose
+    scenario now breaks a rule stays behind."""
+    monkeypatch.setattr(script, "revalidated", revalidated)
+    source, dest = ends
+    cases: list[tuple[str, str, dict[str, Any], list[dict[str, str]] | None]] = [
+        ("web-authenticator-code-prompt", "youtube", YOUTUBE_CODE, None),
+        ("voice-learner-calls-support-plan-renewal", "netflix", _NETFLIX_YEARLY, None),
+        ("voice-bank-fraud-check-in-app", "chase", _CHASE_ALERT, None),
+        ("email-payment-unauthorized-account", "paypal", _PHISHING_EMAIL, _PHISHING_FLAGS),
+    ]
+    good = []
+    for n, (entry, company, content, flags) in enumerate(cases):
+        scenario = stored(entry, company, content, flags=flags, scenario_id=f"real-{n}")
+        item = pool_item(scenario, template_id(pretext(entry)), PRACTICE)
+        assert source.repository.add_pool_item(PRACTICE, scenario, item) is PoolAddOutcome.ADDED
+        if item.channel is ScenarioType.VOICE:
+            source.s3.put_object(
+                Bucket=source.bucket, Key=f"pool-audio/practice/real-{n}.mp3", Body=b"mp3"
+            )
+        good.append(item.id)
+    broken = stored(
+        "web-authenticator-code-prompt",
+        "youtube",
+        {**YOUTUBE_CODE, "url": "https://www.youtube.com/signin"},  # the service host rule
+        scenario_id="real-bad",
+    )
+    bad_item = pool_item(broken, template_id(pretext("web-authenticator-code-prompt")), PRACTICE, 1)
+    assert source.repository.add_pool_item(PRACTICE, broken, bad_item) is PoolAddOutcome.ADDED
+    report = _copy(script, ends)
+    assert set(_items(dest)) == set(good)
+    assert report.counts[script.Count.FAILS_RULES] == 1
+    assert report.counts[script.Count.CLIPS_COPIED] == 2
+    assert report.problems() == 0
+    assert all(item_state(i) is ItemState.LIVE for i in _items(dest).values())
+
+
+def test_a_live_item_whose_scenario_does_not_parse_is_a_skip_with_its_own_reason(
+    script: Any,
+    ends: tuple[Any, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    source, dest = ends
+    stocked = Stock(source).stocked(templates=1)
+    client: DynamoDBClient = source.repository._client
+    client.update_item(
+        TableName=source.repository._table,
+        Key={"pk": {"S": "POOL#practice"}, "sk": {"S": f"ITEM#{stocked[0].id}"}},
+        UpdateExpression="SET scenario = :s",
+        ExpressionAttributeValues={":s": {"M": {"bogus": {"S": SECRET}}}},
+    )
+    report = _copy(script, ends)
+    assert report.counts[script.Count.UNPARSEABLE] == 1
+    assert report.counts[script.Count.COPIED] == len(stocked) - 1
+    assert stocked[0].id not in _items(dest)
+    monkeypatch.setattr(script, "verify_ends", lambda *_: _verified(script))
+    monkeypatch.setattr(script, "build_sides", lambda *_: ends)
+    monkeypatch.setattr(script, "check_release", lambda *_: None)
+    args = [*_ARGS, "--dry-run"]
+    assert script.main(args) == 0
+    _plain(capsys.readouterr(), stocked[0].id)
+
+
+def _verified(script: Any) -> tuple[Any, Any]:
+    names = _load("environment_target").expected_names
+    return (
+        script.Verified("dev", ACCOUNT, REGION, names("dev", ACCOUNT), {}),
+        script.Verified("prod", ACCOUNT, REGION, names("prod", ACCOUNT), {}),
+    )
+
+
+_ARGS = [
+    *("--from", "dev", "--to", "prod", "--account", ACCOUNT),
+    *("--deployed-commit", "0" * 40, "--confirm-production"),
+]
+
+
+def test_an_unexpected_error_after_verification_prints_its_type_only(
+    script: Any,
+    ends: tuple[Any, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    source, dest = ends
+    Stock(source).stocked(templates=1)
+
+    def explode(_use: Any) -> Any:
+        raise RuntimeError(SECRET)
+
+    monkeypatch.setattr(dest.repository, "get_pool", explode)
+    monkeypatch.setattr(script, "verify_ends", lambda *_: _verified(script))
+    monkeypatch.setattr(script, "build_sides", lambda *_: ends)
+    monkeypatch.setattr(script, "check_release", lambda *_: None)
+    assert script.main(_ARGS) == 1
+    captured = capsys.readouterr()
+    _plain(captured)
+    assert "RuntimeError" in captured.err
+    assert _scan(dest) == {}
+
+
+def test_an_item_that_is_not_a_practice_item_has_its_own_count(script: Any, ends: Any) -> None:
+    source, _ = ends
+    item = Stock(source).stocked(templates=1)[0].model_copy(update={"use": ItemUse.ASSESSMENT})
+    counts: Counter[Any] = Counter()
+    assert script._judge(source, item, counts) is None
+    assert counts[script.Count.NOT_PRACTICE] == 1
+    assert counts[script.Count.WITHDRAWN] == 0
+
+
+def test_the_closing_line_says_run_it_again_only_where_a_rerun_helps(script: Any) -> None:
+    def closing(*reasons: Any) -> str:
+        report = script.Report()
+        for reason in reasons:
+            report.counts[reason] += 1
+        return str(script.summary(report, dry_run=False))
+
+    count = script.Count
+    for helps in (count.FAILED, count.DUPLICATE, count.TEMPLATE_TAKEN):
+        assert "Run it again" in closing(helps)
+    for inspect in (count.ID_CONFLICT, count.CLIP_DIFFERS):
+        text = closing(inspect)
+        assert "Run it again" not in text
+        assert "will not change" in text
+    assert "remove" in closing(count.CLIP_DIFFERS)
+    both = closing(count.FAILED, count.CLIP_DIFFERS)
+    assert "Run it again" in both
+    assert "will not change" in both
+    assert "Run it again" not in closing()

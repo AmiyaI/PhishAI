@@ -10,8 +10,19 @@ Which environments. --from and --to each name one of infra/environments.json and
 verified, with reads only, by the same checks the seed script runs (environment_target.py:
 names derived from infra/modules/names, the account the credentials resolve to (STS) must be
 --account, the function must exist there and its own configuration must name that table and
-bucket). prod needs --confirm-production, as either end. Source and destination must differ.
-Any mismatch refuses with nothing read from a pool or written.
+bucket). prod needs --confirm-production, as either end. Only dev is a source: the pool goes
+into production, never out of it (--from prod is refused), and the two must differ. Any
+mismatch refuses with nothing read from a pool or written.
+
+Which code judged it. Items are judged here (content rules, premises, item_state) but served by
+the release deployed to the destination: an item this checkout stamps as checked reads as
+unverified or withdrawn to an older release, and nobody is served it. Nothing in the
+function's configuration carries the release, so --deployed-commit (the commit the destination
+was deployed from: the Amplify branch's PHISHAI_RELEASE_COMMIT, set by the same apply as the
+function) is required, and the run is refused, with nothing read, unless the code under
+backend/src/phishai/domain, in this working tree, is identical to that commit's (git diff
+against the commit, and no untracked file there). Run it from the deployed commit, or from one
+that changes nothing under that directory.
 
 What is copied: every live item of the source's practice pool, as this checkout judges it
 (the destination will run this code): not withdrawn, not unverified under the content rules in
@@ -43,23 +54,26 @@ interrupted run is reused when its size matches, and put right when the item is 
 it); nothing is copied the second time.
 
 Output carries counts only, never scenario text or learner data. Exit codes: 0 done (what was
-left out is counted), 1 something did not finish or did not check out (rerun after reading the
-counts), 2 refused to start.
+left out is counted), 1 something did not finish or did not check out (the closing lines say
+which reasons a rerun clears and which need inspection), 2 refused to start.
 
 Usage, from backend/:
     uv run python scripts/copy_practice_pool.py --from dev --to prod --account <ACCOUNT_ID> \
-        --confirm-production --dry-run
+        --deployed-commit <COMMIT> --confirm-production --dry-run
     uv run python scripts/copy_practice_pool.py --from dev --to prod --account <ACCOUNT_ID> \
-        --confirm-production
+        --deployed-commit <COMMIT> --confirm-production
 """
 
 import argparse
+import re
+import subprocess
 import sys
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import boto3
@@ -84,6 +98,15 @@ if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
 
 PRACTICE = ItemUse.PRACTICE
+# The only supported direction: dev's judged pool into production's empty one.
+SOURCE_ENVIRONMENT = "dev"
+REPOSITORY = Path(__file__).resolve().parents[2]
+# Everything that judges a pooled item and reads it back: the content rules (CONTENT_RULES),
+# the pretext library and its premises, the companies and their facts, item_state and the
+# stored models. Production serves an item only if the code it RUNS agrees with the code
+# that judged it here.
+JUDGING_CODE = "backend/src/phishai/domain"
+_COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _HTTP_NOT_FOUND = 404
 PROGRESS_EVERY = 25
 
@@ -100,6 +123,8 @@ class Count(StrEnum):
     NO_SCENARIO = "no stored scenario"
     FAILS_RULES = "fails the content rules"
     NO_CLIP = "voice without a clip"
+    NOT_PRACTICE = "not a practice item"
+    UNPARSEABLE = "stored scenario does not parse"
     # The destination
     ALREADY_THERE = "already in the destination"
     COMPANY_TAKEN = "template and company held"
@@ -208,15 +233,25 @@ def read_source(source: Side, counts: Counter[Count]) -> list[Candidate]:
     return found
 
 
-def _judge(source: Side, item: PoolItem, counts: Counter[Count]) -> Candidate | None:
+def _judge(  # noqa: PLR0911 - one return per reason an item is left out
+    source: Side, item: PoolItem, counts: Counter[Count]
+) -> Candidate | None:
+    if item.use is not PRACTICE:
+        counts[Count.NOT_PRACTICE] += 1
+        return None
     state = item_state(item)
-    if item.use is not PRACTICE or state is ItemState.WITHDRAWN:
+    if state is ItemState.WITHDRAWN:
         counts[Count.WITHDRAWN] += 1
         return None
     if state is ItemState.UNVERIFIED:
         counts[Count.UNVERIFIED] += 1
         return None
-    entry = source.repository.get_pool_entry(PRACTICE, item.id)
+    try:
+        entry = source.repository.get_pool_entry(PRACTICE, item.id)
+    except ValueError:  # pydantic's ValidationError: a stored scenario this checkout cannot read
+        # Its message quotes the scenario, so it is counted and never printed.
+        counts[Count.UNPARSEABLE] += 1
+        return None
     if entry is None:
         counts[Count.NO_SCENARIO] += 1
         return None
@@ -324,6 +359,9 @@ def copy_clip(source: Side, dest: Side, item_id: str, size: int) -> None:
     """One clip, bucket to bucket, under its own key; the copy is S3's, so it exists whole
     or not at all, and its size is checked before the item that needs it is written."""
     key = clip_key(item_id)
+    # No conditional write: nobody else writes this key (it derives from an id minted for one
+    # item in the source, and only this tool puts that object in the destination), plan()
+    # has just seen it absent, and a rerun leaves an object of the source's size alone.
     dest.s3.copy_object(
         Bucket=dest.bucket, Key=key, CopySource={"Bucket": source.bucket, "Key": key}
     )
@@ -414,9 +452,64 @@ def summary(report: Report, *, dry_run: bool) -> str:
             f" adopted, {counts[Count.DUPLICATE]} duplicates refused, {counts[Count.FAILED]}"
             " failed."
         )
-    if report.problems():
-        lines.append("Not finished or not checked out: read the counts above and run it again.")
+    lines += advice(counts)
     return "\n".join(lines)
+
+
+def advice(counts: Counter[Count]) -> list[str]:
+    """What to do about each reason a run is left unfinished (exit 1): "run it again" only
+    where a rerun can change the outcome."""
+    lines = []
+    if counts[Count.FAILED] or counts[Count.DUPLICATE] or counts[Count.TEMPLATE_TAKEN]:
+        lines.append(
+            "Run it again: a rerun finishes what stopped (failed), and clears an item that lost"
+            " its template to a fill that raced the copy (duplicate, claim taken). A claim taken"
+            " that persists after a rerun needs inspection."
+        )
+    if counts[Count.ID_CONFLICT] or counts[Count.CLIP_DIFFERS]:
+        lines.append(
+            "A rerun will not change these, nothing was overwritten: an id held by another item,"
+            " or a clip in the destination that is not the source's (its object, under"
+            " pool-audio/practice/, is to be inspected and removed by hand, then run again)."
+        )
+    return lines
+
+
+class ReleaseMismatchError(TargetMismatchError):
+    """The code that judges items here is not the code the destination runs."""
+
+
+def check_release(commit: str, repository: Path = REPOSITORY) -> None:
+    """Refuse unless the code that judges a pooled item (JUDGING_CODE) is, in this checkout's
+    working tree, exactly what it was at `commit`, the one the destination's function runs.
+    The pool is judged here (content rules, premises, item_state) but served by the deployed
+    release: an item this checkout stamps as checked reads as unverified or withdrawn to an
+    older release, and nobody is served it. Local reads only; raises TargetMismatchError."""
+    if not _COMMIT.match(commit):
+        raise ReleaseMismatchError("--deployed-commit must be a full 40 character commit id.")
+
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603 - fixed arguments, this clone
+            ["git", "-C", str(repository), *args],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    if git("cat-file", "-e", f"{commit}^{{commit}}").returncode != 0:
+        raise ReleaseMismatchError(
+            "the deployed commit is not in this clone: fetch it, then run again."
+        )
+    same = git("diff", "--quiet", commit, "--", JUDGING_CODE).returncode
+    new = git("ls-files", "--others", "--exclude-standard", "--", JUDGING_CODE)
+    if same not in (0, 1) or new.returncode != 0:
+        raise ReleaseMismatchError("could not compare this checkout with the deployed commit.")
+    if same == 1 or new.stdout.strip():
+        raise ReleaseMismatchError(
+            f"the code under {JUDGING_CODE} differs from the deployed commit's: items judged here"
+            " would not be served there. Check out the deployed commit (or deploy this one"
+            " first) and run again."
+        )
 
 
 def verify_ends(args: argparse.Namespace, region: str) -> tuple[Verified, Verified]:
@@ -450,36 +543,77 @@ def build_sides(source: Verified, dest: Verified) -> tuple[Side, Side]:
     return side(source), side(dest)
 
 
+def _refusal(message: str) -> int:
+    sys.stderr.write(f"Refusing to run: {message}\n")
+    return 2
+
+
+def _described(error: BaseException) -> str:
+    """An error as its type (and AWS's error code), never its message: a message may quote a
+    scenario or an id."""
+    code = error.response.get("Error", {}).get("Code") if isinstance(error, ClientError) else None
+    return f"{type(error).__name__}{f' ({code})' if code else ''}"
+
+
+def _checked(args: argparse.Namespace, region: str) -> tuple[Verified, Verified] | int:
+    """Both ends verified, or the exit code of the refusal: the direction, the release, the
+    environments. Nothing is read from a pool or written."""
+    if args.source != SOURCE_ENVIRONMENT:
+        return _refusal(f"the pool is copied only from {SOURCE_ENVIRONMENT}, never out of prod.")
+    if args.source == args.destination:
+        return _refusal("--from and --to are the same environment.")
+    try:
+        check_release(args.deployed_commit)
+        return verify_ends(args, region)
+    except TargetMismatchError as error:
+        return _refusal(str(error))
+    except Exception as error:  # noqa: BLE001 - STS, Lambda or a missing function: named, not quoted
+        return _refusal(f"could not verify the environments ({_described(error)}).")
+
+
 def main(argv: list[str]) -> int:
     region, defined = environments()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
-    parser.add_argument("--from", dest="source", required=True, choices=sorted(defined))
+    parser.add_argument(
+        "--from",
+        dest="source",
+        required=True,
+        choices=sorted(defined),
+        help=f"only {SOURCE_ENVIRONMENT}: the pool is copied into production, never out of it",
+    )
     parser.add_argument("--to", dest="destination", required=True, choices=sorted(defined))
     parser.add_argument("--account", required=True, help="the AWS account id of both environments")
+    parser.add_argument(
+        "--deployed-commit",
+        required=True,
+        help="the full commit id the destination's function was deployed from (the Amplify"
+        " branch's PHISHAI_RELEASE_COMMIT, set by the same apply); refused unless the code that"
+        f" judges items ({JUDGING_CODE}) is identical in this checkout",
+    )
     parser.add_argument(
         "--confirm-production", action="store_true", help="required when either end is prod"
     )
     parser.add_argument("--dry-run", action="store_true", help="print what would be copied, free")
     args = parser.parse_args(argv)
-    if args.source == args.destination:
-        sys.stderr.write("Refusing to run: --from and --to are the same environment.\n")
-        return 2
-    try:
-        source, dest = verify_ends(args, region)
-    except TargetMismatchError as error:
-        sys.stderr.write(f"Refusing to run: {error}\n")
-        return 2
+    checked = _checked(args, region)
+    if isinstance(checked, int):
+        return checked
+    source, dest = checked
     sys.stdout.write(
         f"Copying the practice pool from {source.environment} (table {source.names.table}) to"
         f" {dest.environment} (table {dest.names.table}): account and region verified."
         f"{' Dry run.' if args.dry_run else ''}\n"
     )
-    ends = build_sides(source, dest)
     try:
-        report = run(*ends, dry_run=args.dry_run)
+        report = run(*build_sides(source, dest), dry_run=args.dry_run)
     except CopyRefusedError as error:
-        sys.stderr.write(f"Refusing to run: {error}\n")
-        return 2
+        return _refusal(str(error))
+    except Exception as error:  # noqa: BLE001 - counts only: never a traceback or a message
+        sys.stderr.write(
+            f"Stopped on {_described(error)} before finishing: nothing is half written that a"
+            " rerun does not finish. Run it again; if it repeats, inspect.\n"
+        )
+        return 1
     sys.stdout.write(f"{summary(report, dry_run=args.dry_run)}\n")
     return 1 if report.problems() else 0
 
