@@ -99,7 +99,6 @@ Usage:
 """
 
 import argparse
-import json
 import re
 import secrets
 import sys
@@ -109,12 +108,22 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import boto3
 from botocore.config import Config
 
+from environment_target import (  # noqa: F401 - re-exported: the tests read these from this script
+    INFRA,
+    PROJECT,
+    Functions,
+    Names,
+    Sts,
+    TargetMismatchError,
+    environments,
+    expected_names,
+    verify_environment,
+)
 from phishai.adapters.audio import PollyAudioStore
 from phishai.adapters.bedrock import BedrockModel
 from phishai.adapters.dynamodb import DynamoRepository, PoolRevalidation
@@ -148,10 +157,6 @@ from phishai.wiring import (
 
 if TYPE_CHECKING:
     from mypy_boto3_polly.literals import EngineType, VoiceIdType
-
-INFRA = Path(__file__).resolve().parents[2] / "infra"
-# infra/variables.tf, variable "project": every resource name starts with it.
-PROJECT = "phishai"
 
 # Estimated most one fill costs at list prices: two Converse calls (a rejected or
 # schema-invalid reply is sent back once). The first sends the system prompt, the
@@ -194,15 +199,10 @@ MAX_BUSY_RUNS = 3
 _FINISHED = frozenset({StockOutcome.FILLED, StockOutcome.VOICED})
 # Paid calls in a row that did not finish their item: the run stops, whatever --max-failures allows.
 MAX_FAILURES_IN_A_ROW = 2
-_ACCOUNT = re.compile(r"^\d{12}$")
 
 
 class CallCapReachedError(Exception):
     """The run's --max-calls paid calls are used; nothing more is paid for."""
-
-
-class TargetMismatchError(Exception):
-    """The credentials, the deployed stack and --environment do not all agree."""
 
 
 class _NoQuota:
@@ -212,13 +212,6 @@ class _NoQuota:
         raise AssertionError("the seed script never counts the daily quota")
 
     consume_system = consume
-
-
-@dataclass(frozen=True, slots=True)
-class Names:
-    table: str
-    function: str
-    audio_bucket: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,66 +229,35 @@ class Target:
     engine: str
 
 
-def environments() -> tuple[str, Mapping[str, Any]]:
-    """The region and the environments, from infra/environments.json."""
-    definitions = json.loads((INFRA / "environments.json").read_text())
-    return definitions["region"], definitions["environments"]
-
-
-def expected_names(environment: str, account: str) -> Names:
-    """The names infra/modules/names gives the environment's table, function and bucket."""
-    name = f"{PROJECT}-{environment}"
-    return Names(table=name, function=f"{name}-api", audio_bucket=f"{name}-audio-{account}")
-
-
-class _Sts(Protocol):
-    def get_caller_identity(self) -> Mapping[str, Any]: ...
-
-
-class _Lambda(Protocol):
-    def get_function_configuration(self, *, FunctionName: str) -> Mapping[str, Any]: ...  # noqa: N803 - boto3's name
-
-
 def resolve_target(
     environment: str,
     account: str,
     *,
     confirm_production: bool,
-    sts: _Sts,
-    functions: _Lambda,
+    sts: Sts,
+    functions: Functions,
     region: str,
 ) -> Target:
     """Check --environment against the account the credentials resolve to and the stack
-    deployed there, with reads only. Raises TargetMismatchError on any disagreement."""
-    if environment == "prod" and not confirm_production:
-        raise TargetMismatchError("this is production. Pass --confirm-production as well.")
-    if not _ACCOUNT.match(account):
-        raise TargetMismatchError("--account must be a 12 digit AWS account id.")
-    resolved = sts.get_caller_identity()["Account"]
-    if resolved != account:
-        raise TargetMismatchError(
-            "the credentials resolve to another account than --account. Use the"
-            f" {environment} account's credentials."
-        )
-    names = expected_names(environment, account)
-    config = functions.get_function_configuration(FunctionName=names.function)
-    arn = str(config["FunctionArn"]).split(":")
-    if arn[3] != region or arn[4] != account:
-        raise TargetMismatchError(
-            f"the {names.function} function is not in {region} in that account."
-        )
-    variables: Mapping[str, str] = config.get("Environment", {}).get("Variables", {})
-    if variables.get("TABLE_NAME") != names.table:
-        raise TargetMismatchError(f"the function's table is not {names.table}.")
-    if variables.get("AUDIO_BUCKET") != names.audio_bucket:
-        raise TargetMismatchError(f"the function's audio bucket is not {names.audio_bucket}.")
+    deployed there (environment_target.verify_environment), with reads only, and read the
+    model, guardrail and voice from the function's configuration. Raises
+    TargetMismatchError on any disagreement."""
+    verified = verify_environment(
+        environment,
+        account,
+        confirm_production=confirm_production,
+        sts=sts,
+        functions=functions,
+        region=region,
+    )
+    variables = verified.variables
     if variables.get("POLLY_ENGINE") not in SPEECH_USD_PER_MILLION_CHARS:
         raise TargetMismatchError("the function's POLLY_ENGINE has no known price.")
     return Target(
         environment=environment,
         account=account,
         region=region,
-        names=names,
+        names=verified.names,
         model_id=variables["MODEL_ID"],
         guardrail_id=variables["GUARDRAIL_ID"],
         guardrail_version=variables["GUARDRAIL_VERSION"],
