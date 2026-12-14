@@ -16,7 +16,7 @@ from [`api/openapi.yaml`](../api/openapi.yaml).
 | `infra/backend/<env>.s3.tfbackend` | Each environment's state key in the shared state bucket (the bucket is passed at init). |
 | `infra/modules/names/` | Every resource name and ARN of an environment, computed once and used by both the stack and bootstrap. |
 | `infra/hosting/render-custom-http.sh` | Renders `customHttp.yml` for the branch Amplify is building. |
-| `infra/bootstrap/` | Run by the owner: the state bucket, the GitHub OIDC provider and the account budget (once), and for each provisioned environment (`dev` until prod's cutover) its deploy roles, function permissions boundary and API access log delivery policy. |
+| `infra/bootstrap/` | Run by the owner: the state bucket, the GitHub OIDC provider and the account budget (once), and for each provisioned environment (`dev` and `prod`) its deploy roles, function permissions boundary and API access log delivery policy. |
 | `infra/runbooks/dev-first-deploy.yml` | The first deploy of dev as a machine readable checklist (the same steps as [First deploy of dev](#first-deploy-of-dev)). |
 | `infra/runbooks/prod-snapshot.sh` | Records what the production site depends on (app and `main` settings without credentials, domain association, last job, apex and `www` status, headers and content hash) so the runbook can diff it against a baseline. |
 | `infra/bootstrap/scripts/merge-stack-resources.sh` | Merges one environment's `apply_role_scope` into bootstrap's local `stack_resources` file, keeping every other environment's. |
@@ -65,7 +65,7 @@ exists once per account or per app has exactly one owner:
 | Monthly budget (`phishai-monthly`) | account | `infra/bootstrap` (one, account wide) | owner; no deploy role can read or change it |
 | Bedrock model invocation logging | account setting, not managed | checked by every plan and apply job of every environment; must stay off | owner |
 | Route 53 zone `<domain>` | existing, looked up | nobody (data source in each root) | each apply role only its own API host's records |
-| Deploy roles, read and deny policies, function boundary | per provisioned environment | `infra/bootstrap` (`for_each` over the bootstrap variable `environments`: `dev` until prod's cutover) | owner |
+| Deploy roles, read and deny policies, function boundary | per provisioned environment | `infra/bootstrap` (`for_each` over the bootstrap variable `environments`, default `dev` and `prod`) | owner |
 | CloudWatch Logs resource policy letting the log delivery service write the API access logs | account (one per environment) | `infra/bootstrap` (`aws_cloudwatch_log_resource_policy.api_access_log_delivery`) | owner; every apply role is denied `logs:PutResourcePolicy` and `DeleteResourcePolicy` |
 | Branch protection of `dev` and `main`, GitHub environments, repository variables and secrets, the OIDC subject template | repository | not managed by Terraform | owner, by the runbook's `gh api` steps ([First deploy of dev](#first-deploy-of-dev)) |
 | Amplify app: name, repository, rewrite rule, app wide basic auth, automatic branch creation, app variables (none) | app | the prod stack (`aws_amplify_app.site`, `manageHostingApp`) | prod's apply role, behind the production approval |
@@ -506,7 +506,7 @@ prod's values; `environments/dev.tfvars` lowers them for dev.
 Bootstrap takes `github_repository` (`owner/name`), `github_repository_id`
 (its numeric id), `amplify_app_id` and `alert_email` (the budget's), all
 required, and optionally `environments` (the environments it provisions,
-`["dev"]` until prod's cutover), `stack_resources` (a map from a
+`["dev", "prod"]` by default), `stack_resources` (a map from a
 provisioned environment to that environment's `apply_role_scope` output; an
 environment without an entry has not been applied yet), `model_id` (the
 model the function boundary admits; must equal the stack's `model_id`),
@@ -937,8 +937,14 @@ in this order; in short:
    (`backend_override.tf`, git-ignored), then `terraform init -migrate-state`
    into the bucket it created (`backend/bootstrap.s3.tfbackend`). Bootstrap
    provisions only the environments in its variable `environments`
-   (default `["dev"]`): until prod's cutover no prod role, policy or
-   boundary exists.
+   (default `["dev", "prod"]`). The default carries prod since the cutover's
+   step 2 ([First deploy of prod](#first-deploy-of-prod-the-cutover-later));
+   from the cutover on, bootstrap is applied with the default (both
+   environments). The dev-first runbook (below) is for a fresh account and
+   passes `-var 'environments=["dev"]'` to every bootstrap apply it runs, so
+   no prod role exists before the `production` GitHub environment has its
+   reviewers. Never re-run its `bootstrap-apply` or `bootstrap-pin-dev` once
+   prod's roles exist: that apply would remove them.
 3. Set the repository's OIDC subject claim template from the output
    `github_oidc_subject_claim_keys`, with `use_immutable_subject` false.
    This changes the `sub` claim of every workflow in the repository; only
@@ -1055,7 +1061,7 @@ repository:
 
 The order is what keeps the account safe while it is half set up: the
 branches and the `development` environment are protected before any role
-exists, bootstrap creates no prod role, the real token claims are compared
+exists, the runbook's bootstrap creates no prod role (it passes `environments=["dev"]`), the real token claims are compared
 with the trust before anything relies on it, and the repository variables
 that arm the deploy are set only after the owner's first apply and the pin,
 so no push can run an apply with half its permissions. Production is
@@ -1250,7 +1256,7 @@ else
   printf 'terraform {\n  backend "local" {}\n}\n' > infra/bootstrap/backend_override.tf
   terraform -chdir=infra/bootstrap init
 fi
-terraform -chdir=infra/bootstrap apply
+terraform -chdir=infra/bootstrap apply -var 'environments=["dev"]'
 bucket=$(terraform -chdir=infra/bootstrap output -raw state_bucket)
 if [ "$bucket" != "$STATE_BUCKET" ]; then echo "state bucket $bucket, expected $STATE_BUCKET" >&2; exit 1; fi
 echo "state bucket $bucket"
@@ -1408,7 +1414,7 @@ export TF_VAR_alert_email
 terraform -chdir=infra init -reconfigure -backend-config=backend/dev.s3.tfbackend -backend-config="bucket=$STATE_BUCKET" > /dev/null
 # Merges dev's entry into the git-ignored stack-resources.auto.tfvars.json, keeping every other environment's.
 terraform -chdir=infra output -json apply_role_scope | infra/bootstrap/scripts/merge-stack-resources.sh dev
-terraform -chdir=infra/bootstrap apply
+terraform -chdir=infra/bootstrap apply -var 'environments=["dev"]'
 )
 ```
 
@@ -1421,7 +1427,7 @@ trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: github-variables" >&2; f
 cd "$PHISHAI_REPO"
 infra/runbooks/require-account.sh
 # Last of the setup: from here a push to dev deploys. Not the *_PROD role
-# variables (bootstrap has no prod role before the cutover anyway):
+# variables (this runbook's bootstrap creates no prod role either):
 # without them a push to main stops at the deploy's first job
 # (infra/README.md, First deploy of prod).
 terraform -chdir=infra/bootstrap output -json github_repository_variables \
@@ -1658,8 +1664,9 @@ build on push and replaces the app's rewrite rule with the single page app
 rule. `main` must already hold the monorepo layout with `amplify.yml` (a
 promotion of `dev`).
 
-Until the cutover, prod has no deploy role at all (bootstrap's
-`environments` is `["dev"]`), so nothing can deploy it. Two things follow
+Until step 2 below is applied, prod has no deploy role at all (bootstrap's
+`environments` default was `["dev"]` until the reviewed change of that step,
+which made it `["dev", "prod"]`), so nothing can deploy it. Two things follow
 from protecting `main` before then: a legacy fix to `main` from a branch
 without `ci.yml` cannot get the required `ci-ok` check, and once `dev` is
 promoted to `main` every automatic build of `main` fails at the release
@@ -1683,9 +1690,30 @@ The cutover, with owner credentials, in this order:
    ```
 
 2. Add prod to bootstrap in a reviewed change (`environments` default
-   `["dev", "prod"]`), then apply bootstrap: prod's roles, read policy,
-   boundary and access log delivery policy appear, and nothing of dev
-   changes.
+   `["dev", "prod"]`; this change is made, `tests/environments.tftest.hcl`),
+   then apply bootstrap from that change's head: prod's roles, read policy,
+   boundary and access log delivery policy appear. Of dev, only the apply
+   role's inline policy `terraform-apply` changes, in place: its
+   `DenyBoundaryChanges` deny lists every provisioned environment's
+   boundary, so it gains prod's (a deny, nothing is granted). Read the plan
+   (`terraform plan -out=tfplan`) before the apply: it must show prod's
+   resources as additions, that one in place update of dev and nothing else.
+   From this step until the pin (step 4), prod's apply role holds: prod's
+   state prefix (read, write, delete); create and delete of prod's table,
+   audio bucket, function and function role, log groups, alarms, alerts
+   topic and scheduled rules; changes to the API host's DNS records
+   (`api.<domain>` and its validation records); and `amplify:UpdateApp` on
+   the live app and `UpdateBranch`/`StartJob` on `main`. The user pool,
+   guardrail, HTTP API and certificate grants arrive only with the pin;
+   before it neither of prod's roles can even read them. The barriers in the
+   meantime are in AWS and GitHub, not in the unset role variables (those
+   only stop `deploy.yml`'s first job): the roles' trust policies accept
+   only `deploy.yml` as committed on `main` with a matching
+   `job_workflow_ref`; `main`'s branch protection (a change merged to `main`
+   could name the predictable role ARN); and, for the apply role only, the
+   `production` environment's required reviewers. The plan role has no
+   approval gate, as dev's has none, and is read only. Hence step 1 comes
+   first, and the role variables are set only after the pin (step 5).
 3. Build the Lambda zip,
    `terraform -chdir=infra init -reconfigure -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"`,
    `terraform -chdir=infra plan -var-file=environments/prod.tfvars -out=prod.tfplan`

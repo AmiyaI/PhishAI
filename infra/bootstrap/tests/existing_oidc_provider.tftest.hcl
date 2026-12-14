@@ -51,6 +51,17 @@ override_resource {
   values = { arn = "arn:aws:iam::111122223333:policy/github-phishai-dev-read-stack" }
 }
 
+# The default provisions prod too: its policies need ARNs the attachments accept.
+override_resource {
+  target = aws_iam_policy.lambda_boundary["prod"]
+  values = { arn = "arn:aws:iam::111122223333:policy/phishai-prod-lambda-boundary" }
+}
+
+override_resource {
+  target = aws_iam_policy.read_stack["prod"]
+  values = { arn = "arn:aws:iam::111122223333:policy/github-phishai-prod-read-stack" }
+}
+
 variables {
   github_repository    = "example-owner/example-repo"
   github_repository_id = 123456789
