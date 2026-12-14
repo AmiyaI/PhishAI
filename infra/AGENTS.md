@@ -40,8 +40,12 @@ Keep each of these intact; a change to one needs the owner's review.
   of falling back to another environment's roles.
 - Each environment has its own OIDC roles, trusting that workflow on that
   branch. No AWS keys are stored anywhere. prod's roles exist from step 2 of its
-  cutover (bootstrap's `environments`), and nothing can assume them until
-  the role variables are set.
+  cutover (bootstrap's `environments`). What keeps them from being misused
+  before the pin is not the unset role variables (they only stop the
+  deploy's first job) but the trust policy (only `../.github/workflows/deploy.yml` as committed
+  on `main`, with `job_workflow_ref`), `main`'s branch protection and, for
+  the apply role, the `production` environment's required reviewers, which
+  must exist first (`README.md`, First deploy of prod).
 - The plan role is read only. The apply job plans again and stops if its
   change list differs from the reviewed plan.
 - After the apply, and before the site is built, the deploy requires a

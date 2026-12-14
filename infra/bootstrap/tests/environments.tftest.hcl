@@ -141,6 +141,42 @@ run "the_default_provisions_dev_and_prod" {
     error_message = "An unpinned apply role must not be allowed anything on user pools, guardrails, HTTP APIs or certificates."
   }
 
+  # The read policy both roles of an unpinned environment hold reads none of
+  # them either (the pinned reads arrive with the pin). Not vacuous: the
+  # policy does read the environment's own table.
+  assert {
+    condition = alltrue(flatten([
+      for e in ["dev", "prod"] : [
+        for s in jsondecode(aws_iam_policy.read_stack[e].policy).Statement : [
+          for a in flatten([s.Action]) : !contains(["cognito-idp", "apigateway", "acm"], split(":", a)[0]) && !strcontains(a, "Guardrail")
+        ]
+      ]
+    ]))
+    error_message = "An unpinned environment's read policy must not read user pools, guardrails, HTTP APIs or certificates."
+  }
+
+  assert {
+    condition = alltrue([
+      for e in ["dev", "prod"] : anytrue(flatten([
+        for s in jsondecode(aws_iam_policy.read_stack[e].policy).Statement : [for a in flatten([s.Action]) : startswith(a, "dynamodb:")]
+      ]))
+    ])
+    error_message = "Each environment's read policy must read its own table (the pinned reads assertion above is not vacuous)."
+  }
+
+  # The one intended change to dev when prod is added: the apply roles' deny
+  # of boundary changes names exactly the two boundaries, dev's and prod's, in
+  # both environments' apply policies (a Deny grants nothing).
+  assert {
+    condition = alltrue([
+      for e in ["dev", "prod"] : (
+        length(distinct([aws_iam_policy.lambda_boundary["dev"].arn, aws_iam_policy.lambda_boundary["prod"].arn])) == 2 &&
+        sort(flatten([one([for s in jsondecode(aws_iam_role_policy.apply[e].policy).Statement : s if s.Sid == "DenyBoundaryChanges"]).Resource])) == sort([aws_iam_policy.lambda_boundary["dev"].arn, aws_iam_policy.lambda_boundary["prod"].arn])
+      )
+    ])
+    error_message = "Each apply role's DenyBoundaryChanges must name exactly dev's and prod's boundaries."
+  }
+
   # Each environment's roles trust only its own branch; a role trusting the
   # other's branch or GitHub environment would let one environment's run
   # assume the other's role. (The exact conditions are in bootstrap.tftest.hcl.)

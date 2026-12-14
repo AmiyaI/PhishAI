@@ -938,10 +938,13 @@ in this order; in short:
    into the bucket it created (`backend/bootstrap.s3.tfbackend`). Bootstrap
    provisions only the environments in its variable `environments`
    (default `["dev", "prod"]`). The default carries prod since the cutover's
-   step 2 ([First deploy of prod](#first-deploy-of-prod-the-cutover-later)):
-   a first bootstrap of a new account, before that environment exists in
-   GitHub with required reviewers, passes `-var 'environments=["dev"]'`, and
-   never applies a narrower list once prod's roles exist (that removes them).
+   step 2 ([First deploy of prod](#first-deploy-of-prod-the-cutover-later));
+   from the cutover on, bootstrap is applied with the default (both
+   environments). The dev-first runbook (below) is for a fresh account and
+   passes `-var 'environments=["dev"]'` to every bootstrap apply it runs, so
+   no prod role exists before the `production` GitHub environment has its
+   reviewers. Never re-run its `bootstrap-apply` or `bootstrap-pin-dev` once
+   prod's roles exist: that apply would remove them.
 3. Set the repository's OIDC subject claim template from the output
    `github_oidc_subject_claim_keys`, with `use_immutable_subject` false.
    This changes the `sub` claim of every workflow in the repository; only
@@ -1058,7 +1061,7 @@ repository:
 
 The order is what keeps the account safe while it is half set up: the
 branches and the `development` environment are protected before any role
-exists, bootstrap creates no prod role, the real token claims are compared
+exists, the runbook's bootstrap creates no prod role (it passes `environments=["dev"]`), the real token claims are compared
 with the trust before anything relies on it, and the repository variables
 that arm the deploy are set only after the owner's first apply and the pin,
 so no push can run an apply with half its permissions. Production is
@@ -1253,7 +1256,7 @@ else
   printf 'terraform {\n  backend "local" {}\n}\n' > infra/bootstrap/backend_override.tf
   terraform -chdir=infra/bootstrap init
 fi
-terraform -chdir=infra/bootstrap apply
+terraform -chdir=infra/bootstrap apply -var 'environments=["dev"]'
 bucket=$(terraform -chdir=infra/bootstrap output -raw state_bucket)
 if [ "$bucket" != "$STATE_BUCKET" ]; then echo "state bucket $bucket, expected $STATE_BUCKET" >&2; exit 1; fi
 echo "state bucket $bucket"
@@ -1411,7 +1414,7 @@ export TF_VAR_alert_email
 terraform -chdir=infra init -reconfigure -backend-config=backend/dev.s3.tfbackend -backend-config="bucket=$STATE_BUCKET" > /dev/null
 # Merges dev's entry into the git-ignored stack-resources.auto.tfvars.json, keeping every other environment's.
 terraform -chdir=infra output -json apply_role_scope | infra/bootstrap/scripts/merge-stack-resources.sh dev
-terraform -chdir=infra/bootstrap apply
+terraform -chdir=infra/bootstrap apply -var 'environments=["dev"]'
 )
 ```
 
@@ -1424,7 +1427,7 @@ trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: github-variables" >&2; f
 cd "$PHISHAI_REPO"
 infra/runbooks/require-account.sh
 # Last of the setup: from here a push to dev deploys. Not the *_PROD role
-# variables (bootstrap has no prod role before the cutover anyway):
+# variables (this runbook's bootstrap creates no prod role either):
 # without them a push to main stops at the deploy's first job
 # (infra/README.md, First deploy of prod).
 terraform -chdir=infra/bootstrap output -json github_repository_variables \
@@ -1695,9 +1698,22 @@ The cutover, with owner credentials, in this order:
    boundary, so it gains prod's (a deny, nothing is granted). Read the plan
    (`terraform plan -out=tfplan`) before the apply: it must show prod's
    resources as additions, that one in place update of dev and nothing else.
-   Until step 4 prod's apply role holds no permission at all on user pools,
-   guardrails, HTTP APIs or certificates (not even to read them), and no
-   workflow can assume it while the role variables stay unset (step 5).
+   From this step until the pin (step 4), prod's apply role holds: prod's
+   state prefix (read, write, delete); create and delete of prod's table,
+   audio bucket, function and function role, log groups, alarms, alerts
+   topic and scheduled rules; changes to the API host's DNS records
+   (`api.<domain>` and its validation records); and `amplify:UpdateApp` on
+   the live app and `UpdateBranch`/`StartJob` on `main`. The user pool,
+   guardrail, HTTP API and certificate grants arrive only with the pin;
+   before it neither of prod's roles can even read them. The barriers in the
+   meantime are in AWS and GitHub, not in the unset role variables (those
+   only stop `deploy.yml`'s first job): the roles' trust policies accept
+   only `deploy.yml` as committed on `main` with a matching
+   `job_workflow_ref`; `main`'s branch protection (a change merged to `main`
+   could name the predictable role ARN); and, for the apply role only, the
+   `production` environment's required reviewers. The plan role has no
+   approval gate, as dev's has none, and is read only. Hence step 1 comes
+   first, and the role variables are set only after the pin (step 5).
 3. Build the Lambda zip,
    `terraform -chdir=infra init -reconfigure -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"`,
    `terraform -chdir=infra plan -var-file=environments/prod.tfvars -out=prod.tfplan`

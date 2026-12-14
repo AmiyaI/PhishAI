@@ -24,6 +24,14 @@
 # first-dev-build and oidc-claims start another (harmless) run and
 # verify-tokens creates and deletes another test user.
 #
+# Bootstrap's `environments` default is dev and prod (the production cutover's
+# step 2). This runbook is for a fresh account and passes
+# -var 'environments=["dev"]' to every bootstrap apply it runs, so no prod
+# role exists before the production GitHub environment has its reviewers. From
+# the cutover on, bootstrap is applied with the default (both environments);
+# never re-run bootstrap-apply or bootstrap-pin-dev once prod's roles exist:
+# that apply would remove them.
+#
 # Secrets are never printed: the alert email is read silently and the preview
 # password generated, each into a mode 600 file outside the repository, and
 # they reach GitHub, Terraform and curl through stdin, the environment or
@@ -214,7 +222,7 @@ steps:
         printf 'terraform {\n  backend "local" {}\n}\n' > infra/bootstrap/backend_override.tf
         terraform -chdir=infra/bootstrap init
       fi
-      terraform -chdir=infra/bootstrap apply
+      terraform -chdir=infra/bootstrap apply -var 'environments=["dev"]'
       bucket=$(terraform -chdir=infra/bootstrap output -raw state_bucket)
       if [ "$bucket" != "$STATE_BUCKET" ]; then echo "state bucket $bucket, expected $STATE_BUCKET" >&2; exit 1; fi
       echo "state bucket $bucket"
@@ -379,7 +387,7 @@ steps:
       terraform -chdir=infra init -reconfigure -backend-config=backend/dev.s3.tfbackend -backend-config="bucket=$STATE_BUCKET" > /dev/null
       # Merges dev's entry into the git-ignored stack-resources.auto.tfvars.json, keeping every other environment's.
       terraform -chdir=infra output -json apply_role_scope | infra/bootstrap/scripts/merge-stack-resources.sh dev
-      terraform -chdir=infra/bootstrap apply
+      terraform -chdir=infra/bootstrap apply -var 'environments=["dev"]'
       )
     expect: "stack_resources now pins: dev. The apply adds github-phishai-dev-apply-stack-resources and attaches it to the dev apply role, and the dev read policy gains the pinned reads. Nothing else changes; a re-run plans no change."
     done: false
@@ -393,7 +401,7 @@ steps:
       cd "$PHISHAI_REPO"
       infra/runbooks/require-account.sh
       # Last of the setup: from here a push to dev deploys. Not the *_PROD role
-      # variables (bootstrap has no prod role before the cutover anyway):
+      # variables (this runbook's bootstrap creates no prod role either):
       # without them a push to main stops at the deploy's first job
       # (infra/README.md, First deploy of prod).
       terraform -chdir=infra/bootstrap output -json github_repository_variables \
