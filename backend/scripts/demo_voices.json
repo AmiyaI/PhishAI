@@ -1,0 +1,22 @@
+{
+  "demo-voice-01": {
+    "voice": "Stephen",
+    "renderSha256": "31d9465e5684425be833e8a80f68cbbc5b84c4827a61760176b03320509314f3"
+  },
+  "demo-voice-02": {
+    "voice": "Matthew",
+    "renderSha256": "994a611d3de666beced56da1117e7a5f82a455ac323f10ed3f1660e99c1dc53f"
+  },
+  "demo-voice-03": {
+    "voice": "Ruth",
+    "renderSha256": "782fa7af0b6e944b82455d376aed14f74e05621cdbfa682d76f60d3bbe85458c"
+  },
+  "demo-voice-04": {
+    "voice": "Joanna",
+    "renderSha256": "0933c99d7dbf2ef1de612942de1b026bfdd60f142a348cfc63f62b49d1ac25e5"
+  },
+  "demo-voice-05": {
+    "voice": "Tiffany",
+    "renderSha256": "38ad54040e8d8460c0716f5a9cf3aaa16e199f7a92b1d882ff0f91450e41e92a"
+  }
+}

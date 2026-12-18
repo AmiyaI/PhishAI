@@ -1,0 +1,1315 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/geist';
+
+/*
+ * Design tokens. Every visual value resolves through docs/design-rules.md:
+ * Geist only, Tailwind's type scale through the named text styles below,
+ * flat surfaces, with light only in the luminous moments (design rules B4),
+ * the approved dark surfaces, and one base motion curve (plus the sine curve
+ * for ambient loops, B7).
+ */
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+@theme {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: initial;
+
+  --ease-base: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Ambient loops only, inside a luminous moment (design rules B7). */
+  --ease-sine: cubic-bezier(0.37, 0, 0.63, 1);
+}
+
+/*
+ * Only semantic colors exist, so nothing can bypass the themes. Inline, so a utility
+ * such as text-accent-ink compiles to var(--accent-ink) and reads the token where it is
+ * used. Without inline, the utility would read --color-accent-ink, which is resolved
+ * once on the root and inherited as a fixed colour, so a surface that redefines a token
+ * for its own content (the simulated message, .sim, and the brand fills inside it) would
+ * still get the theme's root value. e2e/brand-contrast.spec.ts measures the result.
+ */
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-white: #ffffff;
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-on-accent: var(--on-accent);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-mark: var(--mark);
+  --color-scrim: var(--scrim);
+  /*
+   * The ground the landing illustrations and the prism are drawn on, the same
+   * in both themes: it vanishes into the dark canvas and is a deliberate dark
+   * stage on the light one. One of the approved dark surfaces (B4).
+   */
+  --color-art: #000000;
+  /*
+   * The brand's light, decoration only (design rules B4): never text, icons,
+   * control borders or focus rings. Violet is the accent itself.
+   */
+  --color-glow-violet: var(--glow-violet);
+  --color-glow-blue: var(--glow-blue);
+  --color-glow-cyan: var(--glow-cyan);
+  --color-glow-pink: var(--glow-pink);
+  --color-glow-orange: var(--glow-orange);
+}
+
+/*
+ * The simulated message inside a scenario (the .sim surface below). It imitates the
+ * company's design, not PhishAI's, so it has its own neutrals and the system font stack
+ * real emails and sign in pages are rendered in. Inline, so each utility reads the
+ * --sim-* value where it is used: they are defined on .sim, not on the root.
+ */
+@theme inline {
+  --font-sim: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --color-sim-canvas: var(--sim-canvas);
+  --color-sim-paper: var(--sim-paper);
+  --color-sim-ink: var(--sim-ink);
+  --color-sim-muted: var(--sim-muted);
+  --color-sim-line: var(--sim-line);
+}
+
+/* Dark first. The inline script in index.html sets data-theme before paint. */
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas: #000000;
+  --surface: #181818;
+  --surface-2: #1f1f1f;
+  --surface-3: #272727;
+  --line: #313131;
+  --ink: #fafafa;
+  --ink-muted: #a3a3a3;
+  --accent: #9333ea;
+  --accent-hover: #7e22ce;
+  --accent-ink: #c084fc;
+  --on-accent: #ffffff;
+  --danger: #f87171;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --mark: #313131;
+  --scrim: rgb(0 0 0 / 0.72);
+  --hero-from: #ffffff;
+  --hero-to: #9b9b9b;
+  /*
+   * Light for the luminous sections (design rules B4). The stops are the same
+   * in both themes; the strengths are per theme. A strength named in
+   * scripts/design-rules.test.ts as sitting behind text stays at or under 35%
+   * here (20% for cyan) and 18% on the light theme; the stronger ones sit only
+   * where no text does (behind the fish, behind the hero card, inside the
+   * black art panels). e2e/hero.spec.ts measures the text on the light.
+   */
+  --glow-violet: #9333ea;
+  --glow-blue: #0676f2;
+  --glow-cyan: #5dc3db;
+  --glow-pink: #f56aa3;
+  --glow-orange: #e3895f;
+  --halo-core: 55%;
+  --halo-mid: 34%;
+  --halo-edge: 14%;
+  --stage-bloom-a: 55%;
+  --stage-bloom-b: 50%;
+  --stage-bloom-c: 18%;
+  --tone-glow: 30%;
+  --cta-glow-a: 35%;
+  --cta-glow-b: 26%;
+  /* The app's earned light behind text (styles/moments.css): within B4's caps in each theme. */
+  --moment-glow-a: 30%;
+  --moment-glow-b: 26%;
+  --moment-cyan: 18%;
+  --reed-light: rgb(255 255 255 / 0.08);
+  --grain-opacity: 0.06;
+  /* Static film grain over dark light, so gradients never band. A data: image (img-src 'self' data:). */
+  --grain-image: url('data:image/png;base64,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');
+  --glass-fill: color-mix(in oklab, var(--surface) 78%, transparent);
+  --glass-edge: rgb(255 255 255 / 0.1);
+  --glass-highlight: rgb(255 255 255 / 0.08);
+  --glass-shadow: 0 0 0 transparent;
+  --button-glow: 0 8px 24px -6px color-mix(in srgb, var(--accent) 45%, transparent);
+  --pulse-core: rgb(255 255 255 / 0.95);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --canvas: #ffffff;
+  --surface: #f6f6f7;
+  --surface-2: #efeff1;
+  --surface-3: #e4e4e7;
+  --line: #d9d9de;
+  --ink: #0a0a0a;
+  --ink-muted: #5c5c66;
+  --accent: #9333ea;
+  --accent-hover: #7e22ce;
+  --accent-ink: #7e22ce;
+  --on-accent: #ffffff;
+  --danger: #b91c1c;
+  --success: #166534;
+  --warning: #854d0e;
+  --mark: #f3e8ff;
+  --scrim: rgb(255 255 255 / 0.8);
+  --hero-from: #000000;
+  --hero-to: #666666;
+  --halo-core: 18%;
+  --halo-mid: 12%;
+  --halo-edge: 6%;
+  --stage-bloom-a: 22%;
+  --stage-bloom-b: 20%;
+  --stage-bloom-c: 25%;
+  --tone-glow: 16%;
+  --cta-glow-a: 18%;
+  --cta-glow-b: 14%;
+  --moment-glow-a: 18%;
+  --moment-glow-b: 18%;
+  --moment-cyan: 14%;
+  --reed-light: rgb(0 0 0 / 0.035);
+  --grain-opacity: 0;
+  --glass-fill: color-mix(in oklab, #ffffff 80%, transparent);
+  --glass-edge: rgb(0 0 0 / 0.08);
+  --glass-highlight: rgb(255 255 255 / 0.6);
+  --glass-shadow: 0 24px 48px -24px rgb(17 24 39 / 0.18);
+  --button-glow: 0 8px 24px -8px color-mix(in srgb, var(--accent) 35%, transparent);
+  --pulse-core: rgb(255 255 255 / 0.9);
+}
+
+/* Text styles from design rules B1, each defined once. */
+/* Display 1: the hero heading only, from lg up (B1). */
+@utility display-1 {
+  font-size: var(--text-7xl);
+  line-height: var(--text-7xl--line-height);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.03em;
+}
+@utility heading-1 {
+  font-size: var(--text-6xl);
+  line-height: var(--text-6xl--line-height);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.025em;
+}
+@utility heading-2 {
+  font-size: var(--text-5xl);
+  line-height: var(--text-5xl--line-height);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.025em;
+}
+@utility heading-3 {
+  font-size: var(--text-4xl);
+  line-height: var(--text-4xl--line-height);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.02em;
+}
+@utility heading-4 {
+  font-size: var(--text-3xl);
+  line-height: var(--text-3xl--line-height);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.02em;
+}
+@utility heading-5 {
+  font-size: var(--text-2xl);
+  line-height: var(--text-2xl--line-height);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.015em;
+}
+@utility heading-6 {
+  font-size: var(--text-xl);
+  line-height: var(--text-xl--line-height);
+  font-weight: var(--font-weight-semibold);
+}
+@utility title-1 {
+  font-size: var(--text-xl);
+  line-height: var(--text-xl--line-height);
+  font-weight: var(--font-weight-medium);
+}
+@utility title-2 {
+  font-size: var(--text-lg);
+  line-height: var(--text-lg--line-height);
+  font-weight: var(--font-weight-medium);
+}
+@utility title-3 {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  font-weight: var(--font-weight-medium);
+}
+@utility title-4 {
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: var(--font-weight-medium);
+}
+@utility title-5 {
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  font-weight: var(--font-weight-medium);
+}
+@utility body-1 {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  font-weight: var(--font-weight-semibold);
+}
+@utility body-2 {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  font-weight: var(--font-weight-medium);
+}
+@utility body-3 {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  font-weight: var(--font-weight-normal);
+}
+@utility body-4 {
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: var(--font-weight-semibold);
+}
+@utility body-5 {
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: var(--font-weight-medium);
+}
+@utility body-6 {
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: var(--font-weight-normal);
+}
+@utility button-lg {
+  font-size: var(--text-lg);
+  line-height: var(--text-lg--line-height);
+  font-weight: var(--font-weight-semibold);
+}
+@utility button-md {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  font-weight: var(--font-weight-semibold);
+}
+@utility button-sm {
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: var(--font-weight-semibold);
+}
+@utility button-xsm {
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  font-weight: var(--font-weight-semibold);
+}
+@utility caption-1 {
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: var(--font-weight-medium);
+}
+@utility caption-2 {
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: var(--font-weight-normal);
+}
+@utility caption-3 {
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  font-weight: var(--font-weight-semibold);
+}
+@utility caption-4 {
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  font-weight: var(--font-weight-medium);
+}
+@utility caption-5 {
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  font-weight: var(--font-weight-normal);
+}
+
+/* Hero heading color from design rules B5, a gradient on the text itself. */
+@utility hero-gradient {
+  background-image: linear-gradient(to right, var(--hero-from), var(--hero-to));
+  background-clip: text;
+  color: transparent;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+
+  p,
+  li,
+  dd,
+  blockquote {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background-color: var(--accent);
+    color: var(--on-accent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: 2px;
+  }
+
+  [id] {
+    scroll-margin-top: calc(var(--spacing) * 24);
+  }
+
+  /*
+   * During a round the chrome above the content is the floating site header and the sticky
+   * round bar, and the page measures where it ends (useRoundChrome.ts, --chrome-bottom). Every
+   * control that takes focus clears it, with room to spare (WCAG 2.4.11), and that clearance
+   * replaces the [id] margin above, so the two never add up.
+   */
+  :root[data-round-chrome] {
+    scroll-padding-top: calc(var(--chrome-bottom) + var(--spacing) * 4);
+  }
+  :root[data-round-chrome] [id] {
+    scroll-margin-top: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}
+
+@layer components {
+  /* Buttons: flat fill, base curve, scale on press, and a disabled and a busy state. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: calc(var(--spacing) * 2);
+    padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+    border-radius: calc(infinity * 1px);
+    border: 1px solid transparent;
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    font-weight: var(--font-weight-semibold);
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition-property: background-color, border-color, color, opacity, transform;
+    transition-duration: 300ms, 300ms, 300ms, 300ms, 160ms;
+    transition-timing-function: var(--ease-base);
+  }
+  .btn:active:not(:disabled, [aria-disabled='true']) {
+    transform: scale(0.98);
+  }
+  .btn:disabled,
+  .btn[aria-disabled='true'] {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  .btn[aria-busy='true'] {
+    cursor: progress;
+    opacity: 0.8;
+  }
+  .btn-sm {
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+  .btn-lg {
+    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 6);
+  }
+  .btn-primary {
+    background-color: var(--accent);
+    color: var(--on-accent);
+  }
+  .btn-secondary {
+    background-color: var(--surface-2);
+    border-color: var(--line);
+    color: var(--ink);
+  }
+  .btn-ghost {
+    background-color: transparent;
+    color: var(--ink);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .btn-primary:hover:not(:disabled, [aria-disabled='true']) {
+      background-color: var(--accent-hover);
+    }
+    .btn-secondary:hover:not(:disabled, [aria-disabled='true']) {
+      background-color: var(--surface-3);
+    }
+    .btn-ghost:hover:not(:disabled, [aria-disabled='true']) {
+      background-color: var(--surface-2);
+    }
+  }
+
+  .icon-button {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: calc(var(--spacing) * 10);
+    height: calc(var(--spacing) * 10);
+    border-radius: calc(infinity * 1px);
+    color: var(--ink);
+    cursor: pointer;
+    transition-property: background-color, transform;
+    transition-duration: 300ms, 160ms;
+    transition-timing-function: var(--ease-base);
+  }
+  .icon-button > * {
+    grid-area: 1 / 1;
+  }
+  /* A press area at least 44 px square around a smaller control (the round bar's speaker), without changing its size or the layout. */
+  .hit-target::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, calc(var(--spacing) * 11));
+    height: max(100%, calc(var(--spacing) * 11));
+    translate: -50% -50%;
+  }
+  .icon-button:active {
+    transform: scale(0.94);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .icon-button:hover {
+      background-color: var(--surface-2);
+    }
+  }
+
+  .theme-icon {
+    display: inline-flex;
+    transition-property: opacity, transform;
+    transition-duration: 300ms;
+    transition-timing-function: var(--ease-base);
+  }
+  .theme-icon[data-active='false'] {
+    opacity: 0;
+    transform: rotate(-90deg) scale(0.8);
+  }
+
+  /*
+   * Fixed to the viewport, full width, with centred content (the site header): while the scroll
+   * lock pads the body for a scrollbar the browser did not keep room for (scrollLock.ts), the
+   * viewport widens by the scrollbar, and this stops the same width short of its right edge, so its
+   * content stays where it was.
+   */
+  .scroll-lock-fixed {
+    right: var(--scroll-lock-gutter, 0px);
+  }
+
+  /*
+   * During a round, a frosted band behind the floating site header and the sticky round bar,
+   * from the top of the viewport to just under the bar (useRoundChrome.ts measures where that
+   * is), so no scrolled content shows between them or around them. It takes the page's own
+   * colour in either theme, as the header and the bar do, and is flat: no light, no motion.
+   */
+  .round-band {
+    position: fixed;
+    inset-inline: 0;
+    top: 0;
+    z-index: 20;
+    height: calc(var(--chrome-bottom, 0px) + var(--spacing) * 2);
+    background-color: color-mix(in oklab, var(--canvas) 88%, transparent);
+    backdrop-filter: blur(16px);
+  }
+
+  /* Mobile menu, design rules B7: a full height panel whose links arrive one after another. */
+  .menu-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    padding: calc(var(--spacing) * 24) calc(var(--spacing) * 4) calc(var(--spacing) * 8);
+    overflow-y: auto;
+    background-color: color-mix(in oklab, var(--canvas) 94%, transparent);
+    backdrop-filter: blur(24px);
+    transition: opacity 300ms var(--ease-base), visibility 0s step-end 300ms;
+  }
+  .menu-panel[data-open='false'] {
+    opacity: 0;
+    visibility: hidden;
+  }
+  .menu-panel[data-open='true'] {
+    transition: opacity 300ms var(--ease-base), visibility 0s;
+  }
+  .menu-item {
+    transition-property: opacity, transform;
+    transition-duration: 500ms;
+    transition-timing-function: var(--ease-base);
+  }
+  .menu-panel[data-open='false'] .menu-item {
+    opacity: 0;
+    transform: translateY(calc(var(--spacing) * 6));
+  }
+
+  /* Menu toggle: two lines that turn into a cross. */
+  .menu-toggle {
+    position: relative;
+    width: calc(var(--spacing) * 5);
+    height: calc(var(--spacing) * 3);
+  }
+  .menu-toggle > span {
+    position: absolute;
+    inset-inline: 0;
+    height: 2px;
+    border-radius: calc(infinity * 1px);
+    background-color: currentColor;
+    transition: transform 500ms var(--ease-base);
+  }
+  .menu-toggle > span:first-child {
+    top: 0;
+  }
+  .menu-toggle > span:last-child {
+    bottom: 0;
+  }
+  .menu-toggle[data-open='true'] > span:first-child {
+    transform: translateY(5px) rotate(45deg);
+  }
+  .menu-toggle[data-open='true'] > span:last-child {
+    transform: translateY(-5px) rotate(-45deg);
+  }
+
+  /* FAQ disclosure: the plus turns into a cross and the answer fades in. */
+  .faq-item summary::-webkit-details-marker {
+    display: none;
+  }
+  .faq-icon {
+    transition: transform 500ms var(--ease-base);
+  }
+  .faq-item[open] .faq-icon {
+    transform: rotate(45deg);
+  }
+  .faq-item[open] .faq-answer {
+    animation: enter-fade 500ms var(--ease-base) both;
+  }
+
+  /* Progress bars grow from the left when they first render. */
+  .bar-fill {
+    animation: bar-grow 700ms var(--ease-base) both;
+  }
+  @keyframes bar-grow {
+    from {
+      transform: scaleX(0);
+    }
+  }
+
+  /* Links inside running text. */
+  .text-link {
+    color: var(--accent-ink);
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    border-radius: var(--radius-xs);
+    transition: text-decoration-color 300ms var(--ease-base), color 300ms var(--ease-base);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .text-link:hover {
+      text-decoration-thickness: 2px;
+    }
+  }
+
+  /* Form fields. */
+  .field {
+    width: 100%;
+    min-width: 0;
+    padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--line);
+    background-color: var(--surface);
+    color: var(--ink);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    transition: border-color 300ms var(--ease-base), background-color 300ms var(--ease-base);
+  }
+  .field::placeholder {
+    color: var(--ink-muted);
+  }
+  .field:focus-visible {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: 0;
+    border-color: transparent;
+  }
+  .field[aria-invalid='true'] {
+    border-color: var(--danger);
+  }
+  .field:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .field:hover:not(:disabled, :focus-visible) {
+      border-color: var(--ink-muted);
+    }
+  }
+
+  /*
+   * The simulated message: the email the company sent, the page inside the browser frame.
+   * Everything inside .sim imitates the impersonated company's design, the way a
+   * screenshot inside a product page shows another product. Its colours are fixed here
+   * rather than taken from the theme, the same in both themes, as real emails and sign in
+   * pages are (src/scenario/brand/palette.ts holds the same values for the contrast
+   * checks). It is light, or dark for a company whose sign in page is dark
+   * (presentation.ts). PhishAI's own chrome around it keeps the design rules, and so do
+   * the red flag marks drawn on top of it: they take the theme colours that read on the
+   * message's own surface, which the colour utilities resolve here, not on the root.
+   */
+  .sim {
+    color-scheme: light;
+    --sim-canvas: #f1f3f4;
+    --sim-paper: #ffffff;
+    --sim-ink: #1f1f1f;
+    --sim-muted: #5f6368;
+    --sim-line: #dadce0;
+    --mark: #f3e8ff;
+    --ink: #0a0a0a;
+    --accent-ink: #7e22ce;
+    font-family: var(--font-sim);
+    color: var(--sim-ink);
+  }
+  .sim[data-page='dark'] {
+    color-scheme: dark;
+    --sim-canvas: #000000;
+    --sim-paper: #121212;
+    --sim-ink: #ffffff;
+    --sim-muted: #b3b3b3;
+    --sim-line: #404040;
+    --mark: #313131;
+    --ink: #fafafa;
+    --accent-ink: #c084fc;
+  }
+
+  /*
+   * Brand colours arrive per scenario as custom properties (palette.ts): a band's
+   * --band-ground, --band-logo and --band-name, a badge's --badge-ground and --badge-logo,
+   * and the button's --button-fill, --button-label and --button-edge (its label colour
+   * where the fill barely differs from the page, else transparent). Each foreground reads on its own
+   * ground, so a red flag number drawn on a brand fill takes that foreground.
+   */
+  .sim-band {
+    background-color: var(--band-ground);
+    --accent-ink: var(--band-name);
+  }
+  .sim-band-logo {
+    color: var(--band-logo);
+  }
+  .sim-band-name {
+    color: var(--band-name);
+  }
+  .sim-badge {
+    background-color: var(--badge-ground);
+  }
+  .sim-badge-logo {
+    color: var(--badge-logo);
+  }
+  /* A picture of the company's button: its fill, and the red flag number readable on it. */
+  .sim-button {
+    background-color: var(--button-fill);
+    border: 1px solid var(--button-edge);
+    color: var(--button-label);
+    --accent-ink: var(--button-label);
+  }
+
+  /*
+   * Where the sections after the hero will be, while their chunk is on its way: several
+   * screens tall, as they will be, so the footer never shows in their place and a fast
+   * scroll lands in them rather than at the end of the page.
+   */
+  .below-the-fold-pending {
+    min-height: 300svh;
+  }
+
+  /*
+   * A scenario's frame (mail app, browser window, phone): its bars, then the message
+   * (ScrollBody). The frame is as tall as its message (the hero's example, the Train page)
+   * unless it is fitted (data-fit, the demo).
+   */
+  .scenario-frame {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .scenario-frame > [data-scroll-body] {
+    min-height: 0;
+  }
+  /*
+   * A fitted frame, wider than a phone, is at most as tall as the room left under the
+   * site header, the channel row and the answer buttons, so the buttons stay on screen:
+   * below the floating header (the anchor's 6rem scroll margin), the heading row, the tabs
+   * and the answer buttons take about 13rem (12.5rem from lg, where the heading row sits
+   * closer), and the frame gets the rest. A longer message scrolls inside the frame while
+   * its bars stay put. The message always keeps at least 10rem: when the bars of a long
+   * subject, sender or address (or enlarged text) leave less, the whole frame scrolls
+   * instead, so nothing is squeezed out or clipped. Phones scroll the page.
+   */
+  @media (min-width: 40rem) {
+    .scenario-frame[data-fit] {
+      max-height: max(20rem, calc(100svh - 19rem));
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .scenario-frame[data-fit] > [data-scroll-body] {
+      min-height: 10rem;
+    }
+  }
+  @media (min-width: 64rem) {
+    .scenario-frame[data-fit] {
+      max-height: max(20rem, calc(100svh - 18.5rem));
+    }
+  }
+  /* A round keeps its round bar in view above the message: 1rem more than the rows above allow for. */
+  @media (min-width: 40rem) {
+    [data-round-bar] .scenario-frame[data-fit] {
+      max-height: max(20rem, calc(100svh - 20rem));
+    }
+  }
+  @media (min-width: 64rem) {
+    [data-round-bar] .scenario-frame[data-fit] {
+      max-height: max(20rem, calc(100svh - 19.5rem));
+    }
+  }
+
+  /*
+   * On a phone the page scrolls, so the answer buttons ride the bottom edge while the
+   * scenario is on screen, and rest in place once its section ends. They sit on the page
+   * colour, take no focus of their own and leave the content above them scrollable.
+   */
+  @media (max-width: 39.999rem) {
+    .verdict-bar {
+      position: sticky;
+      bottom: 0;
+      z-index: 10;
+      padding-block: calc(var(--spacing) * 3);
+      background-color: var(--canvas);
+    }
+  }
+
+  /* Evidence highlighted inside a scenario. */
+  .evidence {
+    background-color: var(--mark);
+    color: var(--ink);
+    border-radius: var(--radius-xs);
+    padding-inline: calc(var(--spacing) * 0.5);
+    text-decoration-line: underline;
+    text-decoration-color: var(--accent-ink);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+    box-decoration-break: clone;
+  }
+
+  /* Loading skeletons shaped like the content they stand in for. */
+  .skeleton {
+    border-radius: var(--radius-md);
+    background-color: var(--surface-3);
+    animation: skeleton-pulse 1600ms var(--ease-base) infinite alternate;
+  }
+  :root[data-motion='still'] .skeleton {
+    animation: none;
+  }
+  @keyframes skeleton-pulse {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0.45;
+    }
+  }
+
+  /* Scroll reveal, design rules B7: rise 32px and fade in once on the base curve. */
+  .reveal {
+    transition-property: opacity, transform;
+    transition-duration: 700ms;
+    transition-timing-function: var(--ease-base);
+  }
+  .reveal[data-revealed='false'] {
+    opacity: 0;
+    transform: translateY(calc(var(--spacing) * 8));
+  }
+
+  /* Content that arrives after an action: a result, an error, a new scenario. */
+  .enter {
+    animation: enter 500ms var(--ease-base) both;
+  }
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: translateY(calc(var(--spacing) * 2));
+    }
+  }
+
+  /* Tagline reveal, design rules B11: each word goes from muted to full as it crosses the line. */
+  .tagline-word {
+    transition: opacity 600ms var(--ease-base);
+  }
+  .tagline-word[data-active='false'] {
+    opacity: 0.3;
+  }
+
+  /*
+   * Nothing moves when the visitor pauses the animations or prefers reduced
+   * motion: theme-init.js and MotionProvider set data-motion="still" on the
+   * root for both, before first paint. Every element shows its final state at
+   * once: no animation (the motion state rules below), no transition into
+   * place, no hover or press displacement.
+   */
+  :root[data-motion='still'] {
+    .reveal,
+    .tagline-word,
+    .benefit-card,
+    .benefit-card::after {
+      transition: none;
+    }
+    .reveal[data-revealed='false'] {
+      opacity: 1;
+      transform: none;
+    }
+    .benefit-card:hover {
+      transform: none;
+    }
+    .enter {
+      animation-name: enter-fade;
+    }
+    .skeleton {
+      animation: none;
+    }
+    .theme-icon[data-active='false'] {
+      transform: none;
+    }
+    .tagline-word[data-active='false'] {
+      opacity: 1;
+    }
+    .bar-fill {
+      animation: none;
+    }
+    .menu-panel[data-open='false'] .menu-item,
+    .menu-toggle > span {
+      transform: none;
+    }
+    .menu-toggle[data-open='true'] > span:first-child {
+      transform: translateY(5px) rotate(45deg);
+    }
+    .menu-toggle[data-open='true'] > span:last-child {
+      transform: translateY(-5px) rotate(-45deg);
+    }
+    .menu-toggle > span {
+      transition: none;
+    }
+    .btn:active:not(:disabled, [aria-disabled='true']),
+    .icon-button:active {
+      transform: none;
+    }
+  }
+  @keyframes enter-fade {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
+
+/*
+ * Every animation follows the motion state of the section it is in
+ * (src/motion): a section writes data-motion on its root, and the visitor's
+ * pause writes it on the document root. `paused` holds every CSS animation
+ * where it is (off screen, a hidden tab); `still` removes them all, so every
+ * element shows its final, composed state (the footer control, reduced
+ * motion). Important, so no section's own animation declaration can opt out.
+ */
+[data-motion='paused'],
+[data-motion='paused']::before,
+[data-motion='paused']::after,
+[data-motion='paused'] *,
+[data-motion='paused'] *::before,
+[data-motion='paused'] *::after {
+  animation-play-state: paused !important;
+}
+[data-motion='still'],
+[data-motion='still']::before,
+[data-motion='still']::after,
+[data-motion='still'] *,
+[data-motion='still'] *::before,
+[data-motion='still'] *::after {
+  animation: none !important;
+}
+
+/*
+ * The luminous sections (design rules B4): the hero, the key features, how it
+ * works, the tagline's envelope, the prism and the final call to action, each
+ * styled only under its own root class, which one component renders once.
+ * The only background light on the page: every gradient here uses only the
+ * brand light stops, at the per theme strengths defined with the tokens, and
+ * every loop is an ambient loop (B7). scripts/design-rules.test.ts parses this
+ * file and holds every gradient, light colour and animation in the source to
+ * these roots.
+ */
+@layer components {
+  /* The hero: a black (or white) stage lit by one fish. */
+  .hero-stage {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background-color: var(--canvas);
+    --fish-w: 240px;
+    --intro-top: calc(var(--spacing) * 24);
+    --gap-heading: calc(var(--spacing) * 4);
+    --gap-sub: calc(var(--spacing) * 4);
+    --gap-action: calc(var(--spacing) * 6);
+
+    @media (min-width: 640px) {
+      --fish-w: 320px;
+      --gap-heading: calc(var(--spacing) * 6);
+      --gap-sub: calc(var(--spacing) * 6);
+      --gap-action: calc(var(--spacing) * 8);
+    }
+    /* From lg the fish takes what the screen's height leaves, 200px to 480px (heroPictures.ts). */
+    @media (min-width: 1024px) {
+      --fish-w: clamp(200px, calc((100vh - 452px) * 4 / 3), 480px);
+    }
+    /* Short laptop screens keep the action on the first screen with tighter steps of the scale. */
+    @media (min-width: 1024px) and (max-height: 800px) {
+      --intro-top: calc(var(--spacing) * 20);
+      --gap-heading: calc(var(--spacing) * 4);
+      --gap-sub: calc(var(--spacing) * 4);
+      --gap-action: calc(var(--spacing) * 6);
+    }
+
+    .hero-intro {
+      padding-top: var(--intro-top);
+    }
+    .hero-heading {
+      margin-top: var(--gap-heading);
+    }
+    .hero-subheading {
+      margin-top: var(--gap-sub);
+    }
+    .hero-action {
+      margin-top: var(--gap-action);
+    }
+
+    /*
+     * The conduits: one render, wider than the screen. Below lg, two copies show
+     * one upper corner each, around the fish, and fade out before the headline.
+     * From lg one centred copy frames the whole first screen, faded out around
+     * the copy column so no tube passes behind the text.
+     */
+    .hero-conduits {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      mask-image: linear-gradient(
+        to bottom,
+        black calc(var(--intro-top) + var(--fish-w) * 0.3),
+        transparent calc(var(--intro-top) + var(--spacing) * 2 + var(--fish-w) * 0.75)
+      );
+    }
+    .hero-conduit-box {
+      position: absolute;
+      top: 0;
+      aspect-ratio: 1672 / 941;
+      /* The render ends at its bottom edge; the tubes melt away before it does. */
+      mask-image: linear-gradient(to bottom, black 70%, transparent 98%);
+    }
+    .hero-conduit-box[data-variant='full'] {
+      display: none;
+      left: 50%;
+      width: max(100%, 1280px);
+      translate: -50% 0;
+    }
+    .hero-conduit-box[data-variant='left'] {
+      left: 0;
+      width: 200%;
+    }
+    .hero-conduit-box[data-variant='right'] {
+      right: 0;
+      width: 200%;
+    }
+    @media (min-width: 640px) {
+      .hero-conduit-box[data-variant='left'],
+      .hero-conduit-box[data-variant='right'] {
+        width: 140%;
+      }
+    }
+    @media (min-width: 1024px) {
+      .hero-conduits {
+        mask-image: radial-gradient(
+          ellipse 760px 360px at 50% calc(var(--intro-top) + var(--spacing) * 48 + var(--fish-w) * 0.75),
+          transparent 50%,
+          black 100%
+        );
+      }
+      .hero-conduit-box[data-variant='full'] {
+        display: block;
+      }
+      .hero-conduit-box[data-variant='left'],
+      .hero-conduit-box[data-variant='right'] {
+        display: none;
+      }
+    }
+    /* The tubes drift very slightly, so the stage never looks frozen. */
+    .hero-conduit-drift {
+      position: absolute;
+      inset: 0;
+      animation: hero-drift 9000ms var(--ease-sine) infinite alternate both;
+    }
+    /* A packet of light, carried along its tube by a Web Animation (conduits.ts). */
+    .hero-packet {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 6%;
+      aspect-ratio: 3;
+      border-radius: calc(infinity * 1px);
+      opacity: 0;
+      pointer-events: none;
+      background: radial-gradient(closest-side, var(--pulse-core), color-mix(in srgb, var(--glow-cyan) 55%, transparent) 50%, transparent);
+    }
+
+    .hero-grain {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background-image: var(--grain-image);
+      background-size: 128px 128px;
+      opacity: var(--grain-opacity);
+      mix-blend-mode: overlay;
+    }
+
+    /* The fish and its breathing halo. */
+    .hero-fish-slot {
+      position: relative;
+      width: var(--fish-w);
+      aspect-ratio: 4 / 3;
+    }
+    .hero-fish {
+      width: var(--fish-w);
+    }
+    .hero-halo-slot {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      z-index: 0;
+      width: 210%;
+      aspect-ratio: 4 / 3;
+      translate: -50% -50%;
+      pointer-events: none;
+    }
+    .hero-halo {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(
+        closest-side,
+        color-mix(in srgb, var(--glow-violet) var(--halo-core), transparent),
+        color-mix(in srgb, var(--glow-violet) var(--halo-mid), transparent) 42%,
+        color-mix(in srgb, var(--glow-blue) var(--halo-edge), transparent) 62%,
+        transparent 88%
+      );
+    }
+    .hero-breathe {
+      animation: hero-breathe 4000ms var(--ease-sine) infinite alternate both;
+    }
+    .hero-float {
+      animation: hero-float 3500ms var(--ease-sine) infinite alternate both;
+    }
+    /* Fish and halo wait for the picture, however late it arrives, so the fish never pops in. */
+    .hero-fish-slot[data-loaded='false'] .hero-enter-fish,
+    .hero-fish-slot[data-loaded='false'] .hero-halo-slot {
+      opacity: 0;
+      animation: none;
+    }
+
+    /* Entrance. The heading only rises, with no fade, so it paints at once. */
+    .hero-enter-rise {
+      animation: hero-rise 600ms var(--ease-base) both;
+    }
+    .hero-enter {
+      animation: hero-fade-rise 500ms var(--ease-base) both;
+    }
+    .hero-enter[data-delay='1'] {
+      animation-delay: 120ms;
+    }
+    .hero-enter[data-delay='2'] {
+      animation-delay: 200ms;
+    }
+    .hero-enter-fish {
+      position: relative;
+      z-index: 2;
+      animation: hero-fish-in 900ms var(--ease-base) both;
+    }
+    .hero-enter-glow {
+      animation: enter-fade 1200ms var(--ease-base) 120ms both;
+    }
+
+    /* The sample rises out of a violet and blue bloom with dips between its lobes. */
+    .hero-bloom {
+      position: absolute;
+      z-index: 0;
+      left: 50%;
+      top: calc(var(--spacing) * -56);
+      width: min(1440px, 160%);
+      height: calc(var(--spacing) * 176);
+      translate: -50% 0;
+      pointer-events: none;
+      background:
+        radial-gradient(40% 40% at 50% 46%, color-mix(in srgb, var(--glow-violet) var(--stage-bloom-a), transparent), transparent 70%),
+        radial-gradient(24% 34% at 22% 52%, color-mix(in srgb, var(--glow-blue) var(--stage-bloom-b), transparent), transparent 70%),
+        radial-gradient(24% 34% at 78% 52%, color-mix(in srgb, var(--glow-blue) var(--stage-bloom-b), transparent), transparent 70%),
+        radial-gradient(56% 40% at 50% 56%, color-mix(in srgb, var(--glow-cyan) var(--stage-bloom-c), transparent), transparent 80%);
+    }
+    .hero-card {
+      background-color: var(--surface);
+      border: 1px solid var(--glass-edge);
+      box-shadow:
+        inset 0 1px 0 var(--glass-highlight),
+        var(--glass-shadow);
+    }
+    @media (min-width: 768px) {
+      .hero-card {
+        background-color: var(--glass-fill);
+        backdrop-filter: blur(16px);
+      }
+    }
+  }
+  :root[data-theme='light'] .hero-stage .hero-grain {
+    display: none;
+  }
+  @keyframes hero-drift {
+    to {
+      transform: translate(calc(var(--spacing) * 2), calc(var(--spacing) * -3)) scale(1.015);
+    }
+  }
+  @keyframes hero-breathe {
+    from {
+      opacity: 0.8;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes hero-float {
+    to {
+      transform: translateY(calc(var(--spacing) * -2));
+    }
+  }
+  @keyframes hero-rise {
+    from {
+      transform: translateY(calc(var(--spacing) * 4));
+    }
+  }
+  @keyframes hero-fade-rise {
+    from {
+      opacity: 0;
+      transform: translateY(calc(var(--spacing) * 4));
+    }
+  }
+  @keyframes hero-fish-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  /* The primary action's own light: static, never animated. */
+  .btn-glow {
+    box-shadow: var(--button-glow);
+  }
+
+  /* Under reduced motion nothing moves, even before the app knows the setting. */
+  @media (prefers-reduced-motion: reduce) {
+    :is(.hero-stage, .stakes-stage, .benefits-stage, .steps-stage, .trace-stage, .prism-stage, .cta-stage),
+    :is(.hero-stage, .stakes-stage, .benefits-stage, .steps-stage, .trace-stage, .prism-stage, .cta-stage) * {
+      animation: none !important;
+    }
+  }
+}
+
+/*
+ * The static page: what the build wrote (scripts/prerender.ts), which stays until the app has replaced it in one step
+ * (src/main.tsx). Nothing in it may look usable and do nothing, so until the app is ready (data-app-ready, AppReady.tsx)
+ * every control that needs the app is hidden: buttons (menu, theme, animations, the demo's tabs, the facts' dots and
+ * stories), the demo's tab list and the facts' dots, and form fields. Links and the FAQ's disclosures are plain HTML and stay.
+ */
+html:not([data-app-ready]) :is(button, input, select, textarea, [role='tablist'], .stakes-dots) {
+  display: none;
+}
+
+/*
+ * On a phone the header's links are behind the menu button, which is hidden until the app is ready. So until then the bar
+ * shows the links the menu holds as actions (sign in, the demo), as plain links.
+ */
+@media (max-width: 47.999rem) {
+  html:not([data-app-ready]) .header-actions {
+    display: flex;
+  }
+  /* The bar must fit the screen with those links in it: the environment pill and, on the narrowest screens, the wordmark give way. */
+  html:not([data-app-ready]) .env-badge {
+    display: none;
+  }
+}
+@media (max-width: 25.999rem) {
+  html:not([data-app-ready]) .logo-word {
+    display: none;
+  }
+}
+
+/*
+ * The account link in the static page's header: the build's page holds both, and the one data-session on the page selects is
+ * shown (public/theme-init.js sets it from the stored session before the first paint). No script, no session: Sign in.
+ * The app renders the one link that is right, so this applies only until it is ready.
+ */
+:root:not([data-app-ready], [data-session]) [data-account='signed-in'],
+:root:not([data-app-ready])[data-session] [data-account='signed-out'] {
+  display: none;
+}
+
+/*
+ * The static page's hero picture rests until the app is ready, and the app's starts drifting from rest as it always did. So the
+ * picture the app renders in place of the static one is never a larger area than it (a drift already under way had moved part of
+ * the static picture off the screen, and the browser reported the app's fresh element as a later, larger largest contentful paint).
+ */
+html:not([data-app-ready]) .hero-stage .hero-conduit-drift {
+  animation: none;
+}
+
+/*
+ * The sign in, sign up, confirm, reset and waitlist forms: in the static page the whole form is hidden until the app is ready (a label
+ * with no field would look half built), and one quiet line says it is on its way. With scripts off (no data-js) that line is not shown,
+ * and a sentence that shows only then says what is true (the page carries it as text: the build's render of a noscript element is empty). Both are only where a form is.
+ */
+html:not([data-app-ready]) .auth-card form {
+  display: none;
+}
+.auth-pending {
+  display: none;
+}
+html[data-js]:not([data-app-ready]) .auth-card:has(form) .auth-pending {
+  display: block;
+}
+.auth-noscript {
+  display: none;
+}
+html:not([data-js]) .auth-card:has(form) .auth-noscript {
+  display: block;
+}

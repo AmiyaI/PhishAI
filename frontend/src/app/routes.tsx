@@ -1,0 +1,98 @@
+import { Navigate, Outlet, type RouteObject } from 'react-router'
+import { ConfirmPage } from '../features/auth/ConfirmPage.tsx'
+import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage.tsx'
+import { SignInPage } from '../features/auth/SignInPage.tsx'
+import { SignUpPage } from '../features/auth/SignUpPage.tsx'
+import { WaitlistPage } from '../features/waitlist/WaitlistPage.tsx'
+import { privacy, terms } from '../features/legal/content.ts'
+import { LegalPage } from '../features/legal/LegalPage.tsx'
+import { NotFoundPage } from '../features/notfound/NotFoundPage.tsx'
+import { SiteLayout } from '../layout/SiteLayout.tsx'
+import { NoIndex } from '../site/seo/NoIndex.tsx'
+import { Seo } from '../site/seo/Seo.tsx'
+import { PageLoading } from '../routing/PageLoading.tsx'
+import { ProtectedRoute } from '../routing/ProtectedRoute.tsx'
+import { RouteError } from './RouteError.tsx'
+
+/*
+ * Every page renders below an error element, so a page that throws (or a lazily loaded
+ * page whose chunk is gone after a deploy) shows a branded page with a way to recover,
+ * never a blank page or React Router's default error screen. The one inside each layout
+ * keeps the site's header and footer; the one on each top level route catches a layout
+ * that fails itself. main.tsx adds a boundary around everything else.
+ */
+export const routes: RouteObject[] = [
+  {
+    element: <SiteLayout />,
+    errorElement: <RouteError standalone />,
+    // While the landing chunk arrives on a first visit (it is preloaded with the bundle): an empty
+    // page of the site's own colour, no spinner that would flash before the hero.
+    hydrateFallbackElement: <div aria-busy="true" className="min-h-svh" />,
+    children: [
+      {
+        // The head tags of the page are rendered beside it, inside the boundary that catches its failure: when the page fails, the
+        // recovery page replaces both, so it owns the head (its own title and noindex) and the failed page's tags are gone.
+        element: (
+          <>
+            <Seo />
+            <Outlet />
+          </>
+        ),
+        errorElement: <RouteError />,
+        children: [
+          // The landing page is its own chunk, so no other route downloads it; on the landing
+          // route the shell's preload script fetches it alongside the app's bundle (vite.config.ts).
+          { index: true, lazy: async () => ({ Component: (await import('../features/landing/LandingPage.tsx')).LandingPage }) },
+          { path: 'sign-in', caseSensitive: true, element: <SignInPage /> },
+          // In waitlist mode the sign up route sends visitors to the waitlist, and in open
+          // mode the waitlist route sends them to sign up (src/site/signupMode.ts).
+          { path: 'sign-up', caseSensitive: true, element: <SignUpPage /> },
+          { path: 'waitlist', caseSensitive: true, element: <WaitlistPage /> },
+          { path: 'confirm', caseSensitive: true, element: <ConfirmPage /> },
+          { path: 'forgot-password', caseSensitive: true, element: <ForgotPasswordPage /> },
+          { path: 'privacy', caseSensitive: true, element: <LegalPage document={privacy} /> },
+          { path: 'terms', caseSensitive: true, element: <LegalPage document={terms} /> },
+          { path: '*', element: <NotFoundPage /> },
+        ],
+      },
+    ],
+  },
+  {
+    path: 'app',
+    element: (
+      <>
+        <NoIndex />
+        <ProtectedRoute />
+      </>
+    ),
+    errorElement: <RouteError standalone />,
+    hydrateFallbackElement: <PageLoading label="Loading" />,
+    children: [
+      {
+        // The signed in layout (its header, footer and the sound and vibration provider) loads with the signed in pages, never with the landing page's bundle.
+        lazy: async () => ({ Component: (await import('../layout/AppLayout.tsx')).AppLayout }),
+        children: [
+          {
+            errorElement: <RouteError />,
+            children: [
+              // Signed in pages load on demand, each its own chunk, so the landing page stays small.
+              { index: true, lazy: async () => ({ Component: (await import('../features/home/HomePage.tsx')).HomePage }) },
+              { path: 'round', lazy: async () => ({ Component: (await import('../features/round/RoundPage.tsx')).RoundPage }) },
+              { path: 'review', lazy: async () => ({ Component: (await import('../features/review/ReviewPage.tsx')).ReviewPage }) },
+              // The single scenario trainer that lived here was replaced by rounds; old links land on Home.
+              { path: 'train', element: <Navigate to="/app" replace /> },
+              {
+                path: 'analyze',
+                lazy: async () => ({ Component: (await import('../features/analyze/AnalyzePage.tsx')).AnalyzePage }),
+              },
+              {
+                path: 'progress',
+                lazy: async () => ({ Component: (await import('../features/progress/ProgressPage.tsx')).ProgressPage }),
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+]

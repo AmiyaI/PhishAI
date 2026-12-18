@@ -1,0 +1,703 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  TERRAFORM_VERSION: 1.17.2
+  TFLINT_VERSION: v0.66.0
+  # backend/pyproject.toml requires uv >= 0.13.9 and Python 3.14.
+  UV_VERSION: 0.13.9
+  PYTHON_VERSION: "3.14"
+  CHECKOV_VERSION: 3.4.7
+  OPENAPI_SPEC_VALIDATOR_VERSION: 0.9.0
+  ZIZMOR_VERSION: 1.32.0
+  ACTIONLINT_VERSION: 1.7.12
+  ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+  # The gitleaks binary (MIT) from its official release, linux_x64 archive;
+  # the digest is the one in that release's gitleaks_8.30.1_checksums.txt.
+  # Not gitleaks/gitleaks-action: it needs no licence key for a personal
+  # account, but on pull_request and push it scans only the new commits
+  # (--log-opts base^..head), never the full history.
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  # The workflow path checks (.github/scripts); the same versions as backend/uv.lock.
+  PYTEST_VERSION: 9.2.0
+  PYYAML_VERSION: 6.0.4
+  # Python tools run with uvx resolve their dependencies as of this time, so
+  # a new release of a transitive dependency cannot change what CI runs.
+  # Move it forward together with the tool versions above: it must be after
+  # the newest pinned tool's upload (checkov 3.4.7, 2026-11-23T13:14:12Z).
+  TOOL_DEPENDENCY_CUTOFF: "2026-11-23T14:00:00Z"
+  # frontend/package.json requires Node >= 24; Amplify Hosting builds with 24.
+  NODE_VERSION: "24"
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      backend: ${{ steps.detect.outputs.backend }}
+      frontend: ${{ steps.detect.outputs.frontend }}
+      infra: ${{ steps.detect.outputs.infra }}
+      api: ${{ steps.detect.outputs.api }}
+      workflows: ${{ steps.detect.outputs.workflows }}
+      docs: ${{ steps.detect.outputs.docs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A component runs when its marker file exists and a file it depends on
+      # changed. If the change set cannot be computed (new branch, force push)
+      # every present component runs. A change inside a component's own
+      # folder while its marker is missing (for example the lockfile was
+      # deleted) fails the run: its checks could not run, so it is not
+      # reported as skipped.
+      - name: Detect changed components
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          all=false
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            range="$PR_BASE_SHA...$PR_HEAD_SHA"
+          else
+            range="$PUSH_BEFORE..$PUSH_AFTER"
+          fi
+          if ! changed=$(git diff --name-only "$range" 2>/dev/null); then
+            echo "::notice::Cannot diff $range; running every present component."
+            all=true
+            changed=""
+          fi
+
+          changed_under() {
+            printf '%s\n' "$changed" | awk -v p="$1" 'index($0, p) == 1 { found = 1 } END { exit !found }'
+          }
+
+          failed=false
+          # component|marker file|own folder|other path prefixes that trigger it
+          # (the frontend's tests also hold the site's copy and rules to files
+          # outside its folder: the pretext library and its model for the
+          # landing page's figures, the generation and round rules, three of
+          # the guides, SECURITY.md, the environments and the function's
+          # contract; test_ci_docs_job.py finds such reads in the frontend's
+          # sources (a relative path out of the folder, or its `read` helper)
+          # and fails when one does not start the job: a library that grew
+          # past the landing page's figure merged green)
+          # (the backend's tests also read the runbook's waitlist wording, the
+          # contract's change log and the release gate script)
+          # (the frontend's tests read the demo pool and the sample generated
+          # scenarios the backend ships, to check every red flag highlights,
+          # and backend/tests/fixtures/organizations.json, the companies with
+          # their logo slugs and colours, to check the bundled logos and
+          # contrast; a backend test keeps that file equal to organizations.py)
+          # (the backend's tests read the compatibility evidence the release gate
+          # uses, api/release-gates.json, api/compatibility/ and the probe, and
+          # check the demo recordings in frontend/public/voiceovers/; the
+          # workflows suite reads the gate file, its records and the contract,
+          # and the recording the cutover runbook names; a change to any of them
+          # alone runs the job that tests it, test_ci_docs_job.py READS)
+          # (the docs job runs .github/scripts/check_docs.py, which holds every
+          # Markdown file's links and the guides' paths, commands and privacy
+          # rules to the repository: it runs on a change to anything they
+          # name, to any Markdown file, and to LICENSE, .gitignore and
+          # .gitleaks.toml, which guides link to or rely on)
+          while IFS='|' read -r name marker own prefixes; do
+            present=false
+            [ -f "$marker" ] && present=true
+            own_changed=false
+            if changed_under "$own" || { [ "$all" = true ] && [ -d "$own" ]; }; then own_changed=true; fi
+            hit=$own_changed
+            [ "$all" = true ] && hit=true
+            for prefix in $prefixes; do
+              if changed_under "$prefix"; then hit=true; fi
+            done
+            run=false
+            if [ "$present" = true ] && [ "$hit" = true ]; then run=true; fi
+            if [ "$present" = false ] && [ "$own_changed" = true ]; then
+              echo "::error::$own changed but $marker is missing, so the $name checks cannot run."
+              failed=true
+            fi
+            echo "$name: present=$present changed=$hit run=$run"
+            echo "$name=$run" >> "$GITHUB_OUTPUT"
+          done <<'COMPONENTS'
+          backend|backend/uv.lock|backend/|api/openapi.yaml api/CHANGELOG.md api/release-gates.json api/compatibility/ .github/scripts/compat_probe.py .github/scripts/release_gates.py infra/function-contract.json infra/README.md frontend/public/voiceovers/ .github/workflows/ci.yml
+          frontend|frontend/pnpm-lock.yaml|frontend/|amplify.yml customHttp.yml api/openapi.yaml infra/cognito.tf infra/hosting.tf infra/environments.json infra/function-contract.json infra/data-retention.json backend/src/phishai/data/ backend/tests/fixtures/ backend/src/phishai/domain/pretext_library.py backend/src/phishai/domain/pretext_model.py backend/src/phishai/domain/generation.py backend/src/phishai/domain/progression/rounds.py docs/progression.md docs/design-rules.md docs/discoverability.md SECURITY.md .github/workflows/ci.yml
+          infra|infra/versions.tf|infra/|api/openapi.yaml .github/workflows/ci.yml
+          api|api/openapi.yaml|api/|.github/workflows/ci.yml
+          workflows|.github/workflows/ci.yml|.github/|amplify.yml customHttp.yml infra/ api/ frontend/public/voiceovers/
+          docs|.github/scripts/check_docs.py|.github/scripts/check_docs.py|README.md AGENTS.md CLAUDE.md CONTRIBUTING.md SECURITY.md LICENSE .gitignore .gitleaks.toml .claude/ docs/ api/ backend/ frontend/ infra/ amplify.yml customHttp.yml .github/
+          COMPONENTS
+          [ "$failed" = false ]
+
+  api:
+    name: OpenAPI contract
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Validate api/openapi.yaml
+        run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" "openapi-spec-validator@${OPENAPI_SPEC_VALIDATOR_VERSION}" api/openapi.yaml
+
+  backend:
+    name: Backend
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    # The suite alone takes about 15 minutes on the hosted runner since the spaced
+    # revisits' property tests joined it (4,316 tests); the limit is there to stop a
+    # hung job, not to bound a passing one.
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      # Full history: tests/unit/progression/test_seeded.py reads the library at the commit
+      # dev's practice pool was seeded from (git archive), to check the pinned premises.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      # The commands backend/README.md defines, in its order.
+      - name: Install
+        run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check .
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Type check
+        run: uv run mypy
+      # Coverage options and thresholds live in backend/pyproject.toml.
+      - name: Test
+        run: uv run pytest
+
+  # The frontend is three jobs, so the end to end suite, most of its time,
+  # runs split across machines while this one runs the static checks. Between
+  # them they run the commands frontend/package.json defines (its "check"
+  # script), in its order: typecheck, lint, test, build here, then test:e2e in
+  # frontend-e2e, with frontend-e2e-report merging the shards' reports.
+  frontend:
+    name: Frontend
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The pnpm version comes from the packageManager field.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Type check
+        run: pnpm typecheck
+      - name: Lint
+        run: pnpm lint
+      - name: Unit tests
+        run: pnpm test
+      # A production build fails on a missing or invalid VITE_* value
+      # (frontend/.env.example), so CI builds with explicit test values: none
+      # is real, the hosts use the reserved .test TLD. The end-to-end tests
+      # build their own sites (frontend/playwright.config.ts), in seconds, so
+      # the shards build those rather than wait for this job.
+      - name: Build
+        env:
+          VITE_API_URL: https://api.phishai.test
+          VITE_SITE_URL: https://phishai.test
+          VITE_AUDIO_MEDIA_ORIGINS: https://audio.phishai.test
+          VITE_ENVIRONMENT: prod
+          VITE_COGNITO_USER_POOL_ID: us-east-1_CItest000
+          VITE_COGNITO_CLIENT_ID: citestclient00000000000000
+          VITE_AWS_REGION: us-east-1
+          VITE_SIGNUP_MODE: open
+        run: pnpm build
+
+  # The whole Playwright suite, every project, split by test across the
+  # matrix: E2E_SHARD=<shard>/<number of shards> is Playwright's --shard
+  # (frontend/e2e/shard.ts). Each shard uploads its blob report, traces and
+  # screenshots of failures included, and its own listing as its receipt, for
+  # frontend-e2e-report to merge and check. To add a shard, add the next
+  # number: the total is the matrix size.
+  frontend-e2e:
+    name: Frontend end-to-end ${{ matrix.shard }}/${{ strategy.job-total }}
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    # Measured 9 to 11 minutes a shard on 2026-12-08 (run of 74a953f9: about 1.5
+    # of setup and browsers, 6 to 10 of tests; 4 to 6 in all when the limit was
+    # set); 15 leaves room for one retried browser install or a slow runner.
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      # Every shard runs to the end, so one failure does not hide another.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      # Every Playwright project runs Desktop Chrome but one: Firefox with scroll
+      # driven animations switched off, for the landing page's fallback path.
+      # Any shard can draw those tests, so every shard installs both.
+      # The download sometimes hangs on the hosted runner (it ran into the job's
+      # limit before any test started, about every other run on 2026-12-08). It
+      # takes 45 seconds to 2 minutes 20 when it works, so an attempt is stopped
+      # at 2 minutes 45 (killed 10 seconds later if it does not stop) and made
+      # once more; a second failure fails the shard here, in minutes, with the
+      # reason. A retry after a hang leaves the tests about 8 minutes of the
+      # job's 15: a slow shard can still run out, and is rerun as before.
+      - name: Install Playwright browsers
+        timeout-minutes: 8
+        run: |
+          for attempt in 1 2; do
+            status=0
+            timeout -k 10 165 pnpm exec playwright install --with-deps chromium firefox webkit || status=$?
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+              echo "::warning::Playwright browser install: attempt ${attempt} did not finish in 2 minutes 45 and was stopped"
+            else
+              echo "::warning::Playwright browser install: attempt ${attempt} failed with status ${status}"
+            fi
+            if [ "$attempt" -eq 2 ]; then
+              break
+            fi
+            # The system packages are installed by apt under sudo, which the
+            # signal of an unprivileged timeout does not reach: a stopped attempt
+            # leaves it holding the package lock, and the next one cannot start
+            # (first run of this step, shard 2). End it, wait until it is gone
+            # (at most 20 seconds), and let dpkg finish what it had begun, asking
+            # nothing and for at most 30 seconds.
+            sudo pkill -KILL -x apt-get || true
+            sudo pkill -KILL -x dpkg || true
+            for _ in 1 2 3 4 5 6 7 8 9 10; do
+              if ! pgrep -x 'apt-get|dpkg' > /dev/null; then
+                break
+              fi
+              sleep 2
+            done
+            sudo timeout -k 5 30 env DEBIAN_FRONTEND=noninteractive dpkg --configure -a || true
+            # Where it hangs is apt fetching the system packages from the
+            # runner's regional mirror at a few kilobytes a second (second run
+            # of this step, shard 3: both attempts). The next attempt takes them
+            # from the main archive alone; what was fetched is kept.
+            echo "http://archive.ubuntu.com/ubuntu/" | sudo tee /etc/apt/apt-mirrors.txt > /dev/null || true
+          done
+          echo "::error::Playwright browsers could not be installed in two attempts"
+          exit 1
+      - name: End-to-end tests
+        env:
+          E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: pnpm test:e2e
+      # The receipt: what this shard selects, beside its blob report (after the
+      # tests, because the blob reporter clears its folder when it writes).
+      - name: List this shard
+        if: ${{ !cancelled() }}
+        env:
+          E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/frontend/blob-report/listed.json
+        run: pnpm exec playwright test --list --reporter=json > /dev/null
+      # Also on failure: the merged report is where a failure is read. The
+      # report job merges these minutes later, so they are kept one day.
+      # overwrite: a re-run of this job uploads the same name again in the same
+      # run, which an artifact name already taken would refuse
+      # (actions/upload-artifact README, "Overwriting an Artifact").
+      - name: Upload blob report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-blob-${{ matrix.shard }}
+          path: ${{ github.workspace }}/frontend/blob-report/
+          retention-days: 1
+          if-no-files-found: ignore
+          overwrite: true
+
+  # One HTML report from every shard, and the check of what ran
+  # (.github/scripts/check_e2e_coverage.py): every shard 1 to N reported and
+  # ran what it selected, the shards together ran every test the unsharded
+  # listing selects exactly once, and the tests that skipped are exactly those
+  # in frontend/e2e/expected-skips.json. It runs when a shard failed too, so
+  # that run's report is there to read, and then fails.
+  frontend-e2e-report:
+    name: Frontend end-to-end report
+    needs: [changes, frontend-e2e]
+    if: ${{ !cancelled() && needs.changes.outputs.frontend == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      # One folder a shard (shards/playwright-blob-N), so each receipt stays
+      # with its own report.
+      - name: Download the shard reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: playwright-blob-*
+          path: ${{ runner.temp }}/shards
+      # A shard whose report cannot be merged is left without ran.json, which
+      # the coverage check reports by name.
+      - name: Merge each shard's report alone
+        run: |
+          for shard in "$RUNNER_TEMP/shards/"*/; do
+            if ! PLAYWRIGHT_JSON_OUTPUT_NAME="${shard}ran.json" pnpm exec playwright merge-reports --reporter=json "$shard" > /dev/null; then
+              echo "::error::The blob report in $shard could not be merged."
+            fi
+          done
+      - name: Merge the shard reports
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/e2e-ran.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/blob-report"
+          cp "$RUNNER_TEMP/shards/"*/*.zip "$RUNNER_TEMP/blob-report/"
+          pnpm exec playwright merge-reports --reporter=html,json "$RUNNER_TEMP/blob-report"
+      # The config's own selection, every project, no shard. The JSON goes to
+      # the file; the same list as text, one line a test, is not printed.
+      - name: List the suite
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/e2e-listed.json
+        run: pnpm exec playwright test --list --reporter=json > /dev/null
+      # Counts per project and shard go to the job summary. The skips this run
+      # saw, in expected-skips.json form, go into the report artifact: the file
+      # to commit when a change to what skips is intended.
+      - name: Check every shard reported and every listed test ran or skipped as expected
+        run: python3 ../.github/scripts/check_e2e_coverage.py check --listed "$RUNNER_TEMP/e2e-listed.json" --ran "$RUNNER_TEMP/e2e-ran.json" --shards "$RUNNER_TEMP/shards" --expected-skips e2e/expected-skips.json --write-skips playwright-report/expected-skips.json
+      # Also on success: a test that failed and then passed on retry is a flake
+      # worth reading in the report. overwrite: as for the blob reports, so a
+      # re-run of this job can upload it again.
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: ${{ github.workspace }}/frontend/playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: true
+      - name: Require every shard to pass
+        if: ${{ !cancelled() }}
+        env:
+          SHARDS: ${{ needs.frontend-e2e.result }}
+        run: |
+          if [ "$SHARDS" != success ]; then
+            echo "::error::The end-to-end shards finished with '$SHARDS'."
+            exit 1
+          fi
+
+  infra:
+    name: Infrastructure
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: ${{ env.TFLINT_VERSION }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Format
+        run: terraform fmt -check -recursive -diff
+      - name: Validate and test the stack
+        run: |
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate
+          terraform test
+      - name: Validate and test bootstrap
+        working-directory: infra/bootstrap
+        run: |
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate
+          terraform test
+      - name: Lint
+        env:
+          # Avoids GitHub API rate limits when tflint downloads its AWS ruleset.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tflint --init --config "$PWD/.tflint.hcl"
+          tflint --recursive --config "$PWD/.tflint.hcl" --format compact
+      - name: Security scan
+        run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" "checkov@${CHECKOV_VERSION}" --config-file .checkov.yaml
+
+  workflows:
+    name: Workflows
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Install actionlint
+        run: |
+          set -euo pipefail
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$archive"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
+      - name: actionlint
+        run: '"$RUNNER_TEMP/actionlint" -color'
+      # Artifact paths, working directories and the files steps name, which
+      # actionlint does not check (.github/scripts/check_workflows.py), the
+      # release commit guard and the per branch header rendering in
+      # amplify.yml, the deploy workflow's environment selection, and the
+      # environment definitions in infra/ (so these also run on infra/ and
+      # customHttp.yml changes). The guides check has its own job below.
+      - name: Workflow path and release guard checks
+        run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" --with "pyyaml==${PYYAML_VERSION}" "pytest@${PYTEST_VERSION}" -p no:cacheprovider .github/scripts
+      # Template injection, excessive permissions, credential persistence,
+      # unpinned or impostor actions, cache poisoning in release workflows.
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" "zizmor@${ZIZMOR_VERSION}" --format=github .
+
+  # The guides and Markdown files against the repository: links, paths,
+  # commands, privacy rules (.github/scripts/check_docs.py). Cheap, so it runs
+  # on every change to anything a guide names, not only to the guides.
+  docs:
+    name: Guides
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Check the guides
+        run: uv run --no-project --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" --with "pyyaml==${PYYAML_VERSION}" python .github/scripts/check_docs.py
+      - name: Check the checker
+        run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" --with "pyyaml==${PYYAML_VERSION}" "pytest@${PYTEST_VERSION}" -p no:cacheprovider .github/scripts/test_check_docs.py
+
+  # Every pull request and push, whatever changed: a secret can be added in
+  # any file, and the full history of the commit under test is scanned so
+  # one that was committed and then deleted is still found; other branches
+  # are not, so one branch cannot fail another's pull request. Allowlisted
+  # values are in .gitleaks.toml.
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+      # The allowlist silences only the values it names: a planted token
+      # still fails a scan (.github/scripts/test_secret_scan.py).
+      - name: Prove the scan and its allowlist
+        env:
+          GITLEAKS_REQUIRED: "1"
+        run: GITLEAKS="$RUNNER_TEMP/gitleaks" uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" --with "pyyaml==${PYYAML_VERSION}" "pytest@${PYTEST_VERSION}" -p no:cacheprovider .github/scripts/test_secret_scan.py
+      # The full history of the commit under test, and only that: HEAD is the
+      # pushed commit, or for a pull request its merge commit (the head's and
+      # the base's ancestry). Without --log-opts gitleaks runs git log
+      # --full-history --all, and the full clone above holds every branch,
+      # so one branch's content would fail every other pull request. With
+      # --log-opts it runs git log -p -U0 plus exactly these options
+      # (gitleaks v8.30.1, sources/git.go), so they keep --full-history and
+      # its default diff filter (.github/scripts/test_secret_scan.py).
+      - name: Scan the full history of the commit under test
+        run: '"$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact --no-banner --exit-code 1 --log-opts="--full-history --diff-filter=tuxdb HEAD" .'
+
+  # Contract versions held back from a branch until a precondition is met
+  # (api/release-gates.json, .github/scripts/release_gates.py): from contract
+  # 1.7.0 a change reaches main only when the release a rollback returns to
+  # (main's commit before it, and a recorded metBy) knows everything the change
+  # can store and keeps every stored record in api/compatibility/, probed with
+  # that release's own backend (two-step changes, docs/architecture.md).
+  # Every pull request and push, whatever changed, so no change headed to main
+  # skips it (infra/README.md, Release gates).
+  release-gates:
+    name: Release gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15  # release_gates.py: GATE_SECONDS, plus checkout and uv
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The release a rollback returns to is probed with its own locked
+      # backend: hash checked, binary wheels only (release_gates.py).
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Check the release gates of the target branch
+        env:
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+          TARGET_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: python3 .github/scripts/release_gates.py --branch "$TARGET_BRANCH" --base "$TARGET_SHA"
+
+  ci-ok:
+    name: ci-ok
+    needs: [changes, api, backend, frontend, frontend-e2e, frontend-e2e-report, infra, workflows, docs, secrets, release-gates]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require every needed job to pass or skip
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "::error::A required job finished with '$result'."; exit 1 ;;
+            esac
+          done
+      # A job may skip only when Detect changes left its component out. One
+      # that always runs, or whose component changed, must have succeeded, so
+      # a job skipped by a wrong condition, or a shard matrix that never
+      # started, fails the gate. Each line is: job, the component output its
+      # `if` reads (or "always"), its result
+      # (.github/scripts/test_ci_gate.py holds this list to the jobs).
+      - name: Require every selected job to have run and passed
+        env:
+          JOBS: |
+            changes always ${{ needs.changes.result }}
+            api ${{ needs.changes.outputs.api }} ${{ needs.api.result }}
+            backend ${{ needs.changes.outputs.backend }} ${{ needs.backend.result }}
+            frontend ${{ needs.changes.outputs.frontend }} ${{ needs.frontend.result }}
+            frontend-e2e ${{ needs.changes.outputs.frontend }} ${{ needs.frontend-e2e.result }}
+            frontend-e2e-report ${{ needs.changes.outputs.frontend }} ${{ needs.frontend-e2e-report.result }}
+            infra ${{ needs.changes.outputs.infra }} ${{ needs.infra.result }}
+            workflows ${{ needs.changes.outputs.workflows }} ${{ needs.workflows.result }}
+            docs ${{ needs.changes.outputs.docs }} ${{ needs.docs.result }}
+            secrets always ${{ needs.secrets.result }}
+            release-gates always ${{ needs.release-gates.result }}
+        run: |
+          fail=false
+          while read -r job selected result; do
+            [ -n "$job" ] || continue
+            case "$selected/$result" in
+              */success|false/skipped) echo "$job: $result (selected: $selected)" ;;
+              *) echo "::error::$job finished with '${result:-no result}' (selected: ${selected:-unknown})."; fail=true ;;
+            esac
+          done <<< "$JOBS"
+          [ "$fail" = false ]

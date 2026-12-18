@@ -1,0 +1,2229 @@
+openapi: 3.1.0
+info:
+  title: PhishAI API
+  license: { name: PhishAI Source-Available License, url: 'https://github.com/AmiyaI/PhishAI/blob/main/LICENSE' }
+  version: 1.11.0
+  description: >
+    Source of truth for the contract between the web app and the backend.
+    Frontend types are generated from this file and backend responses are
+    validated against it in tests. Change this file first, then the code.
+
+    Errors produced by the application use RFC 9457 problem details
+    (`application/problem+json`, schema `Problem`). API Gateway answers some
+    requests itself before the application runs: a missing or invalid token
+    (401), stage throttling (429) and integration failures (5xx). Those bodies
+    are `application/json` and match `GatewayError`. Clients must branch on the
+    HTTP status, not on the body shape.
+
+    An enum marked `x-open-enum: true` may gain values in a minor version, and
+    clients must accept a value they do not know (see `IndicatorCategory`;
+    `ProblemCode` and `QuotaKind` are open since 1.8.0). Every other enum is
+    closed.
+
+    Operations that write answer 503 `service_unavailable` with `Retry-After`
+    when storage stays contended through the server's retries. Nothing was
+    saved, so the client can retry after that many seconds; nothing was
+    counted either unless the problem's `detail` says a daily limit had
+    already counted the request (`ServiceUnavailable`).
+
+    Public operations (`security: []`) are the demo and joinWaitlist. Every
+    other operation requires the access token.
+servers:
+  - url: https://api.phishai.co
+security:
+  - cognitoJwt: []
+paths:
+  /v1/demo/scenarios:
+    get:
+      operationId: listDemoScenarios
+      summary: Curated scenarios for the public demo. No model call is made.
+      security: []
+      parameters:
+        - name: type
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/ScenarioType' }
+      responses:
+        '200':
+          description: Scenarios with the answer withheld.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [scenarios]
+                properties:
+                  scenarios:
+                    type: array
+                    items: { $ref: '#/components/schemas/Scenario' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/demo/scenarios/{scenarioId}/attempts:
+    post:
+      operationId: submitDemoAttempt
+      summary: Grade a demo answer. Stateless and never calls a model.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ScenarioId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AttemptRequest' }
+      responses:
+        '200':
+          description: Graded result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttemptResult' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/waitlist:
+    post:
+      operationId: joinWaitlist
+      summary: Join the waitlist while account sign up is closed. Public, and never calls a model.
+      security: []
+      description: >
+        Open only while the environment's sign up mode is `waitlist` (account sign up
+        is then closed at the user pool, and existing accounts still sign in). In `open`
+        mode the answer is 409 `signup_open`: create an account instead.
+
+
+        No answer, and no sequence of answers, says whether an address is on the list:
+        joining again gets the same 202 and changes nothing the entry records (it
+        keeps the first join's day, consent version and source, and its expiry). The
+        address is stored with the UTC day of its first join, the consent version, the
+        optional coarse source and a random revision, and nothing else; an entry stops
+        being used 365 days after the day of its first join, a repeat does not extend
+        that, and it is then deleted automatically, usually within a few days.
+        Requests are counted per network (an IPv4 address or an IPv6 /48) and
+        across everyone per UTC day (quota kind `waitlist`; 429 `quota_exceeded` with
+        `Retry-After`), and the list admits a fixed number of joins, repeats included:
+        once it is full, every request the daily limits let through (they are checked
+        first) is 409 `waitlist_full`. The 202 is a receipt, the same for every
+        accepted request: it never says the address is on the list. A request whose hidden
+        field is filled is answered exactly like any other and stores no address. The
+        refusals (400, 409, 429 with their codes) come before anything is stored for the
+        request. Any other answer, or none (the network, a timeout, a gateway's own 5xx),
+        says nothing definite: the join may have been stored, and sending the same request
+        again is safe (one entry per address).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WaitlistRequest' }
+      responses:
+        '202':
+          description: >
+            Received. The same answer whether the address was new, already on the list,
+            or the request filled the hidden field.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WaitlistReceipt' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: >
+            `signup_open`: sign up is open in this environment, so there is no waitlist.
+            `waitlist_full`: the list has admitted its maximum number of joins. Nothing
+            was stored.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/scenarios:
+    post:
+      operationId: generateScenario
+      summary: Generate a scenario targeted at the learner's weakest indicators.
+      deprecated: true
+      description: >
+        Deprecated: practice moves to rounds (startRound), served from the shared practice
+        pool, which costs no model call per item. Kept until the site has moved, then
+        removed one release later.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [type]
+              properties:
+                type: { $ref: '#/components/schemas/ScenarioType' }
+      responses:
+        '201':
+          description: New scenario with the answer withheld.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Scenario' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/scenarios/{scenarioId}/attempts:
+    post:
+      operationId: submitAttempt
+      summary: Grade an answer, record it, and return coaching.
+      parameters:
+        - $ref: '#/components/parameters/ScenarioId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AttemptRequest' }
+      responses:
+        '200':
+          description: >
+            Graded result. Only the first submission is recorded; a repeat
+            returns that first result, whose `verdict` shows what was recorded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttemptResult' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/scenarios/{scenarioId}/audio:
+    post:
+      operationId: createScenarioAudio
+      summary: >
+        Synthesize (once) and return a short lived URL for the audio of a voice
+        scenario. Counts against the daily quota only when synthesis runs.
+      parameters:
+        - $ref: '#/components/parameters/ScenarioId'
+      responses:
+        '200':
+          description: Audio location.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [url, expiresInSeconds]
+                properties:
+                  url: { type: string, format: uri }
+                  expiresInSeconds:
+                    type: integer
+                    description: >
+                      Upper bound on how long the URL works. It can stop working
+                      sooner (when the credentials that signed it expire), so a
+                      client that gets 403 from it requests a new one.
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: The scenario is not a voice scenario.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/me/progress:
+    get:
+      operationId: getProgress
+      summary: The learner's totals, accuracy by channel and weakest indicators.
+      deprecated: true
+      description: >
+        Deprecated: replaced by getProgression (GET /v1/me/progression), the XP, level,
+        daily streak and accuracy of rounds. Its `currentStreak` is a run of correct
+        answers on the older per learner flow. Kept until the site has moved, then removed
+        one release later.
+      responses:
+        '200':
+          description: Progress computed from recorded attempts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Progress' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/analyses:
+    post:
+      operationId: analyzeMessage
+      summary: Assess a pasted message or URL for phishing indicators.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, content]
+              properties:
+                kind: { type: string, enum: [email, sms, url] }
+                content: { type: string, minLength: 1, maxLength: 20000, pattern: '\S' }
+      responses:
+        '200':
+          description: Assessment. The submitted content is not stored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Analysis' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/rounds:
+    post:
+      operationId: startRound
+      summary: >
+        Start a practice round of up to 8 items from the shared scenario pool. Never calls a
+        model and counts against no quota.
+      description: >
+        Items are ones the learner has never been served, by scenario or by template (a round
+        of spaced revisits is the exception). Each
+        place's channel is chosen first, among channels holding both kinds for the learner,
+        and given one item of each kind in advance, ordered by nearness to the learner's
+        difficulty across the channel's places (the first half aimed at the learner's
+        weakest red flags); then its kind, by a fair coin of its own, picks one of the two.
+        So a place can serve an item farther from the learner's difficulty while a nearer
+        one of its kind goes unused, and nothing shown before an answer (channel, place, how
+        many items, earlier grades and what they told) tells it; an item's difficulty is
+        told only with its answer. Starting a round closes the learner's open round first, which
+        is recorded (abandoned unless every item was answered before it expired) and
+        returned as `closedRound`. Safe to retry: the client chooses `roundId`, and a request
+        that repeats an id the learner already used returns that round with 200 instead of
+        starting another. When the pool cannot give the learner a round that counts, the
+        answer is 409 `pool_exhausted` with the number of new scenarios needed before a
+        round can start (addPracticePoolItem), or 409 `out_of_practice` when the learner has
+        met every scenario that can be made for now; a smaller round is served, never a
+        padded one. A round never serves the items held for the learner's fix-it checks
+        (getFixIts), so practising a lot in one day cannot use them up. A client that shows
+        the correction phase sends `corrections: true`, and the round then cannot be
+        completed, by a client that says it shows the phase, until every item answered
+        wrongly in it has been answered right again (answerRoundItemCorrection).
+        `fixItCheck: true` opens a fix-it check instead (Round `kind` `fix_it_check`): two
+        new items of the fix-it's module, one similar to the mistake and one of the other
+        kind, in random order, of the fix-it named by `fixItId` or else the oldest that is
+        ready. Only the first of the two answered counts in the module's record; the fix-it
+        closes when both are answered right. A check is a round in every other way (it
+        replaces an open round, expires, closes and is replayed the same way); it earns no
+        round bonus or streak day. When no check can start (no open fix-it, or not the one
+        named, is `ready`), the answer is 409 `conflict` and nothing is changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StartRoundRequest' }
+      responses:
+        '200':
+          description: The round with this id already existed; nothing was changed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoundStart' }
+        '201':
+          description: Round started.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoundStart' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: >
+            `pool_exhausted`: the pool holds too few scenarios this learner has not seen yet.
+            The `practice` member says how many new scenarios are needed before a round can
+            start and how many fills today's limits allow. `out_of_practice`: the learner
+            has met every scenario that can be made for one of the classes a round needs,
+            so no fill can help until new premises are added to the scenario library; show
+            it as its own state, not an error (`practice.fixItChecksReady` says how many
+            fix-it checks can still start). `conflict`: `fixItCheck` was asked and no check
+            can start. `open_round_mismatch`: `ifOpenRound` did not hold; `openRound` is the
+            round that is open. Nothing was changed.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/rounds/current:
+    get:
+      operationId: getCurrentRound
+      summary: The learner's open round, with the results of the items answered so far.
+      description: >
+        A round that has expired is settled when it is next read or changed, by this or any
+        other progression request: closed as it stood at its expiry, its unanswered items
+        counted as misses. Once settled it is no longer open (404); completeRound still
+        returns its summary.
+      responses:
+        '200':
+          description: The open round. Unanswered items carry no answer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Round' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: No round is open.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/rounds/{roundId}/items/{itemId}/answer:
+    post:
+      operationId: answerRoundItem
+      summary: Record and grade the learner's verdict on one round item.
+      description: >
+        The server grades the verdict, measures the answer time and pays the item's XP in
+        the same write. Only the first verdict for an item is recorded; a repeat, also after
+        the round closed, returns that first result (its `verdict` shows what was recorded)
+        and pays nothing more. The first answer is the one that is scored: a new item's
+        answer enters its module's record (`module`), and a wrong one opens a fix-it.
+      parameters:
+        - $ref: '#/components/parameters/RoundId'
+        - $ref: '#/components/parameters/ItemId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AttemptRequest' }
+      responses:
+        '200':
+          description: Graded result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoundAnswerResult' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: The round expired or closed before this item was answered. Nothing was recorded.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/rounds/{roundId}/items/{itemId}/correction:
+    post:
+      operationId: answerRoundItemCorrection
+      summary: Answer again an item of the round that was answered wrongly (the correction phase).
+      description: >
+        Only for a round started with `corrections: true`, once every item has its first
+        answer, and only for an item whose first answer was wrong. The learner has already
+        been shown why, so a correction earns nothing and counts nowhere: not in a module's
+        record, accuracy, the skill estimate or achievements. A wrong correction shows the
+        explanation again and the item stays pending; a right one clears it. `attempt`
+        numbers the tries at this item from 1 (the item's `correction.attempts` + 1), so a
+        retry (a recorded attempt with the verdict recorded for it) returns what was
+        recorded instead of grading again; a recorded attempt with the other verdict
+        (another device answered it first) or a skipped number is 409
+        `attempt_out_of_step`. Once the item is corrected, a later attempt returns the
+        right one. Answers after the round expired are refused (409).
+      parameters:
+        - $ref: '#/components/parameters/RoundId'
+        - $ref: '#/components/parameters/ItemId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CorrectionRequest' }
+      responses:
+        '200':
+          description: Graded correction.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CorrectionResult' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: >
+            `conflict`: the round has no correction phase, not every item has its first
+            answer yet, the item's first answer was right, or the round expired or closed.
+            `attempt_out_of_step`: `attempt` names a recorded attempt with the other
+            verdict, or skips a number; `attempts` says how many are recorded. Nothing was
+            recorded.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/rounds/{roundId}/completion:
+    post:
+      operationId: completeRound
+      summary: Close a round and return what it earned.
+      description: >
+        Closes the round now; items still unanswered count as misses and make it abandoned.
+        A round whose items were all answered before it expired counts as finished when its
+        last item was answered, whenever this request arrives. Safe to retry: a closed
+        round returns the summary recorded when it closed, including a round that expired
+        and was settled when it was next read. A client that shows the correction phase
+        sends `corrections: true`; for such a client a round started with
+        `corrections: true` is finished only once every item answered wrongly in it has
+        been answered right again, before it expires: while it is open, not expired and
+        such an item is left, the answer is 409 `corrections_pending` and nothing changes.
+        A client that sends no body (every client before 1.7.0) completes such a round as a
+        round without the phase: it counts as finished when every item has its first
+        answer, and the corrections left are not asked for. So a client that does not know
+        the phase can always finish a round another device started with it.
+      parameters:
+        - $ref: '#/components/parameters/RoundId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompleteRoundRequest' }
+      responses:
+        '200':
+          description: The round's summary.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoundSummary' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: >
+            `corrections_pending`: items answered wrongly in this round must be answered
+            right again first (the round's `corrections.pending`). Nothing was changed.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/practice-pool/items:
+    post:
+      operationId: addPracticePoolItem
+      summary: >
+        Generate one scenario into the shared practice pool, chosen for what this learner's
+        next round lacks. One model call, counted against the `pool` quota.
+      description: >
+        A fallback for a learner who is ahead of the pool: the pool is seeded with every
+        template of the scenario library, and a scheduled filler publishes templates added
+        later. Refused, before anything is counted, when the pool already
+        holds a full round at the learner's level (409 `conflict`), when the learner has met
+        every scenario that can be made (409 `out_of_practice`) or while another request is
+        generating what they need (503, retry after Retry-After). The response says how many
+        more are needed before a round can start; it never says what was generated.
+      responses:
+        '201':
+          description: A scenario was added to the pool.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PoolFillResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: >
+            `conflict`: the pool already holds a full round for this learner at their
+            level. `out_of_practice`: no scenario the learner has not met is left to
+            generate. Nothing was counted.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/practice-pool/items/{itemId}/audio:
+    post:
+      operationId: createPoolItemAudio
+      summary: >
+        Synthesize (once per item, for every learner) and return a short lived URL for the
+        audio of a voice item the learner was served in a round or review.
+      description: >
+        The clip is shared and kept as long as the item: the seed and the scheduled filler
+        render every pooled voice item's clip under the pool's own budget. A learner served
+        an item before that renders it once, for everyone, counting one unit of their
+        `audio` quota; every later request, by any learner who was served the item, gets
+        the cached clip and counts nothing. Not found for an item this learner was never
+        served.
+      parameters:
+        - $ref: '#/components/parameters/ItemId'
+      responses:
+        '200':
+          description: Audio location.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [url, expiresInSeconds]
+                properties:
+                  url: { type: string, format: uri }
+                  expiresInSeconds:
+                    type: integer
+                    description: >
+                      Upper bound on how long the URL works. It can stop working
+                      sooner (when the credentials that signed it expire), so a
+                      client that gets 403 from it requests a new one.
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: The item is not a voice scenario.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/me/progression:
+    get:
+      operationId: getProgression
+      summary: >
+        XP, level, streak, achievements, accuracy, how the learner's verdicts lean, and the
+        score of each module.
+      responses:
+        '200':
+          description: The learner's progression, in the time zone stored for them.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Progression' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/me/reviews:
+    get:
+      operationId: listReviewItems
+      summary: Round items the learner answered wrongly and has not yet reviewed correctly, newest first.
+      responses:
+        '200':
+          description: Review items with the answer withheld.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 10
+                    items: { $ref: '#/components/schemas/ReviewItem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/me/reviews/{itemId}/answer:
+    post:
+      operationId: answerReviewItem
+      summary: Grade a review of a past miss. A correct review earns XP for the first 3 a day.
+      description: >
+        A correct review is recorded once; a repeat returns it and pays nothing more. A
+        wrong review leaves the item to review again. Each review of an item names its
+        `attempt` (1, 2, ...; listReviewItems says how many are recorded), as corrections
+        do: a retry (a recorded attempt with the verdict recorded for it) returns what was
+        recorded and changes nothing, so a lost response can be retried safely. An attempt
+        that names a recorded attempt with the other verdict (another device answered it
+        first) or skips a number is refused (409 `attempt_out_of_step`, with `attempts`),
+        so a second device's answer is never answered as a retry. The next number is
+        always accepted. Each numbered attempt is logged exactly once up to the logging
+        bound, the first 20 wrong attempts at the item; past it a wrong attempt is counted
+        (in `attempts`) but not logged, and a right attempt is always logged, once. A
+        request without `attempt` (a client before 1.7.0) makes the next attempt; it
+        cannot be told from its own retry, so a wrong one is logged at most once per item
+        per learner day, and never past the bound (a retry on a later day is logged as
+        another attempt). A review never closes a fix-it: its answer was shown.
+      parameters:
+        - $ref: '#/components/parameters/ItemId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReviewRequest' }
+      responses:
+        '200':
+          description: Graded result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReviewResult' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: >
+            `attempt_out_of_step`: the attempt names a recorded one with the other verdict,
+            or skips a number; `attempts` says how many are recorded. Nothing was recorded.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/me/fix-its:
+    get:
+      operationId: getFixIts
+      summary: The learner's open fix-its, the ones that need the learner first.
+      description: >
+        A fix-it is opened by a wrong or missing first answer to a new item in a round (and
+        by each miss that was waiting for review when modules were introduced). It closes
+        when the learner has seen why (acknowledgeFixIt, or a right correction in the
+        round) and then, from a later day and at least 8 hours after the mistake, passes
+        its fix-it check (startRound with `fixItCheck`): two new items of its module, one
+        similar to the mistake and one of the other kind, both answered right. Rounds never
+        serve the items held for checks. Each fix-it shows the item it was opened for with
+        its answer and red flags, since the learner has already been graded on it; a check
+        holds one item of each kind in random order, so the fix-it's kind says nothing
+        about which of its items is which.
+      responses:
+        '200':
+          description: Open fix-its, those waiting on the learner first, then the oldest.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FixItList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/me/fix-its/{itemId}/acknowledgement:
+    post:
+      operationId: acknowledgeFixIt
+      summary: Record that the learner has seen why they were wrong (a fix-it's first step).
+      description: >
+        Recorded once; a repeat returns the fix-it as recorded. Not found when no fix-it
+        of that item is open.
+      parameters:
+        - $ref: '#/components/parameters/ItemId'
+      responses:
+        '200':
+          description: The fix-it after the acknowledgement.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FixIt' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/me/records:
+    get:
+      operationId: getLearnerRecords
+      summary: The learner's own records, for download.
+      description: >
+        Every answer the learner gave in rounds and reviews (append-only, in order), every
+        module event (status changes and fix-its, each with the pass mark and rules
+        version it was decided under) and each module's score, with the fields an LMS
+        reads (SCORM 2004, xAPI, cmi5, LTI AGS; docs/progression.md). Ids only: no
+        scenario text. Recognition scores on PhishAI's practice items, not a measure of
+        how anyone handles real messages. Paged: each response holds the modules and at
+        most 200 entries of each log, from `cursor` (none: the start); `nextCursor` names
+        the next page until both logs are read (RecordsCursor says what a cursor is). A page stays well under 200 KB however long
+        the learner's history.
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          description: The `nextCursor` of the previous page.
+          schema: { $ref: '#/components/schemas/RecordsCursor' }
+      responses:
+        '200':
+          description: The records.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnerRecords' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+components:
+  securitySchemes:
+    cognitoJwt:
+      description: >
+        The Cognito access token of the signed in user. Routes require its
+        `aws.cognito.signin.user.admin` scope, so an ID token is rejected.
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ScenarioId:
+      name: scenarioId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/ScenarioId' }
+    RoundId:
+      name: roundId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/RoundId' }
+    ItemId:
+      name: itemId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/ScenarioId' }
+  responses:
+    Problem:
+      description: RFC 9457 problem details. Never contains internal error text or request content.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: Produced by the API Gateway JWT authorizer, or by the application if the token has no subject.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/GatewayError' }
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooManyRequests:
+      description: >
+        Either a daily quota is used up (problem details with code
+        `quota_exceeded`, a `quota` member saying which limit refused the call,
+        and a `Retry-After` header) or API Gateway throttled the request
+        (`GatewayError`).
+      headers:
+        Retry-After:
+          description: Seconds until the quota resets. Present for `quota_exceeded`.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+        application/json:
+          schema: { $ref: '#/components/schemas/GatewayError' }
+    ServiceUnavailable:
+      description: >
+        Either storage stayed busy through the server's retries (problem details
+        with code `service_unavailable` and a `Retry-After` header; nothing was
+        saved, and nothing was counted unless `detail` says a daily limit had
+        already counted the request, as for addPracticePoolItem's generated item
+        and joinWaitlist) or API Gateway could not reach the application
+        (`GatewayError`), in which case what the application did is unknown.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying. Present for `service_unavailable`.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+        application/json:
+          schema: { $ref: '#/components/schemas/GatewayError' }
+  schemas:
+    ScenarioType:
+      type: string
+      enum: [email, voice, web]
+    Verdict:
+      type: string
+      enum: [phishing, legitimate]
+    IndicatorCategory:
+      type: string
+      description: >
+        The taxonomy used for red flags, coaching and adaptive targeting.
+        Request-based categories name what a message asks the learner to do (the
+        ask), the strongest sign of phishing: credential_request,
+        payment_or_gift_card_request, unexpected_attachment, code_request,
+        money_transfer_request, remote_access_request,
+        personal_information_request, callback_request and secrecy_request
+        (the last six added in 1.5.0).
+
+        This enum is open (x-open-enum): a minor version may add a value, and
+        the API may return it before a client built from an older version of
+        this file knows it. Clients must accept any value that matches the
+        pattern, show an unknown one as a generic warning sign and count it
+        with other unknown ones, and must not reject the response. The other
+        open enums (1.7.0: RoundKind, ModuleStatus, CapReason, FixItCause,
+        FixItState, AnswerPhase, ModuleEventKind; 1.8.0: ProblemCode and
+        QuotaKind) follow the same rule, each saying how to show an unknown
+        value; every other enum is closed.
+      x-open-enum: true
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+      enum:
+        - lookalike_domain
+        - suspicious_link
+        - urgency_or_threat
+        - credential_request
+        - payment_or_gift_card_request
+        - sender_mismatch
+        - impersonation
+        - unexpected_attachment
+        - too_good_to_be_true
+        - poor_grammar_or_formatting
+        - code_request
+        - money_transfer_request
+        - remote_access_request
+        - personal_information_request
+        - callback_request
+        - secrecy_request
+    Difficulty:
+      type: integer
+      minimum: 1
+      maximum: 5
+    ScenarioId:
+      type: string
+      pattern: '^[a-z0-9-]{8,64}$'
+    Scenario:
+      description: A scenario with the answer withheld. `type` selects the content shape.
+      oneOf:
+        - $ref: '#/components/schemas/EmailScenario'
+        - $ref: '#/components/schemas/VoiceScenario'
+        - $ref: '#/components/schemas/WebScenario'
+      discriminator:
+        propertyName: type
+        mapping:
+          email: '#/components/schemas/EmailScenario'
+          voice: '#/components/schemas/VoiceScenario'
+          web: '#/components/schemas/WebScenario'
+    EmailScenario:
+      type: object
+      additionalProperties: false
+      required: [id, type, organization, content]
+      properties:
+        id: { $ref: '#/components/schemas/ScenarioId' }
+        type: { const: email }
+        difficulty:
+          $ref: '#/components/schemas/Difficulty'
+          description: >
+            Optional from 1.9.0: a round's item not answered yet will come without it, so
+            nothing shown before an answer says how hard the item is (its answer's
+            `difficulty` says it after). Present everywhere else.
+        organization: { $ref: '#/components/schemas/Organization' }
+        content: { $ref: '#/components/schemas/EmailContent' }
+    VoiceScenario:
+      type: object
+      additionalProperties: false
+      required: [id, type, organization, content]
+      properties:
+        id: { $ref: '#/components/schemas/ScenarioId' }
+        type: { const: voice }
+        difficulty:
+          $ref: '#/components/schemas/Difficulty'
+          description: >
+            Optional from 1.9.0: a round's item not answered yet will come without it, so
+            nothing shown before an answer says how hard the item is (its answer's
+            `difficulty` says it after). Present everywhere else.
+        organization: { $ref: '#/components/schemas/Organization' }
+        content: { $ref: '#/components/schemas/VoiceContent' }
+    WebScenario:
+      type: object
+      additionalProperties: false
+      required: [id, type, organization, content]
+      properties:
+        id: { $ref: '#/components/schemas/ScenarioId' }
+        type: { const: web }
+        difficulty:
+          $ref: '#/components/schemas/Difficulty'
+          description: >
+            Optional from 1.9.0: a round's item not answered yet will come without it, so
+            nothing shown before an answer says how hard the item is (its answer's
+            `difficulty` says it after). Present everywhere else.
+        organization: { $ref: '#/components/schemas/Organization' }
+        content: { $ref: '#/components/schemas/WebContent' }
+    Organization:
+      description: >
+        The real company the scenario is about: the one a phishing scenario
+        impersonates, or the one a legitimate scenario comes from. Clients use
+        it to show the company's logo and colour, so a scenario looks like that
+        company's messages. It is derived from the company alone, never from
+        the scenario, so every scenario about one company carries the same
+        object whether it is phishing or legitimate, and it reveals nothing
+        about the answer. PhishAI is not affiliated with these companies.
+      type: object
+      additionalProperties: false
+      required: [id, name, logo, color]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z0-9]+$'
+          description: Stable identifier of the company.
+        name: { type: string, minLength: 1, description: The name the company uses for itself. }
+        logo:
+          type: [string, 'null']
+          pattern: '^[a-z0-9]+$'
+          description: >
+            Slug of the company's icon in Simple Icons (simpleicons.org), which
+            clients bundle and draw themselves; nothing is fetched. Null when
+            Simple Icons has no icon for the company: clients then show its
+            name as a wordmark and never draw a substitute logo.
+        color:
+          type: string
+          pattern: '^#[0-9A-F]{6}$'
+          description: >
+            The company's primary brand colour. Clients choose readable text
+            and logo backgrounds for it; it is not guaranteed to contrast with
+            any particular surface.
+    EmailContent:
+      description: >
+        Every string in scenario content is untrusted text. Clients render it
+        as text, never as HTML, and never turn it into a navigable link.
+      type: object
+      additionalProperties: false
+      required: [fromName, fromAddress, subject, body]
+      properties:
+        fromName: { type: string }
+        fromAddress: { type: string }
+        subject: { type: string }
+        body: { type: string }
+        linkText: { type: string }
+        linkUrl:
+          type: string
+          description: Displayed only. Hosts are limited to reserved example domains.
+    VoiceContent:
+      type: object
+      additionalProperties: false
+      required: [callerId, claimedIdentity, transcript]
+      properties:
+        callerId: { type: string }
+        claimedIdentity: { type: string }
+        transcript: { type: string, maxLength: 2800 }
+        audioUrl:
+          type: string
+          description: Present only for demo scenarios that ship with pre-rendered audio.
+    WebContent:
+      type: object
+      additionalProperties: false
+      required: [url, pageTitle, brandName, formFields, submitLabel]
+      properties:
+        url:
+          type: string
+          description: Displayed only. Hosts are limited to reserved example domains.
+        pageTitle: { type: string }
+        brandName: { type: string }
+        formFields:
+          type: array
+          items: { type: string }
+        submitLabel: { type: string }
+        notice: { type: string }
+    AttemptRequest:
+      type: object
+      additionalProperties: false
+      required: [verdict]
+      properties:
+        verdict: { $ref: '#/components/schemas/Verdict' }
+    RedFlag:
+      type: object
+      additionalProperties: false
+      required: [category, evidence]
+      properties:
+        category: { $ref: '#/components/schemas/IndicatorCategory' }
+        evidence: { type: string, description: The exact part of the scenario that shows it. }
+    AttemptResult:
+      type: object
+      additionalProperties: false
+      required: [verdict, correct, answer, redFlags, explanation]
+      properties:
+        verdict:
+          $ref: '#/components/schemas/Verdict'
+          description: The verdict that was recorded for this scenario.
+        correct: { type: boolean }
+        answer: { $ref: '#/components/schemas/Verdict' }
+        redFlags:
+          type: array
+          items: { $ref: '#/components/schemas/RedFlag' }
+        explanation: { type: string }
+    Progress:
+      type: object
+      additionalProperties: false
+      required: [totalAttempts, correctAttempts, currentStreak, byType, weakestIndicators, recent]
+      properties:
+        totalAttempts: { type: integer, minimum: 0 }
+        correctAttempts: { type: integer, minimum: 0 }
+        currentStreak: { type: integer, minimum: 0 }
+        byType:
+          type: object
+          additionalProperties: false
+          required: [email, voice, web]
+          properties:
+            email: { $ref: '#/components/schemas/TypeStats' }
+            voice: { $ref: '#/components/schemas/TypeStats' }
+            web: { $ref: '#/components/schemas/TypeStats' }
+        weakestIndicators:
+          type: array
+          description: >
+            Per indicator, `seen` counts attempted scenarios that contained it
+            and `missed` counts those the learner answered incorrectly. Sorted
+            by missed, highest first.
+          items:
+            type: object
+            additionalProperties: false
+            required: [category, missed, seen]
+            properties:
+              category: { $ref: '#/components/schemas/IndicatorCategory' }
+              missed: { type: integer, minimum: 0 }
+              seen: { type: integer, minimum: 0 }
+        recent:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [scenarioId, type, correct, attemptedAt]
+            properties:
+              scenarioId: { $ref: '#/components/schemas/ScenarioId' }
+              type: { $ref: '#/components/schemas/ScenarioType' }
+              correct: { type: boolean }
+              attemptedAt: { type: string, format: date-time }
+    TypeStats:
+      type: object
+      additionalProperties: false
+      required: [attempts, correct, difficulty]
+      properties:
+        attempts: { type: integer, minimum: 0 }
+        correct: { type: integer, minimum: 0 }
+        difficulty: { $ref: '#/components/schemas/Difficulty' }
+    Analysis:
+      type: object
+      additionalProperties: false
+      required: [verdict, confidence, summary, indicators, recommendedActions]
+      properties:
+        verdict: { type: string, enum: [likely_phishing, suspicious, likely_legitimate] }
+        confidence: { type: string, enum: [low, medium, high] }
+        summary: { type: string }
+        indicators:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [category, evidence, severity]
+            properties:
+              category: { $ref: '#/components/schemas/IndicatorCategory' }
+              evidence: { type: string }
+              severity: { type: string, enum: [low, medium, high] }
+        recommendedActions:
+          type: array
+          items: { type: string }
+        progression:
+          type: object
+          additionalProperties: false
+          description: >
+            The XP this analysis earned (10 for the first 2 a day) and any achievements it
+            completed. Absent when the award could not be recorded because storage stayed
+            busy; the analysis itself is complete.
+          required: [xpAwarded, achievementsEarned, level, levelsGained]
+          properties:
+            xpAwarded: { type: integer, minimum: 0 }
+            achievementsEarned:
+              type: array
+              items: { $ref: '#/components/schemas/Achievement' }
+            level:
+              $ref: '#/components/schemas/LevelProgress'
+              description: The learner's level after this award.
+            levelsGained: { $ref: '#/components/schemas/LevelsGained' }
+    RoundId:
+      type: string
+      pattern: '^[a-z0-9-]{8,64}$'
+      description: Chosen by the client (a lowercase UUID), so a retried start returns the same round.
+    TimeZone:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$'
+      description: >
+        An IANA time zone name, such as Europe/Paris. The streak, the first round bonus and
+        the daily review and analysis limits follow the learner's local date in it. A
+        different zone is accepted at most once in 24 hours; until then the stored one
+        stays in effect. A well formed name the zone database does not know (Chromium
+        reports Etc/Unknown when it cannot tell) does not block practice: the round starts
+        and the stored zone is kept, which is UTC until a known zone is sent.
+    StartRoundRequest:
+      type: object
+      additionalProperties: false
+      required: [roundId, timeZone]
+      properties:
+        roundId: { $ref: '#/components/schemas/RoundId' }
+        timeZone: { $ref: '#/components/schemas/TimeZone' }
+        corrections:
+          type: boolean
+          default: false
+          description: >
+            True from a client that shows the correction phase: the round then cannot be
+            completed until every item answered wrongly in it is answered right again
+            (answerRoundItemCorrection) by a client that says it shows the phase
+            (completeRound's `corrections`). Absent or false, the round has no correction
+            phase, as before 1.7.0. A client that does not know the phase and resumes a
+            round another device started with it can answer every item and complete it
+            (completeRound without a body completes it as a round without the phase).
+        fixItCheck:
+          type: boolean
+          default: false
+          description: >
+            True opens a fix-it check instead of a round: the check of `fixItId`, or of the
+            oldest open fix-it whose state is `ready` (getFixIts). 409 `conflict` when none
+            can start.
+        fixItId:
+          $ref: '#/components/schemas/ScenarioId'
+          description: With `fixItCheck`, the fix-it to check (the id of the item it was opened for).
+        ifOpenRound:
+          type: string
+          pattern: '^(?:none|[a-z0-9-]{8,64})$'
+          description: >
+            What the client believes is open (1.7.0): `none`, or the id of the round it
+            believes is open. When that is not so (another device started or finished a
+            round, or the round expired and was settled), nothing is changed and the answer
+            is 409 `open_round_mismatch` with the round that is open in `openRound` (absent
+            when none is), so the client can resume it instead of abandoning it. Checked in
+            the start's own conditional write, so a round another device opens a moment
+            earlier is never closed by this start. A start whose `roundId` was already used
+            returns that round (200) whatever this says, so a retried start is never
+            refused. Absent: no condition, the open round is closed as before 1.7.0.
+    CompleteRoundRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        corrections:
+          type: boolean
+          default: false
+          description: >
+            True from a client that shows the correction phase: completing a round with
+            corrections left is then refused (409 `corrections_pending`). Absent or false,
+            a round with corrections left is completed as a round without the phase.
+    RoundKind:
+      type: string
+      enum: [practice, fix_it_check]
+      x-open-enum: true
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+      description: >
+        `practice`: an ordinary round of new items. `fix_it_check`: the two items of one
+        fix-it's check (startRound with `fixItCheck`). Open (x-open-enum): treat an unknown
+        kind as `practice`.
+    RecordsCursor:
+      type: string
+      pattern: '^[0-9]{1,9}\.[0-9]{1,9}$'
+      description: >
+        Where the next page starts: send back `nextCursor` as it came. It is the two
+        offsets the page starts at, answers then module events, and is not signed: any
+        offsets within the learner's own logs are accepted and read from there (a client
+        only ever reads its own entries), and offsets past the end of either log are a
+        400.
+    ReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [verdict]
+      properties:
+        verdict: { $ref: '#/components/schemas/Verdict' }
+        attempt:
+          type: integer
+          minimum: 1
+          description: >
+            This review's number for the item (1, 2, ...; the review list's `attempts` + 1).
+            The next number is always accepted, so a review can always be finished. A retry
+            (a recorded attempt with the verdict recorded for it) returns what was recorded;
+            a recorded attempt with the other verdict, or a skipped number, is 409
+            `attempt_out_of_step`. Each numbered attempt is logged exactly once up to the
+            logging bound, the first 20 wrong ones (each try shows the answer): a wrong one
+            past it is recorded and counted in `attempts` (and a retry of it replays it) but
+            not logged. A right one is always recorded and logged, once, whatever its
+            number. Absent (a client before 1.7.0): the next attempt, which cannot be told
+            from its own retry, so a wrong one is logged at most once per item per learner
+            day, and never past the first 20.
+    RoundStart:
+      type: object
+      additionalProperties: false
+      required: [round]
+      properties:
+        round: { $ref: '#/components/schemas/Round' }
+        closedRound:
+          $ref: '#/components/schemas/RoundSummary'
+          description: The learner's previously open round, closed by this start. Absent when none was open.
+    Round:
+      type: object
+      additionalProperties: false
+      required: [id, status, openedAt, expiresAt, timeZone, items]
+      properties:
+        id: { $ref: '#/components/schemas/RoundId' }
+        status:
+          type: string
+          enum: [open, expired, closed]
+          description: >
+            `open`: answers are accepted. `expired`: past `expiresAt`, so answers are
+            refused (409); from 1.7.0 an expired round is settled and closed as soon as it
+            is read, so it is rarely seen. `closed`: recorded (a replayed start of a closed
+            round).
+        openedAt: { type: string, format: date-time }
+        expiresAt:
+          type: string
+          format: date-time
+          description: 30 minutes after it opened. Answers after this are refused.
+        timeZone:
+          $ref: '#/components/schemas/TimeZone'
+          description: The zone in effect for the learner, which can differ from the one sent.
+        items:
+          type: array
+          maxItems: 8
+          description: In the order to show them. A short pool gives fewer than 8.
+          items: { $ref: '#/components/schemas/RoundItem' }
+        corrections:
+          $ref: '#/components/schemas/RoundCorrections'
+          description: 'Present exactly when the round was started with `corrections: true`.'
+        kind:
+          $ref: '#/components/schemas/RoundKind'
+          description: What the round is. Absent before 1.7.0 (a practice round).
+    RoundItem:
+      type: object
+      additionalProperties: false
+      required: [scenario]
+      properties:
+        scenario: { $ref: '#/components/schemas/Scenario' }
+        result:
+          $ref: '#/components/schemas/RoundAnswerResult'
+          description: Present once the item has been answered.
+        correction:
+          $ref: '#/components/schemas/ItemCorrection'
+          description: >
+            Present when the round has a correction phase and this item's first answer was
+            wrong.
+    RoundCorrections:
+      type: object
+      additionalProperties: false
+      description: >
+        The round's correction phase. `answering`: some item has no first answer yet.
+        `correcting`: every item has one, and `pending` lists the items to answer right
+        again, in round order. `done`: nothing is left to correct; completeRound finishes
+        the round.
+      required: [phase, pending]
+      properties:
+        phase: { type: string, enum: [answering, correcting, done] }
+        pending:
+          type: array
+          maxItems: 8
+          description: Items answered wrongly so far and not yet answered right again.
+          items: { $ref: '#/components/schemas/ScenarioId' }
+    ItemCorrection:
+      type: object
+      additionalProperties: false
+      required: [status, attempts]
+      properties:
+        status: { type: string, enum: [pending, corrected] }
+        attempts: { type: integer, minimum: 0, description: Corrections recorded for this item so far. }
+    CorrectionRequest:
+      type: object
+      additionalProperties: false
+      required: [verdict, attempt]
+      properties:
+        verdict: { $ref: '#/components/schemas/Verdict' }
+        attempt:
+          type: integer
+          minimum: 1
+          description: >
+            The try at correcting this item, from 1 (the item's `correction.attempts` + 1).
+            The next number is always accepted, so an item can always be corrected while
+            the round is open. A retry (a recorded attempt with the verdict recorded for it)
+            returns what was recorded; a recorded attempt with the other verdict, or a
+            skipped number, is 409 `attempt_out_of_step`. Each try shows the answer, so
+            only the first 20 wrong ones are logged: a wrong one past them is recorded and
+            counted in `correction.attempts` but not logged. A right one is always recorded
+            and logged.
+    CorrectionResult:
+      type: object
+      additionalProperties: false
+      required: [verdict, correct, answer, redFlags, explanation, attempt, xpAwarded, corrections]
+      properties:
+        verdict:
+          $ref: '#/components/schemas/Verdict'
+          description: The verdict recorded for this attempt.
+        correct: { type: boolean }
+        answer: { $ref: '#/components/schemas/Verdict' }
+        redFlags:
+          type: array
+          items: { $ref: '#/components/schemas/RedFlag' }
+        explanation: { type: string }
+        attempt: { type: integer, minimum: 1, description: The attempt this result records. }
+        xpAwarded:
+          type: integer
+          minimum: 0
+          maximum: 0
+          description: Always 0. A correction earns nothing; the answer was already shown.
+        corrections: { $ref: '#/components/schemas/RoundCorrections' }
+    RoundAnswerResult:
+      type: object
+      additionalProperties: false
+      required: [verdict, correct, answer, redFlags, explanation, xpAwarded]
+      properties:
+        verdict:
+          $ref: '#/components/schemas/Verdict'
+          description: The verdict that was recorded for this item.
+        correct: { type: boolean }
+        answer: { $ref: '#/components/schemas/Verdict' }
+        redFlags:
+          type: array
+          items: { $ref: '#/components/schemas/RedFlag' }
+        explanation: { type: string }
+        xpAwarded:
+          type: integer
+          minimum: 0
+          description: XP this answer earned when it was recorded (10, 15 or 20 for a right answer by tier, else 0).
+        difficulty:
+          $ref: '#/components/schemas/Difficulty'
+          description: >
+            The item's difficulty, told once it is answered (1.9.0), so a client can say a
+            hard one was caught when the item itself no longer carries it.
+        level:
+          $ref: '#/components/schemas/LevelProgress'
+          description: >
+            The learner's level now, after this answer's XP. Present in the answerRoundItem
+            response; absent on the answered items of a round (getCurrentRound, startRound).
+        levelsGained:
+          $ref: '#/components/schemas/LevelsGained'
+          description: Present exactly when `level` is.
+        module:
+          $ref: '#/components/schemas/ModuleChange'
+          description: Present exactly when `level` is.
+        corrections:
+          $ref: '#/components/schemas/RoundCorrections'
+          description: >
+            Present in the answerRoundItem response when the round has a correction phase:
+            the phase after this answer.
+        revisit:
+          $ref: '#/components/schemas/Revisit'
+          description: >
+            Present exactly when the item was served as a spaced revisit (1.11.0): a premise
+            the learner met at least 21 days before, back as another scenario about another
+            company. Its first answer earns XP and enters the module's record (the score),
+            but never the history condition for 80 or the new answers 100 needs. Only ever
+            on a graded answer, so no response field says an item is one before it is
+            answered (every item of a round of revisits is one, and a learner who recognises
+            the story and remembers its earlier verdict knows its answer by design). A client
+            that does not know it can ignore it.
+    Revisit:
+      type: object
+      additionalProperties: false
+      description: >
+        What makes an item a spaced revisit (1.11.0). A premise comes back at most twice,
+        never as a scenario or company the learner met for it, never while it is on the
+        learner's fix-its or reviews, only once no round of new scenarios can be made for
+        the learner, and then only in a round of revisits alone, whose kinds follow the
+        round's drawn split whatever the module (docs/progression.md, Spaced revisits).
+        In rounds, only in a module where the learner has answered enough new items of
+        each kind; a fix-it check with no new pair left takes two (a returning pair).
+      required: [lastSeenOn, daysSinceSeen]
+      properties:
+        lastSeenOn:
+          type: string
+          format: date
+          pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          description: The UTC date the learner last met any scenario of this premise.
+        daysSinceSeen:
+          type: integer
+          minimum: 0
+          description: 'Calendar days from `lastSeenOn` to the UTC date this item was served, at least 22 since the wait of 21 days runs from the end of `lastSeenOn`. Informational: nothing reads it. Date arithmetic fixed when the round began, not elapsed time: a client says "about three weeks ago" from the time elapsed when it shows the line, never an exact count of days.'
+    ModuleChange:
+      type: object
+      additionalProperties: false
+      description: What this first answer did to its module.
+      required: [module, statusBefore, statusAfter, counted, fixItOpened, fixItCleared]
+      properties:
+        module: { $ref: '#/components/schemas/ScenarioType' }
+        scoreBefore: { type: integer, minimum: 0, maximum: 100, description: Absent while the score was not shown. }
+        scoreAfter: { type: integer, minimum: 0, maximum: 100, description: Absent while the score is not shown. }
+        statusBefore: { $ref: '#/components/schemas/ModuleStatus' }
+        statusAfter: { $ref: '#/components/schemas/ModuleStatus' }
+        counted:
+          type: boolean
+          description: >
+            Whether the answer entered the module's record. Only the first answer to an
+            item new to the learner, or to a spaced revisit (1.11.0), does; a fix-it
+            check's answers never do.
+        fixItOpened: { type: boolean, description: A wrong answer to a new item opened a fix-it for it. }
+        fixItCleared:
+          type: boolean
+          description: >
+            This answer completed a fix-it check with both of its items answered right, which
+            closed the check's fix-it. False on the first of the two, whatever its answer, so
+            nothing is told before both are graded.
+    RoundStatus:
+      type: string
+      enum: [counts, too_few_fresh, too_small, abandoned]
+      description: >
+        `counts`: every item answered before the round expired, with at least 6 new items,
+        whatever their kinds; it earns the round bonuses, a streak day and the round
+        achievements. A round with a correction phase also needs its corrections made
+        before it expired. `too_few_fresh` and `too_small`: finished, but with fewer than 6
+        new items (or items). `abandoned`: not every item was answered in time (or, with a correction
+        phase, not every correction was made in time). Answers earn their XP whatever the
+        status.
+    RoundSummary:
+      type: object
+      additionalProperties: false
+      required: [roundId, status, closedAt, xp, totalXp, level, levelsGained, calibration, streak, achievementsEarned]
+      properties:
+        roundId: { $ref: '#/components/schemas/RoundId' }
+        status: { $ref: '#/components/schemas/RoundStatus' }
+        closedAt: { type: string, format: date-time }
+        xp:
+          type: object
+          additionalProperties: false
+          required: [answers, completionBonus, firstRoundBonus, total]
+          properties:
+            answers: { type: integer, minimum: 0, description: Paid as each answer was recorded. }
+            completionBonus: { type: integer, minimum: 0 }
+            firstRoundBonus: { type: integer, minimum: 0 }
+            total: { type: integer, minimum: 0 }
+        totalXp: { type: integer, minimum: 0, description: The learner's total XP after this round closed. }
+        level: { $ref: '#/components/schemas/LevelProgress' }
+        levelsGained:
+          type: array
+          description: Levels reached since the round opened, lowest first.
+          items: { type: integer, minimum: 2, maximum: 20 }
+        calibration: { $ref: '#/components/schemas/Calibration' }
+        streak:
+          type: object
+          additionalProperties: false
+          required: [change, days, longest]
+          properties:
+            change: { type: string, enum: [extended, freeze_used, reset, already_counted, not_counted] }
+            days: { type: integer, minimum: 0 }
+            longest: { type: integer, minimum: 0 }
+            frozenDay:
+              type: string
+              format: date
+              description: The missed local date the weekly freeze covered, when it was used.
+            milestone: { type: integer, enum: [3, 7, 30, 100] }
+        achievementsEarned:
+          type: array
+          items: { $ref: '#/components/schemas/Achievement' }
+    LevelProgress:
+      type: object
+      additionalProperties: false
+      required: [level, title, totalXp, xpIntoLevel, fraction]
+      properties:
+        level: { type: integer, minimum: 1, maximum: 20 }
+        title: { type: string }
+        totalXp: { type: integer, minimum: 0 }
+        xpIntoLevel: { type: integer, minimum: 0 }
+        xpForNextLevel: { type: integer, minimum: 1, description: Absent at level 20. }
+        xpToNextLevel: { type: integer, minimum: 1, description: Absent at level 20. }
+        fraction: { type: number, minimum: 0, maximum: 1, description: Of the way to the next level; 1 at level 20. }
+    Calibration:
+      type: object
+      additionalProperties: false
+      description: >
+        Answers in signal detection terms. A rate is absent when no item of its class was
+        answered, and the bias is absent until both classes were.
+      required: [hits, misses, falseAlarms, correctRejections]
+      properties:
+        hits: { type: integer, minimum: 0 }
+        misses: { type: integer, minimum: 0 }
+        falseAlarms: { type: integer, minimum: 0 }
+        correctRejections: { type: integer, minimum: 0 }
+        hitRate: { type: number, minimum: 0, maximum: 1 }
+        falseAlarmRate: { type: number, minimum: 0, maximum: 1 }
+        bias:
+          type: string
+          enum: [cautious, balanced, trusting]
+          description: >
+            `cautious` flags genuine messages more often than it misses phishing, `trusting`
+            the reverse, by more than a third.
+    AchievementId:
+      type: string
+      enum:
+        - first_catch
+        - clean_round
+        - steady
+        - week
+        - month
+        - level_head
+        - no_overreach
+        - triple_channel
+        - domain_eye
+        - cool_under_pressure
+        - credential_guard
+        - sender_check
+        - comeback
+        - reporter
+        - certificate_earned
+    Achievement:
+      type: object
+      additionalProperties: false
+      required: [id, name, criterion, earned]
+      properties:
+        id: { $ref: '#/components/schemas/AchievementId' }
+        name: { type: string }
+        criterion: { type: string }
+        earned: { type: boolean }
+    Progression:
+      type: object
+      additionalProperties: false
+      required: [totalXp, level, streak, achievements, byChannel, byCategory, calibration, today, timeZone, practice, modules, fixIts]
+      properties:
+        totalXp: { type: integer, minimum: 0 }
+        modules:
+          type: array
+          description: One per module (email, voice, web), in that order; later releases add modules.
+          items: { $ref: '#/components/schemas/ModuleScore' }
+        fixIts:
+          type: object
+          additionalProperties: false
+          required: [open, seeWhy, ready]
+          properties:
+            open: { type: integer, minimum: 0 }
+            seeWhy: { type: integer, minimum: 0, description: Open fix-its whose explanation the learner has not acknowledged. }
+            ready: { type: integer, minimum: 0, description: 'Open fix-its whose check can start now (startRound with `fixItCheck`).' }
+        level: { $ref: '#/components/schemas/LevelProgress' }
+        practice: { $ref: '#/components/schemas/Practice' }
+        openRound:
+          $ref: '#/components/schemas/OpenRound'
+          description: Present while the learner has an open round (open or expired).
+        streak:
+          type: object
+          additionalProperties: false
+          required: [days, longest, status, freezeAvailableThisWeek]
+          properties:
+            days: { type: integer, minimum: 0, description: 0 once the streak can no longer continue. }
+            longest: { type: integer, minimum: 0 }
+            status: { type: string, enum: [not_started, done_today, due_today, freeze_pending, paused] }
+            freezeAvailableThisWeek: { type: boolean }
+        achievements:
+          type: array
+          description: The catalog in order, earned ones marked. Hidden achievements appear only once earned.
+          items: { $ref: '#/components/schemas/Achievement' }
+        byChannel:
+          type: object
+          additionalProperties: false
+          required: [email, voice, web]
+          properties:
+            email: { $ref: '#/components/schemas/ChannelAccuracy' }
+            voice: { $ref: '#/components/schemas/ChannelAccuracy' }
+            web: { $ref: '#/components/schemas/ChannelAccuracy' }
+        byCategory:
+          type: array
+          description: >
+            Per red flag category, the phishing round items carrying it that the learner
+            answered (`seen`) and caught. Categories never seen are absent; weakest first.
+          items:
+            type: object
+            additionalProperties: false
+            required: [category, seen, caught]
+            properties:
+              category: { $ref: '#/components/schemas/IndicatorCategory' }
+              seen: { type: integer, minimum: 0 }
+              caught: { type: integer, minimum: 0 }
+        calibration:
+          $ref: '#/components/schemas/Calibration'
+          description: Over the learner's last 40 round answers.
+        today:
+          type: object
+          additionalProperties: false
+          required: [reviewXpLeft, analysisXpLeft]
+          properties:
+            reviewXpLeft: { type: integer, minimum: 0, description: Correct reviews that still earn XP today. }
+            analysisXpLeft: { type: integer, minimum: 0, description: Analyses that still earn XP today. }
+        timeZone: { $ref: '#/components/schemas/TimeZone' }
+    ChannelAccuracy:
+      type: object
+      additionalProperties: false
+      required: [answered, correct]
+      properties:
+        answered: { type: integer, minimum: 0 }
+        correct: { type: integer, minimum: 0 }
+    PoolFillResult:
+      type: object
+      additionalProperties: false
+      required: [itemsNeeded]
+      properties:
+        itemsNeeded:
+          type: integer
+          minimum: 0
+          description: >
+            New scenarios still needed before startRound can serve this learner a round; 0
+            means start now. Further fills, while accepted, make the round fuller and
+            closer to the learner's level.
+    ReviewItem:
+      type: object
+      additionalProperties: false
+      required: [scenario, missedAt]
+      properties:
+        scenario: { $ref: '#/components/schemas/Scenario' }
+        missedAt: { type: string, format: date-time }
+        attempts:
+          type: integer
+          minimum: 0
+          description: >
+            Attempts at this review recorded so far (1.7.0): the next is `attempts` + 1, so
+            a second device resumes from here instead of reusing a number.
+    ReviewResult:
+      type: object
+      additionalProperties: false
+      required: [verdict, correct, answer, redFlags, explanation, xpAwarded, level, levelsGained]
+      properties:
+        verdict:
+          $ref: '#/components/schemas/Verdict'
+          description: The verdict graded (for a repeat of a correct review, the recorded one).
+        correct: { type: boolean }
+        answer: { $ref: '#/components/schemas/Verdict' }
+        redFlags:
+          type: array
+          items: { $ref: '#/components/schemas/RedFlag' }
+        explanation: { type: string }
+        xpAwarded: { type: integer, minimum: 0 }
+        level:
+          $ref: '#/components/schemas/LevelProgress'
+          description: The learner's level now, after this review's XP.
+        levelsGained: { $ref: '#/components/schemas/LevelsGained' }
+        difficulty:
+          $ref: '#/components/schemas/Difficulty'
+          description: The item's difficulty (1.9.0), as on a round's answer.
+        attempt:
+          type: integer
+          minimum: 1
+          description: The attempt this result was recorded as (1.7.0).
+    LevelsGained:
+      type: array
+      description: >
+        Levels this request reached, lowest first; empty when it crossed none, and for a
+        repeat that earned nothing. Show a level-up when it is not empty.
+      items: { type: integer, minimum: 2, maximum: 20 }
+    Practice:
+      type: object
+      additionalProperties: false
+      description: >
+        Whether this learner can start a round that counts, in aggregate counts only (never
+        per kind: they follow from what the learner has met and the pool holds, never from
+        the kinds a round will draw). While a round is open, these counts say what starting
+        another round now would do, whatever kinds its unanswered items hold: each counts as
+        taking two scenarios of each kind in its channel (its own, and the pair its fix-it
+        would then hold), so they never tell its kind, and startRound, addPracticePoolItem
+        and their responses agree with them. They may read fewer than the learner will have
+        once the round is answered, and fills made then only let a round start.
+      required: [status, itemsNeeded, fillsAvailable, freshRoundsLeft]
+      properties:
+        status:
+          type: string
+          enum: [ready, preparing, out_of_practice]
+          description: >
+            `ready`: startRound serves a round now. `preparing`: `itemsNeeded` more new
+            scenarios are needed first; each addPracticePoolItem call generates one (10 to
+            30 seconds), as far as `fillsAvailable` allows today. `out_of_practice`: the
+            learner has met every scenario that can be made for a class a round needs, and
+            not enough spaced revisits are due for a round of them (1.11.0: `nextRevisitAt`
+            says when they are), so no fill helps until then or until scenarios are added
+            to the library; reviews of misses and the analyzer still earn XP (`today` in
+            getProgression). From 1.11.0 a learner for whom no round of new scenarios can be
+            made, now or by fills, is served rounds of spaced revisits, so `ready` can come
+            with `freshRoundsLeft` 0.
+        itemsNeeded:
+          type: integer
+          minimum: 0
+          description: New scenarios needed before startRound can serve a round; 0 when ready.
+        fillsAvailable:
+          type: integer
+          minimum: 0
+          description: >
+            Fills (addPracticePoolItem) this learner's and everyone's `pool` limits still
+            allow today, read now; 0 when either is used up until midnight UTC. Not a
+            promise: other learners share the global limit.
+        freshRoundsLeft:
+          type: integer
+          minimum: 0
+          description: >
+            About this many more rounds of 8 scenarios new to this learner can be made from
+            the current library (in the pool or still to be generated): a round places items
+            only in channels where both kinds are left (each place's kind is a coin drawn
+            after its channel, between the items of each kind it was given in advance),
+            so this counts the scenarios that could stand there. Usually a few fewer, since a
+            round's coins can use up one kind of a channel first. 0 when out of practice, and
+            from 1.11.0 also when only spaced revisits are left (`status` says whether one
+            is due).
+        fixItChecksReady:
+          type: integer
+          minimum: 0
+          description: >
+            Fix-it checks startRound with `fixItCheck` can open now (1.7.0). The items held
+            for them are not counted as practice left, so `out_of_practice` with checks
+            ready means the way forward is a check.
+        nextRevisitAt:
+          type: string
+          format: date-time
+          description: >
+            With `out_of_practice` only (1.11.0): the earliest time enough spaced revisits
+            come due for a round of them, with the pool and the learner's fix-its and
+            reviews as they are now. Absent when none will.
+    OpenRound:
+      type: object
+      additionalProperties: false
+      description: The learner's open round, without its items (getCurrentRound has them).
+      required: [id, status, openedAt, expiresAt, itemCount, answered]
+      properties:
+        id: { $ref: '#/components/schemas/RoundId' }
+        status:
+          type: string
+          enum: [open, expired]
+          description: >
+            `open`: resume it with getCurrentRound. `expired`: past `expiresAt`, answers
+            are refused; starting a new round closes it.
+        openedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        itemCount: { type: integer, minimum: 1, maximum: 8 }
+        answered: { type: integer, minimum: 0, maximum: 8 }
+        corrections:
+          $ref: '#/components/schemas/RoundCorrections'
+          description: Present exactly when the round has a correction phase.
+        kind:
+          $ref: '#/components/schemas/RoundKind'
+          description: What the round is. Absent before 1.7.0 (a practice round).
+    ModuleStatus:
+      type: string
+      enum: [not_shown, in_progress, proficient, mastered]
+      x-open-enum: true
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+      description: >
+        `not_shown`: fewer than 4 new phishing or 4 new genuine answers in the module's
+        record, so no score yet. `in_progress`: a score below the pass mark (or at it
+        while the whole history does not beat guessing by enough). `proficient`: the score
+        is at or above the pass mark (80) and, over every new item ever answered in the
+        module, the share of phishing caught minus the share of genuine flagged is at
+        least 0.5 (until then the score shows at most 79, so a score of 80 or more always
+        means proficient). `mastered`: the module reached 100 while proficient, with no
+        item of the module left unanswered in the open round; the status stays for the
+        module's current cycle even if a later slip lowers the score (refresh cycles come
+        in a later release). Open (x-open-enum): a later release adds statuses for
+        refreshes; show an unknown one as `in_progress`.
+    ModuleScore:
+      type: object
+      additionalProperties: false
+      description: >
+        A module's score from its record: the learner's last 8 new phishing and last 8 new
+        genuine first answers in the module's channel, in rounds (from 1.11.0 a spaced
+        revisit's first answer enters it too, never the history). Score = 100 x (share of
+        phishing caught - share of genuine flagged) x (the smaller count / 8), rounded
+        down and never below 0, shown from 4 of each. 100 also needs at least 2 right
+        answers to medium or hard items (tier 2 or 3) of each kind in the module's cycle,
+        the last 8 new first answers of each kind right (1.11.0: revisits never count for
+        it) and no open fix-it in the module; until then it shows as 87. While the whole
+        history (new items' first answers in rounds) does not beat guessing by 0.5 it shows at most 79. The score never
+        changes with time; a right first answer never lowers it and a wrong one never
+        raises it.
+      required: [module, name, status, passMark, answersToShow, record, history, historyBarMet, capped, capReasons, missing, openFixIts, rulesVersion]
+      properties:
+        module: { $ref: '#/components/schemas/ScenarioType' }
+        name: { type: string, description: 'Email, Phone calls or Sign-in pages.' }
+        score: { type: integer, minimum: 0, maximum: 100, description: Absent while the status is `not_shown`. }
+        status: { $ref: '#/components/schemas/ModuleStatus' }
+        passMark: { type: integer, minimum: 1, maximum: 100, description: The score at which a module is proficient (80). }
+        answersToShow:
+          type: integer
+          minimum: 0
+          maximum: 8
+          description: New answers still needed, of both kinds together, before the score shows; 0 once it does.
+        record:
+          type: object
+          additionalProperties: false
+          required: [phishing, genuine]
+          description: The answers the score is computed from, oldest first.
+          properties:
+            phishing:
+              type: array
+              maxItems: 8
+              items: { $ref: '#/components/schemas/RecordAnswer' }
+            genuine:
+              type: array
+              maxItems: 8
+              items: { $ref: '#/components/schemas/RecordAnswer' }
+        history:
+          type: object
+          additionalProperties: false
+          description: Every new item ever answered in the module, for the pass mark's history condition. Spaced revisits are not in it.
+          required: [phishingAnswered, phishingCaught, genuineAnswered, genuineFlagged]
+          properties:
+            phishingAnswered: { type: integer, minimum: 0 }
+            phishingCaught: { type: integer, minimum: 0 }
+            genuineAnswered: { type: integer, minimum: 0 }
+            genuineFlagged: { type: integer, minimum: 0 }
+        historyBarMet: { type: boolean, description: The whole history beats guessing by at least 0.5. }
+        capped: { type: boolean, description: 'The module shows less than its record alone scores: 87 for a clean record (see `capReasons`), or 79 while the history condition is unmet.' }
+        capReasons:
+          type: array
+          description: >
+            What stands between the module and Mastered now, in this order:
+            `record_not_full` (fewer than 8 of a kind), `recent_mistakes` (a wrong answer
+            still in the record), `harder_items_needed` (fewer than 2 right answers to
+            medium or hard items of a kind), `new_answers_needed` (1.10.0: once spaced
+            revisits entered the record, fewer than the last 8 new first answers of a kind
+            right), `open_fix_its`, `history_below_bar`,
+            `answers_pending` (the open round still holds items of the module). Empty when
+            nothing does.
+          items: { $ref: '#/components/schemas/CapReason' }
+        missing:
+          type: object
+          additionalProperties: false
+          description: The counts behind `capReasons`, per kind.
+          required: [phishingAnswers, genuineAnswers, phishingMistakes, genuineMistakes, harderPhishing, harderGenuine]
+          properties:
+            phishingAnswers: { type: integer, minimum: 0, maximum: 8, description: New phishing answers needed to fill the record. }
+            genuineAnswers: { type: integer, minimum: 0, maximum: 8 }
+            phishingMistakes: { type: integer, minimum: 0, maximum: 8, description: Wrong answers in the record; each leaves after 8 newer ones of its kind. }
+            genuineMistakes: { type: integer, minimum: 0, maximum: 8 }
+            harderPhishing: { type: integer, minimum: 0, maximum: 2, description: More right answers to medium or hard phishing items the module needs. }
+            harderGenuine: { type: integer, minimum: 0, maximum: 2 }
+            newPhishing: { type: integer, minimum: 0, maximum: 8, description: 'More new phishing first answers right in a row that 100 needs (1.11.0; spaced revisits never count for it).' }
+            newGenuine: { type: integer, minimum: 0, maximum: 8 }
+        openFixIts: { type: integer, minimum: 0 }
+        firstProficientAt: { type: string, format: date-time }
+        masteredAt: { type: string, format: date-time }
+        lastEvidenceAt: { type: string, format: date-time, description: The last new answer recorded in the module. }
+        rulesVersion: { type: integer, minimum: 1 }
+    CapReason:
+      type: string
+      enum: [record_not_full, recent_mistakes, harder_items_needed, new_answers_needed, open_fix_its, history_below_bar, answers_pending]
+      x-open-enum: true
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+      description: Open (x-open-enum) - a later release adds reasons (a refresh that is due); show an unknown one generically.
+    FixItCause:
+      type: string
+      enum: [wrong, unanswered, review]
+      x-open-enum: true
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+      description: >
+        `wrong`: answered wrongly. `unanswered`: left unanswered when its round closed.
+        `review`: a miss that was waiting for review when modules were introduced. Open
+        (x-open-enum).
+    FixItState:
+      type: string
+      enum: [see_why, waiting, ready, waiting_for_content]
+      x-open-enum: true
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+      description: >
+        `see_why`: the learner has not yet acknowledged the explanation. `waiting`: seen;
+        its check can start from the learner's next day, at least 8 hours after the
+        mistake (or its last failed check). `ready`: a fix-it check can start now
+        (startRound with `fixItCheck`). `waiting_for_content`: seen, but no pair for its
+        check is left for the learner now: no pair of new items, and (1.11.0) no
+        returning pair of spaced revisits due, until the library grows or they come due. Open
+        (x-open-enum): a later release adds states; show an unknown one as `waiting`.
+    RecordAnswer:
+      type: object
+      additionalProperties: false
+      required: [correct, tier]
+      properties:
+        correct: { type: boolean, description: 'Caught, for phishing; cleared, for genuine.' }
+        tier: { type: integer, minimum: 1, maximum: 3 }
+        revisit: { type: boolean, description: 'True for a spaced revisit''s first answer (1.11.0); absent otherwise.' }
+    FixIt:
+      type: object
+      additionalProperties: false
+      description: >
+        A mistake to learn from, and what it waits for (`state`, FixItState).
+      required: [id, module, kind, cause, openedAt, state, failedAttempts, scenario, answer, redFlags, explanation]
+      properties:
+        id:
+          $ref: '#/components/schemas/ScenarioId'
+          description: The item the fix-it was opened for.
+        module: { $ref: '#/components/schemas/ScenarioType' }
+        kind:
+          $ref: '#/components/schemas/Verdict'
+          description: >
+            The item's answer (what the learner got wrong). Its check holds one item of
+            each kind, in random order, so this predicts nothing about the check.
+        category:
+          $ref: '#/components/schemas/IndicatorCategory'
+          description: For phishing, the request its ask makes, which the similar item shares when the library has one.
+        cause: { $ref: '#/components/schemas/FixItCause' }
+        verdict:
+          $ref: '#/components/schemas/Verdict'
+          description: The learner's first answer. Absent when it was left unanswered.
+        roundId: { $ref: '#/components/schemas/RoundId' }
+        openedAt: { type: string, format: date-time }
+        seenAt: { type: string, format: date-time }
+        state: { $ref: '#/components/schemas/FixItState' }
+        failedAttempts: { type: integer, minimum: 0, description: Checks of it not passed. }
+        scenario: { $ref: '#/components/schemas/Scenario' }
+        answer: { $ref: '#/components/schemas/Verdict' }
+        redFlags:
+          type: array
+          items: { $ref: '#/components/schemas/RedFlag' }
+        explanation: { type: string }
+    FixItList:
+      type: object
+      additionalProperties: false
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/FixIt' }
+        total: { type: integer, minimum: 0, description: 'Every open fix-it, listed or not.' }
+    LearnerRecords:
+      type: object
+      additionalProperties: false
+      required: [formatVersion, generatedAt, statement, passMark, rulesVersion, modules, answers, moduleEvents]
+      properties:
+        formatVersion: { type: integer, enum: [1] }
+        generatedAt: { type: string, format: date-time }
+        statement:
+          type: string
+          description: What the records are and are not, to be kept with any copy of them.
+        passMark: { type: integer, minimum: 1, maximum: 100 }
+        rulesVersion: { type: integer, minimum: 1 }
+        modules:
+          type: array
+          description: One per module; later releases add modules.
+          items: { $ref: '#/components/schemas/ModuleRecordExport' }
+        answers:
+          type: array
+          maxItems: 200
+          description: This page of the answers recorded, in order (`seq`); never edited.
+          items: { $ref: '#/components/schemas/AnswerRecord' }
+        moduleEvents:
+          type: array
+          maxItems: 200
+          description: This page of the module events recorded, in order (`seq`); never edited.
+          items: { $ref: '#/components/schemas/ModuleEventRecord' }
+        nextCursor:
+          $ref: '#/components/schemas/RecordsCursor'
+          description: The `cursor` of the next page; absent once both logs are read to the end.
+    ModuleRecordExport:
+      type: object
+      additionalProperties: false
+      required: [module, name, status, passMark, mastered, lms]
+      properties:
+        module: { $ref: '#/components/schemas/ScenarioType' }
+        name: { type: string }
+        score: { type: integer, minimum: 0, maximum: 100 }
+        status:
+          $ref: '#/components/schemas/ModuleStatus'
+          description: >
+            The status as getProgression shows it. With `lms.successStatus` it has one
+            exact relation: `not_shown` goes with `unknown`, `in_progress` with `failed`,
+            `proficient` with `passed`, and `mastered` with either, because Mastered is a
+            badge kept through a later slip while `successStatus` follows the live score
+            (passed at the pass mark or above). An LMS reads `lms`; `mastered` is true
+            exactly when `status` is `mastered`.
+        passMark: { type: integer, minimum: 1, maximum: 100 }
+        mastered:
+          type: boolean
+          description: >
+            The Mastered badge: the module reached 100 this cycle. It stays when a later
+            slip lowers the score, so it is an achievement beside the score, never a pass
+            or fail (`lms.successStatus` follows the score alone).
+        firstProficientAt: { type: string, format: date-time }
+        masteredAt: { type: string, format: date-time }
+        lastEvidenceAt: { type: string, format: date-time }
+        lms:
+          type: object
+          additionalProperties: false
+          description: >
+            The module as an LMS reads it. SCORM 2004: cmi.score.raw, min, max and scaled,
+            cmi.scaled_passing_score, cmi.success_status, cmi.completion_status. xAPI and
+            cmi5: result.score (raw, min, max, scaled), result.success (passed),
+            result.completion (completed), masteryScore. LTI AGS: scoreGiven, scoreMaximum,
+            activityProgress (Completed when completed). Score fields are absent while the
+            score is not shown.
+          required: [scoreMin, scoreMax, scaledPassingScore, successStatus, completionStatus]
+          properties:
+            scoreRaw: { type: integer, minimum: 0, maximum: 100 }
+            scoreMin: { type: integer, enum: [0] }
+            scoreMax: { type: integer, enum: [100] }
+            scoreScaled: { type: number, minimum: 0, maximum: 1 }
+            scaledPassingScore: { type: number, minimum: 0, maximum: 1 }
+            successStatus:
+              type: string
+              enum: [passed, failed, unknown]
+              description: >
+                `passed` exactly when `scoreRaw` is at least the pass mark
+                (`scaledPassingScore`), as an LMS that compares the two would decide;
+                `failed` below it; `unknown` while no score is shown.
+            completionStatus:
+              type: string
+              enum: [completed, incomplete]
+              description: '`completed` once the record holds 8 answers of each kind.'
+    AnswerRecord:
+      type: object
+      additionalProperties: false
+      required: [seq, itemId, templateId, module, kind, tier, phase, correct, new, counted, at, rulesVersion]
+      properties:
+        seq: { type: integer, minimum: 0 }
+        roundId: { $ref: '#/components/schemas/RoundId' }
+        itemId: { $ref: '#/components/schemas/ScenarioId' }
+        templateId: { type: string }
+        module: { $ref: '#/components/schemas/ScenarioType' }
+        kind: { $ref: '#/components/schemas/Verdict' }
+        tier: { type: integer, minimum: 1, maximum: 3 }
+        phase: { $ref: '#/components/schemas/AnswerPhase' }
+        verdict: { $ref: '#/components/schemas/Verdict' }
+        correct: { type: boolean }
+        new: { type: boolean, description: The item was new to the learner when served. }
+        counted: { type: boolean, description: The answer entered its module's record. }
+        attempt: { type: integer, minimum: 1, description: 'For a correction or a review, its attempt number.' }
+        fixItId:
+          $ref: '#/components/schemas/ScenarioId'
+          description: The fix-it whose check served this item.
+        at: { type: string, format: date-time }
+        seconds: { type: number, minimum: 0, description: 'Measured by the server, for first answers.' }
+        rulesVersion: { type: integer, minimum: 1 }
+        revisit:
+          $ref: '#/components/schemas/Revisit'
+          description: Present when the item was served as a spaced revisit (1.11.0); `new` is then false and, in a round, a first answer's `counted` true.
+    AnswerPhase:
+      type: string
+      enum: [first, correction, unanswered, review]
+      x-open-enum: true
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+      description: >
+        `first`: the first answer in a round (scored when `counted`). `correction`:
+        answered again in the round's correction phase (never scored). `unanswered`: left
+        unanswered when the round closed (scored as wrong when `counted`). `review`: a
+        review of a past miss (a wrong one is recorded once a day). Open (x-open-enum):
+        keep an entry of an unknown phase as it is.
+    ModuleEventKind:
+      type: string
+      enum: [status_changed, fix_it_opened, fix_it_seen, fix_it_failed, fix_it_cleared]
+      x-open-enum: true
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+      description: >
+        Open (x-open-enum): a later release adds refresh and milestone events; keep an
+        event of an unknown kind as it is.
+    ModuleEventRecord:
+      type: object
+      additionalProperties: false
+      required: [seq, kind, module, at, status, passMark, rulesVersion]
+      properties:
+        seq: { type: integer, minimum: 0 }
+        kind: { $ref: '#/components/schemas/ModuleEventKind' }
+        module: { $ref: '#/components/schemas/ScenarioType' }
+        at: { type: string, format: date-time }
+        score: { type: integer, minimum: 0, maximum: 100, description: The module's score after the event; absent while not shown. }
+        status: { $ref: '#/components/schemas/ModuleStatus' }
+        previousStatus: { $ref: '#/components/schemas/ModuleStatus' }
+        passMark: { type: integer, minimum: 1, maximum: 100 }
+        rulesVersion: { type: integer, minimum: 1 }
+        roundId: { $ref: '#/components/schemas/RoundId' }
+        itemId:
+          $ref: '#/components/schemas/ScenarioId'
+          description: The item the event is about; for a fix-it check's result, its similar item.
+        fixItId: { $ref: '#/components/schemas/ScenarioId' }
+        contrastItemId:
+          $ref: '#/components/schemas/ScenarioId'
+          description: For a fix-it check's result, its item of the other kind.
+    WaitlistRequest:
+      type: object
+      additionalProperties: false
+      required: [email, consentVersion]
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 3
+          maxLength: 254
+          description: >
+            An ASCII address, local part at most 64 characters, on a domain with at least
+            two labels. Surrounding whitespace is ignored and the address is compared and
+            stored in lower case, so the same address in another case is the same entry.
+        consentVersion:
+          $ref: '#/components/schemas/WaitlistConsentVersion'
+        source:
+          $ref: '#/components/schemas/WaitlistSource'
+        website:
+          type: string
+          maxLength: 200
+          description: >
+            Leave out or send empty. A form field people never see; a request that fills
+            it is answered and counted like any other and stores no address.
+    WaitlistConsentVersion:
+      type: string
+      enum: ['2026-11-25']
+      description: >
+        Which consent text the visitor agreed to, recorded with the entry. The text of
+        each version is kept with the site (frontend/src/features/waitlist/consent.ts).
+        A new text is a new value, added to the contract before the site shows it.
+    WaitlistSource:
+      type: string
+      enum: [direct, search, social, ads, email, referral, other]
+      description: >
+        Where the visitor came from, coarsely, as the site maps the `utm_medium` of the
+        address the visitor arrived with onto these values (an unrecognised medium is
+        `other`): never a campaign or source name, a referrer or anything else. Omitted
+        when the address has no `utm_medium`.
+    WaitlistReceipt:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [received]
+    ProblemCode:
+      type: string
+      description: >
+        What went wrong, the most specific signal of a problem (branch on the HTTP
+        status first). `corrections_pending`, `attempt_out_of_step` and
+        `open_round_mismatch` (1.7.0) are described where they are returned;
+        `signup_open` and `waitlist_full` (1.8.0) are returned only by joinWaitlist.
+
+
+        Open (x-open-enum) since 1.8.0, like IndicatorCategory: a minor version may add
+        a code, returned only by an operation of that version or later. A client must
+        not reject a problem whose code it does not know: it treats it as a problem
+        without a known code (by its HTTP status, then a generic message).
+      x-open-enum: true
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+      enum:
+        - validation_error
+        - unauthenticated
+        - not_found
+        - conflict
+        - content_blocked
+        - quota_exceeded
+        - upstream_error
+        - internal_error
+        - service_unavailable
+        - pool_exhausted
+        - out_of_practice
+        - corrections_pending
+        - attempt_out_of_step
+        - open_round_mismatch
+        - signup_open
+        - waitlist_full
+    QuotaKind:
+      type: string
+      description: >
+        Which daily limit a quota_exceeded problem names. `model` counts
+        generateScenario and analyzeMessage together; `audio` counts speech synthesis
+        that runs (cached audio is free); `pool` counts paid calls for the shared
+        practice pool (addPracticePoolItem, and the scheduled filler's fills and voice
+        clips under its own cap); `waitlist` (1.8.0) counts joinWaitlist requests, per
+        network and across everyone.
+
+
+        Open (x-open-enum) since 1.8.0, as ProblemCode: a client must not reject a
+        problem whose quota kind it does not know.
+      x-open-enum: true
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+      enum: [model, audio, pool, waitlist]
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, description: 'URN of the form urn:phishai:problem:<code>.' }
+        title: { type: string }
+        status: { type: integer }
+        code: { $ref: '#/components/schemas/ProblemCode' }
+        detail: { type: string }
+        requestId: { type: string }
+        quota:
+          description: >
+            Present exactly when `code` is `quota_exceeded`: which daily limit
+            refused the call. Nothing was counted.
+          type: object
+          additionalProperties: false
+          required: [kind, scope]
+          properties:
+            kind: { $ref: '#/components/schemas/QuotaKind' }
+            scope:
+              type: string
+              enum: [user, global]
+              description: >
+                `user`: this caller used its own limit (the account, or for
+                `waitlist` the network the request came from). `global`:
+                everyone together used the shared limit, whatever this caller used.
+        practice:
+          $ref: '#/components/schemas/Practice'
+          description: >
+            Present exactly when `code` is `pool_exhausted` (status `preparing`: how many
+            new scenarios are needed and how many fills today's limits allow) or
+            `out_of_practice` (status `out_of_practice`), as getProgression reports it.
+        attempts:
+          type: integer
+          minimum: 0
+          description: >
+            Present exactly when `code` is `attempt_out_of_step`: how many attempts at the
+            review or correction are recorded, so the next is `attempts` + 1.
+        openRound:
+          $ref: '#/components/schemas/OpenRound'
+          description: >
+            Present when `code` is `open_round_mismatch` and a round is open: the round to
+            resume (getCurrentRound), or to name in `ifOpenRound` to replace it.
+    GatewayError:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }

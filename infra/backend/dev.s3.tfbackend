@@ -1,0 +1,10 @@
+# Backend settings for the dev environment: the same state bucket as prod, its
+# own key, so dev and prod never share state. The bucket is created by
+# infra/bootstrap and passed at init time so no account id is committed:
+#   terraform init -backend-config=backend/dev.s3.tfbackend \
+#                  -backend-config="bucket=<state bucket>"
+# The key must equal the names module's state_key (tests/environments.tftest.hcl).
+key          = "phishai/dev/terraform.tfstate"
+region       = "us-east-1"
+encrypt      = true
+use_lockfile = true

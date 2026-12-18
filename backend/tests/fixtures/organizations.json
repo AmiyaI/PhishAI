@@ -1,0 +1,317 @@
+{
+  "simpleIcons": "16.38.0",
+  "organizations": [
+    {
+      "id": "chase",
+      "name": "Chase",
+      "logo": "chase",
+      "color": "#117ACA"
+    },
+    {
+      "id": "bankofamerica",
+      "name": "Bank of America",
+      "logo": "bankofamerica",
+      "color": "#012169"
+    },
+    {
+      "id": "wellsfargo",
+      "name": "Wells Fargo",
+      "logo": "wellsfargo",
+      "color": "#D71E28"
+    },
+    {
+      "id": "americanexpress",
+      "name": "American Express",
+      "logo": "americanexpress",
+      "color": "#2E77BC"
+    },
+    {
+      "id": "discover",
+      "name": "Discover",
+      "logo": "discover",
+      "color": "#FF6000"
+    },
+    {
+      "id": "paypal",
+      "name": "PayPal",
+      "logo": "paypal",
+      "color": "#002991"
+    },
+    {
+      "id": "venmo",
+      "name": "Venmo",
+      "logo": "venmo",
+      "color": "#008CFF"
+    },
+    {
+      "id": "cashapp",
+      "name": "Cash App",
+      "logo": "cashapp",
+      "color": "#00C244"
+    },
+    {
+      "id": "coinbase",
+      "name": "Coinbase",
+      "logo": "coinbase",
+      "color": "#0052FF"
+    },
+    {
+      "id": "robinhood",
+      "name": "Robinhood",
+      "logo": "robinhood",
+      "color": "#CCFF00"
+    },
+    {
+      "id": "ups",
+      "name": "UPS",
+      "logo": "ups",
+      "color": "#150400"
+    },
+    {
+      "id": "fedex",
+      "name": "FedEx",
+      "logo": "fedex",
+      "color": "#4D148C"
+    },
+    {
+      "id": "dhl",
+      "name": "DHL",
+      "logo": "dhl",
+      "color": "#FFCC00"
+    },
+    {
+      "id": "usps",
+      "name": "USPS",
+      "logo": "usps",
+      "color": "#333366"
+    },
+    {
+      "id": "netflix",
+      "name": "Netflix",
+      "logo": "netflix",
+      "color": "#E50914"
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "logo": "spotify",
+      "color": "#1ED760"
+    },
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "logo": "youtube",
+      "color": "#FF0000"
+    },
+    {
+      "id": "twitch",
+      "name": "Twitch",
+      "logo": "twitch",
+      "color": "#9146FF"
+    },
+    {
+      "id": "microsoft",
+      "name": "Microsoft",
+      "logo": null,
+      "color": "#0078D4"
+    },
+    {
+      "id": "google",
+      "name": "Google",
+      "logo": "google",
+      "color": "#4285F4"
+    },
+    {
+      "id": "apple",
+      "name": "Apple",
+      "logo": "apple",
+      "color": "#000000"
+    },
+    {
+      "id": "dropbox",
+      "name": "Dropbox",
+      "logo": "dropbox",
+      "color": "#0061FF"
+    },
+    {
+      "id": "box",
+      "name": "Box",
+      "logo": "box",
+      "color": "#0061D5"
+    },
+    {
+      "id": "zoom",
+      "name": "Zoom",
+      "logo": "zoom",
+      "color": "#0B5CFF"
+    },
+    {
+      "id": "okta",
+      "name": "Okta",
+      "logo": "okta",
+      "color": "#007DC1"
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "logo": "github",
+      "color": "#181717"
+    },
+    {
+      "id": "facebook",
+      "name": "Facebook",
+      "logo": "facebook",
+      "color": "#0866FF"
+    },
+    {
+      "id": "instagram",
+      "name": "Instagram",
+      "logo": "instagram",
+      "color": "#FF0069"
+    },
+    {
+      "id": "whatsapp",
+      "name": "WhatsApp",
+      "logo": "whatsapp",
+      "color": "#25D366"
+    },
+    {
+      "id": "tiktok",
+      "name": "TikTok",
+      "logo": "tiktok",
+      "color": "#000000"
+    },
+    {
+      "id": "snapchat",
+      "name": "Snapchat",
+      "logo": "snapchat",
+      "color": "#FFFC00"
+    },
+    {
+      "id": "linkedin",
+      "name": "LinkedIn",
+      "logo": null,
+      "color": "#0A66C2"
+    },
+    {
+      "id": "amazon",
+      "name": "Amazon",
+      "logo": null,
+      "color": "#FF9900"
+    },
+    {
+      "id": "target",
+      "name": "Target",
+      "logo": "target",
+      "color": "#CC0000"
+    },
+    {
+      "id": "ebay",
+      "name": "eBay",
+      "logo": "ebay",
+      "color": "#E53238"
+    },
+    {
+      "id": "etsy",
+      "name": "Etsy",
+      "logo": "etsy",
+      "color": "#F16521"
+    },
+    {
+      "id": "verizon",
+      "name": "Verizon",
+      "logo": "verizon",
+      "color": "#CD040B"
+    },
+    {
+      "id": "atandt",
+      "name": "AT&T",
+      "logo": "atandt",
+      "color": "#009FDB"
+    },
+    {
+      "id": "adp",
+      "name": "ADP",
+      "logo": "adp",
+      "color": "#D0271D"
+    },
+    {
+      "id": "gusto",
+      "name": "Gusto",
+      "logo": "gusto",
+      "color": "#F45D48"
+    },
+    {
+      "id": "paychex",
+      "name": "Paychex",
+      "logo": "paychex",
+      "color": "#004B8D"
+    },
+    {
+      "id": "intuit",
+      "name": "Intuit",
+      "logo": "intuit",
+      "color": "#236CFF"
+    },
+    {
+      "id": "steam",
+      "name": "Steam",
+      "logo": "steam",
+      "color": "#000000"
+    },
+    {
+      "id": "playstation",
+      "name": "PlayStation",
+      "logo": "playstation",
+      "color": "#0070D1"
+    },
+    {
+      "id": "roblox",
+      "name": "Roblox",
+      "logo": "roblox",
+      "color": "#000000"
+    },
+    {
+      "id": "norton",
+      "name": "Norton",
+      "logo": "norton",
+      "color": "#FFE01A"
+    },
+    {
+      "id": "mcafee",
+      "name": "McAfee",
+      "logo": "mcafee",
+      "color": "#C01818"
+    },
+    {
+      "id": "uber",
+      "name": "Uber",
+      "logo": "uber",
+      "color": "#000000"
+    },
+    {
+      "id": "airbnb",
+      "name": "Airbnb",
+      "logo": "airbnb",
+      "color": "#FF5A5F"
+    },
+    {
+      "id": "doordash",
+      "name": "DoorDash",
+      "logo": "doordash",
+      "color": "#FF3008"
+    },
+    {
+      "id": "instacart",
+      "name": "Instacart",
+      "logo": "instacart",
+      "color": "#43B02A"
+    },
+    {
+      "id": "ticketmaster",
+      "name": "Ticketmaster",
+      "logo": "ticketmaster",
+      "color": "#026CDF"
+    }
+  ]
+}

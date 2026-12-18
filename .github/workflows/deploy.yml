@@ -1,0 +1,538 @@
+name: deploy
+
+# One workflow for every environment (infra/environments.json): a push to an
+# environment's git branch deploys that environment, main to prod and dev to
+# dev. The jobs, the reviewed plan check and the release guard are the same
+# for both; the config job picks the environment, and with it the state
+# key, the variables file, the deploy roles and the GitHub environment.
+# Neither a reusable workflow nor a caller of one: the deploy roles trust
+# workflow_ref, this workflow as committed on the environment's branch, and
+# a job that called a reusable workflow would hand that workflow's code a
+# token carrying this workflow's workflow_ref. The roles also require
+# job_workflow_ref to be this workflow, which a called workflow is not, and
+# .github/scripts/check_workflows.py fails CI on any `jobs.<id>.uses` here or
+# in any workflow that can request an OIDC token (infra/README.md, Deploy
+# roles).
+on:
+  push:
+    # Exactly the gitBranch of each environment in infra/environments.json
+    # (.github/scripts/test_deploy_workflow.py).
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions: {}
+
+# Never cancel a deploy half way; queue the next one of the same branch
+# instead. Environments deploy independently of each other.
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  # Region of the stack; also passed to Terraform as var.region.
+  TF_VAR_region: us-east-1
+  TERRAFORM_VERSION: 1.17.2
+  UV_VERSION: 0.13.9
+  PYTHON_VERSION: "3.14"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  # Changed managed resources, their actions and the names (never the values)
+  # of the attributes an update changes, used to make sure the apply job
+  # applies the changes the plan job showed. The apply's own check that
+  # nothing is left to change is the converge step.
+  DEPLOY_GUARDS: .github/scripts/deploy_guards.py
+
+jobs:
+  # Before anything deploys: a contract version held back from this branch
+  # (api/release-gates.json) fails here, as it fails CI's ci-ok gate, so a
+  # push that bypassed a pull request deploys nothing either. Its own job,
+  # apart from the deploy roles: it reads the repository only, and installs
+  # the probed release's locked dependencies from PyPI, hash checked and as
+  # binary wheels only (.github/scripts/release_gates.py).
+  release-gates:
+    name: Release gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15  # release_gates.py: GATE_SECONDS, plus checkout and uv
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The release gates look up the release before this one in the
+          # branch's history.
+          fetch-depth: 0
+          persist-credentials: false
+      # No cache: nothing restored reaches a deploy job.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Release gates
+        run: python3 .github/scripts/release_gates.py --branch "$GITHUB_REF_NAME" --base "$GITHUB_SHA"
+
+  # The environment of the pushed branch, from infra/environments.json, and
+  # its deploy roles (repository variables AWS_PLAN_ROLE_ARN_<ENV> and
+  # AWS_APPLY_ROLE_ARN_<ENV>, from bootstrap's github_repository_variables
+  # output). Any other branch fails here, so nothing else runs.
+  config:
+    name: Select environment
+    needs: [release-gates]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      environment: ${{ steps.select.outputs.environment }}
+      github_environment: ${{ steps.select.outputs.github_environment }}
+      plan_role_arn: ${{ steps.select.outputs.plan_role_arn }}
+      apply_role_arn: ${{ steps.select.outputs.apply_role_arn }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select the environment of this branch
+        id: select
+        env:
+          AWS_PLAN_ROLE_ARN_DEV: ${{ vars.AWS_PLAN_ROLE_ARN_DEV }}
+          AWS_APPLY_ROLE_ARN_DEV: ${{ vars.AWS_APPLY_ROLE_ARN_DEV }}
+          AWS_PLAN_ROLE_ARN_PROD: ${{ vars.AWS_PLAN_ROLE_ARN_PROD }}
+          AWS_APPLY_ROLE_ARN_PROD: ${{ vars.AWS_APPLY_ROLE_ARN_PROD }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" != "branch" ]; then
+            echo "::error::Deploys run from an environment's branch, not from $GITHUB_REF_TYPE $GITHUB_REF_NAME."
+            exit 1
+          fi
+          environment=$(jq -r --arg branch "$GITHUB_REF_NAME" \
+            '[.environments | to_entries[] | select(.value.gitBranch == $branch) | .key] | if length == 1 then .[0] else "" end' \
+            infra/environments.json)
+          if [ -z "$environment" ]; then
+            echo "::error::$GITHUB_REF_NAME is not the git branch of exactly one environment in infra/environments.json; nothing is deployed from it."
+            exit 1
+          fi
+          github_environment=$(jq -r --arg e "$environment" '.environments[$e].githubEnvironment' infra/environments.json)
+          suffix=$(printf '%s' "$environment" | tr '[:lower:]' '[:upper:]')
+          plan_variable="AWS_PLAN_ROLE_ARN_$suffix"
+          apply_variable="AWS_APPLY_ROLE_ARN_$suffix"
+          plan_role="${!plan_variable:-}"
+          apply_role="${!apply_variable:-}"
+          missing=""
+          [ -n "$plan_role" ] || missing="$missing $plan_variable (variable)"
+          [ -n "$apply_role" ] || missing="$missing $apply_variable (variable)"
+          if [ -n "$missing" ]; then echo "::error::Missing repository settings for $environment:$missing. See infra/README.md."; exit 1; fi
+          echo "Deploying $GITHUB_REF_NAME to the $environment environment (GitHub environment $github_environment)."
+          {
+            echo "environment=$environment"
+            echo "github_environment=$github_environment"
+            echo "plan_role_arn=$plan_role"
+            echo "apply_role_arn=$apply_role"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build Lambda package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No cache: the production package is built from the lockfile's hashed,
+      # freshly downloaded inputs, never from a restored cache.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      # The backend owns its package build (backend/README.md): locked,
+      # hash-checked dependencies as manylinux aarch64 CPython 3.14 wheels plus
+      # the phishai package, zipped reproducibly so an unchanged backend gives
+      # an identical zip and Terraform does not redeploy the function.
+      - name: Build dist/lambda.zip
+        run: |
+          set -euo pipefail
+          ./scripts/build_lambda.sh
+          unzip -Z1 dist/lambda.zip | grep -x 'phishai/handler.py' >/dev/null || { echo "::error::phishai/handler.py is missing from the package."; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lambda-package
+          path: ${{ github.workspace }}/backend/dist/lambda.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  plan:
+    name: Plan
+    needs: [config, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # OIDC token to assume the AWS deploy role
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      ENVIRONMENT: ${{ needs.config.outputs.environment }}
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+      TF_VAR_amplify_app_id: ${{ vars.AMPLIFY_APP_ID }}
+      # The one commit the site build may publish (infra/hosting.tf).
+      TF_VAR_release_commit: ${{ github.sha }}
+      # The dev preview's basic auth password (infra/README.md, Access to
+      # dev). Plan and apply must see the same value or the reviewed plan
+      # differs, so it is a repository secret (the plan job runs in no
+      # environment). This workflow passes it to dev's jobs only, but any
+      # workflow a writer runs on any branch can read a repository secret;
+      # it guards only the preview, never production.
+      TF_VAR_site_basic_auth_password: ${{ needs.config.outputs.environment == 'dev' && secrets.SITE_BASIC_AUTH_PASSWORD_DEV || '' }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      ROLE_ARN: ${{ needs.config.outputs.plan_role_arn }}
+    steps:
+      - name: Check deploy configuration
+        run: |
+          missing=""
+          [ -n "$ROLE_ARN" ] || missing="$missing AWS_PLAN_ROLE_ARN_<ENVIRONMENT> (variable)"
+          [ -n "$TF_STATE_BUCKET" ] || missing="$missing TF_STATE_BUCKET (variable)"
+          [ -n "$TF_VAR_amplify_app_id" ] || missing="$missing AMPLIFY_APP_ID (variable)"
+          [ -n "$TF_VAR_alert_email" ] || missing="$missing ALERT_EMAIL (secret)"
+          if [ -n "$missing" ]; then echo "::error::Missing repository settings:$missing. See infra/README.md."; exit 1; fi
+        working-directory: .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lambda-package
+          path: ${{ github.workspace }}/backend/dist
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          role-session-name: phishai-${{ needs.config.outputs.environment }}-plan-${{ github.run_id }}
+          aws-region: ${{ env.TF_VAR_region }}
+      # Pasted analyzer content must never be logged. Model invocation logging
+      # is an account setting outside this stack, so refuse to deploy while
+      # it is configured (docs/architecture.md, Security).
+      - name: Require Bedrock model invocation logging to be off
+        run: |
+          set -euo pipefail
+          config=$(aws bedrock get-model-invocation-logging-configuration --region "$TF_VAR_region" --query loggingConfig --output json)
+          if [ "$config" != "null" ]; then
+            echo "::error::Bedrock model invocation logging is configured in $TF_VAR_region. Delete it (aws bedrock delete-model-invocation-logging-configuration) before deploying."
+            exit 1
+          fi
+      - name: Init
+        # The environment's own state key (backend/<environment>.s3.tfbackend).
+        run: terraform init -lockfile=readonly -backend-config="backend/$ENVIRONMENT.s3.tfbackend" -backend-config="bucket=$TF_STATE_BUCKET"
+      # The plan file holds sensitive values, so only the list of changed
+      # resources and their actions leaves this job. The apply job plans again
+      # and refuses to apply unless that list is identical, so what reaches
+      # AWS is what was shown here (and at the production approval gate).
+      - name: Plan
+        run: |
+          set -euo pipefail
+          terraform plan -lock-timeout=5m -no-color -var-file="environments/$ENVIRONMENT.tfvars" -out=tfplan
+          terraform show -json tfplan | python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" plan-changes > plan-changes.json
+          {
+            echo "### Planned changes to $ENVIRONMENT"
+            echo "An update lists the attributes it changes. The apply job fails if anything but the excused differences in $DEPLOY_GUARDS is still planned after the apply."
+            echo '```json'
+            cat plan-changes.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      # The deploy roles may touch only the alarms infra/bootstrap names by exact
+      # ARN, so an alarm added to the stack needs bootstrap re-applied first.
+      # Without it the apply would stop at PutMetricAlarm with AccessDenied after
+      # other changes were already made, and the site would not be published.
+      # This reads every alarm the plan manages with the job's role, before
+      # anything changes. A refusal means the read grant both roles share does
+      # not name an alarm yet: bootstrap was not re-applied. It cannot prove the
+      # apply role may write them (a separate statement; a bootstrap apply that
+      # stopped part way can grant the read and not the write), because nothing
+      # checks a write without making one. An authorisation refusal and any
+      # other failure stop with different messages and exit codes; only the
+      # error code is printed (the message names the role and the account). A
+      # plan that cannot be read stops too.
+      # Behaviour: .github/scripts/test_deploy_workflow.py.
+      - name: Stop if bootstrap does not grant the plan's alarms
+        run: |
+          set -euo pipefail
+          # Read the names first and check that read: a process substitution's exit
+          # status is invisible to set -e and pipefail.
+          if ! names=$(terraform show -json tfplan | jq -r '[.planned_values.root_module | .. | objects | select(.type? == "aws_cloudwatch_metric_alarm" and has("values")) | .values.alarm_name] | unique | .[]'); then
+            echo "::error::The plan could not be read, so its alarms could not be checked. Nothing was changed."
+            exit 1
+          fi
+          alarms=()
+          while IFS= read -r name; do
+            if [ -n "$name" ]; then alarms+=("$name"); fi
+          done <<< "$names"
+          if [ "${#alarms[@]}" -eq 0 ]; then echo "::error::The plan manages no alarms, which this stack always has."; exit 1; fi
+          if aws cloudwatch describe-alarms --region "$TF_VAR_region" --alarm-names "${alarms[@]}" --query 'length(MetricAlarms)' --output text > /dev/null 2> "$RUNNER_TEMP/alarms.err"; then exit 0; fi
+          code=$(sed -n 's/.*An error occurred (\([A-Za-z]*\)).*/\1/p' "$RUNNER_TEMP/alarms.err" | head -n 1)
+          case "$code" in
+            AccessDenied | AccessDeniedException | UnauthorizedOperation)
+              echo "::error::The deploy role may not read every alarm this plan manages ($code), so bootstrap was not re-applied after alarms were added. Re-apply infra/bootstrap (infra/README.md, Bootstrap), then deploy again. Nothing was changed."
+              exit 3
+              ;;
+            *)
+              echo "::error::The alarms this plan manages could not be checked (${code:-no AWS error code}). This is not an authorisation refusal: deploy again. Nothing was changed."
+              exit 4
+              ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan-changes
+          path: ${{ github.workspace }}/infra/plan-changes.json
+          if-no-files-found: error
+          retention-days: 7
+
+  apply:
+    name: Apply
+    needs: [config, build, plan]
+    # The environment's GitHub environment (production for prod, with
+    # required reviewers; development for dev). Each must restrict
+    # deployments to its environment's branch (infra/README.md); each apply
+    # role trusts only its own GitHub environment and branch.
+    if: needs.config.outputs.environment != ''
+    environment: ${{ needs.config.outputs.github_environment }}
+    runs-on: ubuntu-latest
+    # Plan, apply and the converge plan (each may wait up to 5 minutes for
+    # the state lock), the smoke test (at most 9 minutes, its own limit),
+    # then the site build (at most 25 minutes).
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write # OIDC token to assume the AWS deploy role
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      ENVIRONMENT: ${{ needs.config.outputs.environment }}
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+      TF_VAR_amplify_app_id: ${{ vars.AMPLIFY_APP_ID }}
+      # The one commit the site build may publish (infra/hosting.tf).
+      TF_VAR_release_commit: ${{ github.sha }}
+      # The dev preview's basic auth password (infra/README.md, Access to
+      # dev). Plan and apply must see the same value or the reviewed plan
+      # differs, so it is a repository secret (the plan job runs in no
+      # environment). This workflow passes it to dev's jobs only, but any
+      # workflow a writer runs on any branch can read a repository secret;
+      # it guards only the preview, never production.
+      TF_VAR_site_basic_auth_password: ${{ needs.config.outputs.environment == 'dev' && secrets.SITE_BASIC_AUTH_PASSWORD_DEV || '' }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      ROLE_ARN: ${{ needs.config.outputs.apply_role_arn }}
+    steps:
+      - name: Check deploy configuration
+        run: |
+          missing=""
+          [ -n "$ROLE_ARN" ] || missing="$missing AWS_APPLY_ROLE_ARN_<ENVIRONMENT> (variable)"
+          [ -n "$TF_STATE_BUCKET" ] || missing="$missing TF_STATE_BUCKET (variable)"
+          [ -n "$TF_VAR_amplify_app_id" ] || missing="$missing AMPLIFY_APP_ID (variable)"
+          [ -n "$TF_VAR_alert_email" ] || missing="$missing ALERT_EMAIL (secret)"
+          if [ -n "$missing" ]; then echo "::error::Missing repository settings:$missing. See infra/README.md."; exit 1; fi
+        working-directory: .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lambda-package
+          path: ${{ github.workspace }}/backend/dist
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          role-session-name: phishai-${{ needs.config.outputs.environment }}-apply-${{ github.run_id }}
+          aws-region: ${{ env.TF_VAR_region }}
+      # Pasted analyzer content must never be logged. Model invocation logging
+      # is an account setting outside this stack, so refuse to deploy while
+      # it is configured (docs/architecture.md, Security).
+      - name: Require Bedrock model invocation logging to be off
+        run: |
+          set -euo pipefail
+          config=$(aws bedrock get-model-invocation-logging-configuration --region "$TF_VAR_region" --query loggingConfig --output json)
+          if [ "$config" != "null" ]; then
+            echo "::error::Bedrock model invocation logging is configured in $TF_VAR_region. Delete it (aws bedrock delete-model-invocation-logging-configuration) before deploying."
+            exit 1
+          fi
+      - name: Init
+        # The environment's own state key (backend/<environment>.s3.tfbackend).
+        run: terraform init -lockfile=readonly -backend-config="backend/$ENVIRONMENT.s3.tfbackend" -backend-config="bucket=$TF_STATE_BUCKET"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan-changes
+          # Outside the checkout and absolute: the next steps run in infra/
+          # (.github/scripts/check_workflows.py enforces absolute artifact paths).
+          path: ${{ runner.temp }}/reviewed-plan
+      # The saved plan never leaves this job, so the sensitive values it
+      # contains are not uploaded anywhere.
+      - name: Plan
+        run: terraform plan -lock-timeout=5m -no-color -var-file="environments/$ENVIRONMENT.tfvars" -out=tfplan
+      - name: Require the plan that was reviewed
+        run: |
+          set -euo pipefail
+          terraform show -json tfplan | python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" plan-changes > plan-changes.json
+          if ! diff -u "$RUNNER_TEMP/reviewed-plan/plan-changes.json" plan-changes.json; then
+            echo "::error::The changes differ from the ones the plan job showed (state or AWS changed in between). Nothing was applied; run the deploy again and review the new plan."
+            exit 1
+          fi
+      # The deploy roles may touch only the alarms infra/bootstrap names by exact
+      # ARN, so an alarm added to the stack needs bootstrap re-applied first.
+      # Without it the apply would stop at PutMetricAlarm with AccessDenied after
+      # other changes were already made, and the site would not be published.
+      # This reads every alarm the plan manages with the job's role, before
+      # anything changes. A refusal means the read grant both roles share does
+      # not name an alarm yet: bootstrap was not re-applied. It cannot prove the
+      # apply role may write them (a separate statement; a bootstrap apply that
+      # stopped part way can grant the read and not the write), because nothing
+      # checks a write without making one. An authorisation refusal and any
+      # other failure stop with different messages and exit codes; only the
+      # error code is printed (the message names the role and the account). A
+      # plan that cannot be read stops too.
+      # Behaviour: .github/scripts/test_deploy_workflow.py.
+      - name: Stop if bootstrap does not grant the plan's alarms
+        run: |
+          set -euo pipefail
+          # Read the names first and check that read: a process substitution's exit
+          # status is invisible to set -e and pipefail.
+          if ! names=$(terraform show -json tfplan | jq -r '[.planned_values.root_module | .. | objects | select(.type? == "aws_cloudwatch_metric_alarm" and has("values")) | .values.alarm_name] | unique | .[]'); then
+            echo "::error::The plan could not be read, so its alarms could not be checked. Nothing was changed."
+            exit 1
+          fi
+          alarms=()
+          while IFS= read -r name; do
+            if [ -n "$name" ]; then alarms+=("$name"); fi
+          done <<< "$names"
+          if [ "${#alarms[@]}" -eq 0 ]; then echo "::error::The plan manages no alarms, which this stack always has."; exit 1; fi
+          if aws cloudwatch describe-alarms --region "$TF_VAR_region" --alarm-names "${alarms[@]}" --query 'length(MetricAlarms)' --output text > /dev/null 2> "$RUNNER_TEMP/alarms.err"; then exit 0; fi
+          code=$(sed -n 's/.*An error occurred (\([A-Za-z]*\)).*/\1/p' "$RUNNER_TEMP/alarms.err" | head -n 1)
+          case "$code" in
+            AccessDenied | AccessDeniedException | UnauthorizedOperation)
+              echo "::error::The deploy role may not read every alarm this plan manages ($code), so bootstrap was not re-applied after alarms were added. Re-apply infra/bootstrap (infra/README.md, Bootstrap), then deploy again. Nothing was changed."
+              exit 3
+              ;;
+            *)
+              echo "::error::The alarms this plan manages could not be checked (${code:-no AWS error code}). This is not an authorisation refusal: deploy again. Nothing was changed."
+              exit 4
+              ;;
+          esac
+      - name: Apply
+        run: terraform apply -lock-timeout=5m -no-color tfplan
+      # The checks below look at what AWS now runs, not at what the apply
+      # reported, and all three pass before the site is built: a backend that
+      # did not converge or does not answer never gets a new site pointing at
+      # it (the previous site stays live). A failed check names the runbook
+      # section to follow (infra/README.md, Deploy). They once would have
+      # caught a day long outage that every deploy reported as applied
+      # (docs/incidents.md).
+      #
+      # 1. A plan made right after the apply has nothing left to change. A
+      # change planned again on every deploy means the deploy roles cannot
+      # read or write what they manage. The one difference the provider
+      # shows on every plan is excused by name in deploy_guards.py
+      # (ALLOWED_PERSISTENT_DIFFS); anything else fails.
+      - name: Require the apply to converge
+        run: |
+          set -euo pipefail
+          set +e
+          terraform plan -detailed-exitcode -lock-timeout=5m -no-color -var-file="environments/$ENVIRONMENT.tfvars" -out=converge.tfplan
+          code=$?
+          set -e
+          case "$code" in
+            0) echo "Converged: a fresh plan has nothing left to change." ;;
+            2) terraform show -json converge.tfplan | python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" converge ;;
+            *)
+              echo "::error::The plan after the apply failed (exit $code). The site was not published; read the plan output above, then run the deploy again."
+              exit 1
+              ;;
+          esac
+      # 2. The live function can read its environment (Environment.Error is
+      # what Lambda returns when its key cannot be used for the caller) and
+      # its variable names are infra/function-contract.json's. Names only:
+      # the configuration goes straight from the CLI to the check.
+      - name: Require the live function to match the contract
+        run: |
+          set -euo pipefail
+          function_name=$(terraform output -raw function_name)
+          aws lambda get-function-configuration --region "$TF_VAR_region" --function-name "$function_name" --output json \
+            | python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" function-config "$GITHUB_WORKSPACE/infra/function-contract.json"
+      # 3. The deployed API answers: a public route that makes no paid call
+      # returns the demo, and the JWT authorizer refuses a signed-in route
+      # without a token (a 401 from the function itself means the route lost
+      # its authorizer, and fails). A 5xx or a gateway error body fails after
+      # a bounded retry for the cold start: six attempts per route, the two
+      # routes one after the other, at most 7 minutes 40 seconds in all
+      # (deploy_guards.py, SMOKE_BUDGET_SECONDS). The step's own limit is the
+      # hard stop above that.
+      - name: Smoke test the deployed API
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" smoke "$(terraform output -raw api_url)"
+      # Amplify does not build the site on push (enable_auto_build is off,
+      # infra/hosting.tf): the site is built here, from the commit just
+      # applied, once the API, the function and the VITE_* build settings it
+      # depends on are live, and the deploy fails unless that build publishes.
+      # A RELEASE job builds "the latest change from the specified branch"
+      # (Amplify StartJob API), not a commit of our choosing, so the apply has
+      # written this commit to the branch (PHISHAI_RELEASE_COMMIT) and the
+      # build's first command (amplify.yml) fails for any other commit. If
+      # the branch moves on before the job starts, that build fails, nothing
+      # is published, and the newer commit's deploy (always run after this one
+      # by the concurrency group) applies and publishes it.
+      - name: Build and publish the site
+        env:
+          BUILD_DEADLINE_SECONDS: "1500"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch=$(terraform output -raw site_branch_name)
+          if [ "$branch" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The site branch ($branch) is not the deploy branch ($GITHUB_REF_NAME); set amplify_branch_name to match."
+            exit 1
+          fi
+          head_of_branch() { gh api "repos/$GITHUB_REPOSITORY/commits/$branch" --jq .sha; }
+          head=$(head_of_branch)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::$branch has moved on to $head; that commit's deploy applies and publishes it."
+            exit 0
+          fi
+          job=$(aws amplify start-job --app-id "$TF_VAR_amplify_app_id" --branch-name "$branch" \
+            --job-type RELEASE --job-reason "deploy run $GITHUB_RUN_ID releases $GITHUB_SHA" \
+            --query jobSummary.jobId --output text)
+          echo "Amplify job $job building $branch; it publishes only $GITHUB_SHA."
+          deadline=$((SECONDS + BUILD_DEADLINE_SECONDS))
+          while :; do
+            status=$(aws amplify get-job --app-id "$TF_VAR_amplify_app_id" --branch-name "$branch" \
+              --job-id "$job" --query job.summary.status --output text)
+            case "$status" in
+              SUCCEED)
+                echo "Site published from $GITHUB_SHA."
+                break
+                ;;
+              FAILED | CANCELLED)
+                head=$(head_of_branch)
+                if [ "$head" != "$GITHUB_SHA" ]; then
+                  echo "::notice::Amplify job $job ended $status and $branch has moved on to $head, so the job built (and the release guard refused) the newer commit. Nothing was published; that commit's deploy applies and publishes it."
+                  exit 0
+                fi
+                echo "::error::Amplify job $job ended $status. The stack is applied but the site was not published; see the job in the Amplify console, then run the deploy again."
+                exit 1
+                ;;
+            esac
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::Amplify job $job did not finish within $BUILD_DEADLINE_SECONDS seconds (status $status)."
+              exit 1
+            fi
+            sleep 15
+          done

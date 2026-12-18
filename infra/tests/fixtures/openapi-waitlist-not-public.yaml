@@ -1,0 +1,27 @@
+# Fixture: a contract whose waitlist operation requires the access token. The
+# stack decides the waitlist is public, so it must refuse to plan a contract
+# that disagrees rather than serve a public form a route that needs a token.
+openapi: 3.1.0
+info:
+  title: fixture
+  version: 0.0.0
+security:
+  - cognitoJwt: []
+paths:
+  /v1/demo/scenarios:
+    get:
+      operationId: listDemoScenarios
+      security: []
+      responses:
+        '200': { description: ok }
+  /v1/waitlist:
+    post:
+      operationId: joinWaitlist
+      responses:
+        '202': { description: ok }
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

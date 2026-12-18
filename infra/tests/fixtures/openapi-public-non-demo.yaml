@@ -1,0 +1,27 @@
+# Fixture: a contract that marks a non-demo operation public. The stack must
+# refuse to plan it rather than expose the route without the authorizer.
+openapi: 3.1.0
+info:
+  title: fixture
+  version: 0.0.0
+security:
+  - cognitoJwt: []
+paths:
+  /v1/demo/scenarios:
+    get:
+      operationId: listDemoScenarios
+      security: []
+      responses:
+        '200': { description: ok }
+  /v1/me/progress:
+    get:
+      operationId: getProgress
+      security: []
+      responses:
+        '200': { description: ok }
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

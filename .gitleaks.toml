@@ -1,0 +1,35 @@
+# gitleaks configuration for the CI secret scan (.github/workflows/ci.yml,
+# job "secrets"), which scans the full git history.
+#
+# The default rules apply unchanged. Each allowlist below is narrowed with
+# condition AND, so it silences one known value only where it is known to be,
+# and anything else on the same line or in the same file is still reported.
+# .github/scripts/test_secret_scan.py checks these properties and runs the
+# scan against throwaway repositories to prove it.
+
+[extend]
+useDefault = true
+
+# A deliberate dummy, not a credential: the observability test plants this
+# string in an exception message to prove error logs never carry message text
+# (backend/tests/unit/test_observability.py). The generic-api-key rule matches
+# it because of the variable name SECRET.
+[[allowlists]]
+description = "Dummy value in the error log redaction test"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^backend/tests/unit/test_observability\.py$''']
+regexes = ['''^PASTED-SECRET-9031$''']
+
+# Legacy history only: commit 7aa4614 ("Added Bedrock integration and API
+# Gateway setup") vendored a copy of botocore under build_lambda/, removed
+# since. The matches are AWS's own documentation examples shipped in the SDK
+# (examples-1.json, for instance "cks-1234567890abcdef0") and a string
+# comparison in handlers.py, not credentials. Limited to that one commit, so
+# the same path added again is scanned normally.
+[[allowlists]]
+description = "Vendored botocore SDK examples in legacy commit 7aa4614"
+condition = "AND"
+targetRules = ["generic-api-key"]
+commits = ["7aa4614334c0724d14c9df76210a0fc295fbe5ab"]
+paths = ['''^build_lambda/botocore/''']

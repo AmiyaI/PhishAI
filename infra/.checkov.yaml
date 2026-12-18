@@ -1,0 +1,11 @@
+# Run from infra/: checkov --config-file .checkov.yaml
+# Every suppression is an inline "#checkov:skip=<id>:<reason>" on the resource.
+directory:
+  - .
+framework:
+  - terraform
+skip-path:
+  - tests
+compact: true
+quiet: true
+download-external-modules: false

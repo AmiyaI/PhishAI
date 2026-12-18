@@ -1,22 +1,42 @@
-# Ignore Terraform state files
+# Terraform
 *.tfstate
-*.tfstate.backup
-
-
-# Ignore Terraform cache directory
+*.tfstate.*
 .terraform/
+*.tfplan
 
-# Ignore Python cache
+# Python
 __pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
-# Ignore zip files
+# Build artefacts
 *.zip
-
-# Node modules
-node_modules/
-
-# Build files
 build/
-
+build_lambda/
 dist/
+
+# Node
+node_modules/
+playwright-report/
+blob-report/
+test-results/
+
+# Local
 .env
+.env.*
+!.env.example
+.DS_Store
+*.swp
+
+# Coding agents. Shared agent files are committed (AGENTS.md, CLAUDE.md,
+# .claude/agents/); personal ones never are: CLAUDE.local.md and
+# AGENTS.override.md hold one person's notes, and the rest of .claude/
+# (worktrees, settings.local.json) is local state.
+.claude/*
+!.claude/agents/
+CLAUDE.local.md
+AGENTS.override.md
