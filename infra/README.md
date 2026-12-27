@@ -1075,6 +1075,24 @@ environment: the plan, the API and the site are what they are without it.
 
 **Before turning it on**, the owner decides:
 
+- whether to raise the daily limits. A team shares one limit per kind,
+  `team_daily_quota_percent` of the global one and never less than one person's
+  own, and at the limits shipped today that is one person's own: a firm of 25
+  gets what one person gets alone, and the first to use it uses it for all.
+  The plan warns while one person's limit is more than half of their team's
+  (`check "team_daily_limits"`). At 50 percent:
+
+  | Kind | One person, prod / dev | Everyone, prod / dev | A whole team, prod / dev | Everyone, for a team to have room for two people's limits, prod / dev |
+  |---|---|---|---|---|
+  | Analyses and generated scenarios (`global_daily_quota`) | 20 / 10 | 30 / 15 | 20 / 10 | 80 / 40 |
+  | Call recordings (`global_daily_audio_quota`) | 3 / 2 | 5 / 3 | 3 / 2 | 12 / 8 |
+  | New practice scenarios (`global_daily_pool_quota`) | 6 / 6 | 12 / 6 | 6 / 6 | 24 / 24 |
+
+  The global limits are the ceiling on what a day can cost, and
+  `lambda_reserved_concurrency` must stay above twice their sum, so raising them
+  is a decision about money. In dev one team can use all 6 new practice
+  scenarios of the day, as one person already can. Practice with scenarios
+  already in the pool costs nothing and does not count;
 - whether the seat limit (25) suits, since nothing charges for a seat;
 - whether the terms need a part about teams: the privacy page gains its part by
   itself with the switch, the terms do not change;
@@ -1107,12 +1125,17 @@ uv run python scripts/leave_team.py --environment dev --account "$EXPECTED_ACCOU
 It refuses an owner whose team has other people: the team is theirs too, so
 the owner hands it over or deletes it first.
 
-**If the log says `team erasure incomplete`**, a deletion left the number of
-items in `team_items_left`. The team is gone and nothing reads them; each
-expires on its own date (at most 1,097 days), but for an account's pointer
-(`TEAMOF#<sub>`), which has none. A pointer holds ids and no name, and is
-replaced when the person next joins a team. To remove them sooner, delete the
-items under that `TEAM#<id>`, and the pointers whose `teamId` it is, by hand.
+**A deletion that did not finish.** It logs `team erasure started`, then
+`team erasure finished`, or `team erasure incomplete` with the number of items
+in `team_items_left`. A start with neither after it was cut short (a timeout,
+which the function's error alarm also shows). Compare them in CloudWatch Logs
+Insights with `filter message like /team erasure/`. The team is gone and nothing
+is added to what is left. Each item expires on its own date (at most 1,097
+days), but for an account's pointer (`TEAMOF#<sub>`), which has none. A pointer
+holds two ids and no name. It and the person's part are erased when they next
+open Home or the Team page. To remove them sooner, delete the items under that
+`TEAM#<id>`, and the pointers whose `teamId` it is, by hand. There is no alarm
+of its own for this: an alarm needs a bootstrap apply, and team mode needs none.
 
 ## Bootstrap (once, by the owner)
 

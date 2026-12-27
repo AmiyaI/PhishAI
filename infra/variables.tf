@@ -402,6 +402,29 @@ variable "team_daily_quota_percent" {
   }
 }
 
+# What a whole team may use in a day, per kind, as the function works it out
+# (backend/src/phishai/domain/quota.py, TeamShare). While the shared limits are small this is
+# one person's own limit, so a teammate can use the whole team's day: a percentage alone does
+# not show that. A warning, not an error, so the owner can still try teams on dev as it is.
+locals {
+  team_daily_limits = {
+    model = { person = var.user_daily_quota, everyone = var.global_daily_quota }
+    audio = { person = var.user_daily_audio_quota, everyone = var.global_daily_audio_quota }
+    pool  = { person = var.user_daily_pool_quota, everyone = var.global_daily_pool_quota }
+  }
+  team_limits_one_person_fills = [
+    for kind, limit in local.team_daily_limits : kind
+    if floor(limit.everyone * var.team_daily_quota_percent / 100) < 2 * limit.person
+  ]
+}
+
+check "team_daily_limits" {
+  assert {
+    condition     = !var.team_mode_enabled || length(local.team_limits_one_person_fills) == 0
+    error_message = "One person's daily limit is more than half of what their whole team may use, for: ${join(", ", local.team_limits_one_person_fills)}. Raise the global limits before inviting teams (infra/README.md, Team mode)."
+  }
+}
+
 variable "waitlist_ip_daily_quota" {
   description = "Waitlist requests allowed per network (an IPv4 address or an IPv6 /48, the largest block normally delegated to one customer) per UTC day, through the same counters as the paid quotas (kind waitlist). From 1 to 1,000,000 like every quota (function-contract.json, settings)."
   type        = number

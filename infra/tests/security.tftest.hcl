@@ -1133,6 +1133,11 @@ run "team_mode_adds_exactly_its_routes_and_variables" {
   variables {
     team_mode_enabled = true
     team_seat_limit   = 40
+    # Room for a team, and the concurrency those limits need.
+    global_daily_quota          = 80
+    global_daily_audio_quota    = 12
+    global_daily_pool_quota     = 24
+    lambda_reserved_concurrency = 240
   }
 
   assert {
@@ -1179,6 +1184,22 @@ run "team_mode_adds_exactly_its_routes_and_variables" {
     ])
     error_message = "Team mode must give the function its three variables and the site build its switch."
   }
+}
+
+# At the shipped limits half of what everyone shares is no more than one person's own.
+run "warns_when_one_person_can_use_a_teams_whole_day" {
+  command = plan
+
+  variables {
+    team_mode_enabled = true
+  }
+
+  assert {
+    condition     = toset(local.team_limits_one_person_fills) == toset(["model", "audio", "pool"])
+    error_message = "The warning must name every kind whose team limit one person can use up."
+  }
+
+  expect_failures = [check.team_daily_limits]
 }
 
 run "rejects_team_limits_the_function_would_refuse" {
