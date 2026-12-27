@@ -1,11 +1,11 @@
 {
   "how-to-read-a-web-address": {
     "modified": "2026-12-27",
-    "digest": "ef6821ba2acbc705"
+    "digest": "7e58f981e3e87c00"
   },
   "fake-payment-emails": {
     "modified": "2026-12-27",
-    "digest": "e82be18168c5b968"
+    "digest": "c7c8982c80b3543f"
   },
   "fake-sign-in-pages": {
     "modified": "2026-12-27",
@@ -29,6 +29,6 @@
   },
   "clicked-a-phishing-link": {
     "modified": "2026-12-27",
-    "digest": "9fe72acc49444ba8"
+    "digest": "09ff317caa3f57bf"
   }
 }

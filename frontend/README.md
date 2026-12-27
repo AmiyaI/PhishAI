@@ -325,11 +325,14 @@ e2e/            Playwright specs and API mocks
     `UPDATE_REVISIONS=1 pnpm exec vitest run scripts/guide-revisions.test.ts`.
     After changing a guide's text, move its `modified` and run the last one.
     A guide opens on its first section (`GuideStage.tsx`), so that section holds
-    the message; `specimens.ts` has its telling line for the index.
+    the message; `specimens.ts` has its telling line for the index, and the message
+    the index itself opens on. Flags are numbered as they are met in the message,
+    here and after an answer (`src/scenario/readingOrder.ts`).
   - `features/business/` is the two pages for firms and the form that puts an
     address on that offer's list (`joinWaitlist` with `interest`), in either sign
     up mode. Its consent text is `features/waitlist/interestConsent.ts`. The
-    pictures on their first screens are made up and say so (`previews.ts`).
+    pictures on them (the first screen, and `Moments.tsx` in the middle) are made
+    up and say so (`previews.ts`).
   - Their light is in `styles/public.css` (design rules B4), and what they share
     in `features/reading/` (sections, questions, the way on to the demo).
 - **Text stays text.** Scenario and model output is never rendered as HTML.

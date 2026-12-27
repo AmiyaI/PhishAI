@@ -5,10 +5,11 @@ export const guide: Guide = {
   lead: 'It happens to careful people. What you do now depends on what you gave away. The most urgent comes first.',
   short: [
     'Is somebody in control of your device right now? Turn off its wifi and mobile data, or turn it off. Then call your bank from another phone.',
-    'Gave money, a card, bank details or a code from your bank? Call your bank first, on the number on your card. Read on after that.',
+    'Gave money, a card, bank details or a code from your bank? Call your bank first, on the number on your card. Then read what else to do.',
     'Typed a password? Change it now on the real site, and everywhere else you use it.',
     'Only opened the page? You most likely need to do nothing more. Close it.',
   ],
+  shortLeadsTo: [['device'], ['money', 'card', 'code'], ['password'], ['only-clicked']],
   sections: [
     {
       id: 'device',

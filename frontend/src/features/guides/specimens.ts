@@ -15,5 +15,19 @@ export const SPECIMENS: Readonly<Record<Exclude<GuideSlug, 'clicked-a-phishing-l
   'changed-bank-details': { from: 'A sender', before: 'morgan@', marked: 'exarnpletitle.example', after: '' },
 }
 
+/** The message the index opens on, cut from the guide it leads to: the text, and what each of its marks says. */
+export const OPENING = {
+  slug: 'text-message-scams',
+  from: '(332) 555-0142',
+  body: 'USPS: Your package is on hold because of an incomplete address. Update it within 12 hours and pay the $0.30 redelivery fee: https://usps-redelivery.example/track',
+  flags: [
+    { evidence: 'Your package', label: 'Does not say which package' },
+    { evidence: 'within 12 hours', label: 'A deadline, so you hurry' },
+    { evidence: 'pay the $0.30 redelivery fee', label: 'Asks for a payment by card' },
+    { evidence: 'https://usps-redelivery.example/track', label: 'Not the real usps.com' },
+  ],
+  note: 'Written for the guide. The number is kept for fiction.',
+} as const satisfies { slug: GuideSlug; from: string; body: string; flags: readonly { evidence: string; label: string }[]; note: string }
+
 /** The sections of the guide for somebody who has just clicked, by what they gave away. */
 export const AFTER_A_CLICK = ['You sent money', 'You gave your card or bank details', 'You typed a password', 'You only clicked'] as const
