@@ -84,7 +84,7 @@ ANALYSIS = {
     "recommendedActions": ["Do not use the link."],
 }
 DEMO = {s.id: s for s in load_demo_pool()}
-SEEDED = "<seeded>"  # a path id the case's prepare step supplies from the state it made
+SEEDED = "<seeded>"  # a value the case's prepare step supplies from the state it made
 SEEDED_FIX_IT = "zq7fixit-seeded"  # replaced by the id of the learner's ready fix-it
 
 Sent = dict[str, Any]
@@ -290,6 +290,66 @@ def _voice_round(api: Api, body: Sent | None) -> dict[str, str]:
     return {"itemId": item_id}
 
 
+# Team mode. Every name is typed, and a link's secret works for whoever reads it.
+TEAM_NAME = "zq7team name"
+TEAM_OWNER: Sent = {
+    "name": TEAM_NAME,
+    "displayName": "zq7owner name",
+    "timeZone": ZONE,
+    "disclosureVersion": "2026-12-27",
+}
+JOINER = "zq7colleague-0002"
+
+
+def _team(api: Api, body: Sent | None) -> dict[str, str]:
+    assert api.call("createTeam", json_body=TEAM_OWNER).status == 201
+    return {}
+
+
+def _team_link(api: Api, body: Sent | None) -> dict[str, str]:
+    """USER's team with a link, for JOINER to use."""
+    _team(api, body)
+    made = api.call(
+        "createTeamInvitation",
+        json_body={"label": "zq7label one", "expiresInDays": 7, "maxUses": 5},
+    )
+    assert made.status == 201
+    return {"token": made.body["token"], "invitationId": made.body["invitation"]["id"]}
+
+
+def _joined_team(api: Api, body: Sent | None) -> dict[str, str]:
+    token = _team_link(api, body)["token"]
+    joined = api.call(
+        "joinTeam",
+        user=JOINER,
+        json_body={
+            "token": token,
+            "displayName": "zq7joiner name",
+            "disclosureVersion": "2026-12-27",
+        },
+    )
+    assert joined.status == 200
+    return {"memberId": joined.body["team"]["me"]["id"]}
+
+
+def _manager_joined(api: Api, body: Sent | None) -> dict[str, str]:
+    found = _joined_team(api, body)
+    promoted = api.call(
+        "setTeamMemberRole", json_body={"role": "manager"}, memberId=found["memberId"]
+    )
+    assert promoted.status == 200
+    return found
+
+
+def _assigned(api: Api, body: Sent | None) -> dict[str, str]:
+    _joined_team(api, body)
+    made = api.call(
+        "createTeamAssignment", json_body={"rounds": 2, "dueOn": "2026-12-24", "repeat": "monthly"}
+    )
+    assert made.status == 201
+    return {"assignmentId": made.body["training"][0]["assignmentId"]}
+
+
 @dataclass(frozen=True)
 class Case:
     operation: str
@@ -472,6 +532,72 @@ CASES = [
         choices={**VERDICT, "body:attempt": (1, 2)},
         prepare=_numbered_review,
     ),
+    Case("getTeam", 200, prepare=_joined_team),
+    Case("createTeam", 201, body=TEAM_OWNER, choices={"body:disclosureVersion": ("2026-12-27",)}),
+    Case("createTeam", 409, body={**TEAM_OWNER, "name": "zq7another team"}, prepare=_team),
+    Case("previewTeamInvitation", 200, user=JOINER, body={"token": SEEDED}, prepare=_team_link),
+    Case("previewTeamInvitation", 404, body={"token": "zq7secret-" + "a" * 40}),
+    Case(
+        "joinTeam",
+        200,
+        user=JOINER,
+        body={
+            "token": SEEDED,
+            "displayName": "zq7joiner name",
+            "disclosureVersion": "2026-12-27",
+        },
+        choices={"body:disclosureVersion": ("2026-12-27",)},
+        prepare=_team_link,
+    ),
+    Case("leaveTeam", 200, user=JOINER, prepare=_joined_team),
+    Case(
+        "setTeamDisplayName",
+        200,
+        user=JOINER,
+        body={"displayName": "zq7changed name"},
+        prepare=_joined_team,
+    ),
+    Case("renameTeam", 200, body={"name": "zq7renamed team"}, prepare=_team),
+    Case("getTeamReport", 200, prepare=_assigned),
+    Case("listTeamInvitations", 200, prepare=_team_link),
+    Case(
+        "createTeamInvitation",
+        201,
+        body={"label": "zq7label two", "expiresInDays": 7, "maxUses": 3},
+        choices={"body:expiresInDays": (1, 30), "body:maxUses": (1, 250)},
+        prepare=_team,
+    ),
+    Case("revokeTeamInvitation", 200, params={"invitationId": SEEDED}, prepare=_team_link),
+    Case(
+        "createTeamAssignment",
+        201,
+        body={"rounds": 3, "dueOn": "2026-12-24", "repeat": "once"},
+        choices={
+            "body:rounds": (1, 20),
+            "body:repeat": ("once", "monthly", "quarterly", "yearly"),
+        },
+        prepare=_joined_team,
+    ),
+    Case("endTeamAssignment", 200, params={"assignmentId": SEEDED}, prepare=_assigned),
+    Case("removeTeamMember", 200, params={"memberId": SEEDED}, prepare=_joined_team),
+    Case(
+        "setTeamMemberRole",
+        200,
+        body={"role": "manager"},
+        params={"memberId": SEEDED},
+        choices={"body:role": ("manager", "member")},
+        prepare=_joined_team,
+    ),
+    Case("transferTeam", 200, body={"memberId": SEEDED}, prepare=_manager_joined),
+    Case("deleteTeam", 200, body={"name": TEAM_NAME}, prepare=_assigned),
+    Case("deleteTeam", 400, body={"name": "zq7another team"}, prepare=_team),
+    Case(
+        "getTeamActivity",
+        200,
+        query={"before": "3"},
+        choices={"query:before": ("1", "3")},
+        prepare=_joined_team,
+    ),
 ]
 
 
@@ -566,7 +692,8 @@ def _world() -> Iterator[Api]:
                 {"AttributeName": "sk", "KeyType": "RANGE"},
             ],
         )
-        yield build_api(client)
+        # With teams on, so their routes exist; nothing else differs (docs/architecture.md).
+        yield build_api(client, team_mode=True)
 
 
 @dataclass(frozen=True)
@@ -583,6 +710,8 @@ def _run(case: Case, body: Sent | None, query: dict[str, str] | None) -> Run:
     with _world() as api:
         prepared = case.prepare(api, body)
         params = {k: prepared[k] if v == SEEDED else v for k, v in case.params.items()}
+        if body:
+            body = {k: prepared[k] if v == SEEDED else v for k, v in body.items()}
         if body and body.get("fixItId") == SEEDED_FIX_IT:
             body = {**body, "fixItId": api.call("getFixIts").body["items"][0]["id"]}
         underlying.addHandler(handler)
