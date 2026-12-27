@@ -1,8 +1,8 @@
 import type { RedFlag } from '../api/types.ts'
 import { indicatorLabel } from './labels.ts'
 
-/** Red flags numbered to match their highlights in the scenario. */
-export function FlagList({ flags, labelledBy }: { flags: readonly RedFlag[]; labelledBy: string }) {
+/** Red flags numbered to match their highlights in the scenario. A flag with a `label` is called that, not by its category. */
+export function FlagList({ flags, labelledBy }: { flags: readonly (RedFlag & { label?: string })[]; labelledBy: string }) {
   return (
     <ol aria-labelledby={labelledBy} className="flex flex-col gap-3">
       {flags.map((flag, index) => (
@@ -11,7 +11,7 @@ export function FlagList({ flags, labelledBy }: { flags: readonly RedFlag[]; lab
             {index + 1}
           </span>
           <div className="flex min-w-0 flex-col gap-1">
-            <span className="title-4">{indicatorLabel(flag.category)}</span>
+            <span className="title-4">{flag.label ?? indicatorLabel(flag.category)}</span>
             <q className="body-6 break-words text-ink-muted">{flag.evidence}</q>
           </div>
         </li>

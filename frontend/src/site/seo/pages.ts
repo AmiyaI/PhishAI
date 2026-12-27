@@ -1,11 +1,15 @@
 // The public pages of the site, the one list that the head tags, the structured data,
 // sitemap.xml, robots.txt, llms.txt and the prerendered files are all built from.
 // scripts/seo.test.ts fails when this list and the router (src/app/routes.tsx) disagree.
+import { BUSINESS_PAGES, businessPath } from '../../features/business/list.ts'
+import { guidesPage } from '../../features/guides/content.ts'
+import { GUIDES, GUIDES_PATH, guidePath } from '../../features/guides/list.ts'
 import { privacy, terms } from '../../features/legal/content.ts'
 import { waitlistPage } from '../../features/waitlist/content.ts'
 import type { SignupMode } from '../../config/env.ts'
 
-export type PageKind = 'landing' | 'legal' | 'account'
+/** `tool` is the link checker, `guides` the list of guides, `guide` one of them, `business` a page for firms. */
+export type PageKind = 'landing' | 'tool' | 'guides' | 'guide' | 'business' | 'legal' | 'account'
 
 export type PublicPage = {
   path: string
@@ -13,6 +17,10 @@ export type PublicPage = {
   title: string
   description: string
   kind: PageKind
+  /** The page's short name, as its own breadcrumb shows it. Without one the title's first part is it. */
+  crumb?: string
+  /** The day the content last really changed (YYYY-MM-DD), for the sitemap. Only pages that show it have it. */
+  modified?: string
   /** Whether a search engine may list the page, before the environment decides (see `isIndexable`). */
   listed: boolean
 }
@@ -25,6 +33,7 @@ export const LANDING_DESCRIPTION =
 const documentTitle = (title: string) => `${title} · ${SITE_NAME}`
 
 export const SIGN_IN_PATH = '/sign-in'
+export const CHECK_PATH = '/check'
 
 /**
  * Every route of the public layout that renders a page of its own, in sitemap order.
@@ -35,6 +44,41 @@ export const SIGN_IN_PATH = '/sign-in'
  */
 export const PUBLIC_PAGES: readonly PublicPage[] = [
   { path: '/', title: LANDING_TITLE, description: LANDING_DESCRIPTION, kind: 'landing', listed: true },
+  {
+    path: CHECK_PATH,
+    title: documentTitle('Is this link a fake? Free link and sender checker'),
+    description: 'Paste a link or an email address to see who it really belongs to and what looks wrong. It runs in your browser: nothing is sent or stored.',
+    kind: 'tool',
+    crumb: 'Link checker',
+    listed: true,
+  },
+  {
+    path: GUIDES_PATH,
+    title: documentTitle(guidesPage.title),
+    description: guidesPage.description,
+    kind: 'guides',
+    crumb: guidesPage.name,
+    // The list shows every guide's name and summary, so it changes when the newest of them does.
+    modified: GUIDES.map((guide) => guide.modified as string).reduce((newest, day) => (day > newest ? day : newest)),
+    listed: true,
+  },
+  ...GUIDES.map((guide): PublicPage => ({
+    path: guidePath(guide.slug),
+    title: documentTitle(guide.title),
+    description: guide.description,
+    kind: 'guide',
+    crumb: guide.name,
+    modified: guide.modified,
+    listed: true,
+  })),
+  ...BUSINESS_PAGES.map((page): PublicPage => ({
+    path: businessPath(page.slug),
+    title: documentTitle(page.documentTitle),
+    description: page.description,
+    kind: 'business',
+    crumb: page.name,
+    listed: true,
+  })),
   {
     path: '/sign-up',
     title: documentTitle('Create your account'),
@@ -101,7 +145,6 @@ export function findPage(path: string): PublicPage | undefined {
   return PUBLIC_PAGES.find((page) => page.path === path)
 }
 
-/** What the build is: production or a preview, how it takes accounts, and whether sign in is configured at all. */
 /**
  * The address a page's file name stands for (`/privacy.html` is `/privacy`, `/index.html` is `/`, `/app.html` is `/app`), or null
  * for any other path. The hosting redirects these (infra/hosting.tf); the client side router does the same
@@ -115,6 +158,7 @@ export function canonicalOfAlias(pathname: string): string | null {
   return findPage(base) ? base : null
 }
 
+/** What the build is: production or a preview, how it takes accounts, and whether sign in is configured at all. */
 export type SiteMode = { production: boolean; signupMode: SignupMode; accounts: boolean }
 
 /** The account pages that need sign in to be configured (the waitlist page does not: it talks to the API). */
@@ -152,5 +196,20 @@ export function indexablePages(site: SiteMode): PublicPage[] {
   return PUBLIC_PAGES.filter((page) => isIndexable(page, site))
 }
 
+/** The page's short name: what its breadcrumb and its links call it. */
+export function pageName(page: PublicPage): string {
+  return page.crumb ?? page.title.split(' · ')[0] ?? page.title
+}
+
+/** Every share picture is this size (scripts/share-pictures.ts draws all but the home page's). */
 export const SHARE_IMAGE = { path: '/brand/og-image.png', width: 1200, height: 630, type: 'image/png' } as const
 export const SHARE_IMAGE_ALT = 'The PhishAI fish logo above the headline: Spot phishing without learning it the hard way.'
+
+/** The kinds of page with a picture of their own: the page's name on the brand's ground. */
+const OWN_PICTURE: ReadonlySet<PageKind> = new Set(['tool', 'guides', 'guide', 'business'])
+
+/** The picture a link to the page is shared with. */
+export function shareImage(page: PublicPage): { path: string; alt: string } {
+  if (!OWN_PICTURE.has(page.kind)) return { path: SHARE_IMAGE.path, alt: SHARE_IMAGE_ALT }
+  return { path: `/brand/share${page.path}.png`, alt: `The PhishAI fish logo beside the words: ${page.title.split(' · ')[0] ?? page.title}` }
+}

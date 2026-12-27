@@ -1,0 +1,179 @@
+// Holds every guide to what it promises: its messages are the ones the demo serves, its marks are
+// in the message, its addresses belong to who it says, its links lead somewhere and its words
+// follow the copy rules.
+import { screen, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import organizations from '../../../../backend/tests/fixtures/organizations.json'
+import linkChecks from '../../../../backend/tests/fixtures/link_checks.json'
+import servedPool from '../../../../backend/src/phishai/data/demo_scenarios.json'
+import { splitByEvidence } from '../../scenario/highlight.ts'
+import { PUBLIC_PAGES } from '../../site/seo/pages.ts'
+import { renderApp } from '../../test/render.tsx'
+import { check } from '../check/check.ts'
+import { companyOf } from '../check/imitation.ts'
+import { registrableDomain } from '../check/suffixes.ts'
+import pool from './data/scenarios.json'
+import { sourceIds, type Block, type Fact, type Guide, type Text } from './guide.ts'
+import { GUIDES, guideEntry, guidePath } from './list.ts'
+import { GUIDE_MODULES } from './modules.ts'
+import { SOURCES } from './sources.ts'
+
+const guides: Guide[] = await Promise.all(GUIDES.map(async ({ slug }) => (await GUIDE_MODULES[slug]()).guide))
+const blocksOf = (guide: Guide): Block[] => guide.sections.flatMap((section) => [...section.blocks])
+const factsOf = (block: Block): readonly Fact[] => (block.kind === 'text' ? [block] : block.kind === 'list' || block.kind === 'steps' ? block.items : [])
+const allFacts = guides.flatMap((guide) => blocksOf(guide).flatMap(factsOf))
+const plain = (text: Text): string => (typeof text === 'string' ? text : text.map((part) => (typeof part === 'string' ? part : part.text)).join(''))
+const linksIn = (text: Text): string[] => (typeof text === 'string' ? [] : text.flatMap((part) => (typeof part === 'string' ? [] : [part.to])))
+
+describe('the messages in the guides', () => {
+  it('are the ones the demo serves, word for word, with the company as the API describes it', () => {
+    const served = new Map(servedPool.map((scenario) => [scenario.id, scenario]))
+    const described = new Map(organizations.organizations.map((organization) => [organization.id, organization]))
+    for (const [id, copy] of Object.entries(pool)) {
+      const source = served.get(id)
+      expect({ ...copy, organization: { id: copy.organization.id } }, id).toEqual(source)
+      expect(copy.organization, id).toEqual(described.get(copy.organization.id))
+    }
+  })
+
+  it('are all used, and none is missing', () => {
+    const used = guides.flatMap(blocksOf).flatMap((block) => (block.kind === 'scenario' ? [block.id] : []))
+    expect([...new Set(used)].sort()).toEqual(Object.keys(pool).sort())
+    expect(used).toHaveLength(new Set(used).size)
+  })
+
+  const madeUp = guides.flatMap(blocksOf).flatMap((block) => (block.kind === 'made-up' ? [block] : []))
+
+  it('that were written for a guide say so, and every mark is in the message', () => {
+    expect(madeUp.length).toBeGreaterThan(2)
+    for (const { message, caption } of madeUp) {
+      expect(caption).toMatch(/^Written for this guide\./)
+      const texts = message.type === 'text' ? [message.body] : Object.values(message.scenario.content).map(String)
+      const evidence = message.flags.map((flag) => flag.evidence)
+      const marked = new Set(texts.flatMap((text) => splitByEvidence(text, evidence)).flatMap((segment) => (segment.flag === null ? [] : [segment.flag])))
+      expect([...marked].sort(), caption).toEqual(message.flags.map((_, index) => index))
+    }
+  })
+
+  it('that were written for a guide use numbers kept for fiction and addresses nobody is accused with', () => {
+    const drawable = new Set(linkChecks.links.filter((entry) => entry.imitates !== undefined).map((entry) => entry.host))
+    for (const { message } of madeUp) {
+      if (message.type === 'text') expect(message.from).toMatch(/^\(\d{3}\) 555-01\d{2}$/)
+      const text = message.type === 'text' ? message.body : Object.values(message.scenario.content).join(' ')
+      for (const [, host = ''] of text.matchAll(/(?:https:\/\/|@)([a-z0-9.-]+)/g)) expect(host.endsWith('.example') || drawable.has(host), host).toBe(true)
+    }
+  })
+})
+
+describe('the addresses taken apart', () => {
+  const addresses = guides.flatMap(blocksOf).flatMap((block) => (block.kind === 'addresses' ? [...block.items] : []))
+
+  it.each(addresses.map((address) => [address.before + address.domain + address.after, address] as const))('marks the part of %s that counts, as the checker does', (written, address) => {
+    expect(registrableDomain(address.domain)).toBe(address.domain)
+    const checked = check(written)
+    expect(checked.kind).toBe('result')
+    if (checked.kind !== 'result') return
+    expect(checked.result.shown.domain).toBe(address.domain)
+    expect(address.whose.startsWith('PayPal’s own domain'), address.whose).toBe(companyOf(address.domain)?.id === 'paypal')
+  })
+})
+
+describe('the facts', () => {
+  it('name a source for every figure and for every body that is quoted', () => {
+    for (const fact of allFacts) {
+      const text = plain(fact.text)
+      // 7726 and the like are numbers to dial; a figure is a count, a sum or a year.
+      if (/\$\d|\b\d{1,3},\d{3}\b|\b20\d\d\b|\bFBI(?:’s)? (?:says|said|warns|describes|calls|gives)|\bFTC(?:’s)? (?:says|said|puts|lists|has warned|rule)/.test(text)) {
+        expect(sourceIds(fact.source).length, text).toBeGreaterThan(0)
+      }
+    }
+  })
+
+  it('use every source, each a public body or the company itself, over https', () => {
+    const used = new Set(allFacts.flatMap((fact) => sourceIds(fact.source)))
+    for (const [id, source] of Object.entries(SOURCES)) {
+      expect(used, id).toContain(id)
+      expect(new URL(source.url).protocol).toBe('https:')
+      expect(registrableDomain(new URL(source.url).hostname), id).toMatch(/\.gov$|^(ncsc\.gov\.uk|paypal\.com|google\.com)$/)
+    }
+  })
+})
+
+describe('the links', () => {
+  const pages = new Set(PUBLIC_PAGES.map((page) => page.path))
+  const sections = new Map(guides.map((guide) => [guidePath(guide.slug), new Set(guide.sections.map((section) => section.id))]))
+
+  it('lead to pages and sections that exist', () => {
+    const links = guides.flatMap((guide) => [...guide.short.flatMap(linksIn), ...blocksOf(guide).flatMap(factsOf).flatMap((fact) => linksIn(fact.text))])
+    expect(links.length).toBeGreaterThan(5)
+    for (const link of links) {
+      const [path = '', section] = link.split('#')
+      expect(pages, link).toContain(path)
+      if (section) expect(sections.get(path), link).toContain(section)
+    }
+  })
+
+  it('go on to other guides, never to the same one', () => {
+    for (const guide of guides) {
+      expect(guide.next.length, guide.slug).toBeGreaterThan(0)
+      expect(guide.next).not.toContain(guide.slug)
+    }
+  })
+})
+
+describe('the words', () => {
+  const copy = guides.flatMap((guide) => {
+    const entry = guideEntry(guide.slug)
+    return [
+      entry.title,
+      entry.name,
+      entry.description,
+      guide.lead,
+      ...guide.short.map(plain),
+      ...guide.sections.map((section) => section.heading),
+      ...guide.questions.flatMap((item) => [item.question, item.answer]),
+      ...blocksOf(guide).flatMap(factsOf).map((fact) => plain(fact.text)),
+      ...blocksOf(guide).flatMap((block) =>
+        block.kind === 'compare' ? [block.caption, ...block.columns, ...block.rows.flat()] : block.kind === 'steps' ? block.items.map((item) => item.title) : block.kind === 'made-up' ? [block.caption, block.explanation] : [],
+      ),
+    ]
+  })
+
+  it.each(copy)('follow the copy rules: %s', (text) => {
+    expect(text).not.toMatch(/\S-\S|\s-\s|[–—]/)
+    expect(text).not.toMatch(/!|'/)
+    expect(text).not.toMatch(/\d\s*%/)
+  })
+
+  it('promise no result and call nothing safe that a reader has not checked', () => {
+    const joined = copy.join(' ').toLowerCase()
+    expect(joined).not.toMatch(/guarantee|click rates?|never fall for|protects you from (every|all)/)
+  })
+})
+
+describe('a guide’s page', () => {
+
+  it.each(GUIDES.map((guide) => guide.slug))('%s shows its answer, its sections, its questions and its sources', async (slug) => {
+    const guide = guides.find((candidate) => candidate.slug === slug)
+    if (!guide) throw new Error(slug)
+    renderApp(guidePath(slug))
+    expect(await screen.findByRole('heading', { level: 1, name: guideEntry(slug).title })).toBeInTheDocument()
+    const main = within(screen.getByRole('main'))
+    expect(main.getByRole('heading', { level: 2, name: 'The short answer' })).toBeInTheDocument()
+    for (const section of guide.sections) {
+      expect(main.getByRole('heading', { level: 2, name: section.heading })).toBeInTheDocument()
+      expect(main.getByRole('link', { name: section.heading })).toHaveAttribute('href', `${guidePath(slug)}#${section.id}`)
+    }
+    for (const { question } of guide.questions) expect(main.getByText(question)).toBeInTheDocument()
+    const types = [...document.querySelectorAll('script[type="application/ld+json"]')].map((script) => (JSON.parse(script.textContent) as { '@type'?: string })['@type'])
+    expect(types).toEqual(expect.arrayContaining(['Article', 'BreadcrumbList', 'FAQPage']))
+    // The examples are pictures: nothing in them can be followed.
+    for (const example of document.querySelectorAll('.scenario-frame')) expect(example.querySelectorAll('a, button, input')).toHaveLength(0)
+  })
+
+  it('is listed with every other on the index', async () => {
+    renderApp('/guides')
+    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
+    for (const guide of GUIDES) expect(screen.getAllByRole('link', { name: new RegExp(guide.title.replace(/[?.]/g, '\\$&')) })[0]).toHaveAttribute('href', guidePath(guide.slug))
+  })
+})

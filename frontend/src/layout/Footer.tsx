@@ -1,12 +1,22 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
+import { BUSINESS_PAGES, businessPath } from '../features/business/list.ts'
+import { GUIDES, GUIDES_PATH, guidePath } from '../features/guides/list.ts'
 import { footer } from '../features/landing/content.ts'
 import { MotionToggle } from '../motion/MotionToggle.tsx'
+import { CHECK_PATH } from '../site/seo/pages.ts'
 import { Logo } from './Logo.tsx'
 
 const LINKS = [
   { label: 'Privacy', to: '/privacy' },
   { label: 'Terms', to: '/terms' },
+] as const
+
+/** The public pages worth a link from every page. Every guide is here, so none is more than one step away. */
+const EXPLORE = [
+  { label: 'Free tools', links: [{ label: 'Link checker', to: CHECK_PATH }, { label: 'All guides', to: GUIDES_PATH }] },
+  { label: 'Guides', links: GUIDES.map((guide) => ({ label: guide.name, to: guidePath(guide.slug) })) },
+  { label: 'For firms', links: BUSINESS_PAGES.map((page) => ({ label: page.name, to: businessPath(page.slug) })) },
 ] as const
 
 export const FOOTER_ACTION =
@@ -20,6 +30,27 @@ export function Footer({ preferences }: { preferences?: ReactNode } = {}) {
   return (
     <footer className="mx-auto w-full max-w-6xl px-4 pb-12 pt-24 sm:px-6">
       <div className="flex flex-col gap-8 rounded-3xl bg-surface p-6 sm:p-8">
+        <nav aria-label="Explore" className="flex flex-col gap-6 sm:flex-row sm:gap-8">
+          {EXPLORE.map((group) => (
+            <div key={group.label} className={`flex flex-col gap-2 ${group.label === 'Guides' ? 'sm:grow' : ''}`}>
+              <p id={`explore-${group.label.toLowerCase().replaceAll(' ', '-')}`} className="caption-1 px-3 text-ink">
+                {group.label}
+              </p>
+              <ul
+                aria-labelledby={`explore-${group.label.toLowerCase().replaceAll(' ', '-')}`}
+                className={group.label === 'Guides' ? 'grid grid-cols-1 lg:grid-cols-2' : 'flex flex-col'}
+              >
+                {group.links.map((link) => (
+                  <li key={link.to} className="flex">
+                    <Link to={link.to} className={FOOTER_ACTION}>
+                      {link.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </nav>
         <div className="flex flex-col gap-8 sm:flex-row sm:items-end sm:justify-between">
           <div className="flex flex-col gap-3">
             <Logo />

@@ -5,7 +5,7 @@ import { about, footer, hero } from '../../features/landing/content.ts'
 import { CONTACT_EMAIL } from '../contact.ts'
 import { BLOCKED_PATHS, CRAWLERS } from './crawlers.ts'
 import { siteHref } from './head.ts'
-import { PUBLIC_PAGES, SITE_NAME, indexablePages, type SiteMode } from './pages.ts'
+import { PUBLIC_PAGES, SITE_NAME, indexablePages, pageName, type PageKind, type SiteMode } from './pages.ts'
 
 export type SiteFileContext = SiteMode & { siteUrl: string }
 
@@ -36,12 +36,13 @@ export function robotsTxt(site: SiteFileContext): string {
 const escapeXml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
 /**
- * Only the indexable pages, by their canonical URL. No lastmod, priority or changefreq:
- * Google ignores the last two and uses lastmod only when it is accurate, and the build
- * time is not the time the content changed.
+ * Only the indexable pages, by their canonical URL. `lastmod` only where the page has a real
+ * modified date (the guides, whose dates scripts/guide-revisions.test.ts holds to their text):
+ * Google uses it only when it is accurate, and the build time is not the time the content
+ * changed. No priority or changefreq, which it ignores.
  */
 export function sitemapXml(site: SiteFileContext): string {
-  const urls = indexablePages(site).map((page) => `  <url><loc>${escapeXml(siteHref(site.siteUrl, page.path))}</loc></url>`)
+  const urls = indexablePages(site).map((page) => `  <url><loc>${escapeXml(siteHref(site.siteUrl, page.path))}</loc>${page.modified ? `<lastmod>${page.modified}</lastmod>` : ''}</url>`)
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`
 }
 
@@ -52,6 +53,7 @@ export function sitemapXml(site: SiteFileContext): string {
  */
 export function llmsTxt(site: SiteFileContext): string {
   const link = (path: string, name: string, note: string) => `- [${name}](${siteHref(site.siteUrl, path)}): ${note}`
+  const links = (...kinds: readonly PageKind[]) => PUBLIC_PAGES.filter((page) => kinds.includes(page.kind)).map((page) => link(page.path, pageName(page), page.description))
   return [
     `# ${SITE_NAME}`,
     '',
@@ -60,7 +62,11 @@ export function llmsTxt(site: SiteFileContext): string {
     '## Pages',
     '',
     link('/', 'Home and demo', `${hero.reassurance} The demo, how it works, the key features and the questions people ask.`),
-    ...PUBLIC_PAGES.filter((page) => page.kind === 'legal').map((page) => link(page.path, page.title.split(' · ')[0] ?? page.title, page.description)),
+    ...links('tool', 'business', 'legal'),
+    '',
+    '## Guides',
+    '',
+    ...links('guide'),
     '',
     '## Facts',
     '',

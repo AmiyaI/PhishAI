@@ -4,6 +4,9 @@ import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage.tsx'
 import { SignInPage } from '../features/auth/SignInPage.tsx'
 import { SignUpPage } from '../features/auth/SignUpPage.tsx'
 import { WaitlistPage } from '../features/waitlist/WaitlistPage.tsx'
+import { BUSINESS_PAGES, businessPath } from '../features/business/list.ts'
+import { GUIDES, guidePath } from '../features/guides/list.ts'
+import { loadGuide } from '../features/guides/load.ts'
 import { privacy, terms } from '../features/legal/content.ts'
 import { LegalPage } from '../features/legal/LegalPage.tsx'
 import { NotFoundPage } from '../features/notfound/NotFoundPage.tsx'
@@ -43,6 +46,20 @@ export const routes: RouteObject[] = [
           // The landing page is its own chunk, so no other route downloads it; on the landing
           // route the shell's preload script fetches it alongside the app's bundle (vite.config.ts).
           { index: true, lazy: async () => ({ Component: (await import('../features/landing/LandingPage.tsx')).LandingPage }) },
+          // The checker, the guides and the pages for firms load on demand too, so the landing page stays small.
+          { path: 'check', caseSensitive: true, lazy: async () => ({ Component: (await import('../features/check/CheckPage.tsx')).CheckPage }) },
+          { path: 'guides', caseSensitive: true, lazy: async () => ({ Component: (await import('../features/guides/GuidesPage.tsx')).GuidesPage }) },
+          ...GUIDES.map(({ slug }): RouteObject => ({ path: guidePath(slug).slice(1), caseSensitive: true, lazy: () => loadGuide(slug) })),
+          ...BUSINESS_PAGES.map(
+            ({ slug }): RouteObject => ({
+              path: businessPath(slug).slice(1),
+              caseSensitive: true,
+              lazy: async () => {
+                const { BusinessPage } = await import('../features/business/BusinessPage.tsx')
+                return { element: <BusinessPage slug={slug} /> }
+              },
+            }),
+          ),
           { path: 'sign-in', caseSensitive: true, element: <SignInPage /> },
           // In waitlist mode the sign up route sends visitors to the waitlist, and in open
           // mode the waitlist route sends them to sign up (src/site/signupMode.ts).

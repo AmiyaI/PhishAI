@@ -1,6 +1,7 @@
 // The checker page's own copy. What it says about one address is in signs.ts and check.ts.
 
 export const checkPage = {
+  name: 'Link checker',
   title: 'Is this link a fake?',
   lead: 'Paste a link or an email address. See which part of it counts, whose it is and what looks wrong.',
   privacy: 'Your browser does the checking. The address is not sent, not stored and never opened.',
@@ -9,6 +10,7 @@ export const checkPage = {
   submit: 'Check it',
   clear: 'Check another',
   samplesTitle: 'Or try one of these made up examples',
+  noScript: 'The checker runs in your browser and needs JavaScript. Turn it on to use it, or read the guide to web addresses below.',
   loading: 'Getting the checker ready…',
   failed: 'The checker did not load. Check your connection and try again.',
   retry: 'Try again',

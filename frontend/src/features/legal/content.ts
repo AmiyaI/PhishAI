@@ -1,6 +1,7 @@
 // Plain statements of how the product works, taken from docs/architecture.md.
 import { CONTACT_LINK } from '../../site/contact.ts'
 import { ENTRY_RETENTION_SENTENCE, LAUNCH_EMAIL_SENTENCE, NETWORK_COUNT_SENTENCE, REMOVAL_REQUEST_SENTENCE } from '../waitlist/consent.ts'
+import { INTEREST_EMAIL_SENTENCE, INTEREST_RETENTION_SENTENCE } from '../waitlist/interestConsent.ts'
 import { ACCESS_LOG, BACKUPS, BACKUP_SENTENCE, HOSTING_LOG, SERVICE_LOG } from './retention.ts'
 
 /** Text, or a run of text and links. */
@@ -20,7 +21,7 @@ export const privacy: LegalDocument = {
   title: 'Privacy',
   path: '/privacy',
   description: 'What PhishAI keeps about you, why, and what it never stores.',
-  updated: '25 November 2026',
+  updated: '27 December 2026',
   intro: 'PhishAI is a training tool. This page explains what it keeps about you and why.',
   sections: [
     {
@@ -50,6 +51,23 @@ export const privacy: LegalDocument = {
       ],
     },
     {
+      heading: 'Asking about PhishAI for teams or Brand watch',
+      paragraphs: [
+        'You can leave your email address on either page to be written to about that offer. Each has a list of its own, apart from the waitlist, and PhishAI keeps the same details there as on the waitlist: your email address, the day you first asked (UTC, not the time), which version of the consent text you agreed to, a coarse source when the link you arrived by named one, the date the entry expires and a random code that changes each time the list accepts the address again. The form’s requests are counted per network each day together with the waitlist’s, as described above.',
+        [
+          `The address is used only to write to you about that offer. ${INTEREST_RETENTION_SENTENCE} ${BACKUP_SENTENCE} ${INTEREST_EMAIL_SENTENCE} To be removed sooner, email `,
+          CONTACT_LINK,
+          ` and say which address to remove: it is deleted from every list. ${REMOVAL_REQUEST_SENTENCE}`,
+        ],
+      ],
+    },
+    {
+      heading: 'The link and sender checker',
+      paragraphs: [
+        'The checker at /check works in your browser. The link or address you put in it is not sent to PhishAI or anybody else, is not stored, not even in your browser, and is never opened.',
+      ],
+    },
+    {
       heading: 'The message analyzer',
       paragraphs: [
         'Content you paste is checked and then discarded. It is not stored and it is not written to logs.',
@@ -64,7 +82,7 @@ export const privacy: LegalDocument = {
       heading: 'Services that process your data',
       paragraphs: [
         'PhishAI runs on Amazon Web Services. Generated scenarios and analyses come from a language model on Amazon Bedrock, and phone call audio is made with Amazon Polly.',
-        'Email to PhishAI’s mailbox, such as a removal request, and the waitlist’s launch email, which is sent from that mailbox, go through the email service that hosts it. No other service receives a waitlist address.',
+        'Email to PhishAI’s mailbox, such as a removal request, the waitlist’s launch email and what PhishAI writes to you about an offer you asked about, which are sent from that mailbox, go through the email service that hosts it. No other service receives an address from the waitlist or from the other lists.',
       ],
     },
     {

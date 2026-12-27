@@ -14,6 +14,8 @@ import { SkipLink, SkipMotion } from './SkipLink.tsx'
 
 const ITEMS: readonly NavItem[] = [
   { label: 'How it works', to: '/#how-it-works', section: true },
+  { label: 'Link checker', to: '/check' },
+  { label: 'Guides', to: '/guides', alsoCurrentOn: ['/guides'] },
   { label: 'FAQ', to: '/#faq', section: true },
 ]
 
