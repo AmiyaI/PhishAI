@@ -21,19 +21,19 @@ import { TraceSection } from './TraceSection.tsx'
 function About() {
   return (
     <section aria-labelledby="about-heading" className="mx-auto w-full max-w-6xl px-4 pb-24 pt-8 sm:px-6">
-      <div className="grid gap-10 lg:grid-cols-12 lg:gap-12">
+      <div className="grid gap-8 lg:grid-cols-12">
         <Reveal className="flex flex-col gap-4 lg:col-span-5">
           <h2 id="about-heading" className="heading-4 sm:heading-3">
             {about.heading}
           </h2>
-          <p className="body-2 text-ink-muted">{about.paragraph}</p>
+          <p className="body-3 text-ink-muted">{about.paragraph}</p>
         </Reveal>
         <Reveal className="lg:col-span-7" delay={80}>
-          <dl className="grid gap-x-8 gap-y-6 sm:grid-cols-2 sm:gap-y-8">
+          <dl className="grid gap-2 sm:grid-cols-2">
             {about.facts.map((fact) => (
-              <div key={fact.label} className="flex flex-col gap-2 line-above pt-4">
-                <dt className="title-4 text-ink-muted">{fact.label}</dt>
-                <dd className="title-2">{fact.text}</dd>
+              <div key={fact.label} className="flex flex-col gap-1 rounded-2xl bg-surface p-6">
+                <dt className="caption-3 text-ink-muted">{fact.label}</dt>
+                <dd className="body-3">{fact.text}</dd>
               </div>
             ))}
           </dl>
