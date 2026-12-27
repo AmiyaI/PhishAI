@@ -1102,7 +1102,10 @@ never stored: the first runs from the day it was made to the first due date,
 each later one from the day after a due date to the next. Days are the team's,
 in the time zone it was created in. Only training asked for once can be done
 late. Someone who joins after a due date is left out of that period. Ending an
-assignment withdraws the period under way and keeps the past ones.
+assignment withdraws the period under way and keeps the past ones. The team's
+record holds 120 assignments with the finished ones, room for the report's two
+years of one every week. Past that the finished one that was due longest ago
+makes room, so a team is never refused because of training that is over.
 
 **Proof.** The report and each person's record are pages made to be printed,
 and the report is also a CSV written in the page, with any cell a spreadsheet

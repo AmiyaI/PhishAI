@@ -1,7 +1,7 @@
 """Every change to a team, and who may make it (phishai.domain.teams.changes)."""
 
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -17,6 +17,7 @@ from phishai.domain.teams.errors import (
     TooManyInvitationsError,
 )
 from phishai.domain.teams.model import TeamActivityKind, TeamRepeat, TeamRole, TeamState
+from phishai.domain.teams.schedule import running
 from tests.unit.teams.factories import NOW, TEXT, invited, joined, member, team
 
 LINK = "token-one"
@@ -322,21 +323,57 @@ def test_a_team_has_a_limited_number_of_running_assignments() -> None:
     assert _assign(ended.state, "user-owner", number=99).state
 
 
-def test_a_team_keeps_a_limited_number_of_finished_assignments() -> None:
-    state = team()
-    count = 0
-    now = NOW
-    with pytest.raises(TooManyAssignmentsError):  # noqa: PT012 - the loop finds the limit
-        while True:
-            state = changes.assign(
-                state,
-                "user-owner",
-                assignment_id=f"assignment-{count}",
-                rounds=1,
-                first_due=now.date(),
-                repeat=TeamRepeat.ONCE,
-                now=now,
-            ).state
-            count += 1
-            now += timedelta(days=2)
-    assert count == changes.MAX_STORED_ASSIGNMENTS
+def _assign_for_weeks(count: int) -> tuple[TeamState, datetime]:
+    """One training a week, each due six days later and over before the next is assigned."""
+    state, now = team(), NOW
+    for n in range(count):
+        state = changes.assign(
+            state,
+            "user-owner",
+            assignment_id=f"assignment-{n}",
+            rounds=1,
+            first_due=now.date() + timedelta(days=6),
+            repeat=TeamRepeat.ONCE,
+            now=now,
+        ).state
+        now += timedelta(days=7)
+    return state, now
+
+
+def test_a_team_that_assigns_every_week_keeps_two_years_and_is_never_locked_out() -> None:
+    state, now = _assign_for_weeks(210)
+    # Two years of weeks, the newest included; what is older has left the report.
+    assert len(state.assignments) == 106
+    assert state.assignments[-1].id == "assignment-209"
+    assert not any(running(a, now.date()) for a in state.assignments)
+
+
+def test_the_finished_assignment_due_longest_ago_makes_room_past_the_limit() -> None:
+    state, now = team(), NOW
+    ongoing = changes.assign(
+        state,
+        "user-owner",
+        assignment_id="ongoing",
+        rounds=1,
+        first_due=date(2026, 3, 31),
+        repeat=TeamRepeat.MONTHLY,
+        now=now,
+    )
+    state = ongoing.state
+    # The first is due last of all, so the order they were made in does not decide.
+    for n in range(changes.MAX_STORED_ASSIGNMENTS):
+        state = changes.assign(
+            state,
+            "user-owner",
+            assignment_id=f"assignment-{n}",
+            rounds=1,
+            first_due=now.date() + timedelta(days=3 if n == 0 else 0),
+            repeat=TeamRepeat.ONCE,
+            now=now,
+        ).state
+        now += timedelta(days=1)
+    kept = [a.id for a in state.assignments]
+    assert len(kept) == changes.MAX_STORED_ASSIGNMENTS
+    assert "assignment-1" not in kept
+    # Still running, or due later than the one given up.
+    assert {"ongoing", "assignment-0", "assignment-2"} <= set(kept)

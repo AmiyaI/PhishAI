@@ -305,8 +305,8 @@ _TEAM_PROBLEMS: Mapping[type[PhishAIError], tuple[ProblemCode, str]] = MappingPr
         ),
         TooManyAssignmentsError: (
             ProblemCode.CONFLICT,
-            "The team has as much training assigned as it can have at once: end some first."
-            " Nothing was created.",
+            "The team has as much training running as it can have at once: end one that is"
+            " still running first. Nothing was created.",
         ),
         DueDateError: (
             ProblemCode.VALIDATION_ERROR,

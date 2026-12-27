@@ -41,7 +41,9 @@ from phishai.domain.teams.schedule import check_first_due, periods, running
 # What bounds the team's record, with the seat limit (settings, TEAM_SEAT_LIMIT).
 MAX_INVITATIONS = 20  # links that work at the same time
 MAX_ASSIGNMENTS = 10  # running at the same time
-MAX_STORED_ASSIGNMENTS = 60  # with the finished ones the report still shows
+# With the finished ones. The report goes back two years, which is 106 of them for a team
+# that assigns every week. Past this the oldest finished one makes room for the new one.
+MAX_STORED_ASSIGNMENTS = 120
 # Each change of a name is an entry in the managers' log, and anyone may change theirs:
 # without a limit one person could push everything else out of sight.
 MAX_RENAMES_A_DAY = 3
@@ -341,6 +343,20 @@ def _reported(assignments: tuple[TeamAssignment, ...], today: date) -> tuple[Tea
     return tuple(a for a in assignments if running(a, today) or periods(a, today))
 
 
+def _with_room(kept: tuple[TeamAssignment, ...], today: date) -> tuple[TeamAssignment, ...]:
+    """The assignments without the finished ones that were due longest ago, as many as leave
+    a place for one more. Refusing instead would lock a team out for most of a year, since
+    nobody can take a finished one off the list. The running ones are fewer than the limit,
+    so there is always one to give up."""
+    excess = len(kept) + 1 - MAX_STORED_ASSIGNMENTS
+    if excess <= 0:
+        return kept
+    finished = [a for a in kept if not running(a, today)]
+    finished.sort(key=lambda a: periods(a, today)[-1].due_on)
+    given_up = {a.id for a in finished[:excess]}
+    return tuple(a for a in kept if a.id not in given_up)
+
+
 def assign(
     state: TeamState,
     user_id: str,
@@ -355,8 +371,7 @@ def assign(
     today = today_in(state, now)
     check_first_due(first_due, today)
     kept = _reported(state.assignments, today)
-    active = sum(running(a, today) for a in kept)
-    if active >= MAX_ASSIGNMENTS or len(kept) >= MAX_STORED_ASSIGNMENTS:
+    if sum(running(a, today) for a in kept) >= MAX_ASSIGNMENTS:
         raise TooManyAssignmentsError
     assignment = TeamAssignment(
         id=assignment_id, rounds=rounds, first_due=first_due, repeat=repeat, created_on=today
@@ -369,7 +384,7 @@ def assign(
         due_on=first_due,
         repeat=repeat,
     )
-    return _next(state, entry, assignments=(*kept, assignment))
+    return _next(state, entry, assignments=(*_with_room(kept, today), assignment))
 
 
 def end_assignment(

@@ -604,7 +604,7 @@ export interface paths {
         put?: never;
         /**
          * Ask everyone in the team to finish a number of rounds by a date. Owner and managers.
-         * @description Rounds finished from the day it is created count, up to and including the due date, in the team's time zone. A repeating assignment starts a new period the day after each due date, and each period stands on its own. 409 `conflict` when the team already has the most assignments it may have at once.
+         * @description Rounds finished from the day it is created count, up to and including the due date, in the team's time zone. A repeating assignment starts a new period the day after each due date, and each period stands on its own. 409 `conflict` when 10 assignments are running already: one of them has to end first. Finished ones never stand in the way. A team keeps 120 with them, and past that the finished one that was due longest ago leaves the report for the new one.
          */
         post: operations["createTeamAssignment"];
         delete?: never;
