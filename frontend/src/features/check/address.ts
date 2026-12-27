@@ -3,7 +3,7 @@
 // phishai.domain.analyzer.urls: the same splitting, the same flags. The host itself is
 // resolved by the browser's own URL parser, which is the thing being modelled there.
 // parity.test.ts holds the two to the same answers.
-import { areWrittenTogether } from './ahead.ts'
+import { MORE_ABUSED_ENDINGS, areWrittenTogether } from './ahead.ts'
 import rules from './data/rules.json' with { type: 'json' }
 import { unicodeHost } from './punycode.ts'
 import { publicSuffix, registrableDomain } from './suffixes.ts'
@@ -56,7 +56,7 @@ const HIDDEN = /[\s\p{Cc}\p{Cf}\p{Cs}\p{Z}]/u
 const ASCII = /^[\0-\x7f]*$/
 const LEGACY = new Set(rules.legacyEndings)
 const RESERVED = new Set(rules.reservedEndings)
-const ABUSED = new Set(rules.abusedEndings)
+const ABUSED = new Set([...rules.abusedEndings, ...MORE_ABUSED_ENDINGS])
 
 /** Letters by the alphabet they belong to, as far as a host name's mix of them matters. */
 const SCRIPTS = [

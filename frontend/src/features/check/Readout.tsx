@@ -37,8 +37,9 @@ function WithTrick({ text, trick }: { text: string; trick: Trick | null }) {
  * The address taken apart: what stands in front, the registered name that counts, what comes
  * after. It is text: nothing here can open it. The light that crosses it is decoration
  * (styles/public.css); everything is on screen and readable from the first frame.
+ * `nobodys`: the domain is a mailbox service's, so it does not take the colour of the verdict.
  */
-export function Readout({ shown, trick }: { shown: Shown; trick: Trick | null }) {
+export function Readout({ shown, trick, nobodys }: { shown: Shown; trick: Trick | null; nobodys: boolean }) {
   const part = (name: Part) => <WithTrick text={shown[name]} trick={trick?.part === name ? trick : null} />
   return (
     <>
@@ -46,7 +47,7 @@ export function Readout({ shown, trick }: { shown: Shown; trick: Trick | null })
         <span className="scan-part text-ink-muted" data-part="before">
           {part('before')}
         </span>
-        <mark className="scan-part scan-domain" data-part="domain">
+        <mark className={`scan-part scan-domain ${nobodys ? 'scan-nobodys' : ''}`} data-part="domain">
           {part('domain')}
         </mark>
         <span className="scan-part text-ink-muted" data-part="after">

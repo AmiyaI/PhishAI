@@ -18,7 +18,9 @@ export type Pasted = {
 
 /** More addresses than any message a person asks about; a longer list is read this far, and says so. */
 const MAX_SUBJECTS = 200
-const TRAILING = /[.,;:!?)\]}'"]+$/
+const TRAILING = /[.,;:!?)\]}'"\u2019\u201d\u00bb]+$/
+/** Marks that people and programs put around an address: the first opens, the second closes. */
+const AROUND = ['""', "''", '\u201c\u201d', '\u2018\u2019', '\u201e\u201c', '\u00ab\u00bb', '``', '()', '[]', '{}'] as const
 /** A link ends at a space, a quote or an angle bracket, before "](" and before the next link of a list. */
 const LINK = /(?:\bhttps?:\/\/|(?<![\w.-])www\.)(?:(?!\]\(|[,;|]https?:\/\/)[^\s<>"'`])+/gi
 const OTHER_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i
@@ -26,16 +28,49 @@ const START_OF_LINK = /^(?:https?:\/\/|www\.)/i
 /** What stands for a link in Markdown, in HTML and in the plain text of a mail: "shown <https://…>". */
 const SHOWN_AND_TARGET = [
   /\[(?<shown>[^[\]]{1,2000})\]\(\s{0,3}<?(?<target>(?:[^\s<>()]|\([^\s<>()]*\))+)[^()\n]{0,200}\)/g,
-  /<a\s[^<>]{0,2000}?href\s{0,3}=\s{0,3}["']?(?<target>[^"'\s<>]+)[^<>]{0,2000}>(?<shown>[^<]{0,2000})</gi,
+  // The whole tag first and its target after (TARGET_OF): one pattern for both takes seconds on a tag that never ends.
+  /<a\s(?<tag>[^<>]{0,4000})>(?<shown>[^<]{0,2000})</gi,
   /(?<!\S)(?<shown>[^\s<>]{1,2000})\s{0,3}<(?<target>(?:https?:\/\/|www\.)[^\s<>]+)>/gi,
 ]
+const TARGET_OF = /(?<![\w-])href\s{0,3}=\s{0,3}["']?([^"'\s<>]+)/i
 /** A sender with a name, on a line of its own as mail headers write it. */
 const SENDER_LINE = /^[^\S\n]{0,20}(?:(?:from|sender|reply-to|return-path|to|cc)[^\S\n]{0,3}:)?(?<name>[^<>\n]{0,500})<[^\S\n]{0,3}(?<address>[^\s<>@]+@[^\s<>@]+)[^\S\n]{0,3}>/gim
 /** Without a slash, these read as the name of a file sooner than as a host. */
 const LIKE_A_FILE = /\.(?:zip|mov|md|py|sh|pl|rs|ps)$/i
 
-/** A link made harmless for sharing ("hxxps://bank[.]example"), as people paste it from a warning. */
-const refanged = (text: string) => text.replace(/\bhxxp(s?):/gi, 'http$1:').replace(/\[\.\]|\(\.\)|\[dot\]/gi, '.')
+/** A link made harmless for sharing ("hxxps[:]//bank[.]example"), as people paste it from a warning. */
+const refanged = (text: string) =>
+  text
+    .replace(/\[(:|:\/\/|\/|@)\]/g, '$1')
+    .replace(/\bhxxp(s?):/gi, 'http$1:')
+    .replace(/\[\.\]|\(\.\)|\{\.\}|[[({]dot[\])}]/gi, '.')
+    .replace(/[[({]at[\])}]/gi, '@')
+
+/** Every bracket opened in the text is closed in it, in that order. */
+function isBalanced(text: string, open: string, close: string): boolean {
+  let depth = 0
+  for (const character of text) {
+    if (character === open) depth += 1
+    else if (character === close) depth -= 1
+    if (depth < 0) return false
+  }
+  return depth === 0
+}
+
+/** The text without the quotes and brackets around it. One that belongs to a link ("Mercury_(planet)") stays. */
+function unwrapped(input: string): string {
+  let text = input
+  for (;;) {
+    const before = text
+    for (const [open = '', close = ''] of AROUND) {
+      const inside = text.slice(1, -1)
+      if (text.length > 1 && text.startsWith(open) && text.endsWith(close) && (open === close ? !inside.includes(open) : isBalanced(inside, open, close))) text = inside.trim()
+    }
+    // Half a pair, or the end of the sentence it was copied from. Only around one word: a sentence is read as a message.
+    if (/^[^\s<>]+$/.test(text)) text = text.replace(/^["'`\u2018\u201c\u201e\u00ab]+|["'`\u2019\u201d\u00bb,;]+$/g, '').replace(/(?<=["'`\u2019\u201d\u00bb)\]}])\.$/, '')
+    if (text === before) return text
+  }
+}
 
 function asSender(text: string, name = ''): Subject | null {
   // A colon ends no mailbox: "https://bank.example@evil.example" is a link that hides where it leads.
@@ -72,7 +107,7 @@ function every(text: string): Subject[] {
   }
   for (const pattern of SHOWN_AND_TARGET) {
     for (const { 0: whole, index, groups } of [...rest.matchAll(pattern)]) {
-      const target = groups?.['target'] ?? ''
+      const target = groups?.['target'] ?? TARGET_OF.exec(groups?.['tag'] ?? '')?.[1] ?? ''
       const shown = (groups?.['shown'] ?? '').trim()
       const mail = /^mailto:([^?]+)/i.exec(target)
       if (mail) take(index, whole.length, asSender(mail[1] ?? ''))
@@ -102,7 +137,7 @@ function every(text: string): Subject[] {
 }
 
 export function readPasted(input: string): Pasted {
-  const text = refanged(input.trim())
+  const text = unwrapped(refanged(input.trim()))
   const one = onlyOne(text)
   if (one) return { subjects: [one], unread: 0, inText: false }
   const all = new Map(every(text).map((subject) => [JSON.stringify(subject), subject]))

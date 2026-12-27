@@ -32,6 +32,12 @@ test('a check sends nothing, keeps nothing and works with the connection cut', a
   expect(requests).toEqual([])
   expect(await stored(page)).toBe(before)
   await expect(answer.locator('a[href*="secret-marker"]')).toHaveCount(0)
+  // Letters of another alphabet are in a part of the font of their own: no file is asked for when they are pasted.
+  await page.getByLabel(checkPage.field).fill('https://www.p\u0430yp\u0430l.example/\u0461\u1ea1\u017e')
+  await page.keyboard.press('Enter')
+  await expect(answer).toHaveAttribute('data-outcome', 'warning')
+  await page.evaluate(() => document.fonts.ready)
+  expect(requests).toEqual([])
   // Leaving and coming back finds an empty box: the address lived on the screen alone.
   await context.setOffline(false)
   await page.reload()

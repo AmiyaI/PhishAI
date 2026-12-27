@@ -6,12 +6,12 @@
 import type { Address } from './address.ts'
 import { companyOf, hasDigitsForLetters, type Company, type Structure } from './imitation.ts'
 import { whose } from './findings.ts'
-import { companyNamed, mayBeHonest, namedIn, namedInQuery, nearMiss, type NearMiss } from './names.ts'
+import { companyNamed, isBaitWord, mayBeHonest, namedIn, namedInQuery, nearMiss, type NearMiss } from './names.ts'
 import { hidesTarget, isKeptForUsers } from './services.ts'
 import { publicSuffix } from './suffixes.ts'
 
 export type Tone = 'danger' | 'caution' | 'note'
-/** `reach` is the office that a sign is about, to be reached another way. */
+/** `reach` is the office or the company that a sign is about, to be reached another way. */
 export type Sign = { id: string; tone: Tone; title: string; detail: string; reach?: { name: string; domain: string } }
 
 /** Mailboxes anyone can open. */
@@ -19,6 +19,16 @@ const FREE_MAILBOXES = new Set([
   'gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'yahoo.com', 'ymail.com', 'aol.com', 'icloud.com', 'me.com', 'mac.com',
   'proton.me', 'protonmail.com', 'gmx.com', 'gmx.net', 'mail.com', 'zohomail.com', 'yandex.com', 'mail.ru', 'fastmail.com', 'tutanota.com', 'tuta.com', 'hey.com',
 ])
+
+export const isFreeMailbox = (domain: string) => FREE_MAILBOXES.has(domain)
+
+/** Hosting where companies put their own code pages too (paypal.github.io), under a name anyone else could have taken. */
+const CODE_HOSTS = new Set(['github.io', 'gitlab.io'])
+
+/** Endings that a registered name starts with, so that what stands in front reads like a whole address ("e-zpass.com-tollpay.vip"). */
+const ENDING_INSIDE = /^(?:com|gov|org|net)-/
+/** Names in front that any site has for its own machines (mail.net-a-porter.com). */
+const ORDINARY_FRONTS = new Set(['www', 'm', 'mail', 'email', 'e', 'shop', 'app', 'help', 'support', 'login', 'account', 'accounts', 'news', 'info', 'blog', 'api', 'static', 'cdn', 'my', 'secure'])
 
 /** US offices whose names are borrowed. Only US government bodies can register a .gov address (get.gov, Eligibility). */
 const AGENCIES = [
@@ -50,6 +60,12 @@ export function chosenWords({ host }: Pick<Address, 'host'>): string[] {
   return (ending ? host.slice(0, -ending.length) : host).split(/[.-]/).filter(Boolean)
 }
 
+/** A company runs the ending for its users' sites. Public bodies do not hand theirs to anybody (service.gov.uk). */
+function hostingOf(host: string): string | null {
+  const ending = publicSuffix(host)
+  return ending?.hosting && !OTHER_GOVERNMENTS.test(`.${ending.suffix}`) ? ending.suffix : null
+}
+
 /** A short brand with a digit in it is as likely a name of its own (a77.com). */
 const SHORT_BRAND = 4
 
@@ -60,12 +76,23 @@ function isMild(company: Company, structure: Structure, address: Address): boole
   return fits && mayBeHonest(company, chosenWords(address))
 }
 
+/** The registered name starts with an ending, right behind a name that is somebody else's. */
+function endsInside({ host, registrable }: Address): boolean {
+  if (!registrable || host === registrable || !ENDING_INSIDE.test(registrable)) return false
+  return !ORDINARY_FRONTS.has(host.slice(0, -registrable.length - 1).split('.').at(-1) ?? '')
+}
+
+/** "gov" as a word of the registered name, where only the ending could mean it. */
+const saysGov = (address: Address) =>
+  !isUsGovernment(address) && !OTHER_GOVERNMENTS.test(`.${address.host}`) && (address.registrable?.split('.')[0] ?? '').split('-').includes('gov')
+
 /** The signs in a link or a mail domain that come from the address alone. */
 export function addressSigns(address: Address): Sign[] {
   const { flags, host, shownHost, registrable } = address
   const { imitation } = whose(address)
   const signs: Sign[] = []
   const add = (id: string, tone: Tone, title: string, detail: string) => signs.push({ id, tone, title, detail })
+  const hosting = registrable ? hostingOf(host) : null
 
   if (flags.has('userinfo_present')) {
     add('before-at', 'danger', 'Everything before the @ is ignored', `${address.userinfo ? `The link shows “${address.userinfo}” first, but your` : 'Your'} browser skips that part. It opens ${host}.`)
@@ -103,6 +130,11 @@ export function addressSigns(address: Address): Sign[] {
       add('other-alphabet', 'danger', 'Letters that only look like the usual ones', `It looks like ${company.name}’s name, but at least one letter is a different one that is drawn the same. To your browser this is ${host}. ${real}`)
     } else if (structure === 'digits') {
       add('digits', 'danger', 'Digits that pass for letters', `${companyNameIsInFront(company, address) ? front : String(registrable)} only looks like ${company.name}’s name at a glance. ${real}`)
+    } else if (hosting) {
+      // The analyzer reads a company's name under another ending here. That fits amazon.co.uk; a name on a hosting service was picked by a user of it.
+      const honest = CODE_HOSTS.has(hosting) || isMild(company, 'subdomain', address)
+      const posing = [...chosenWords(address), ...address.path.split(/[^A-Za-z0-9]+/)].some((word) => isBaitWord(word.toLowerCase()))
+      add('name-on-hosting', honest && !posing ? 'caution' : 'danger', `${company.name}’s name, picked by whoever set the page up`, `Anyone can take an address on ${hosting} and choose the name in front. That this one says ${company.brand} proves nothing. ${real}`)
     } else {
       add('other-ending', 'note', `${company.name}’s name under another ending`, `${String(registrable)} may be a site of ${company.name} for another country, or may belong to someone else. The address alone does not tell. ${real}`)
     }
@@ -112,6 +144,8 @@ export function addressSigns(address: Address): Sign[] {
     add('mixed-alphabets', 'danger', 'Letters from more than one alphabet', `${shownHost} mixes alphabets inside one name, which can make it look like another. To your browser it is ${host}.`)
   } else if (flags.has('embedded_domain')) {
     add('address-in-front', 'danger', 'Another address in front of the real one', `The first part reads like a complete address, but only the end counts. This link leads to ${String(registrable)}.`)
+  } else if (endsInside(address)) {
+    add('ending-inside', 'danger', 'It only looks finished before the hyphen', `At first it reads like ${host.slice(0, host.length - String(registrable).length)}${String(registrable).split('-', 1)[0] ?? ''}, but a name does not stop at a hyphen. This one is ${String(registrable)}, and that is where it leads.`)
   } else if (flags.has('invalid_punycode')) {
     add('broken-code', 'danger', 'A name in code that does not add up', `Names in other alphabets are written in a code that starts with xn. The one in ${host} does not stand for any proper name, and honest ones do.`)
   } else if (flags.has('punycode') || flags.has('non_ascii')) {
@@ -127,12 +161,14 @@ export function addressSigns(address: Address): Sign[] {
   if (registrable === null && isKeptForUsers(address)) signs.push(keptSign(host, null))
   const agency = registrable && !isUsGovernment(address) && !OTHER_GOVERNMENTS.test(host) ? agencyIn(host) : null
   if (agency) signs.push(agencySign(agency, 'caution', String(registrable)))
+  else if (saysGov(address) && !endsInside(address)) {
+    add('says-gov', 'caution', 'It says gov, but is not a government address', `Only US government bodies can register an address that ends in .gov. ${String(registrable)} ends otherwise, and anyone can put gov in a name.`)
+  }
   if (isUsGovernment(address)) {
     add('government', 'note', 'A US government address', 'Only US government bodies can register an address that ends in .gov. Check that it is the office you expect.')
   }
-  const suffix = registrable && !imitation ? publicSuffix(host) : null
-  if (suffix?.hosting) {
-    add('hosting', 'caution', `A page on ${suffix.suffix}`, `${suffix.suffix} gives its users addresses of their own. ${String(registrable)} belongs to whoever set it up, not to a company named in it.`)
+  if (hosting && !imitation) {
+    add('hosting', 'caution', `A page on ${hosting}`, `${hosting} gives its users addresses of their own. ${String(registrable)} belongs to whoever set it up, not to a company named in it.`)
   }
   if (registrable && !imitation && !companyOf(host) && isKeptForUsers(address)) signs.push(keptSign(registrable, null))
   return signs
@@ -264,7 +300,7 @@ export function senderSigns(name: string, mailbox: string, address: Address, own
       detail: `The sender’s name is written as an address on ${shown.toLowerCase()}. The message says it is from ${domain}. Mail apps often show the name only.`,
     })
   }
-  const free = FREE_MAILBOXES.has(domain)
+  const free = isFreeMailbox(domain)
   const official = isUsGovernment(address)
   const company = owner || named || official ? null : (companyNamed(name) ?? namedIn(mailbox)?.company ?? null)
   const agency = company || owner || official || agencyIn(address.host) ? null : agencyIn(`${name} ${mailbox}`)
@@ -274,6 +310,7 @@ export function senderSigns(name: string, mailbox: string, address: Address, own
       tone: free ? 'danger' : 'caution',
       title: `It says ${company.name}, the address does not`,
       detail: `Anyone can put any name in front of the @ or beside it. ${free ? `${domain} is a mailbox anyone can open` : `This address is on ${domain}`}. ${company.name} uses ${trueDomain(company)}.`,
+      reach: { name: company.name, domain: trueDomain(company) },
     })
   } else if (agency) {
     signs.push(agencySign(agency, free ? 'danger' : 'caution', domain))
