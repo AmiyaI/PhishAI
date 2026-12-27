@@ -122,3 +122,20 @@ def test_ct_log_client_parses_hosts_and_handles_failures(monkeypatch: pytest.Mon
     monkeypatch.setattr(client._opener, "open", lambda *_a, **_kw: _FakeResponse(b'{"not":"list"}'))
     with pytest.raises(UpstreamUnavailableError):
         client.find_candidate_hosts("acme.example")
+
+
+def test_ct_log_client_handles_truncated_large_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = CrtShCtLogClient()
+    first = json.dumps({"common_name": "acme-login.example", "name_value": "acme-login.example"})
+    filler = json.dumps({"common_name": "padding.example", "name_value": "x" * 1024})
+    big = "[" + first + "," + ",".join([filler] * 1100) + "]"
+    assert len(big.encode("utf-8")) > 1024 * 1024
+    monkeypatch.setattr(client._opener, "open", lambda *_a, **_kw: _FakeResponse(big.encode()))
+    hosts = client.find_candidate_hosts("acme.example")
+    assert "acme-login.example" in hosts
+    assert "padding.example" in hosts
+
+    garbage = b"x" * (1024 * 1024 + 10)
+    monkeypatch.setattr(client._opener, "open", lambda *_a, **_kw: _FakeResponse(garbage))
+    with pytest.raises(UpstreamUnavailableError):
+        client.find_candidate_hosts("acme.example")

@@ -837,25 +837,46 @@ class B2BService:
             return self._brand_watch_view(updated_org)
         raise ServiceBusyError
 
-    def scan_brand_watch(self, user_id: str, org_id: str) -> BrandWatchOverviewView:
-        org, _ = self._require_admin(org_id, user_id)
-        if org.plan is not PlanTier.BUSINESS:
-            raise ForbiddenError("Brand Watch requires the Business plan.")
-        if not org.brand_watch.domains:
-            raise B2BConflictProblemError("Add at least one domain before running a scan.")
-        now = utc(self._clock())
-        if (
-            org.brand_watch.last_scan_at is not None
-            and now - org.brand_watch.last_scan_at < BRAND_WATCH_SCAN_COOLDOWN
-        ):
-            raise B2BConflictProblemError(
-                "Brand Watch was scanned recently. Wait an hour before scanning again."
+    def _reserve_brand_watch_scan(
+        self, user_id: str, org_id: str, now: datetime
+    ) -> OrganizationRecord:
+        for retry in range(MAX_B2B_RETRIES):
+            if retry:
+                self._sleep(full_jitter(retry, B2B_BACKOFF_SECONDS, self._rng))
+            org, _ = self._require_admin(org_id, user_id)
+            if org.plan is not PlanTier.BUSINESS:
+                raise ForbiddenError("Brand Watch requires the Business plan.")
+            if not org.brand_watch.domains:
+                raise B2BConflictProblemError("Add at least one domain before running a scan.")
+            if (
+                org.brand_watch.last_scan_at is not None
+                and now - org.brand_watch.last_scan_at < BRAND_WATCH_SCAN_COOLDOWN
+            ):
+                raise B2BConflictProblemError(
+                    "Brand Watch was scanned recently. Wait an hour before scanning again."
+                )
+            claimed_bw = org.brand_watch.model_copy(update={"last_scan_at": now})
+            claimed_org = org.model_copy(
+                update={
+                    "brand_watch": claimed_bw,
+                    "updated_at": now,
+                    "version": org.version + 1,
+                }
             )
+            try:
+                self._store.update_org(claimed_org, org.version)
+            except B2BConflictError:
+                continue
+            return claimed_org
+        raise ServiceBusyError
+
+    def _collect_brand_watch_alerts(
+        self, domains: tuple[str, ...], now: datetime
+    ) -> list[BrandWatchAlertRecord]:
         discovered: list[BrandWatchAlertRecord] = []
-        existing_pairs = {(a.monitored_domain, a.candidate_domain) for a in org.brand_watch.alerts}
-        for monitored in org.brand_watch.domains:
-            candidates = self._ct_logs.find_candidate_hosts(monitored)
-            for candidate in candidates:
+        seen_in_scan: set[tuple[str, str]] = set()
+        for monitored in domains:
+            for candidate in self._ct_logs.find_candidate_hosts(monitored):
                 matched = classify_lookalike_candidate(monitored, candidate)
                 if matched is None:
                     continue
@@ -864,9 +885,9 @@ class B2BService:
                 kind, reason = matched
                 cleaned = candidate.strip().lower().lstrip("*.")
                 pair = (monitored, cleaned)
-                if pair in existing_pairs:
+                if pair in seen_in_scan:
                     continue
-                existing_pairs.add(pair)
+                seen_in_scan.add(pair)
                 discovered.append(
                     BrandWatchAlertRecord(
                         id=self._new_id(),
@@ -878,15 +899,28 @@ class B2BService:
                         note=BRAND_WATCH_ALERT_NOTE,
                     )
                 )
-        combined = (*discovered, *org.brand_watch.alerts)[:MAX_BRAND_WATCH_ALERTS]
+        return discovered
+
+    def _merge_brand_watch_alerts(
+        self, org_id: str, discovered: list[BrandWatchAlertRecord], now: datetime
+    ) -> BrandWatchOverviewView:
         for retry in range(MAX_B2B_RETRIES):
             if retry:
                 self._sleep(full_jitter(retry, B2B_BACKOFF_SECONDS, self._rng))
             fresh = self._org_or_404(org_id)
             if fresh.plan is not PlanTier.BUSINESS:
                 raise ForbiddenError("Brand Watch requires the Business plan.")
+            existing_pairs = {
+                (a.monitored_domain, a.candidate_domain) for a in fresh.brand_watch.alerts
+            }
+            new_alerts = [
+                a
+                for a in discovered
+                if (a.monitored_domain, a.candidate_domain) not in existing_pairs
+            ]
+            combined = (*new_alerts, *fresh.brand_watch.alerts)[:MAX_BRAND_WATCH_ALERTS]
             updated_bw = fresh.brand_watch.model_copy(
-                update={"alerts": combined, "last_scan_at": now}
+                update={"alerts": combined, "last_scan_at": fresh.brand_watch.last_scan_at or now}
             )
             updated_org = fresh.model_copy(
                 update={
@@ -901,6 +935,12 @@ class B2BService:
                 continue
             return self._brand_watch_view(updated_org)
         raise ServiceBusyError
+
+    def scan_brand_watch(self, user_id: str, org_id: str) -> BrandWatchOverviewView:
+        now = utc(self._clock())
+        reserved_org = self._reserve_brand_watch_scan(user_id, org_id, now)
+        discovered = self._collect_brand_watch_alerts(reserved_org.brand_watch.domains, now)
+        return self._merge_brand_watch_alerts(org_id, discovered, now)
 
 
 def billing_event_expiry(now: datetime) -> int:

@@ -32,6 +32,55 @@
             "/reads/view getProgression USER#8d1f6a2e-0000-4000-8000-0000000000a3/modules/0/capReasons",
             "/reads/view getProgression USER#8d1f6a2e-0000-4000-8000-0000000000a3/modules/1/capReasons"
           ]
+        },
+        {
+          "from": "85d4fdd34809008c",
+          "to": "081e063a01f47540",
+          "changed": [
+            "BillingEventRecord",
+            "BrandWatchAlertRecord",
+            "BrandWatchState",
+            "CertificateModuleScore",
+            "CertificateRecord",
+            "LookalikeMatchKind",
+            "OrgBilling",
+            "OrgInviteRecord",
+            "OrgMember",
+            "OrgRole",
+            "OrganizationRecord",
+            "PlanTier",
+            "SubscriptionStatus",
+            "UserB2BRecord",
+            "raw:BILLING_EVENT# META",
+            "raw:CERT# META",
+            "raw:INVITE# META",
+            "raw:ORG# META",
+            "raw:USER# B2B",
+            "roots",
+            "serialization:BillingEventRecord",
+            "serialization:BrandWatchAlertRecord",
+            "serialization:BrandWatchState",
+            "serialization:CertificateModuleScore",
+            "serialization:CertificateRecord",
+            "serialization:LookalikeMatchKind",
+            "serialization:OrgBilling",
+            "serialization:OrgInviteRecord",
+            "serialization:OrgMember",
+            "serialization:OrgRole",
+            "serialization:OrganizationRecord",
+            "serialization:PlanTier",
+            "serialization:SubscriptionStatus",
+            "serialization:UserB2BRecord"
+          ],
+          "independentRoots": [
+            "BillingEventRecord",
+            "CertificateRecord",
+            "OrgInviteRecord",
+            "OrganizationRecord",
+            "UserB2BRecord"
+          ],
+          "rollbackSafe": "Acknowledged by the owner on 2026-12-27. All five new roots are strictly additive TOLERANT StoredModel types written exclusively under new DynamoDB key prefixes (ORG# META, USER# B2B, INVITE# META, CERT# META, BILLING_EVENT# META) that earlier releases never read, list or modify. Zero existing stored models, fields, limits or QuotaKind values are changed or removed. Rolling back to the previous release leaves all existing learner, pool, progression and waitlist behavior completely unchanged; B2B items sit inert until re-promoted.",
+          "decidedBy": "the owner, 2026-12-27"
         }
       ]
     }

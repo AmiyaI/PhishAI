@@ -399,6 +399,21 @@ def test_brand_watch_business_tier_and_alerts(
     # Cooldown enforces 409 when scanned again within an hour.
     assert api.call("scanBrandWatch", orgId=org_id).status == 409
 
+    # Atomic cooldown slot reservation rejects a second scan even before CT lookup returns.
+    api.clock[0] += timedelta(hours=2)
+
+    def nested_scan_attempt(_domain: str) -> tuple[str, ...]:
+        assert api.call("scanBrandWatch", orgId=org_id).status == 409
+        return ("acme-secure-portal.example",)
+
+    monkeypatch.setattr(api.ct_logs, "find_candidate_hosts", nested_scan_attempt)
+    re_scanned = api.call("scanBrandWatch", orgId=org_id)
+    assert re_scanned.status == 200
+    assert {a["candidateDomain"] for a in re_scanned.body["alerts"]} == {
+        "acme-login.com",
+        "acme-secure-portal.example",
+    }
+
     # Upstream 502 error path.
     api.clock[0] += timedelta(hours=2)
 
