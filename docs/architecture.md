@@ -998,8 +998,10 @@ none, which the function checks at cold start and every deploy checks on the
 live function), and the site build gets `VITE_TEAM_MODE`. Off: none of them
 exists. A team request gets the answer any unknown path gets, the function
 builds no team store, so no request reads or writes anything more than before,
-and the site's build never reads the feature's folder (`frontend/vite.config.ts`,
-`e2e/team-off.spec.ts`).
+and the site's build leaves out the feature's folder, its API calls, the checks
+of their answers and its styles (`frontend/vite.config.ts`,
+`e2e/team-off.spec.ts`). What stays is the empty place the site keeps for it
+(`src/site/teamFeature.ts`) and shared names such as problem codes.
 
 **Who is in a team.** One record (`TeamState`, `TEAM#<id>` / `TEAM`) is the
 truth: its people with their roles, its invitation links and its assignments.
@@ -1009,7 +1011,9 @@ entry and the person who came or went, so two people taking the last seat, or a
 manager acting while they lose the role, are settled by the order of the
 writes. An account's pointer (`TEAMOF#<sub>`) says which team to look in, and
 is the condition that keeps a person in one team at a time; it never decides
-alone. There are three roles:
+alone. Whatever asks, a page, a finished round or a paid call, the team's own
+record must exist and name that membership
+(`backend/src/phishai/team_membership.py`). There are three roles:
 
 | May | Owner | Manager | Member |
 |---|---|---|---|
@@ -1023,7 +1027,11 @@ alone. There are three roles:
 **Invitations.** PhishAI emails nobody: a manager copies a link and sends it.
 Its token is the team's id and 256 random bits; only a SHA-256 of it is stored,
 so a link is shown once. It works for 1 to 30 days and a chosen number of
-people, at most 20 work at a time, and a manager can withdraw it. The token
+times, at most 20 work at a time, and a manager can withdraw it. Every joining
+is a use, also by someone who left and comes back: the team keeps nothing that
+could tell it is them, and the count is what bounds how often one person can
+come and go. For the same reason a removed person can use a link that still
+works, which the page says when somebody is removed. The token
 sits after the `#`, which a browser never sends, the page takes it out of the
 address before anything else reads it, and the API takes it only in a body, so
 it is in no access log.
@@ -1039,11 +1047,21 @@ A test holds the disclosure to the fields the report has
 
 **Accuracy is only ever the team's.** One whole percentage a month, from the
 second day after the month ends, for a month in which at least 5 people
-practised; otherwise the report says fewer than 5 did. A finished month never
-changes: when somebody leaves, its figure is kept before their numbers are
-erased, so two reports cannot be subtracted. What this does not stop: a manager
-who controls every other account in a team can work out the last one's month,
-and a figure of 0 or 100 percent is true of everyone.
+practised; otherwise the report says fewer than 5 did. It is the average of each
+person's own share of right first answers, everyone counting the same. A share
+of all the answers together would be nearly that of whoever practised most, and
+managers see how many rounds each person did. A finished month never changes:
+when somebody leaves, its figure is kept before their numbers are erased. A
+report is of one moment: the team is read again after everyone's part, and if
+someone has gone meanwhile the whole report is read again, so none is ever
+worked out without the person who just left. So two reports cannot be
+subtracted. What can still be worked out:
+
+- a manager who controls every other account in a team can work out the last
+  one's month;
+- a figure near an end says something of everyone. With 5 people a figure of
+  96% means nobody was below about 77%, and 100% or 0% is true of each. The
+  join page says so.
 
 **Training.** An assignment asks for 1 to 20 rounds by a date, once or every
 month, quarter or year, with at most 10 running. Its periods are computed,
@@ -1064,18 +1082,30 @@ goes back two years.
 Their part and their pointer are erased in the same transaction, and the log
 never held their name (it holds member ids, looked up when it is read).
 Deleting a team removes its record first, so nobody is in it, then erases the
-rest item by item; if some of that fails, `team erasure incomplete` is logged
-with a count. Those items expire by TTL, but for an account's pointer, which
-has none: it holds ids and no name, leads to no team, and is replaced when the
-person next joins one. The function cannot delete items (IAM is `GetItem`,
+rest item by item. That is logged when it starts (`team erasure started`) and
+when it ends (`team erasure finished`, or `team erasure incomplete` with a
+count), so one that was cut short shows as a start without an end. Nothing is
+added to what such a deletion leaves, because a round or a paid call counts for
+a team only while its record exists. The leftovers expire by TTL, but for an
+account's pointer, which has none: it holds two ids and no name, and it and the
+person's part are erased when they next open the app's Home or Team page. The
+function cannot delete items (IAM is `GetItem`,
 `PutItem`, `UpdateItem`), so erasing empties an item and lets it expire at
 once.
 
 **Fair use of the paid quotas.** A paid call by someone in a team also counts
 against the team, whose limit is `team_daily_quota_percent` (50) of each global
-limit and never less than one person's own. So one team's people cannot use up
-what everyone shares, whatever their number. Refused, the answer names the
-scope `team`, and nothing was counted.
+limit and never less than one person's own. So one team's people together get no
+more than that, whatever their number. Refused, the answer names the scope
+`team`, and nothing was counted. The other side of it: at the limits shipped
+today a team's share is exactly one person's own, so one person can use up the
+day for all of them. The join page says the limits are shared, the plan warns
+while that is so (`check "team_daily_limits"`), and
+[infra/README.md](../infra/README.md#team-mode) lists the numbers. Practice
+with scenarios already in the pool is not a paid call and never counts.
+
+**The log cannot be buried.** Anyone may change their own name, and each change
+is an entry in the managers' log, so a person may make 3 in a day.
 
 **What nobody can find out.** No request names a team: the caller's account
 does. Whoever is not in a team, lacks the role, or names something that is not
@@ -1755,7 +1785,7 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Team member's part | `TEAM#<id>` | `MEMBER#<memberId>` | Days of the rounds that counted since joining (1,097 days back) and per month the sums of first answers and right ones. Written in the round's own transaction, conditioned on its version. TTL 1,097 days after the last round; erased when the person leaves. |
 | Team activity page | `TEAM#<id>` | `ACTIVITY#<n>` | Entries 25n to 25n + 24 of the team's log, appended with the change they describe. Member ids, never names. `firstEntry` is the number of the first entry it holds: a page that expired half full starts again where the log is. TTL 730 days after the page's last entry. |
 | Team daily quota | `TEAM#<id>` | `QUOTA#<kind>#<yyyy-mm-dd>` | What the team's people used together, in the transaction of the two counters above. TTL as theirs. |
-| Account's team | `TEAMOF#<sub>` | `TEAM` | Which team the account is in, its membership id, when it joined and the team's zone. Erased when the person leaves. |
+| Account's team | `TEAMOF#<sub>` | `TEAM` | Which team the account is in and its membership id, nothing else. Erased when the person leaves, the team is deleted, or the person looks and the team is gone. |
 
 Recording an attempt is one DynamoDB transaction: put the attempt if it does
 not exist, and put the new profile if its version is unchanged. The new
