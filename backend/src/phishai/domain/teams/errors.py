@@ -1,4 +1,4 @@
-"""Refusals of the team operations. Each has one fixed answer (phishai.api.app)."""
+"""Refusals of the team operations. Each has one fixed answer, given by the API layer."""
 
 from phishai.domain.errors import PhishAIError
 
