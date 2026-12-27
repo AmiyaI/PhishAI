@@ -175,7 +175,9 @@ How it is built:
   the stylesheet hides every button, field and tab list and the facts' dots (the
   menu, theme and animation controls, the demo's tabs and answers, the "Read the
   story" buttons, forms): `html:not([data-app-ready])` in `src/styles/index.css`, so a
-  new control is hidden by default. What works as plain HTML stays: links, which are
+  new control is hidden by default. The checker's form is hidden in its place
+  (`visibility`, in `src/styles/public.css`), so the page below it does not move when
+  the app arrives. What works as plain HTML stays: links, which are
   real anchors, and the FAQ's disclosures. On a phone the header's links are behind
   the menu button, which is hidden then, so until the app is ready the bar shows the
   links the menu holds (sign in, the demo) as plain links, and the privacy and terms
@@ -219,7 +221,9 @@ Unit tests: `KeepScroll.test.tsx`, `settledScroll.test.ts`, `preload.test.ts`, `
   from its manifest, `LAZY_MODULES` in `frontend/scripts/prerender.ts`), at the
   cost of one more request of that stylesheet (about 34 kB, 6 kB gzip), which is linked
   after the page's content so that it is not in the way of the first paint; the
-  measurements are in the performance section. Content is visible
+  measurements are in the performance section. On the checker, the guides and the
+  pages for firms the same map names the stylesheet of the first screen itself
+  (`src/styles/public.css`), so there it is linked in the head. Content is visible
   by default: the static page hides nothing (its elements are already revealed),
   so with the app slow or failing nothing is hidden. The app's own sections start
   unseen and are revealed as they come near, as they always did. `frontend/e2e/seo.spec.ts`

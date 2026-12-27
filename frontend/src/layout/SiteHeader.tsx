@@ -51,7 +51,7 @@ type Props = {
 }
 
 function linkClass({ isActive }: { isActive: boolean }) {
-  return `rounded-full px-3 py-2 body-5 transition-colors duration-300 ease-base hover:bg-surface-2 ${
+  return `rounded-full px-2 py-2 body-5 whitespace-nowrap lg:px-3 transition-colors duration-300 ease-base hover:bg-surface-2 ${
     isActive ? 'bg-surface-2 text-ink' : 'text-ink-muted hover:text-ink'
   }`
 }

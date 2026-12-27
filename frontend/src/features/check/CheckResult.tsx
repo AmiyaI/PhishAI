@@ -42,7 +42,7 @@ export function CheckResult({ result, level = 2, headingRef }: { result: Result;
         </div>
       </div>
 
-      <div className={`scan-readout flex flex-col gap-3 border-y border-line bg-canvas py-6 sm:py-8 ${inset}`}>
+      <div className={`scan-readout flex flex-col gap-3 bg-canvas py-6 sm:py-8 ${inset}`}>
         <Part className="title-4 text-ink-muted">{checkPage.domainLabel}</Part>
         <Readout shown={result.shown} trick={result.trick} />
         <p className="body-6 text-ink-muted">{result.othersPublish ? checkPage.publishedNote : result.passesOn ? checkPage.passesOnNote : checkPage.domainNote}</p>
@@ -104,7 +104,7 @@ export function CheckResult({ result, level = 2, headingRef }: { result: Result;
       {result.others.length > 0 && (
         <div className={`flex flex-col gap-4 ${inset}`}>
           <Part className="title-2">{checkPage.othersTitle}</Part>
-          <ul className="flex flex-col divide-y divide-line border-y border-line">
+          <ul className="flex flex-col divide-y divide-line line-around">
             {result.others.slice(0, MAX_LISTED).map((other) => {
               const look = OUTCOME[other.outcome]
               return (

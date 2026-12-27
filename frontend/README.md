@@ -324,9 +324,14 @@ e2e/            Playwright specs and API mocks
     `node scripts/share-pictures.ts` and
     `UPDATE_REVISIONS=1 pnpm exec vitest run scripts/guide-revisions.test.ts`.
     After changing a guide's text, move its `modified` and run the last one.
+    A guide opens on its first section (`GuideStage.tsx`), so that section holds
+    the message; `specimens.ts` has its telling line for the index.
   - `features/business/` is the two pages for firms and the form that puts an
     address on that offer's list (`joinWaitlist` with `interest`), in either sign
-    up mode. Its consent text is `features/waitlist/interestConsent.ts`.
+    up mode. Its consent text is `features/waitlist/interestConsent.ts`. The
+    pictures on their first screens are made up and say so (`previews.ts`).
+  - Their light is in `styles/public.css` (design rules B4), and what they share
+    in `features/reading/` (sections, questions, the way on to the demo).
 - **Text stays text.** Scenario and model output is never rendered as HTML.
   Scenario links are shown as text, call audio plays only from this site or
   over https, and web scenarios show a picture of a form with no inputs.

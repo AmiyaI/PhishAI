@@ -1,6 +1,7 @@
-import { ArrowRightIcon, PlusIcon } from '@phosphor-icons/react'
+import { ArrowRightIcon } from '@phosphor-icons/react'
 import { useRef, type RefObject } from 'react'
 import { Link } from 'react-router'
+import { Questions } from '../../components/Questions.tsx'
 import { Reveal } from '../../components/Reveal.tsx'
 // The sections' own styles come with this chunk, never in the first paint's stylesheet.
 import '../../styles/sections.css'
@@ -20,19 +21,19 @@ import { TraceSection } from './TraceSection.tsx'
 function About() {
   return (
     <section aria-labelledby="about-heading" className="mx-auto w-full max-w-6xl px-4 pb-24 pt-8 sm:px-6">
-      <div className="grid gap-8 lg:grid-cols-12">
+      <div className="grid gap-10 lg:grid-cols-12 lg:gap-12">
         <Reveal className="flex flex-col gap-4 lg:col-span-5">
           <h2 id="about-heading" className="heading-4 sm:heading-3">
             {about.heading}
           </h2>
-          <p className="body-3 text-ink-muted">{about.paragraph}</p>
+          <p className="body-2 text-ink-muted">{about.paragraph}</p>
         </Reveal>
         <Reveal className="lg:col-span-7" delay={80}>
-          <dl className="grid gap-2 sm:grid-cols-2">
+          <dl className="grid gap-x-8 gap-y-6 sm:grid-cols-2 sm:gap-y-8">
             {about.facts.map((fact) => (
-              <div key={fact.label} className="flex flex-col gap-1 rounded-2xl bg-surface p-6">
-                <dt className="caption-3 text-ink-muted">{fact.label}</dt>
-                <dd className="body-3">{fact.text}</dd>
+              <div key={fact.label} className="flex flex-col gap-2 line-above pt-4">
+                <dt className="title-4 text-ink-muted">{fact.label}</dt>
+                <dd className="title-2">{fact.text}</dd>
               </div>
             ))}
           </dl>
@@ -57,16 +58,8 @@ function Faq() {
             {faq.heading}
           </h2>
         </Reveal>
-        <Reveal className="flex flex-col gap-2 lg:col-span-8" delay={80}>
-          {items.map((item) => (
-            <details key={item.question} className="faq-item group rounded-2xl bg-surface">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-2xl px-6 py-4 title-2 transition-colors duration-300 ease-base hover:bg-surface-2">
-                {item.question}
-                <PlusIcon aria-hidden size={20} weight="bold" className="faq-icon shrink-0 text-ink-muted" />
-              </summary>
-              <p className="faq-answer max-w-prose px-6 pb-6 body-3 text-ink-muted">{item.answer}</p>
-            </details>
-          ))}
+        <Reveal className="lg:col-span-8" delay={80}>
+          <Questions items={items} />
         </Reveal>
       </div>
     </section>

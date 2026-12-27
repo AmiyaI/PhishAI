@@ -152,7 +152,7 @@ function Checker() {
               </p>
             )}
             </div>
-            <div className={`flex flex-col gap-4 ${answered ? '' : 'border-t border-line pt-4 sm:pt-6 md:flex-row md:items-center md:justify-between md:gap-8'}`}>
+            <div className={`flex flex-col gap-4 ${answered ? '' : 'line-above pt-4 sm:pt-6 md:flex-row md:items-center md:justify-between md:gap-8'}`}>
               <p id={hintId} className={answered ? 'sr-only' : 'body-6 max-w-lg text-ink-muted'}>
                 {checkPage.hint}
               </p>
@@ -203,7 +203,7 @@ function Checker() {
           <h2 className="scan-samples title-4 text-ink-muted">{checkPage.samplesTitle}</h2>
           <ul className="grid sm:grid-cols-2 sm:gap-x-8 lg:grid-cols-4">
             {SAMPLES.map((sample) => (
-              <li key={sample.label} className="flex border-t border-line">
+              <li key={sample.label} className="flex line-above">
                 <button
                   type="button"
                   className="group flex w-full cursor-pointer flex-col gap-1 rounded-lg py-4 text-start"
@@ -226,6 +226,22 @@ function Checker() {
   )
 }
 
+/** What each point of "What it looks at" is about, in an address of its own (the order of howItWorks.items). */
+const SPECIMENS = [
+  <>
+    https://www.<mark className="evidence">chase.com</mark>/login
+  </>,
+  <>
+    <mark className="evidence">paypal.com</mark>.account-check.example
+  </>,
+  <>
+    paypa<mark className="evidence">1</mark>.example
+  </>,
+  <>
+    chase.com<mark className="evidence">@</mark>account-check.example
+  </>,
+] as const
+
 /** The public link and sender checker. */
 export function CheckPage() {
   const siteUrl = useSiteUrl()
@@ -246,7 +262,7 @@ export function CheckPage() {
 
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-16 px-4 sm:px-6 lg:gap-24">
         <SplitSection id="looks-at" title={howItWorks.title}>
-          <PointList items={howItWorks.items} />
+          <PointList items={howItWorks.items.map((item, index) => ({ ...item, specimen: SPECIMENS[index] }))} />
         </SplitSection>
         <SplitSection id="cannot-tell" title={howItWorks.limitsTitle}>
           <ul className="flex max-w-prose list-disc flex-col gap-3 ps-6 body-3">

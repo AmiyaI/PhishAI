@@ -11,7 +11,8 @@ The free checker at `/check`. It reads one address in the visitor's browser and 
 | `names.ts`, `services.ts` | The site's own readings: company names in longer words, short links, services that keep pages for their users |
 | `ahead.ts` | Rules the backend does not have yet |
 | `signs.ts`, `check.ts` | The words, the outcome and the steps |
-| `CheckPage.tsx`, `CheckResult.tsx`, `content.ts` | The page |
+| `trick.ts` | Where in the address a borrowed name stands, and which of its characters only pass for letters, so the page can point at them. It judges nothing |
+| `CheckPage.tsx`, `CheckResult.tsx`, `Readout.tsx`, `content.ts` | The page. Its light is in `src/styles/public.css` (design rules B4) |
 
 ## One set of rules
 
