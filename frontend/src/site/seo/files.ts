@@ -60,7 +60,7 @@ export function llmsTxt(site: SiteFileContext): string {
     '## Pages',
     '',
     link('/', 'Home and demo', `${hero.reassurance} The demo, how it works, the key features and the questions people ask.`),
-    ...PUBLIC_PAGES.filter((page) => page.kind === 'legal').map((page) => link(page.path, page.title.split(' · ')[0] ?? page.title, page.description)),
+    ...PUBLIC_PAGES.filter((page) => page.kind === 'legal' && page.listed).map((page) => link(page.path, page.title.split(' · ')[0] ?? page.title, page.description)),
     '',
     '## Facts',
     '',
