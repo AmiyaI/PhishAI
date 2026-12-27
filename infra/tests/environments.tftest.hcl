@@ -170,6 +170,7 @@ variables {
   demo_throttling_burst_limit = 5
   demo_throttling_rate_limit  = 2
   log_retention_days          = 14
+  team_mode_enabled           = true
   site_basic_auth_enabled     = true
   signup_mode                 = "open"
   waitlist_ip_daily_quota     = 5
@@ -207,6 +208,7 @@ run "dev_settings_are_the_committed_tfvars" {
         demo_throttling_burst_limit = var.demo_throttling_burst_limit
         demo_throttling_rate_limit  = var.demo_throttling_rate_limit
         log_retention_days          = var.log_retention_days
+        team_mode_enabled           = var.team_mode_enabled
         site_basic_auth_enabled     = var.site_basic_auth_enabled
         waitlist_ip_daily_quota     = var.waitlist_ip_daily_quota
         waitlist_global_daily_quota = var.waitlist_global_daily_quota
@@ -235,6 +237,10 @@ run "dev_settings_are_the_committed_tfvars" {
     condition     = 100 + var.lambda_reserved_concurrency <= 400 - 100
     error_message = "prod's 100 plus dev's reservation must leave 100 of the account's 400 unreserved."
   }
+
+  # Teams are on in dev at its small limits, where a whole team gets one person's own: the plan
+  # warns and dev accepts it (infra/README.md, Team mode).
+  expect_failures = [check.team_daily_limits]
 }
 
 run "dev" {
@@ -302,6 +308,9 @@ run "dev" {
       WAITLIST_MAX_ENTRIES        = "1000"
       WAITLIST_NETWORK_KEY        = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
       LOG_LEVEL                   = "INFO"
+      TEAM_MODE                   = "on"
+      TEAM_SEAT_LIMIT             = "25"
+      TEAM_DAILY_QUOTA_PERCENT    = "50"
     }) && aws_lambda_function.api.reserved_concurrent_executions == 50 && aws_lambda_function.api.function_name == "phishai-dev-api"
     error_message = "dev's function must use dev's table, bucket and lower quotas."
   }
@@ -376,6 +385,7 @@ run "dev" {
       VITE_AUDIO_MEDIA_ORIGINS  = "https://phishai-dev-audio-111122223333.s3.us-east-1.amazonaws.com"
       VITE_ENVIRONMENT          = "dev"
       VITE_SIGNUP_MODE          = "open"
+      VITE_TEAM_MODE            = "on"
       PHISHAI_ROBOTS_TAG        = "noindex, nofollow"
       PHISHAI_RELEASE_COMMIT    = "0123456789abcdef0123456789abcdef01234567"
     })
@@ -386,6 +396,8 @@ run "dev" {
     condition     = aws_amplify_branch.site.enable_basic_auth && aws_amplify_branch.site.basic_auth_credentials == base64encode("preview:example-example-example")
     error_message = "The dev site must be behind basic auth with the given user name and password."
   }
+
+  expect_failures = [check.team_daily_limits]
 }
 
 run "prod" {
@@ -407,6 +419,7 @@ run "prod" {
     demo_throttling_burst_limit = 10
     demo_throttling_rate_limit  = 5
     log_retention_days          = 30
+    team_mode_enabled           = false
     site_basic_auth_enabled     = false
     site_basic_auth_password    = null
   }
@@ -419,6 +432,12 @@ run "prod" {
   assert {
     condition     = output.manages_hosting_app && aws_amplify_branch.site.branch_name == "main" && aws_amplify_branch.site.environment_variables["PHISHAI_ROBOTS_TAG"] == "all" && !aws_amplify_branch.site.enable_basic_auth
     error_message = "prod must own the app settings and its public, indexable main branch."
+  }
+
+  # Prod's file does not mention teams, so they stay off there until a reviewed change says otherwise.
+  assert {
+    condition     = !can(regex("(?m)^team_", file("environments/prod.tfvars"))) && !contains(keys(aws_amplify_branch.site.environment_variables), "VITE_TEAM_MODE")
+    error_message = "prod must have no teams while environments/prod.tfvars does not turn them on."
   }
 }
 
@@ -442,6 +461,8 @@ run "environments_never_share_a_name_or_state" {
     condition     = length([for m in [run.dev.manages_hosting_app, run.prod.manages_hosting_app] : m if m]) == 1
     error_message = "Exactly one environment may own the hosting app's app level settings."
   }
+
+  expect_failures = [check.team_daily_limits]
 }
 
 # Only the robots tag on the branch marks a preview, and only dev has it.
@@ -457,6 +478,8 @@ run "noindex_is_on_dev_only" {
     condition     = alltrue([for name, e in jsondecode(file("environments.json")).environments : strcontains(e.robotsTag, "noindex") == (name == run.dev.environment)])
     error_message = "infra/environments.json must mark dev, and only dev, noindex."
   }
+
+  expect_failures = [check.team_daily_limits]
 }
 
 run "dev_without_a_password_is_refused" {
@@ -466,7 +489,7 @@ run "dev_without_a_password_is_refused" {
     site_basic_auth_password = null
   }
 
-  expect_failures = [var.site_basic_auth_password]
+  expect_failures = [var.site_basic_auth_password, check.team_daily_limits]
 }
 
 run "dev_password_shorter_than_16_characters_is_refused" {
@@ -476,7 +499,7 @@ run "dev_password_shorter_than_16_characters_is_refused" {
     site_basic_auth_password = "short"
   }
 
-  expect_failures = [var.site_basic_auth_password]
+  expect_failures = [var.site_basic_auth_password, check.team_daily_limits]
 }
 
 run "dev_without_basic_auth_has_no_credentials" {
@@ -492,6 +515,8 @@ run "dev_without_basic_auth_has_no_credentials" {
     condition     = !aws_amplify_branch.site.enable_basic_auth && aws_amplify_branch.site.basic_auth_credentials == null
     error_message = "With basic auth off the branch must carry no credentials."
   }
+
+  expect_failures = [check.team_daily_limits]
 }
 
 run "rejects_a_basic_auth_user_name_with_a_colon" {
@@ -501,5 +526,5 @@ run "rejects_a_basic_auth_user_name_with_a_colon" {
     site_basic_auth_username = "pre:view"
   }
 
-  expect_failures = [var.site_basic_auth_username]
+  expect_failures = [var.site_basic_auth_username, check.team_daily_limits]
 }

@@ -1097,8 +1097,9 @@ in a pull request. Today's per network counts restart; nothing else changes.
 
 A manager invites people by link, assigns practice rounds and prints a
 completion report. The design, and what managers can and cannot see, is in
-[docs/architecture.md](../docs/architecture.md#team-mode). It is off in every
-environment: the plan, the API and the site are what they are without it.
+[docs/architecture.md](../docs/architecture.md#team-mode). It is on in
+dev and off in prod: there the plan, the API and the site are what they are
+without it.
 
 **Before turning it on**, the owner decides:
 
@@ -1115,22 +1116,28 @@ environment: the plan, the API and the site are what they are without it.
   | Call recordings (`global_daily_audio_quota`) | 3 / 2 | 5 / 3 | 3 / 2 | 12 / 8 |
   | New practice scenarios (`global_daily_pool_quota`) | 6 / 6 | 12 / 6 | 6 / 6 | 24 / 24 |
 
+  A first step for prod that gives one team room for two people's limits, and
+  leaves some of the day for everybody else: `global_daily_quota` 50,
+  `global_daily_audio_quota` 8, `global_daily_pool_quota` 15,
+  `team_daily_quota_percent` 80 and `lambda_reserved_concurrency` 150. Counted
+  as in [Cost controls](../docs/architecture.md#cost-controls), the most a month
+  can cost goes from about 64 to about 95 US dollars.
+
   The global limits are the ceiling on what a day can cost, and
   `lambda_reserved_concurrency` must stay above twice their sum, so raising them
   is a decision about money. In dev one team can use all 6 new practice
   scenarios of the day, as one person already can. Practice with scenarios
   already in the pool costs nothing and does not count;
 - whether the seat limit (25) suits, since nothing charges for a seat;
-- whether the terms need a part about teams: the privacy page gains its part by
-  itself with the switch, the terms do not change;
+- whether the words fit. The privacy page, the terms and the public page `/teams`
+  follow the switch by themselves: off, the page says that teams are not
+  available yet; on, it says that they are open, free, and for up to 25 people
+  (`frontend/src/features/team/firmPage.ts`). A price or another seat limit is a
+  change to that file too, and a test holds the seats to `team_seat_limit`;
 - in waitlist mode, how invited people get an account, since the link does not
   give one;
-- what the public page `/teams` says. It tells firms that teams are not
-  available yet and takes the addresses of those who want to hear about them,
-  whatever the switch says. Turning teams on in prod makes that untrue, so the
-  same change rewords the page (`frontend/src/features/business/content.ts`,
-  its line in `list.ts` and the caption in `previews.ts`), and the people on the
-  `teams` list are then written to ([Waitlist](#waitlist)).
+- when to write to the people on the `teams` list, who asked to hear about it
+  ([Waitlist](#waitlist)).
 
 **Turning it on**, on dev first: set `team_mode_enabled = true` in
 `environments/<env>.tfvars` and deploy as usual. It needs no bootstrap change:

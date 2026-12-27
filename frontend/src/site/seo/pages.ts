@@ -1,7 +1,7 @@
 // The public pages of the site, the one list that the head tags, the structured data,
 // sitemap.xml, robots.txt, llms.txt and the prerendered files are all built from.
 // scripts/seo.test.ts fails when this list and the router (src/app/routes.tsx) disagree.
-import { BUSINESS_PAGES, businessPath } from '../../features/business/list.ts'
+import { BUSINESS_PAGES, TEAMS_OPEN_DESCRIPTION, businessPath } from '../../features/business/list.ts'
 import { guidesPage } from '../../features/guides/content.ts'
 import { GUIDES, GUIDES_PATH, guidePath } from '../../features/guides/list.ts'
 import { privacy, terms } from '../../features/legal/content.ts'
@@ -158,8 +158,8 @@ export function canonicalOfAlias(pathname: string): string | null {
   return findPage(base) ? base : null
 }
 
-/** What the build is: production or a preview, how it takes accounts, and whether sign in is configured at all. */
-export type SiteMode = { production: boolean; signupMode: SignupMode; accounts: boolean }
+/** What the build is: production or a preview, how it takes accounts, whether sign in is configured at all, and whether it has teams. */
+export type SiteMode = { production: boolean; signupMode: SignupMode; accounts: boolean; teams?: boolean }
 
 /** The account pages that need sign in to be configured (the waitlist page does not: it talks to the API). */
 function needsAccounts(page: PublicPage): boolean {
@@ -168,12 +168,14 @@ function needsAccounts(page: PublicPage): boolean {
 
 /**
  * The title and description of a page as this build renders it. Without sign in configured the
- * account pages all say so (AuthUnavailable), and their head says the same.
+ * account pages all say so (AuthUnavailable), and their head says the same. The page about teams
+ * says that they are open only where they are.
  */
 export function pageContent(page: PublicPage, site: SiteMode): { title: string; description: string } {
   if (needsAccounts(page) && !site.accounts) {
     return { title: documentTitle('Sign in is not available'), description: 'Accounts are switched off on this site right now. The demo works without one.' }
   }
+  if (site.teams && page.path === businessPath('teams')) return { title: page.title, description: TEAMS_OPEN_DESCRIPTION }
   return { title: page.title, description: page.description }
 }
 

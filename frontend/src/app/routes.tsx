@@ -7,9 +7,8 @@ import { WaitlistPage } from '../features/waitlist/WaitlistPage.tsx'
 import { BUSINESS_PAGES, businessPath } from '../features/business/list.ts'
 import { GUIDES, guidePath } from '../features/guides/list.ts'
 import { loadGuide } from '../features/guides/load.ts'
-import { terms } from '../features/legal/content.ts'
-import { LegalPage } from '../features/legal/LegalPage.tsx'
 import { PrivacyPage } from '../features/legal/PrivacyPage.tsx'
+import { TermsPage } from '../features/legal/TermsPage.tsx'
 import { NotFoundPage } from '../features/notfound/NotFoundPage.tsx'
 import { SiteLayout } from '../layout/SiteLayout.tsx'
 import { NoIndex } from '../site/seo/NoIndex.tsx'
@@ -72,7 +71,7 @@ export const routes: RouteObject[] = [
           { path: 'confirm', caseSensitive: true, element: <ConfirmPage /> },
           { path: 'forgot-password', caseSensitive: true, element: <ForgotPasswordPage /> },
           { path: 'privacy', caseSensitive: true, element: <PrivacyPage /> },
-          { path: 'terms', caseSensitive: true, element: <LegalPage document={terms} /> },
+          { path: 'terms', caseSensitive: true, element: <TermsPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },

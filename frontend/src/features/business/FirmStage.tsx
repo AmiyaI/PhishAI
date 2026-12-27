@@ -4,14 +4,14 @@ import { Link } from 'react-router'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
 import '../../styles/public.css'
 import { Breadcrumbs } from '../reading/Breadcrumbs.tsx'
-import { businessPages } from './content.ts'
 import { FindingPreview } from './FindingPreview.tsx'
 import { businessEntry, type BusinessSlug } from './list.ts'
 import { RecordPreview } from './RecordPreview.tsx'
+import { useBusinessPage } from './useBusinessPage.ts'
 
 /** The first screen of a page for firms: what it is, the state it is in, and one picture of what a firm would get. */
 export function FirmStage({ slug }: { slug: BusinessSlug }) {
-  const page = businessPages[slug]
+  const page = useBusinessPage(slug)
   const stage = useRef<HTMLDivElement>(null)
   const motion = useSectionMotion(stage)
   return (
@@ -28,8 +28,8 @@ export function FirmStage({ slug }: { slug: BusinessSlug }) {
             <InfoIcon aria-hidden size={20} weight="fill" className="mt-0.5 shrink-0 text-accent-ink" />
             {page.status}
           </p>
-          <Link to="#ask" className="btn btn-primary btn-lg btn-glow self-start">
-            {page.formTitle}
+          <Link to={page.action?.to ?? '#ask'} className="btn btn-primary btn-lg btn-glow self-start">
+            {page.action?.label ?? page.formTitle}
           </Link>
         </header>
         <div className="min-w-0 lg:col-span-6 lg:pt-6">{slug === 'teams' ? <RecordPreview /> : <FindingPreview />}</div>

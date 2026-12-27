@@ -30,6 +30,10 @@ export const BUSINESS_PAGES = [
   },
 ] as const satisfies readonly BusinessEntry[]
 
+/** What the page about teams is described as where the environment has them. */
+export const TEAMS_OPEN_DESCRIPTION =
+  'Phishing practice for everybody at a small firm, with a dated record of who completed it. Free while it is new, and managers never see who got what wrong.'
+
 export type BusinessSlug = (typeof BUSINESS_PAGES)[number]['slug']
 export const businessPath = (slug: BusinessSlug) => `/${slug}`
 

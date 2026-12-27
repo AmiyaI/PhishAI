@@ -1,5 +1,6 @@
 import { createContext, use, type ComponentType } from 'react'
 import type { RouteObject } from 'react-router'
+import type { BusinessPageContent } from '../features/business/content.ts'
 import type { LegalDocument } from '../features/legal/content.ts'
 
 /**
@@ -17,6 +18,11 @@ export type TeamFeature = {
   signInDescription: (from: string | undefined) => string | null
   /** What the privacy page adds. */
   privacySection: LegalDocument['sections'][number]
+  /** What the terms add. */
+  termsSection: LegalDocument['sections'][number]
+  /** What /teams says instead of "not available yet", and the caption under its pictures. */
+  firmPage: BusinessPageContent
+  pictureNote: string
 }
 
 export const TeamFeatureContext = createContext<TeamFeature | null>(null)

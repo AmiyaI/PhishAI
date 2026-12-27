@@ -1,5 +1,6 @@
 // The two pages for firms. Neither offer can be bought on the site, and each page says so first:
-// PhishAI for teams is not available, and Brand watch is a check done by hand, on request.
+// PhishAI for teams is not available, and Brand watch is a check done by hand, on request. Where the
+// environment has teams, features/team/firmPage.ts replaces the first of them (useBusinessPage.ts).
 import type { BusinessSlug } from './list.ts'
 
 type Item = { title: string; body: string }
@@ -9,6 +10,8 @@ export type BusinessPageContent = {
   lead: string
   /** What state the offer is in, said before anything else. */
   status: string
+  /** Where the first button goes, once there is something to open. Without it the button leads to the form. */
+  action?: { label: string; to: string }
   formTitle: string
   formBody: string
   submit: string

@@ -2,15 +2,15 @@ import { XIcon } from '@phosphor-icons/react'
 import { Link } from 'react-router'
 import { QuestionList } from '../reading/QuestionList.tsx'
 import { PointList, SplitSection } from '../reading/SplitSection.tsx'
-import { businessPages } from './content.ts'
 import { FirmStage } from './FirmStage.tsx'
 import { InterestForm } from './InterestForm.tsx'
 import { FirmMoment } from './Moments.tsx'
 import { businessEntry, type BusinessSlug } from './list.ts'
+import { useBusinessPage } from './useBusinessPage.ts'
 
 /** A page for firms: what the offer is and is not, and one address to ask about it. */
 export function BusinessPage({ slug }: { slug: BusinessSlug }) {
-  const page = businessPages[slug]
+  const page = useBusinessPage(slug)
   return (
     <div className="flex flex-col gap-16 lg:gap-24">
       <FirmStage slug={slug} />

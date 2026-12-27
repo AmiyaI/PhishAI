@@ -173,7 +173,7 @@ export function prerenderSite(): Plugin {
         const app = parseEnv(config.env)
         const out = resolve(config.root, config.build.outDir)
         const shell = readFileSync(join(out, 'index.html'), 'utf8')
-        const site = { production: app.environment.production, signupMode: app.signupMode, accounts: app.auth !== null, siteUrl: app.siteUrl }
+        const site = { production: app.environment.production, signupMode: app.signupMode, accounts: app.auth !== null, teams: app.teamMode, siteUrl: app.siteUrl }
         const { pages, styles } = await renderPages(config, app)
         const write = (name: string, content: string) => {
           mkdirSync(join(out, name, '..'), { recursive: true })

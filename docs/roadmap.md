@@ -104,7 +104,7 @@ image storage of roughly eight cents per GB a month.
 
 ## 2f. Team mode
 
-Built, and off by default: `team_mode_enabled`
+Built, on in dev and off in prod: `team_mode_enabled`
 ([architecture.md](architecture.md#team-mode)). Teams and roles live in the
 table and are checked on every request, not in Cognito groups or token claims,
 so a role ends the moment it is taken away and the Lite tier is enough. Turning
