@@ -8,6 +8,7 @@ import { addressSigns, byWeight, linkSigns, ownerSigns, senderSigns, type Sign }
 import { companyOf, type Company } from './imitation.ts'
 import { readPasted, type Subject } from './pasted.ts'
 import { publicSuffix, registrableDomain } from './suffixes.ts'
+import { trickIn, type Trick } from './trick.ts'
 
 /**
  * What the address alone allows us to say. There is no outcome for "safe": an address
@@ -26,6 +27,8 @@ export type Result = {
   summary: string
   /** The address in three parts, with the one that counts in the middle. */
   shown: { before: string; domain: string; after: string }
+  /** Where in that a company's name stands without being its own, for the page to point at. */
+  trick: Trick | null
   domain: string
   signs: Sign[]
   steps: string[]
@@ -129,6 +132,7 @@ function judge(kind: Result['kind'], address: Address, own: Sign[], onward: Resu
   const domain = address.registrable ?? address.host
   const othersPublish = signs.some((sign) => sign.id === 'published')
   const passesOn = signs.some((sign) => sign.id === 'shortener')
+  const shown = shownParts(address)
   return {
     kind,
     outcome,
@@ -137,7 +141,8 @@ function judge(kind: Result['kind'], address: Address, own: Sign[], onward: Resu
       outcome === 'known'
         ? `${domain} belongs to ${String(owner?.name)}. That does not make the message around it honest, so mind what it asks of you.`
         : SUMMARIES[kind][outcome],
-    shown: shownParts(address),
+    shown,
+    trick: trickIn(address, shown.before),
     domain,
     signs,
     // The company that keeps somebody else's page, or its short link, is not the one to ask about it.
@@ -225,7 +230,8 @@ function checkSubject(subject: Subject): Checked {
     const shown = (host: string) => readMailDomain(host)?.registrable ?? registrableDomain(host)
     const signs = [...addressSigns(address), ...senderSigns(subject.name, subject.mailbox, address, owner, imitation !== null, shown)]
     const result = judge('sender', address, signs, null)
-    return { kind: 'result', result: { ...result, shown: { before: `${subject.mailbox}@${result.shown.before}`, domain: result.shown.domain, after: '' } } }
+    const before = `${subject.mailbox}@${result.shown.before}`
+    return { kind: 'result', result: { ...result, shown: { before, domain: result.shown.domain, after: '' }, trick: trickIn(address, before) } }
   }
   const { text } = subject
   const scheme = /^([a-z][a-z0-9+.-]*):(?!\d)/i.exec(text)?.[1]?.toLowerCase()
