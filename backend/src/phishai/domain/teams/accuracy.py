@@ -8,10 +8,15 @@ is left for a write still on its way), and when somebody leaves, the figures of 
 that are over are kept as they were (`freeze`) before their numbers are erased. It needs at
 least MIN_PEOPLE people who practised that month, it is a whole percentage, and how many
 people or answers it was made of is not told.
+
+It is the average of each person's own share of right answers, everyone counting the same.
+A share of all the answers together would mostly be that of whoever practised most, and the
+report says how many rounds each person did.
 """
 
 from collections.abc import Mapping
 from datetime import date, timedelta
+from fractions import Fraction
 from zoneinfo import ZoneInfo
 
 from phishai.domain.progression.days import local_date
@@ -46,11 +51,16 @@ def _finished_months(state: TeamState, today: date) -> list[str]:
 
 
 def _figure(progress: Mapping[str, MemberProgress], month: str) -> TeamAccuracyFigure:
-    tallies = [m for p in progress.values() for m in p.months if m.month == month and m.answered]
-    if len(tallies) < MIN_PEOPLE:
+    # Exact, so that the same shares always add up to the same figure, in any order.
+    shares = [
+        Fraction(m.correct, m.answered)
+        for p in progress.values()
+        for m in p.months
+        if m.month == month and m.answered
+    ]
+    if len(shares) < MIN_PEOPLE:
         return TeamAccuracyFigure(month=month)
-    answered, correct = sum(t.answered for t in tallies), sum(t.correct for t in tallies)
-    return TeamAccuracyFigure(month=month, percent=round(100 * correct / answered))
+    return TeamAccuracyFigure(month=month, percent=round(100 * sum(shares) / len(shares)))
 
 
 def figures(

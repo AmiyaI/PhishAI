@@ -2,6 +2,7 @@
 (phishai.domain.teams.progress, phishai.domain.teams.accuracy)."""
 
 from datetime import UTC, date, datetime, timedelta
+from itertools import permutations
 
 import pytest
 
@@ -132,3 +133,28 @@ def test_a_month_kept_without_a_figure_never_gets_one() -> None:
     progress = people(4, m2026_03=(10, 7))
     state = revised(team(), accuracy=freeze(team(), progress, today))
     assert _percent(state, people(9, m2026_03=(10, 7)), today) == {"2026-03": None}
+
+
+def _tally(answered: int, correct: int) -> MemberProgress:
+    month = MonthTally(month="2026-03", answered=answered, correct=correct)
+    return MemberProgress(version=1, months=(month,))
+
+
+def test_a_person_who_did_most_of_the_rounds_counts_no_more_than_anyone_else() -> None:
+    """A manager knows how many rounds each person did. In a figure of all answers together
+    one keen person's 240 answers would be nearly the figure; in this one each is a fifth."""
+    today = date(2026, 4, 2)
+    others = {f"member-{n}": _tally(8, 6) for n in range(4)}
+    keen = _percent(team(), {**others, "member-vic": _tally(240, 96)}, today)
+    once = _percent(team(), {**others, "member-vic": _tally(10, 4)}, today)
+    assert keen == once == {"2026-03": 68}  # (4 * 75 + 40) / 5
+
+
+def test_the_figure_does_not_depend_on_the_order_people_are_read_in() -> None:
+    today = date(2026, 4, 2)
+    tallies = [_tally(8, 1), _tally(7, 3), _tally(9, 5), _tally(11, 10), _tally(6, 1)]
+    found = {
+        str(_percent(team(), {f"member-{n}": t for n, t in enumerate(order)}, today))
+        for order in permutations(tallies)
+    }
+    assert len(found) == 1
