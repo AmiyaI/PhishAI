@@ -214,10 +214,11 @@ for (const { width, height, scale } of DENSITIES) {
     const page = await context.newPage()
     await mockApi(page)
     await page.goto('/')
-    // Scroll the whole page so every lazy picture loads.
+    // Scroll the whole page so every lazy picture loads. At once: the page scrolls smoothly, and Chrome 161 would
+    // still be near the top when the pictures are measured.
     await page.evaluate(async () => {
       for (let y = 0; y < document.body.scrollHeight; y += 400) {
-        window.scrollTo(0, y)
+        window.scrollTo({ top: y, behavior: 'instant' })
         await new Promise((resolve) => setTimeout(resolve, 40))
       }
     })
