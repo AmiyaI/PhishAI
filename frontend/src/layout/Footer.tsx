@@ -56,7 +56,7 @@ export function Footer({ preferences }: { preferences?: ReactNode } = {}) {
             <Logo />
             <p className="body-6 max-w-xs text-ink-muted">{footer.blurb}</p>
           </div>
-          <div className="flex flex-col gap-3 sm:items-end">
+          <div className="-ms-3 flex flex-col gap-3 sm:ms-0 sm:items-end">
             <nav aria-label="Legal">
               <ul className="flex gap-1">
                 {LINKS.map((link) => (

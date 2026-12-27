@@ -32,7 +32,7 @@ export const guide: Guide = {
           kind: 'steps',
           items: [
             { title: 'Call the number on your card', text: 'Ask for the card to be blocked and replaced. Do it even if you see no charge yet.' },
-            { title: 'Look through your recent payments', text: 'Report each one you did not make. In the US, how much of a debit card loss you carry can depend on how fast you report it: the consumer bureau describes a limit of $50 within two business days, and up to $500 after that.', source: 'cfpbDebit' },
+            { title: 'Look through your recent payments', text: 'Report each one you did not make. In the US, how much of a debit card loss you carry can depend on how fast you report it: the consumer bureau describes a limit of $50 within two business days and up to $500 after that. Wait more than 60 days after the statement, and you may carry all that follows.', source: 'cfpbDebit' },
             { title: 'Keep looking for a few weeks', text: 'Card details are often used later. Turn on payment alerts in your bank’s app.' },
           ],
         },
@@ -99,7 +99,7 @@ export const guide: Guide = {
       id: 'only-clicked',
       heading: 'You only clicked',
       blocks: [
-        { kind: 'text', text: 'Close the page. If it offered a file, do not open it. The UK’s cyber security centre says that if you opened a link and entered nothing, you are unlikely to need to do more.', source: 'ncscRespond' },
+        { kind: 'text', text: 'Close the page. If it offered a file, do not open it. The UK’s cyber security centre says that if you entered nothing, downloaded nothing and installed nothing, you are unlikely to need to do more.', source: 'ncscRespond' },
         { kind: 'text', text: 'Install any updates that are waiting for your phone, computer and browser. That closes the holes which bad pages look for.' },
       ],
     },

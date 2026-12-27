@@ -49,7 +49,7 @@ function Address({ address }: { address: AddressParts }) {
     <li className="flex flex-col gap-2 rounded-xl bg-surface p-4">
       <p className="title-3 break-all" translate="no">
         <span className="text-ink-muted">{address.before}</span>
-        <mark className="evidence">{address.domain}</mark>
+        <mark className="evidence inline-block max-w-full">{address.domain}</mark>
         <span className="text-ink-muted">{address.after}</span>
       </p>
       <p className="body-6 text-ink-muted">{address.whose}</p>

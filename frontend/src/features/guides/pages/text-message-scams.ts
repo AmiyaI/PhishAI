@@ -16,13 +16,13 @@ export const guide: Guide = {
         { kind: 'text', text: 'Fake delivery texts were the kind people reported most to the FTC in 2024. The small fee is not the prize: the page behind the link collects your card.', source: 'ftcTexts' },
         {
           kind: 'made-up',
-          caption: 'Written for this guide. The number is reserved for fiction and the address belongs to no real sender.',
+          caption: 'Written for this guide. The number is kept for fiction, and nobody can register an address that ends in .example.',
           message: {
             type: 'text',
             from: '(332) 555-0142',
-            body: 'USPS: Your package is on hold because of an incomplete address. Update it within 12 hours and pay the $0.30 redelivery fee: https://usps-billing-support.com/track',
+            body: 'USPS: Your package is on hold because of an incomplete address. Update it within 12 hours and pay the $0.30 redelivery fee: https://usps-redelivery.example/track',
             flags: [
-              { category: 'suspicious_link', evidence: 'https://usps-billing-support.com/track' },
+              { category: 'suspicious_link', evidence: 'https://usps-redelivery.example/track' },
               { category: 'urgency_or_threat', evidence: 'within 12 hours' },
               { category: 'payment_or_gift_card_request', evidence: 'pay the $0.30 redelivery fee', label: 'Asks for a payment by card' },
               { category: 'unexpected_attachment', evidence: 'Your package', label: 'Does not say which package' },

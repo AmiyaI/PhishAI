@@ -13,7 +13,7 @@
   },
   "text-message-scams": {
     "modified": "2026-12-27",
-    "digest": "c298dc67ff940557"
+    "digest": "be66f3cf41358b0f"
   },
   "bank-phone-scams": {
     "modified": "2026-12-27",
@@ -29,6 +29,6 @@
   },
   "clicked-a-phishing-link": {
     "modified": "2026-12-27",
-    "digest": "abfa49946f13398a"
+    "digest": "34240b6d4a7bd0b4"
   }
 }
