@@ -123,7 +123,8 @@ export const interestForm = {
 /** What each failure says: true whatever the server did, as the waitlist's messages are (waitlist/content.ts). */
 export const interestErrors = {
   unknown: 'PhishAI could not confirm whether your request was received. Sending it again is safe: each address is kept once.',
-  invalid: 'PhishAI could not accept that address. Check it and try again.',
+  // A 400: an address the API will not take, or an API from before the interest lists, which does not know the field.
+  invalid: 'PhishAI could not accept this request. Check the address and try again. If it is right, write an email instead.',
   full: 'The list is full right now, so PhishAI could not take this request.',
   notYet: 'PhishAI cannot take requests on this page yet.',
   networkLimit: 'Too many requests came from your network today, so PhishAI could not take this one.',

@@ -24,8 +24,9 @@ fails that test.
 - Nothing about a stored shape changes: an interest entry holds the same
   attributes as a waitlist entry, in a partition no earlier release reads
   (docs/architecture.md, Waitlist). A site that sends `interest` to an API
-  before 1.12.0 gets 409 `signup_open` or 400 and offers PhishAI's address
-  instead, so either may deploy first.
+  before 1.12.0 gets 409 `signup_open`, or 400 `validation_error` in waitlist
+  mode. The form says the request was not taken and offers PhishAI's address,
+  so either may deploy first.
 
 ## 1.11.0
 

@@ -1008,9 +1008,11 @@ to about it (`joinWaitlist` with `interest`, contract 1.12.0).
   earlier function and script leave these items alone, and TTL deletes them on
   time. `delete` in this release's script covers every list, so handle a
   removal request with this script, also after a rollback.
-- **Either side may deploy first.** An API before 1.12.0 answers the form 409 or
-  400. The form then says PhishAI cannot take requests there yet and gives the
-  contact address.
+- **Either side may deploy first.** An API before 1.12.0 answers the form 409
+  `signup_open` in `open` mode, and the form says PhishAI cannot take requests
+  there yet. In `waitlist` mode it answers 400 `validation_error`, the answer
+  for a refused address too, so the form says the request was not accepted and
+  asks to check the address. Either way the contact address is beside it.
 - **Not logged.** No record says which list a request named.
 
 ## Branded scenarios
