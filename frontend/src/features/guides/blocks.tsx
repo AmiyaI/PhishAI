@@ -46,8 +46,8 @@ function textKey(text: Text): string {
 
 function Address({ address }: { address: AddressParts }) {
   return (
-    <li className="flex flex-col gap-2 rounded-xl bg-surface p-4">
-      <p className="title-3 break-all" translate="no">
+    <li className="flex flex-col gap-1 px-4 py-4 sm:px-6">
+      <p className="title-2 break-all sm:title-1" translate="no">
         <span className="text-ink-muted">{address.before}</span>
         <mark className="evidence inline-block max-w-full">{address.domain}</mark>
         <span className="text-ink-muted">{address.after}</span>
@@ -59,10 +59,10 @@ function Address({ address }: { address: AddressParts }) {
 
 function CheckerCard() {
   return (
-    <aside aria-label="Link checker" className="flex flex-col items-start gap-3 rounded-2xl bg-surface p-6 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+    <aside aria-label="Link checker" className="flex flex-col items-start gap-4 line-around py-6 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
       <div className="flex flex-col gap-1">
         <p className="title-1">Have a link or a sender in front of you?</p>
-        <p className="body-6 text-ink-muted">Paste it into the checker. It runs in your browser and sends nothing.</p>
+        <p className="body-3 text-ink-muted">Paste it into the checker. It runs in your browser and sends nothing.</p>
       </div>
       <Link to={CHECK_PATH} className="btn btn-secondary shrink-0">
         Check a link
@@ -72,7 +72,7 @@ function CheckerCard() {
   )
 }
 
-export function BlockView({ block }: { block: Block }) {
+export function BlockView({ block, lit = false }: { block: Block; lit?: boolean }) {
   switch (block.kind) {
     case 'text':
       return (
@@ -92,14 +92,14 @@ export function BlockView({ block }: { block: Block }) {
       )
     case 'steps':
       return (
-        <ol className="flex flex-col gap-2">
+        <ol className="flex flex-col divide-y divide-line line-around">
           {block.items.map((item, index) => (
-            <li key={item.title} className="flex gap-4 rounded-2xl bg-surface p-4 sm:p-6">
-              <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-surface-3 title-4">
+            <li key={item.title} className="flex gap-4 py-6 sm:gap-8">
+              <span aria-hidden className="w-6 shrink-0 heading-5 text-ink-muted sm:w-8 sm:heading-4">
                 {index + 1}
               </span>
-              <div className="flex min-w-0 flex-col gap-1">
-                <h3 className="title-2">{item.title}</h3>
+              <div className="flex min-w-0 flex-col gap-2">
+                <h3 className="title-1">{item.title}</h3>
                 <p className="body-3 max-w-prose">
                   <FactText fact={item} />
                 </p>
@@ -110,47 +110,48 @@ export function BlockView({ block }: { block: Block }) {
       )
     case 'addresses':
       return (
-        <figure className="flex flex-col gap-3">
-          <ul className="flex flex-col gap-2">
-            {block.items.map((address) => (
-              <Address key={address.before + address.domain + address.after} address={address} />
-            ))}
-          </ul>
+        <figure className="flex flex-col gap-4">
+          <div className="relative overflow-hidden rounded-3xl border border-line bg-surface">
+            <ul className="flex flex-col divide-y divide-line">
+              {block.items.map((address) => (
+                <Address key={address.before + address.domain + address.after} address={address} />
+              ))}
+            </ul>
+            {lit && <span aria-hidden className="specimen-sweep" />}
+          </div>
           <figcaption className="caption-2 text-ink-muted">{block.caption}</figcaption>
         </figure>
       )
     case 'compare':
       return (
-        <div className="rounded-2xl bg-surface p-2 sm:p-4">
-          <table className="w-full table-fixed border-separate border-spacing-2 text-start">
-            <caption className="px-2 pb-2 text-start title-3">{block.caption}</caption>
-            <thead>
-              <tr>
-                {block.columns.map((column) => (
-                  <th key={column} scope="col" className="px-2 text-start align-top title-4 text-ink-muted">
-                    {column}
-                  </th>
+        <table className="w-full table-fixed text-start">
+          <caption className="pb-4 text-start title-1">{block.caption}</caption>
+          <thead>
+            <tr>
+              {block.columns.map((column) => (
+                <th key={column} scope="col" className="line-below py-3 pe-4 text-start align-bottom title-3 text-ink-muted sm:pe-8">
+                  {column}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {block.rows.map((row) => (
+              <tr key={row[0]}>
+                {row.map((cell) => (
+                  <td key={cell} className="line-below py-4 pe-4 align-top body-3 sm:pe-8">
+                    {cell}
+                  </td>
                 ))}
               </tr>
-            </thead>
-            <tbody>
-              {block.rows.map((row) => (
-                <tr key={row[0]}>
-                  {row.map((cell) => (
-                    <td key={cell} className="rounded-lg bg-surface-2 p-3 align-top body-6">
-                      {cell}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </table>
       )
     case 'scenario':
-      return <PoolFigure block={block} />
+      return <PoolFigure block={block} lit={lit} />
     case 'made-up':
-      return <MadeUpFigure block={block} />
+      return <MadeUpFigure block={block} lit={lit} />
     case 'checker':
       return <CheckerCard />
   }

@@ -13,10 +13,12 @@ import { check } from '../check/check.ts'
 import { companyOf } from '../check/imitation.ts'
 import { registrableDomain } from '../check/suffixes.ts'
 import pool from './data/scenarios.json'
+import { poolExample } from './examples.ts'
 import { sourceIds, type Block, type Fact, type Guide, type Text } from './guide.ts'
 import { GUIDES, guideEntry, guidePath } from './list.ts'
 import { GUIDE_MODULES } from './modules.ts'
 import { SOURCES } from './sources.ts'
+import { AFTER_A_CLICK, SPECIMENS } from './specimens.ts'
 
 const guides: Guide[] = await Promise.all(GUIDES.map(async ({ slug }) => (await GUIDE_MODULES[slug]()).guide))
 const blocksOf = (guide: Guide): Block[] => guide.sections.flatMap((section) => [...section.blocks])
@@ -212,5 +214,19 @@ describe('a guide’s page', () => {
     renderApp('/guides')
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
     for (const guide of GUIDES) expect(screen.getAllByRole('link', { name: new RegExp(guide.title.replace(/[?.]/g, '\\$&')) })[0]).toHaveAttribute('href', guidePath(guide.slug))
+  })
+  it('opens on a line that is in the example of the guide it stands for', () => {
+    // The pool writes a straight apostrophe; the index sets one as the site's own text does.
+    const straight = (text: string) => text.replaceAll('’', "'")
+    const wordsOf = (block: Block): string =>
+      block.kind === 'scenario' ? JSON.stringify(poolExample(block.id).scenario) : block.kind === 'addresses' ? block.items.map((item) => item.before + item.domain + item.after).join(' ') : JSON.stringify(block)
+    for (const guide of guides) {
+      if (guide.slug === 'clicked-a-phishing-link') {
+        for (const line of AFTER_A_CLICK) expect(guide.sections.map((section) => section.heading)).toContain(line)
+        continue
+      }
+      const { before, marked, after } = SPECIMENS[guide.slug]
+      expect(straight((guide.sections[0]?.blocks ?? []).map(wordsOf).join(' ')), guide.slug).toContain(straight(before + marked + after))
+    }
   })
 })

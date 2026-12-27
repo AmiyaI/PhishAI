@@ -13,40 +13,48 @@ const VERDICT = {
   unclear: { Icon: QuestionIcon, colour: 'text-ink-muted', title: 'It could be either. What to notice' },
 } as const
 
-/** A message as a picture, then what gives it away: the flags carry the numbers of the marks in the picture. */
-function ExampleFigure({ caption, verdict, flags, explanation, children }: { caption: string; verdict: keyof typeof VERDICT; flags: readonly NamedFlag[]; explanation: string; children: ReactNode }) {
+type FigureProps = { caption: string; verdict: keyof typeof VERDICT; flags: readonly NamedFlag[]; explanation: string; lit: boolean; children: ReactNode }
+
+/**
+ * A message as a picture, then what gives it away: the flags carry the numbers of the marks in the
+ * picture. `lit`: the one that opens a guide, where a light passes over the message once (GuideStage).
+ */
+function ExampleFigure({ caption, verdict, flags, explanation, lit, children }: FigureProps) {
   const id = useId()
   const { Icon, colour, title } = VERDICT[verdict]
   return (
-    <figure className="flex flex-col gap-4 rounded-3xl bg-surface-2 p-2 sm:p-4" data-example={verdict}>
-      {children}
-      <figcaption className="flex flex-col gap-4 px-2 pb-2">
+    <figure className="flex flex-col gap-6" data-example={verdict}>
+      <div className="relative overflow-hidden rounded-3xl border border-line bg-surface-2 p-2">
+        {children}
+        {lit && <span aria-hidden className="specimen-sweep" />}
+      </div>
+      <figcaption className="flex flex-col gap-4">
         <h3 id={id} className="flex items-center gap-2 title-1">
-          <Icon aria-hidden size={22} weight="fill" className={`shrink-0 ${colour}`} />
+          <Icon aria-hidden size={24} weight="fill" className={`shrink-0 ${colour}`} />
           {title}
         </h3>
-        {flags.length > 0 && <FlagList flags={flags} labelledBy={id} />}
-        <p className="body-3">{explanation}</p>
+        {flags.length > 0 && <FlagList flags={flags} labelledBy={id} plain />}
+        <p className="body-3 max-w-prose">{explanation}</p>
         <p className="caption-2 text-ink-muted">{caption}</p>
       </figcaption>
     </figure>
   )
 }
 
-export function PoolFigure({ block }: { block: Extract<Block, { kind: 'scenario' }> }) {
+export function PoolFigure({ block, lit }: { block: Extract<Block, { kind: 'scenario' }>; lit: boolean }) {
   const { scenario, answer, flags, explanation } = poolExample(block.id)
   return (
-    <ExampleFigure caption={block.caption} verdict={answer} flags={flags} explanation={explanation}>
+    <ExampleFigure caption={block.caption} verdict={answer} flags={flags} explanation={explanation} lit={lit}>
       <ScenarioView scenario={scenario} evidence={flags.map((flag) => flag.evidence)} />
     </ExampleFigure>
   )
 }
 
-export function MadeUpFigure({ block }: { block: Extract<Block, { kind: 'made-up' }> }) {
+export function MadeUpFigure({ block, lit }: { block: Extract<Block, { kind: 'made-up' }>; lit: boolean }) {
   const { message } = block
   const evidence = message.flags.map((flag) => flag.evidence)
   return (
-    <ExampleFigure caption={block.caption} verdict={block.verdict} flags={message.flags} explanation={block.explanation}>
+    <ExampleFigure caption={block.caption} verdict={block.verdict} flags={message.flags} explanation={block.explanation} lit={lit}>
       {message.type === 'text' ? (
         <TextMessage from={message.from} body={message.body} evidence={evidence} />
       ) : (
