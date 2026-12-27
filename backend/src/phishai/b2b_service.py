@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 from phishai.backoff import full_jitter
 from phishai.domain.b2b import (
@@ -131,7 +132,12 @@ class ComplianceResult:
 
 
 def _is_safe_return_url(url: str) -> bool:
-    return url.startswith("https://") or url.startswith("http://localhost")
+    parsed = urlsplit(url)
+    if parsed.username or parsed.password or not parsed.hostname:
+        return False
+    if parsed.scheme == "https":
+        return True
+    return parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1"}
 
 
 class B2BService:
@@ -583,8 +589,9 @@ class B2BService:
             raise B2BConflictProblemError("This plan is not configured for billing yet.")
         if not _is_safe_return_url(success_url) or not _is_safe_return_url(cancel_url):
             raise B2BValidationError("Return URLs must use https (or http://localhost).")
-        if org_id is not None:
-            self._require_admin(org_id, user_id)
+        if org_id is None:
+            raise B2BValidationError("An organization is required to start billing checkout.")
+        self._require_admin(org_id, user_id)
         return self._stripe.create_checkout_session(
             plan=plan,
             price_id=price_id,
@@ -705,6 +712,13 @@ class B2BService:
                 }
             )
         if event_type == "customer.subscription.updated":
+            if (
+                org.billing.stripe_subscription_id
+                and isinstance(sub_id, str)
+                and sub_id
+                and sub_id != org.billing.stripe_subscription_id
+            ):
+                return None
             raw_status = obj.get("status")
             sub_status = (
                 SubscriptionStatus.ACTIVE
@@ -735,6 +749,13 @@ class B2BService:
                 }
             )
         if event_type == "customer.subscription.deleted":
+            if (
+                org.billing.stripe_subscription_id
+                and isinstance(sub_id, str)
+                and sub_id
+                and sub_id != org.billing.stripe_subscription_id
+            ):
+                return None
             billing = org.billing.model_copy(
                 update={"subscription_status": SubscriptionStatus.CANCELED}
             )
