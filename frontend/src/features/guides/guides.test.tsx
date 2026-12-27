@@ -65,6 +65,43 @@ describe('the messages in the guides', () => {
   })
 })
 
+describe('a message that may be honest', () => {
+  it('is not called phishing over an explanation that says so', () => {
+    const unclear = guides.flatMap(blocksOf).filter((block) => block.kind === 'made-up' && block.explanation.includes('honest mistake'))
+    expect(unclear).toHaveLength(1)
+    for (const block of unclear) expect(block).toMatchObject({ verdict: 'unclear' })
+  })
+
+  it('has a heading of its own on the page', async () => {
+    renderApp(guidePath('text-message-scams'))
+    const heading = await screen.findByRole('heading', { name: 'It could be either. What to notice' })
+    expect(heading.closest('figure')).toHaveAttribute('data-example', 'unclear')
+  })
+})
+
+describe('the guide for somebody who already clicked', () => {
+  const guide = guides.find(({ slug }) => slug === 'clicked-a-phishing-link')
+  const section = (id: string) => guide?.sections.find((candidate) => candidate.id === id)?.blocks.flatMap(factsOf) ?? []
+
+  it('starts with the one thing that is happening right now', () => {
+    expect(guide?.sections[0]?.id).toBe('device')
+    expect(plain(guide?.short[0] ?? '')).toMatch(/control of your device.*mobile data/)
+  })
+
+  it('goes offline first, calls the bank next and is online again before it updates', () => {
+    const steps = section('device').map((fact) => plain(fact.text))
+    expect(steps[0]).toMatch(/mobile data/)
+    expect(steps[1]).toMatch(/bank/)
+    expect(steps.findIndex((step) => step.includes('Update'))).toBeGreaterThan(1)
+  })
+
+  it('has a line for each way to pay, and sends every amount to the FBI', () => {
+    const lines = section('money').map((fact) => plain(fact.text)).join(' ')
+    for (const way of ['wire', 'By card', 'gift card', 'Zelle', 'Venmo', 'Cash App', 'cryptocurrency', 'cash by mail']) expect(lines).toContain(way)
+    expect(lines).toMatch(/Whatever the amount/)
+  })
+})
+
 describe('the addresses taken apart', () => {
   const addresses = guides.flatMap(blocksOf).flatMap((block) => (block.kind === 'addresses' ? [...block.items] : []))
 

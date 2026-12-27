@@ -16,6 +16,7 @@ export const guide: Guide = {
         { kind: 'text', text: 'Fake delivery texts were the kind people reported most to the FTC in 2024. The small fee is not the prize: the page behind the link collects your card.', source: 'ftcTexts' },
         {
           kind: 'made-up',
+          verdict: 'phishing',
           caption: 'Written for this guide. The number is kept for fiction, and nobody can register an address that ends in .example.',
           message: {
             type: 'text',
@@ -49,6 +50,7 @@ export const guide: Guide = {
         { kind: 'text', text: 'There is no link here and nothing to check, so no filter and no tool will warn you. The sender wants a conversation. Weeks later it turns to money, often an investment.' },
         {
           kind: 'made-up',
+          verdict: 'unclear',
           caption: 'Written for this guide. The person and the number are made up.',
           message: {
             type: 'text',

@@ -4,11 +4,28 @@ export const guide: Guide = {
   slug: 'clicked-a-phishing-link',
   lead: 'It happens to careful people. What you do now depends on what you gave away. The most urgent comes first.',
   short: [
+    'Is somebody in control of your device right now? Turn off its wifi and mobile data, or turn it off. Then call your bank from another phone.',
     'Gave money, a card, bank details or a code from your bank? Call your bank first, on the number on your card. Read on after that.',
     'Typed a password? Change it now on the real site, and everywhere else you use it.',
     'Only opened the page? You most likely need to do nothing more. Close it.',
   ],
   sections: [
+    {
+      id: 'device',
+      heading: 'You installed something or let somebody control your device',
+      blocks: [
+        {
+          kind: 'steps',
+          items: [
+            { title: 'Cut the connection', text: 'Turn off wifi and mobile data, and pull the network cable if there is one. Airplane mode is quick, but check that wifi is off too. If you are not sure, turn the device off. Nobody can control it while it is offline.' },
+            { title: 'Call your bank from another phone', text: 'Do this now if you signed in to your bank, or if they could see an account or a card. Use the number on your card.' },
+            { title: 'Remove the tool they had you install', text: 'While the device is still offline, delete the program or app.' },
+            { title: 'Go online again only to clean it', text: 'Update your security software, run a full scan and delete what it finds. If you are not sure that it is clean, take it to a repair shop that you choose yourself.', source: 'ftcScammed' },
+            { title: 'Change your passwords from another device', text: 'Not from this one until it is clean. Start with your email and your bank.' },
+          ],
+        },
+      ],
+    },
     {
       id: 'money',
       heading: 'You sent money',
@@ -19,7 +36,10 @@ export const guide: Guide = {
             { text: 'By wire or bank transfer: call your bank now, say it was fraud and ask it to reverse or recall the payment.', source: 'ftcScammed' },
             { text: 'By card: tell the card company that it was a fraudulent charge and ask for the money back.', source: 'ftcScammed' },
             { text: 'By gift card: contact the company that issued it, and keep the card and the receipt.', source: 'ftcScammed' },
-            { text: ['For a large transfer, ', { text: 'file a report with the FBI as well', to: '/guides/changed-bank-details#sent' }, '.'] },
+            { text: 'By a payment app such as Zelle, Venmo or Cash App: report the payment to the app and ask it to reverse it. If a card or a bank account is linked to the app, tell that bank or card company too.', source: 'ftcScammed' },
+            { text: 'By cryptocurrency: contact the company you used to send it, say it was fraud and ask it to reverse the payment. Be prepared for a no: these payments can usually not be reversed.', source: 'ftcScammed' },
+            { text: 'In cash by mail: call the US Postal Inspection Service at 877 876 2455 and ask it to stop the package. If another delivery company has it, call that one.', source: 'ftcScammed' },
+            { text: ['Whatever the amount, ', { text: 'file a report with the FBI as well', to: '/guides/changed-bank-details#sent' }, '. Do it after the call, not before.'] },
           ],
         },
       ],
@@ -71,21 +91,6 @@ export const guide: Guide = {
             { title: 'Get a plan at IdentityTheft.gov', text: 'The US government’s site asks what happened and gives you the steps and letters that fit.', source: 'identityTheft' },
           ],
         },
-      ],
-    },
-    {
-      id: 'device',
-      heading: 'You installed something or let somebody control your device',
-      blocks: [
-        {
-          kind: 'steps',
-          items: [
-            { title: 'Disconnect it', text: 'Turn off its wifi or pull the cable. That ends the visit.' },
-            { title: 'Update your security software and run a full scan', text: 'Remove what it finds, and the tool they had you install.', source: 'ftcScammed' },
-            { title: 'Change your passwords from another device', text: 'Not from this one until it is clean. Start with your email and your bank.' },
-          ],
-        },
-        { kind: 'text', text: 'If you signed in to your bank while they were watching, call the bank too.' },
       ],
     },
     {

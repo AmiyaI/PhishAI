@@ -16,6 +16,7 @@ export const guide: Guide = {
         { kind: 'text', text: 'It arrives in the middle of a real sale. It knows the names, the address and the date, because somebody has been reading one of the mailboxes.' },
         {
           kind: 'made-up',
+          verdict: 'phishing',
           caption: 'Written for this guide. The firm, the people and the addresses are made up.',
           message: {
             type: 'scenario',

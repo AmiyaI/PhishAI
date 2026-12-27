@@ -21,7 +21,7 @@ export type Block =
   /** A message from the free demo (scenarios.ts), with its red flags marked and its own explanation. */
   | { kind: 'scenario'; id: PoolId; caption: string }
   /** A message written for this guide, labelled as made up. */
-  | { kind: 'made-up'; message: MadeUpMessage; caption: string; explanation: string }
+  | { kind: 'made-up'; message: MadeUpMessage; caption: string; explanation: string; verdict: 'phishing' | 'unclear' }
   | { kind: 'checker' }
 
 export type PoolId =

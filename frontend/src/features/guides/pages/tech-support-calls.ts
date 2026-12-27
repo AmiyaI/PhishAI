@@ -31,7 +31,7 @@ export const guide: Guide = {
             { text: 'They darken the screen, or keep you talking, while they move money.' },
           ],
         },
-        { kind: 'text', text: ['If somebody is connected right now, turn off the computer’s internet connection. Then ', { text: 'follow these steps', to: '/guides/clicked-a-phishing-link#device' }, '.'] },
+        { kind: 'text', text: ['If somebody is connected right now, turn off the wifi and pull the network cable, or turn the computer off. Then ', { text: 'follow these steps', to: '/guides/clicked-a-phishing-link#device' }, '.'] },
       ],
     },
     {
