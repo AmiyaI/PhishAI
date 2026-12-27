@@ -12,7 +12,10 @@ import { findingsOf, whose } from './findings.ts'
  * it is not certain of it; a browser is certain, because it is the browser. The backend's
  * host for these is then the text as written, not a host.
  */
-const BACKEND_ONLY = ['invalid_punycode', 'unverifiable_host']
+const BACKEND_ONLY = 'unverifiable_host'
+
+/** Older browsers refuse a name whose code cannot be read; newer ones open it as it is written. */
+const REFUSED_OR_READ_ALIKE = 'invalid_punycode'
 
 /** A letter only newer browsers allow in a name (an invisible Hangul filler): an older one, Node 22 among them, cannot open it at all. */
 const REFUSED_BY_OLDER_BROWSERS = ['https://a\u3164b.com/']
@@ -37,11 +40,13 @@ describe('the link checker agrees with the analyzer', () => {
   it.each(cases.links.map((expected) => [JSON.stringify(expected.input), expected] as const))('%s', (_, expected) => {
     const { input, readable, ...wanted } = expected
     const address = readLink(input)
-    if (expected.flags?.some((flag) => BACKEND_ONLY.includes(flag))) {
+    const flags: readonly string[] = expected.flags ?? []
+    if (flags.includes(BACKEND_ONLY)) {
       // The browser refuses it, or reads it as a host in another alphabet that is nobody's.
       if (address) expect({ owner: whose(address).owner, alarmed: findingsOf(address).length > 0 }).toEqual({ owner: null, alarmed: true })
       return
     }
+    if (!address && flags.includes(REFUSED_OR_READ_ALIKE)) return
     if (!address && REFUSED_BY_OLDER_BROWSERS.includes(input)) return
     expect(address !== null).toBe(readable)
     if (!address) return

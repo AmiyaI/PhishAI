@@ -23,7 +23,7 @@ function MarkedAddress({ shown }: { shown: Result['shown'] }) {
   return (
     <p className="rounded-xl bg-canvas p-4 title-1 break-all" translate="no">
       <span className="text-ink-muted">{shown.before}</span>
-      <mark className="evidence">{shown.domain}</mark>
+      <mark className="evidence inline-block max-w-full">{shown.domain}</mark>
       <span className="text-ink-muted">{shown.after}</span>
     </p>
   )

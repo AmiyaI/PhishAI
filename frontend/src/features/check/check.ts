@@ -53,16 +53,20 @@ const NOT_THE_WEB: Checked = {
 
 type Subject = { kind: 'link'; text: string; more: boolean } | { kind: 'sender'; name: string; mailbox: string; domain: string; more: boolean }
 
+/** A link made harmless for sharing ("hxxps://bank[.]example"), as people paste it from a warning. */
+const refanged = (text: string) => text.replace(/\bhxxp(s?):/gi, 'http$1:').replace(/\[\.\]|\(\.\)|\[dot\]/gi, '.')
+
 const TRAILING = /[.,;:!?)\]}'"]+$/
 
 function asSender(text: string, name = '', more = false): Subject | null {
-  const found = /^([^\s@<>]+)@([^\s@<>/?#\\]+)$/.exec(text)
+  // A colon ends no mailbox: "https://bank.example@evil.example" is a link that hides where it leads.
+  const found = /^([^\s@<>:]+)@([^\s@<>/?#\\]+)$/.exec(text)
   return found ? { kind: 'sender', name, mailbox: found[1] ?? '', domain: found[2] ?? '', more } : null
 }
 
 /** The one address in the text: a sender, a link on its own, or the first one inside a message. */
 function subjectOf(text: string): Subject | null {
-  const mailto = /^mailto:([^?]+)/i.exec(text)
+  const mailto = /^mailto:([^?]+)/i.exec(text) ?? /^from:([^\s<>]+@[^\s<>]+)$/i.exec(text)
   if (mailto) return asSender(mailto[1] ?? '')
   const named = /^(?:from:\s*)?([^<>]*)<\s*([^\s<>]+@[^\s<>]+)\s*>$/i.exec(text)
   if (named) return asSender(named[2] ?? '', (named[1] ?? '').trim().replace(/^["']|["']$/g, ''))
@@ -157,13 +161,13 @@ const isScanner = (address: Address) => address.host.endsWith('.safelinks.protec
 
 function checkLink(address: Address, partOfMore: boolean, depth = 0): Result {
   const { owner, imitation } = whose(address)
-  const signs = [...addressSigns(address), ...linkSigns(address, owner !== null || imitation !== null), ...(owner ? ownerSigns(owner) : [])]
   const carried = carriedLinks(address).flatMap(({ url, destination }) => {
     const inner = readLink(url)
     return inner ? [{ inner, destination: destination || isScanner(address) }] : []
   })
   const next = carried.find(({ destination }) => destination)
   const domain = address.registrable ?? address.host
+  const signs = [...addressSigns(address), ...(owner ? ownerSigns(owner, address) : []), ...linkSigns(address, owner, imitation !== null, next !== undefined)]
   let onward: Result | null = null
   if (next && depth < MAX_ONWARD) {
     onward = checkLink(next.inner, false, depth + 1)
@@ -189,7 +193,7 @@ function checkLink(address: Address, partOfMore: boolean, depth = 0): Result {
 }
 
 export function check(input: string): Checked {
-  const text = input.trim()
+  const text = refanged(input.trim())
   if (!text) return { kind: 'empty' }
   if (text.length > MAX_LENGTH) return NOT_AN_ADDRESS
   const subject = subjectOf(text)

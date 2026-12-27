@@ -22,12 +22,53 @@ const FREE_MAILBOXES = new Set([
 
 /**
  * Brands that are also everyday words, or short enough to turn up inside other words
- * ("chase" in purchase, "discover" in discovery). Only the analyzer's exact rules apply to them.
+ * ("chase" in purchase, "discover" in discovery). Besides the analyzer's exact rules, they
+ * only stand out next to a word that a borrowed name is dressed up with (BAIT).
  */
-const EVERYDAY = new Set(['chase', 'discover', 'ups', 'dhl', 'apple', 'box', 'zoom', 'okta', 'twitch', 'target', 'ebay', 'etsy', 'att', 'adp', 'gusto', 'intuit', 'steam', 'norton', 'uber', 'amazon', 'robinhood', 'dropbox'])
+const EVERYDAY = new Set(['chase', 'discover', 'ups', 'dhl', 'apple', 'box', 'zoom', 'okta', 'twitch', 'target', 'ebay', 'etsy', 'att', 'adp', 'gusto', 'intuit', 'steam', 'norton', 'uber', 'amazon', 'robinhood'])
 const DISTINCT = COMPANIES.filter((company) => !EVERYDAY.has(company.brand))
-/** A brand shorter than this is one letter away from too many honest names. */
+/** A brand shorter than this is one letter away from too many honest names, and so are these ("switch", "morton", "discovery"). */
 const MIN_NEAR_MISS = 6
+const HAS_HONEST_NEIGHBOURS = new Set(['twitch', 'target', 'norton', 'intuit', 'discover'])
+const EASY_TO_MISTYPE = COMPANIES.filter(({ brand }) => brand.length >= MIN_NEAR_MISS && !HAS_HONEST_NEIGHBOURS.has(brand))
+
+/** Words that turn a company's name into something that sounds official: "appleid", "mychaseonline". */
+const BAIT = ['signin', 'login', 'logon', 'secure', 'security', 'verify', 'verification', 'accounts', 'account', 'support', 'alerts', 'alert', 'billing', 'bank', 'refund', 'update', 'online', 'official', 'customer', 'payment', 'rewards', 'reward', 'tracking', 'delivery']
+/** Too short or too common to mean anything on their own, only when they are part of one word with the name. */
+const BAIT_INSIDE = [...BAIT, 'help', 'card', 'pay', 'my', 'id'].join('|')
+const DRESSED_UP = new Map(COMPANIES.map((company) => [company.brand, new RegExp(`^(?:(?:${BAIT_INSIDE})+${company.brand}(?:${BAIT_INSIDE})*|${company.brand}(?:${BAIT_INSIDE})+)$`)]))
+const isDressedUp = (word: string, { brand }: Company) => word !== brand && DRESSED_UP.get(brand)?.test(word) === true
+
+/**
+ * Pages, forms and files of users on a company's own domain. The address is true and says
+ * nothing about who wrote what is there, which is why scam pages are put on them.
+ */
+const PUBLISHED = [
+  { host: 'sites.google.com', path: '/' },
+  { host: 'docs.google.com', path: '/' },
+  { host: 'drive.google.com', path: '/' },
+  { host: 'script.google.com', path: '/' },
+  { host: 'forms.office.com', path: '/' },
+  { host: 'www.dropbox.com', path: '/s/' },
+  { host: 'www.dropbox.com', path: '/scl/' },
+  { host: 'gist.github.com', path: '/' },
+] as const
+const isPublished = (address: Address) => PUBLISHED.some(({ host, path }) => address.host === host && address.path.startsWith(path))
+
+/** US offices whose names are borrowed. Only US government bodies can register a .gov address (get.gov, Eligibility). */
+const AGENCIES = [
+  { word: 'irs', name: 'The IRS', domain: 'irs.gov' },
+  { word: 'medicare', name: 'Medicare', domain: 'medicare.gov' },
+  { word: 'socialsecurity', name: 'Social Security', domain: 'ssa.gov' },
+  { word: 'uscis', name: 'USCIS', domain: 'uscis.gov' },
+] as const
+const isUsGovernment = (address: Address) => address.registrable !== null && address.host.endsWith('.gov')
+/** Another country's government has its own ending, such as gov.au, and its own Medicare. */
+const OTHER_GOVERNMENTS = /\.(?:gov|gob|gouv|govt)\.[a-z]{2}$/
+const agencyIn = (text: string) => {
+  const words = text.toLowerCase().split(/[^a-z0-9]+/)
+  return AGENCIES.find(({ word }) => words.includes(word)) ?? null
+}
 
 const MESSAGES: Record<Tone, number> = { danger: 0, caution: 1, note: 2 }
 export const byWeight = (a: Sign, b: Sign) => MESSAGES[a.tone] - MESSAGES[b.tone]
@@ -49,8 +90,10 @@ const lookTwice = (name: string) => name.replaceAll('rn', 'm').replaceAll('vv', 
 function nearMiss(registrable: string): { company: Company; how: 'one-letter-off' | 'name-inside' } | null {
   const name = registrable.split('.')[0] ?? ''
   for (const word of name.split('-')) {
-    const near = DISTINCT.find(({ brand }) => brand.length >= MIN_NEAR_MISS && (oneLetterApart(word, brand) || (word !== brand && lookTwice(word) === brand)))
+    const near = EASY_TO_MISTYPE.find(({ brand }) => oneLetterApart(word, brand) || (word !== brand && lookTwice(word) === brand))
     if (near) return { company: near, how: 'one-letter-off' }
+    const dressed = COMPANIES.find((company) => isDressedUp(word, company))
+    if (dressed) return { company: dressed, how: 'name-inside' }
   }
   const inside = DISTINCT.find(({ brand }) => name !== brand && name.includes(brand))
   return inside ? { company: inside, how: 'name-inside' } : null
@@ -58,7 +101,8 @@ function nearMiss(registrable: string): { company: Company; how: 'one-letter-off
 
 const namedIn = (text: string) => {
   const words = text.toLowerCase().split(/[^a-z0-9]+/)
-  return DISTINCT.find(({ brand }) => words.includes(brand)) ?? null
+  const baited = words.some((word) => BAIT.includes(word))
+  return DISTINCT.find(({ brand }) => words.includes(brand)) ?? COMPANIES.find((company) => (baited && words.includes(company.brand)) || words.some((word) => isDressedUp(word, company))) ?? null
 }
 
 const trueDomain = (company: Company) => company.domains[0] ?? ''
@@ -109,6 +153,8 @@ export function addressSigns(address: Address): Sign[] {
     add('mixed-alphabets', 'danger', 'Letters from more than one alphabet', `${shownHost} mixes alphabets inside one name, which can make it look like another. To your browser it is ${host}.`)
   } else if (flags.has('embedded_domain')) {
     add('address-in-front', 'danger', 'Another address in front of the real one', `The first part reads like a complete address, but only the end counts. This link leads to ${String(registrable)}.`)
+  } else if (flags.has('invalid_punycode')) {
+    add('broken-code', 'danger', 'A name in code that does not add up', `Names in other alphabets are written in a code that starts with xn. The one in ${host} does not stand for any proper name, and honest ones do.`)
   } else if (flags.has('punycode') || flags.has('non_ascii')) {
     add('accents', 'caution', 'Letters outside plain a to z', `Many languages need them, and they can also make a name look like another one. Compare it letter by letter. To your browser it is ${host}.`)
   }
@@ -122,6 +168,11 @@ export function addressSigns(address: Address): Sign[] {
   if (registrable && SHORTENERS.has(registrable)) {
     add('shortener', 'caution', 'A shortened link hides where it goes', `${registrable} passes you on to an address you cannot see here. Ask for the full link, or go to the site yourself.`)
   }
+  const agency = registrable && !isUsGovernment(address) && !OTHER_GOVERNMENTS.test(host) ? agencyIn(host) : null
+  if (agency) signs.push(agencySign(agency, 'caution', String(registrable)))
+  if (isUsGovernment(address)) {
+    add('government', 'note', 'A US government address', 'Only US government bodies can register an address that ends in .gov. Check that it is the office you expect.')
+  }
   const suffix = registrable && !imitation ? publicSuffix(host) : null
   if (suffix?.hosting) {
     add('hosting', 'caution', `A page on ${suffix.suffix}`, `${suffix.suffix} gives its users addresses of their own. ${String(registrable)} belongs to whoever set it up, not to a company named in it.`)
@@ -129,8 +180,27 @@ export function addressSigns(address: Address): Sign[] {
   return signs
 }
 
+function agencySign({ name, domain }: (typeof AGENCIES)[number], tone: Tone, registrable: string): Sign {
+  return {
+    id: 'agency-name',
+    tone,
+    title: `${name} is named, but this is not a government address`,
+    detail: `Only US government bodies can register an address that ends in .gov. ${registrable} does not. ${name} uses ${domain}.`,
+  }
+}
+
 /** The company's own domain, and what that leaves open. */
-export function ownerSigns(owner: Company): Sign[] {
+export function ownerSigns(owner: Company, address: Address): Sign[] {
+  if (isPublished(address)) {
+    return [
+      {
+        id: 'published',
+        tone: 'caution',
+        title: `Somebody else’s page or file, kept by ${owner.name}`,
+        detail: `Anyone can put pages, forms or files on ${address.host}. ${owner.name} runs the service and does not write what is there. Do not type a password or a card number into one.`,
+      },
+    ]
+  }
   if (!owner.hostsUserContent) return []
   return [
     {
@@ -142,16 +212,16 @@ export function ownerSigns(owner: Company): Sign[] {
   ]
 }
 
-/** What stands out in a link besides its host: the site's own signs, for a domain no company on the list owns. */
-export function linkSigns(address: Address, named: boolean): Sign[] {
+/** What stands out in a link besides its host: the site's own signs, for a page no company on the list wrote. */
+export function linkSigns(address: Address, owner: Company | null, named: boolean, passesOn: boolean): Sign[] {
   const signs: Sign[] = []
   const { registrable } = address
-  if (registrable && !named) {
-    const near = nearMiss(registrable)
+  if (registrable && !named && (!owner || isPublished(address))) {
+    const near = owner ? null : nearMiss(registrable)
     if (near) signs.push(nearSign(near, registrable))
-    else {
-      const company = namedIn(`${address.path} ${address.query ?? ''}`)
-      if (company) {
+    else if (!passesOn) {
+      const company = namedIn(address.path) ?? DISTINCT.find(({ brand }) => (address.query ?? '').toLowerCase().split(/[^a-z0-9]+/).includes(brand))
+      if (company && company !== owner) {
         signs.push({
           id: 'name-after-slash',
           tone: 'caution',
@@ -205,7 +275,9 @@ export function senderSigns(name: string, mailbox: string, address: Address, own
     })
   }
   const free = FREE_MAILBOXES.has(domain)
-  const company = owner || named ? null : (companyNamed(name) ?? namedIn(mailbox))
+  const official = isUsGovernment(address)
+  const company = owner || named || official ? null : (companyNamed(name) ?? namedIn(mailbox))
+  const agency = company || owner || official || agencyIn(address.host) ? null : agencyIn(`${name} ${mailbox}`)
   if (company) {
     signs.push({
       id: 'name-not-domain',
@@ -213,6 +285,8 @@ export function senderSigns(name: string, mailbox: string, address: Address, own
       title: `It says ${company.name}, the address does not`,
       detail: `Anyone can put any name in front of the @ or beside it. ${free ? `${domain} is a mailbox anyone can open` : `This address is on ${domain}`}. ${company.name} uses ${trueDomain(company)}.`,
     })
+  } else if (agency) {
+    signs.push(agencySign(agency, free ? 'danger' : 'caution', domain))
   } else if (free) {
     signs.push({
       id: 'free-mailbox',
@@ -225,7 +299,7 @@ export function senderSigns(name: string, mailbox: string, address: Address, own
     const near = nearMiss(domain)
     if (near) signs.push(nearSign(near, domain))
   }
-  if (owner) {
+  if (owner || official) {
     signs.push({
       id: 'from-can-be-forged',
       tone: 'note',

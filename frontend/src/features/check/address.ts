@@ -12,6 +12,7 @@ export const FLAGS = [
   'excessive_subdomains',
   'embedded_domain',
   'punycode',
+  'invalid_punycode',
   'non_ascii',
   'mixed_script',
   'suspicious_tld',
@@ -24,7 +25,7 @@ export const FLAGS = [
 export type Flag = (typeof FLAGS)[number]
 
 /** The forms in which a person and a browser read different hosts. */
-const AMBIGUOUS: readonly Flag[] = ['backslash', 'userinfo_present', 'hidden_characters', 'percent_encoded_host', 'noncanonical_ip']
+const AMBIGUOUS: readonly Flag[] = ['invalid_punycode', 'backslash', 'userinfo_present', 'hidden_characters', 'percent_encoded_host', 'noncanonical_ip']
 
 export type Address = {
   /** The link as given, with only the spaces around it taken off. */
@@ -155,6 +156,12 @@ function resolveHost(text: string): string | null {
   return ASCII_HOST.test(host) && host.length <= MAX_HOST ? host : null
 }
 
+/**
+ * A name whose "xn--" code does not stand for a name: it cannot be read, or reads as one that
+ * would be written otherwise. Newer browsers open it all the same, older ones refuse it.
+ */
+const hasBrokenCode = (host: string) => host.includes('xn--') && (host.split('.').some((label) => label.startsWith('xn--') && unicodeHost(label) === label) || resolveHost(unicodeHost(host)) !== host)
+
 function isIpAddress(host: string): boolean {
   return host.includes(':') || /^[0-9]+(?:\.[0-9]+){3}$/.test(host)
 }
@@ -202,7 +209,9 @@ export function readLink(input: string): Address | null {
 
   const written = percentDecode(authority.host) ?? authority.host
   const ip = isIpAddress(host)
-  const shownHost = ip ? host : unicodeHost(host)
+  const broken = !ip && hasBrokenCode(host)
+  // There is nothing to show for a code that cannot be read but the code.
+  const shownHost = ip || broken ? host : unicodeHost(host)
   const labels = ip ? [] : host.split('.')
   const registrable = ip ? null : registrableDomain(host)
   const depth = registrable ? labels.length - registrable.split('.').length : 0
@@ -213,6 +222,7 @@ export function readLink(input: string): Address | null {
     excessive_subdomains: depth > rules.excessiveSubdomains,
     embedded_domain: labels.slice(0, depth).slice(1).some(looksLikeAnEnding),
     punycode: !ip && written.toLowerCase().split('.').some((label) => ASCII.test(label) && label.startsWith('xn--')),
+    invalid_punycode: broken,
     non_ascii: !ip && !ASCII.test(written),
     mixed_script: !ip && shownHost.split('.').some(mixesScripts),
     suspicious_tld: ABUSED.has(labels.at(-1) ?? ''),

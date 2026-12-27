@@ -24,7 +24,7 @@ cd backend && UPDATE_FIXTURES=1 uv run pytest tests/unit/test_link_checker_parit
 cd ../frontend && pnpm exec vitest run src/features/check
 ```
 
-`signs.ts` adds signs the backend has no rule for: shortened links, pages on hosting services, names one letter off, a company named after the slash, free mailboxes. They are the site's own, never stronger than "take a second look", except for a company's name on a free mailbox or beside another address.
+`signs.ts` adds signs the backend has no rule for: shortened links, pages on hosting services, pages and files that users publish on a company's own domain (Google Sites, Dropbox links), names one letter off, names dressed up in one word ("appleid"), a company named after the slash, a US office named outside .gov, free mailboxes. They are the site's own, never stronger than "take a second look", except for a company's or an office's name on a free mailbox or beside another address.
 
 ## What it may say
 

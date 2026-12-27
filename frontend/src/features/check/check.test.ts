@@ -54,6 +54,18 @@ describe('what was pasted', () => {
     expect(result('paypal.com@evil.test/login')).toMatchObject({ kind: 'link', domain: 'evil.test' })
   })
 
+  it('does not take a link without a slash after its host for a mailbox', () => {
+    expect(result('https://www.paypal.com@evil.test')).toMatchObject({ kind: 'link', domain: 'evil.test', outcome: 'warning' })
+    expect(result('www.paypal.com:login@evil.test')).toMatchObject({ kind: 'link', domain: 'evil.test', outcome: 'warning' })
+    expect(result('From:service@paypal.com')).toMatchObject({ kind: 'sender', domain: 'paypal.com' })
+  })
+
+  it('reads a link that was made harmless for sharing', () => {
+    expect(result('hxxps://www[.]paypal[.]com/signin')).toMatchObject({ kind: 'link', domain: 'paypal.com', outcome: 'known' })
+    expect(result('hxxp://paypa1[.]com')).toMatchObject({ domain: 'paypa1.com', outcome: 'warning' })
+    expect(result('paypa1(.)com')).toMatchObject({ domain: 'paypa1.com' })
+  })
+
   it('joins a link that was broken over two lines, as a browser does', () => {
     expect(result('https://chase.com\n.evil.test/').domain).toBe('evil.test')
   })
@@ -125,6 +137,23 @@ describe('each trick has its own words', () => {
     ['https://www.paypall.com/', 'one-letter-off', 'careful'],
     ['https://rnicrosoft.com/', 'one-letter-off', 'careful'],
     ['https://uspspackage.com/', 'name-inside', 'careful'],
+    ['https://arnazon.com/', 'one-letter-off', 'careful'],
+    ['https://www.amazom.com/', 'one-letter-off', 'careful'],
+    ['https://dropboxx.com/', 'one-letter-off', 'careful'],
+    ['https://amazonsecurity.com/', 'name-inside', 'careful'],
+    ['https://appleid-verify.com/', 'name-inside', 'careful'],
+    ['https://mychaseonline.com/', 'name-inside', 'careful'],
+    ['amazon.support@gmail.com', 'name-not-domain', 'warning'],
+    ['https://example.com/apple/signin', 'name-after-slash', 'careful'],
+    ['https://irs-refund.com/', 'agency-name', 'careful'],
+    ['https://irs.gov.refund.example/', 'agency-name', 'warning'],
+    ['refunds@medicare-claims.com', 'agency-name', 'careful'],
+    ['IRS Refunds <irs@gmail.com>', 'agency-name', 'warning'],
+    ['https://www.irs.gov/refunds', 'government', 'nothing'],
+    ['help@ssa.gov', 'from-can-be-forged', 'nothing'],
+    ['https://sites.google.com/view/anything', 'published', 'careful'],
+    ['https://docs.google.com/forms/d/e/1/viewform', 'published', 'careful'],
+    ['https://www.dropbox.com/scl/fi/abc/invoice.pdf', 'published', 'careful'],
     ['http://notice.example/', 'not-protected', 'nothing'],
     ['paypal-support@gmail.com', 'name-not-domain', 'warning'],
     ['PayPal Service <billing@example.com>', 'name-not-domain', 'careful'],
@@ -136,12 +165,25 @@ describe('each trick has its own words', () => {
     expect(result(input).outcome).toBe(outcome)
   })
 
+  it('names whose page a borrowed address is dressed up as', () => {
+    expect(signs('https://sites.google.com/view/paypal-login')).toEqual(['published', 'name-after-slash'])
+    expect(signs('https://sites.google.com/view/anything')).toEqual(['published'])
+    expect(result('https://www.dropbox.com/login').outcome).toBe('known')
+  })
+
+  it('treats a name whose code cannot be read as the analyzer does, where a browser takes it at all', () => {
+    const checked = check('https://xn--a.com/')
+    if (checked.kind !== 'result') return // an older engine refuses the name
+    expect(checked.result).toMatchObject({ outcome: 'warning', domain: 'xn--a.com' })
+    expect(checked.result.signs.map((sign) => sign.id)).toEqual(['broken-code'])
+  })
+
   it('names the company, the domain it really uses and the one the link opens', () => {
     const [sign] = result('https://paypal-security-verify.com/').signs
     expect(`${String(sign?.title)} ${String(sign?.detail)}`).toMatch(/PayPal.*paypal-security-verify\.com.*paypal\.com/)
   })
 
-  it.each(['https://purchase.com/', 'https://discovery.com/', 'https://applebees.com/', 'https://www.targets.example/', 'https://boxes.com/', 'https://example.com/apple-pie-recipe', 'https://www.discoverlosangeles.com/'])(
+  it.each(['https://purchase.com/', 'https://discovery.com/', 'https://applebees.com/', 'https://www.targets.example/', 'https://boxes.com/', 'https://example.com/apple-pie-recipe', 'https://www.discoverlosangeles.com/', 'https://www.switch.com/', 'https://morton.com/', 'https://groupsonline.com/', 'https://amazonas.example/', 'https://example.com/list?target=login', 'https://irish.example/', 'chase.miller@example.com'])(
     'leaves ordinary words alone: %s',
     (input) => {
       expect(result(input)).toMatchObject({ outcome: 'nothing', signs: [] })
@@ -175,6 +217,8 @@ describe('a link that passes you on', () => {
   it('reads a work mailbox’s scanner link', () => {
     const wrapped = result('https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fpaypa1.com%2F&data=05')
     expect(wrapped.onward).toMatchObject({ domain: 'paypa1.com', outcome: 'warning' })
+    // The company named after the slash is where it leads, not a borrowed name.
+    expect(signs('https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fwww.paypal.com%2F&data=05')).toEqual(['sends-on'])
   })
 
   it('mentions a link carried along only when that one has signs of its own', () => {
@@ -191,7 +235,7 @@ describe('a link that passes you on', () => {
 
 describe('the words', () => {
   const all = [...cases.links, ...cases.addresses].map(({ input }) => check(input))
-  const extra = ['https://bit.ly/x', 'paypal@gmail.com', 'https://www.paypall.com/', 'javascript:x', 'hello', 'https://example.com/paypal', 'https://uspspackage.com/'].map(check)
+  const extra = ['https://bit.ly/x', 'paypal@gmail.com', 'https://www.paypall.com/', 'javascript:x', 'hello', 'https://example.com/paypal', 'https://uspspackage.com/', 'https://irs-refund.com/', 'https://www.irs.gov/', 'https://sites.google.com/view/x', 'irs@gmail.com', 'https://xn--a.com/'].map(check)
 
   it('never call anything safe, real or legitimate, and never accuse', () => {
     for (const checked of [...all, ...extra]) {
