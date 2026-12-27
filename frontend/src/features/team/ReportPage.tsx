@@ -96,7 +96,7 @@ function AccuracySection({ report }: { report: TeamReport }) {
   return (
     <Section title="The team’s accuracy">
       <p className="body-6 text-ink-muted">
-        How often people judged a message right the first time, for the whole team together. A month is shown once it is over, and only if at least {minimumPeople} people practised in it.
+        How often people judged a message right the first time: the average of everyone who practised that month, each person counting the same. A month is shown once it is over, and only if at least {minimumPeople} people practised in it.
       </p>
       {months.length === 0 ? (
         <Empty title="No month is over yet">

@@ -163,7 +163,7 @@ function Invitation({ invitation, timeZone, onRevoked }: { invitation: TeamInvit
       <div className="flex flex-col gap-1">
         <p className="title-3 wrap-anywhere">{name}</p>
         <p className="body-6 text-ink-muted tabular-nums">
-          {invitation.uses} of {people(invitation.maxUses)} joined. {left === 0 ? 'It is used up.' : `It stops working on ${formatInstant(invitation.expiresAt, timeZone)}.`}
+          Used {invitation.uses} of {invitation.maxUses === 1 ? '1 time' : `${String(invitation.maxUses)} times`}. {left === 0 ? 'It is used up.' : `It stops working on ${formatInstant(invitation.expiresAt, timeZone)}.`}
         </p>
       </div>
       <ConfirmAction
@@ -221,6 +221,7 @@ export function InvitationsPage() {
             <p ref={listHeading} role="status" tabIndex={-1} className="caption-2 text-ink-muted focus:outline-none">
               {invitations.data.invitations.length === 0 ? 'No links' : invitations.data.invitations.length === 1 ? '1 link' : `${String(invitations.data.invitations.length)} links`}
             </p>
+            {invitations.data.invitations.length > 0 && <p className="caption-2 text-ink-muted">Someone who leaves and joins again uses a link twice.</p>}
             {invitations.data.invitations.length === 0 ? (
               <Empty title="No link is open">
                 <p className="body-6 text-ink-muted">A link is listed here from the moment you make it until it expires.</p>

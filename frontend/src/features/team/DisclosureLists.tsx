@@ -2,7 +2,7 @@ import { CheckIcon, XIcon } from '@phosphor-icons/react'
 import { useId } from 'react'
 import { DISCLOSURE } from './disclosure.ts'
 
-/** What managers will and will not see, side by side, and what leaving does. */
+/** What managers will and will not see, side by side, what leaving does and what a team shares. */
 export function DisclosureLists() {
   const seesId = useId()
   const neverId = useId()
@@ -39,6 +39,14 @@ export function DisclosureLists() {
       <div className="flex flex-col gap-2">
         <h3 className="title-3">If you leave</h3>
         {DISCLOSURE.leaving.map((line) => (
+          <p key={line} className="body-6 text-ink-muted">
+            {line}
+          </p>
+        ))}
+      </div>
+      <div className="flex flex-col gap-2">
+        <h3 className="title-3">Daily limits you share</h3>
+        {DISCLOSURE.limits.map((line) => (
           <p key={line} className="body-6 text-ink-muted">
             {line}
           </p>

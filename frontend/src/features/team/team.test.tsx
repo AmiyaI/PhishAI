@@ -114,7 +114,7 @@ describe('an invitation', () => {
     await heading('Join Harbor Dental')
     expect(screen.getByText(/Dana Whitfield runs this team/)).toBeInTheDocument()
     const button = screen.getByRole('button', { name: 'Join the team' })
-    for (const line of [...DISCLOSURE.sees.map((entry) => entry.text), ...DISCLOSURE.neverSees, ...DISCLOSURE.leaving]) {
+    for (const line of [...DISCLOSURE.sees.map((entry) => entry.text), ...DISCLOSURE.neverSees, ...DISCLOSURE.leaving, ...DISCLOSURE.limits]) {
       const said = screen.getByText(line)
       expect(said.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING, line).toBeTruthy()
     }
@@ -220,6 +220,17 @@ describe('a member', () => {
     await user.click(screen.getByRole('button', { name: 'Save name' }))
     expect(await screen.findByDisplayValue('Grace L.')).toBeInTheDocument()
     expect(await within(region('What your managers see')).findByText('Grace L.')).toBeInTheDocument()
+  })
+
+  it('is told when they have changed their name too often today', async () => {
+    const { user, team } = open('/app/team', { me: 'member-grace' })
+    await heading('Harbor Dental')
+    team.next.set('/v1/team/display-name', { status: 409, body: { code: 'conflict' } })
+    const name = screen.getByLabelText('Your name in this team')
+    await user.clear(name)
+    await user.type(name, 'Grace K.')
+    await user.click(screen.getByRole('button', { name: 'Save name' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('You have changed your name as often as you can today. Try again tomorrow.')
   })
 
   it('leaves after being told what it does', async () => {
@@ -375,6 +386,15 @@ describe('a manager', () => {
     await user.click(screen.getByRole('button', { name: 'Copy link' }))
     expect(await screen.findByText(/did not allow copying/)).toBeInTheDocument()
     expect(screen.getByLabelText('Invitation link')).toHaveFocus()
+  })
+
+  it('counts how often a link was used, not people, since someone can join with it twice', async () => {
+    const { team } = open('/app/team/invitations', { me: 'member-dana' })
+    const used = team.invitations[0]
+    if (!used) throw new Error('The stand in has no link')
+    team.invitations = [{ ...used, uses: 2, maxUses: 5 }]
+    expect(await screen.findByText(/^Used 2 of 5 times\./)).toBeInTheDocument()
+    expect(screen.getByText('Someone who leaves and joins again uses a link twice.')).toBeInTheDocument()
   })
 
   it('withdraws a link', async () => {

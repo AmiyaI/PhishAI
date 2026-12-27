@@ -17,7 +17,10 @@ import { asTeam, useTeamChange, useTeamReport } from './queries.ts'
 import { openTraining } from './training.ts'
 
 const REPORT_ERRORS = readErrors('The team’s numbers did not load. Try again in a moment.')
-const NAME_ERRORS = changeErrors('We could not tell if your name was saved. Reload the page to check.', { validation_error: NAME_REFUSED })
+const NAME_ERRORS = changeErrors('We could not tell if your name was saved. Reload the page to check.', {
+  validation_error: NAME_REFUSED,
+  conflict: 'You have changed your name as often as you can today. Try again tomorrow.',
+})
 const LEAVE_ERRORS = changeErrors('We could not tell if you left. Reload the page to check.', {
   conflict: 'You own this team now, so you cannot leave it. Hand it to a manager first, in Settings.',
 })

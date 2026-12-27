@@ -17,6 +17,8 @@ export type Disclosure = {
   sees: readonly Line[]
   neverSees: readonly string[]
   leaving: readonly string[]
+  /** What sharing a daily limit means for them (backend/src/phishai/domain/quota.py, TeamShare). */
+  limits: readonly string[]
 }
 
 export const DISCLOSURE: Disclosure = {
@@ -28,7 +30,7 @@ export const DISCLOSURE: Disclosure = {
     { text: 'The last day you finished one.', covers: ['lastActiveOn'] },
     { text: 'For each training they assign: whether you did it, and the day you did.', covers: ['training'] },
     { text: 'When you join or change your name, in the team’s activity log.', covers: [] },
-    { text: 'One accuracy figure a month for the whole team together, and only for a month in which at least 5 people practised.', covers: [] },
+    { text: 'One accuracy figure a month for the whole team: the average of everyone who practised, and only for a month in which at least 5 people did. A figure near 0% or 100% says the same of everyone in it.', covers: [] },
   ],
   neverSees: [
     'Which messages you got right or wrong.',
@@ -41,5 +43,9 @@ export const DISCLOSURE: Disclosure = {
   leaving: [
     'You can leave at any time. You disappear from the team’s reports at once, and your name from its activity log.',
     'A report someone printed or downloaded before that stays with them, and the team’s accuracy for a month that is over does not change.',
+  ],
+  limits: [
+    'PhishAI limits how many messages can be analyzed, how many call recordings can be made and how many new scenarios can be written in a day. A team shares one daily limit for each. If your teammates use it up, you wait until it resets, even if you have used nothing.',
+    'Practice with scenarios PhishAI already has does not count.',
   ],
 }
