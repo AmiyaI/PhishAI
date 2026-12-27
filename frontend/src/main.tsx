@@ -9,9 +9,11 @@ import { AppProviders } from './app/AppProviders.tsx'
 import { ConfigErrorScreen } from './app/ConfigErrorScreen.tsx'
 import { createQueryClient } from './app/queryClient.ts'
 import { loadFirstRender } from './app/preload.ts'
-import { routes } from './app/routes.tsx'
+import { routesWith } from './app/routes.tsx'
 import { lazyAuthService } from './auth/lazyAuth.ts'
 import { ConfigError, parseEnv, type AppConfig } from './config/env.ts'
+import { teamFeature } from './features/team/feature.ts'
+import { rememberInvitation } from './features/team/invitationLink.ts'
 import { rememberArrivalSource } from './features/waitlist/source.ts'
 import { KeepScroll } from './site/KeepScroll.tsx'
 import { removePrerenderedHead } from './site/staticPage.ts'
@@ -20,6 +22,13 @@ import './styles/index.css'
 installChunkReload()
 // The coarse source the waitlist records, read before the router moves away from the arrival address.
 rememberArrivalSource(window.location.search)
+
+// Teams, where the environment has them. The comparison is with the value the build writes in, so a build without it drops the
+// feature's code altogether (e2e/team-off.spec.ts); parseEnv refuses any other value.
+const team = import.meta.env.VITE_TEAM_MODE === 'on' ? teamFeature : null
+const routes = routesWith(team?.routes)
+// An invitation link carries its secret after the #: kept for this tab and taken out of the address before anything reads it.
+if (team) rememberInvitation(window)
 
 const container = document.getElementById('root')
 if (!container) throw new Error('index.html is missing the #root element.')
@@ -76,6 +85,7 @@ if (config) {
             siteUrl={config.siteUrl}
             environment={config.environment}
             signupMode={config.signupMode}
+            team={team}
             auth={auth}
             queryClient={createQueryClient()}
           >

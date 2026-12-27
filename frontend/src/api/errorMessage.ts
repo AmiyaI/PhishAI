@@ -2,7 +2,7 @@ import { AuthError } from '../auth/errors.ts'
 import { ApiError, ContractError, NetworkError } from './client.ts'
 import { provesNothingRecordedByAny, type Refusal } from './outcome.ts'
 import { describeReset, describeWait } from './resetTime.ts'
-import type { ProblemCode, QuotaScope } from './types.ts'
+import type { KnownQuotaScope, ProblemCode, QuotaScope } from './types.ts'
 
 /**
  * What to say for a failed call. A problem `code` is the most specific signal,
@@ -15,10 +15,10 @@ export type ErrorCopy = {
   status?: Partial<Record<number, string>>
   /**
    * A refused paid call, by whose limit refused it (the problem's quota.scope):
-   * the learner's own, or the one all accounts share. Wins over
+   * the learner's own, their team's share, or the one all accounts share. Wins over
    * code.quota_exceeded, which is only used when the response did not say.
    */
-  quota?: Record<QuotaScope, string>
+  quota?: Record<Exclude<KnownQuotaScope, 'team'>, string> & { team?: string }
   /**
    * For a call the server may have carried out although its answer never arrived or says
    * nothing definite (a write whose commit can come before a failure): `message` replaces
@@ -51,9 +51,10 @@ const SHARED_CODE_COPY: Partial<Record<ProblemCode, string>> = {
 }
 
 /** A quota refusal by whose limit it was, when the screen has no copy of its own. */
-const SHARED_QUOTA_COPY: Record<QuotaScope, string> = {
+const SHARED_QUOTA_COPY: Record<KnownQuotaScope, string> = {
   user: 'You have used your daily limit.',
   global: 'PhishAI has reached today’s limit for everyone.',
+  team: 'Your team has used its share of today’s limit.',
 }
 
 /** Statuses API Gateway answers itself, with a GatewayError body and no code. */
@@ -79,9 +80,14 @@ export function isQuotaExceeded(error: unknown): error is ApiError {
   return error instanceof ApiError && error.code === 'quota_exceeded'
 }
 
+/** The client only keeps a scope this build knows (client.ts); the type is open. */
+function isKnownScope(scope: QuotaScope | undefined): scope is KnownQuotaScope {
+  return scope !== undefined && Object.hasOwn(SHARED_QUOTA_COPY, scope)
+}
+
 function codeMessage(error: ApiError, code: ProblemCode, copy: ErrorCopy): string | undefined {
   const scope = code === 'quota_exceeded' ? error.quota?.scope : undefined
-  if (scope) return copy.quota?.[scope] ?? SHARED_QUOTA_COPY[scope]
+  if (isKnownScope(scope)) return copy.quota?.[scope] ?? SHARED_QUOTA_COPY[scope]
   return copy.code?.[code] ?? SHARED_CODE_COPY[code]
 }
 

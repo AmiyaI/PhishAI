@@ -28,6 +28,11 @@ export type AppConfig = {
    * user pool refuses sign up, so every sign up entry point leads to the waitlist instead.
    */
   signupMode: SignupMode
+  /**
+   * Whether this environment has teams (Terraform's team_mode_enabled). Off unless the build
+   * says `on`: the API then has no team routes, and the site has no team pages.
+   */
+  teamMode: boolean
 }
 
 export type SignupMode = 'open' | 'waitlist'
@@ -41,6 +46,7 @@ export type RawEnv = {
   VITE_COGNITO_CLIENT_ID?: string | undefined
   VITE_AWS_REGION?: string | undefined
   VITE_SIGNUP_MODE?: string | undefined
+  VITE_TEAM_MODE?: string | undefined
 }
 
 export class ConfigError extends Error {
@@ -153,6 +159,17 @@ function parseSignupMode(raw: string | undefined): SignupMode {
   return mode
 }
 
+/**
+ * Optional, unlike the sign up mode: the variable does not exist where the feature is off, so
+ * nothing changes there. Exactly `on` or unset, since the build leaves the team pages' code
+ * out by comparing the value as written (src/main.tsx).
+ */
+function parseTeamMode(raw: string | undefined): boolean {
+  if (raw === undefined || raw === '') return false
+  if (raw !== 'on') throw new ConfigError('VITE_TEAM_MODE must be on, or not set.')
+  return true
+}
+
 /** Validates the build time environment. Throws ConfigError rather than guessing. */
 export function parseEnv(env: RawEnv): AppConfig {
   return {
@@ -162,5 +179,6 @@ export function parseEnv(env: RawEnv): AppConfig {
     environment: parseEnvironment(env.VITE_ENVIRONMENT),
     auth: parseAuth(env),
     signupMode: parseSignupMode(env.VITE_SIGNUP_MODE),
+    teamMode: parseTeamMode(env.VITE_TEAM_MODE),
   }
 }

@@ -13,6 +13,28 @@ open pull requests may take the same next version: whichever merges into
 its section here), so a merge that keeps both sections under one heading
 fails that test.
 
+## 1.13.0
+
+- Team mode (docs/architecture.md, Team mode): 18 operations under `/v1/team`,
+  marked `x-feature: team`. They exist only in an environment where the owner
+  turned team mode on; elsewhere no route is created and nothing else here is
+  ever returned. A manager invites people with a link, assigns rounds by a
+  date and reads who did them; everything they can see about a person is
+  `TeamMemberRecord`.
+- `TeamAccuracy.months` is the average of each person's own share of right first
+  answers, not a share of all the answers, so no one person's is most of it.
+- `getTeamReport` is of one moment, and answers 503 if people keep leaving while it
+  is read.
+- `setTeamDisplayName` answers 409 `conflict` after 3 changes in a day.
+- `TeamInvitation.uses` counts joinings, not people.
+- `ProblemCode` gains `already_in_team`, `team_full` and
+  `invitation_not_valid`, returned only by the team operations.
+- `Problem.quota.scope` becomes the open enum `QuotaScope` and gains `team`:
+  the people in one team together used the team's share of a shared limit. It
+  is returned only to a person in a team. A site built since 1.8.0 reads a
+  problem whose scope it does not know as one that does not say whose limit it
+  was, so it needs no release of its own.
+
 ## 1.12.0
 
 - `WaitlistRequest.interest` (`WaitlistInterest`: `teams`, `brand_watch`): asks

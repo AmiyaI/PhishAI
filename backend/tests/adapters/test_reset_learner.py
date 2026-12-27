@@ -167,6 +167,11 @@ _OTHER_KEYS = {
     "WAITLIST_COUNT_SK": adapter.WAITLIST_COUNT_SK,
     "WAITLIST_DISCARDED_SK": adapter.WAITLIST_DISCARDED_SK,
     "waitlist_entry_sort_key": adapter.waitlist_entry_sort_key("ada@example.com"),
+    # A team's items, under its own partition: a learner's reset leaves the team's record of
+    # rounds finished as it is, since what was done was done.
+    "TEAM_SK": adapter.TEAM_SK,
+    "team_member_sort_key": adapter.team_member_sort_key("member-0001"),
+    "team_activity_sort_key": adapter.team_activity_sort_key(0),
 }
 
 

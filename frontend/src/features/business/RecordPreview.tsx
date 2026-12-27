@@ -1,7 +1,7 @@
-import { CheckCircleIcon, ClockIcon } from '@phosphor-icons/react'
+import { Segments, TrainingMark } from '../../components/TrainingProgress.tsx'
 import { recordPreview } from './previews.ts'
 
-/** The planned record, drawn as the report screen in the making draws it. A picture: made up people, and nothing in it can be pressed. */
+/** The planned record, drawn with the report screen's own bar and marks. A picture: made up people, and nothing in it can be pressed. */
 export function RecordPreview() {
   const { label, note, title, period, training, count, people } = recordPreview
   return (
@@ -19,12 +19,15 @@ export function RecordPreview() {
               <p className="title-3">{training}</p>
               <p className="shrink-0 title-4 tabular-nums">{count}</p>
             </div>
+            <div className="pb-4">
+              <Segments done={people.filter((person) => person.done !== null).length} of={people.length} />
+            </div>
             <ul className="flex flex-col divide-y divide-line line-above">
               {people.map(({ name, done }) => (
                 <li key={name} className="flex items-center justify-between gap-4 py-3">
                   <span className="body-3">{name}</span>
                   <span className="flex items-center gap-2 title-4 tabular-nums">
-                    {done ? <CheckCircleIcon aria-hidden size={18} weight="fill" className="text-success" /> : <ClockIcon aria-hidden size={18} weight="fill" className="text-accent-ink" />}
+                    <TrainingMark status={done ? 'done' : 'to_do'} size={18} />
                     {done ? `Done on ${done}` : 'To do'}
                   </span>
                 </li>

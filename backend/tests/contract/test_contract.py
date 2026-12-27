@@ -12,7 +12,11 @@ from mypy_boto3_dynamodb import DynamoDBClient
 from phishai.api.problems import PROBLEM_TYPE_PREFIX, STATUS, ProblemCode
 from phishai.api.requests import (
     ANALYSIS_CONTENT_PATTERN,
+    LINK_TOKEN_PATTERN,
     MAX_ANALYSIS_CHARS,
+    MAX_INVITATION_DAYS,
+    MAX_INVITATION_USES,
+    MAX_TEAM_ROUNDS,
     MAX_TIME_ZONE_CHARS,
     ROUND_ID_PATTERN,
     SCENARIO_ID,
@@ -43,6 +47,21 @@ from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, Bias, RoundSt
 from phishai.domain.progression.streak import MILESTONES, StreakChange, StreakStatus
 from phishai.domain.progression.views import GradedView, PracticeStatus, PracticeView
 from phishai.domain.quota import QuotaKind, QuotaScope
+from phishai.domain.teams.accuracy import MONTHS_SHOWN
+from phishai.domain.teams.model import (
+    TeamActivityKind,
+    TeamDisclosureVersion,
+    TeamRepeat,
+    TeamRole,
+)
+from phishai.domain.teams.names import MAX_NAME_CHARS
+from phishai.domain.teams.schedule import TrainingStatus
+from phishai.domain.teams.views import (
+    TeamMemberRecordView,
+    TeamReportView,
+    TeamTrainingPeriodView,
+    TeamTrainingRecordView,
+)
 from phishai.domain.waitlist import (
     MAX_EMAIL_CHARS,
     MAX_HONEYPOT_CHARS,
@@ -50,7 +69,8 @@ from phishai.domain.waitlist import (
     ConsentVersion,
     WaitlistSource,
 )
-from tests.api.harness import NOW, AlwaysPhishing, build_api, http_event, invoke
+from phishai.team_service import ACTIVITY_PAGE
+from tests.api.harness import NOW, USER, AlwaysPhishing, build_api, http_event, invoke
 from tests.bedrock_stubs import text_response
 from tests.contract.openapi import (
     CONTRACT_VERSION,
@@ -90,10 +110,38 @@ LAMBDA_STATUSES = {
     "acknowledgeFixIt": {200, 400, 401, 404, 503},
     "getLearnerRecords": {200, 400, 401},
     "joinWaitlist": {202, 400, 409, 429, 503},
+    "getTeam": {200, 401},
+    "createTeam": {201, 400, 401, 409, 503},
+    "previewTeamInvitation": {200, 400, 401, 404},
+    "joinTeam": {200, 400, 401, 404, 409, 503},
+    "leaveTeam": {200, 401, 404, 409, 503},
+    "setTeamDisplayName": {200, 400, 401, 404, 409, 503},
+    "renameTeam": {200, 400, 401, 404, 503},
+    "getTeamReport": {200, 401, 404, 503},
+    "listTeamInvitations": {200, 401, 404},
+    "createTeamInvitation": {201, 400, 401, 404, 409, 503},
+    "revokeTeamInvitation": {200, 400, 401, 404, 503},
+    "createTeamAssignment": {201, 400, 401, 404, 409, 503},
+    "endTeamAssignment": {200, 400, 401, 404, 503},
+    "removeTeamMember": {200, 400, 401, 404, 503},
+    "setTeamMemberRole": {200, 400, 401, 404, 503},
+    "transferTeam": {200, 400, 401, 404, 409, 503},
+    "deleteTeam": {200, 400, 401, 404, 503},
+    "getTeamActivity": {200, 400, 401, 404},
 }
-# The operations that write to the table. Contention that outlasts the retries is a 503
-# service_unavailable with Retry-After on each of them.
-WRITING_OPERATIONS = {
+# The operations of team mode (docs/architecture.md, Team mode), which exist only in an
+# environment where it is on: exactly those the contract marks, and exactly those under
+# /v1/team, so Terraform's filter (infra/main.tf) and create_app agree on them.
+TEAM_OPERATIONS = {
+    operation["operationId"]
+    for item in spec()["paths"].values()
+    for operation in item.values()
+    if operation.get("x-feature") == "team"
+}
+# The operations that write to the table, and the team report, which must be of one moment.
+# Contention that outlasts the retries is a 503 service_unavailable with Retry-After on
+# each of them.
+CONTENDED_OPERATIONS = {
     "generateScenario",
     "submitAttempt",
     "createScenarioAudio",
@@ -107,6 +155,20 @@ WRITING_OPERATIONS = {
     "answerReviewItem",
     "acknowledgeFixIt",
     "joinWaitlist",
+    "createTeam",
+    "joinTeam",
+    "leaveTeam",
+    "setTeamDisplayName",
+    "renameTeam",
+    "createTeamInvitation",
+    "revokeTeamInvitation",
+    "createTeamAssignment",
+    "endTeamAssignment",
+    "removeTeamMember",
+    "setTeamMemberRole",
+    "transferTeam",
+    "deleteTeam",
+    "getTeamReport",
 }
 # Answered by API Gateway before the Lambda runs: stage throttling on every route, and
 # the JWT authorizer on every route except the public demo and the waitlist.
@@ -140,13 +202,32 @@ def test_every_documented_status_is_produced_by_the_lambda_or_the_gateway() -> N
 
 @pytest.mark.parametrize("operation_id", sorted(LAMBDA_STATUSES))
 def test_every_operation_has_a_route(dynamodb: DynamoDBClient, operation_id: str) -> None:
-    api = build_api(dynamodb)
-    method, template = operations()[operation_id]
-    path = template.format(
-        scenarioId="contract-probe", roundId="contract-probe", itemId="contract-probe"
-    )
-    response = invoke(api.app, http_event(method, path, body="{}"))
+    api = build_api(dynamodb, team_mode=True)
+    response = invoke(api.app, _probe(operation_id))
     assert response.body.get("detail") != "No such route."
+
+
+def _probe(operation_id: str, user_id: str | None = None) -> dict[str, Any]:
+    method, template = operations()[operation_id]
+    path = re.sub(r"\{[A-Za-z]+\}", "contract-probe", template)
+    return http_event(method, path, body="{}", user_id=user_id)
+
+
+def test_the_team_operations_are_the_marked_ones_under_their_own_path() -> None:
+    under = {op for op, (_, path) in operations().items() if path.split("/")[2] == "team"}
+    assert under == TEAM_OPERATIONS
+    assert len(TEAM_OPERATIONS) == 18
+
+
+@pytest.mark.parametrize("operation_id", sorted(TEAM_OPERATIONS))
+@pytest.mark.parametrize("user_id", [None, USER])
+def test_with_team_mode_off_a_team_operation_is_any_unknown_path(
+    dynamodb: DynamoDBClient, operation_id: str, user_id: str | None
+) -> None:
+    api = build_api(dynamodb)
+    unknown = invoke(api.app, http_event("GET", "/v1/no-such-thing", user_id=user_id))
+    assert invoke(api.app, _probe(operation_id, user_id)) == unknown
+    assert unknown.status == 404
 
 
 @pytest.mark.parametrize(
@@ -159,6 +240,10 @@ def test_every_operation_has_a_route(dynamodb: DynamoDBClient, operation_id: str
         ("AchievementId", [a.id.value for a in ACHIEVEMENTS]),
         ("WaitlistSource", [s.value for s in WaitlistSource]),
         ("WaitlistConsentVersion", [v.value for v in ConsentVersion]),
+        ("TeamRole", [r.value for r in TeamRole]),
+        ("TeamRepeat", [r.value for r in TeamRepeat]),
+        ("TeamTrainingStatus", [s.value for s in TrainingStatus]),
+        ("TeamDisclosureVersion", [v.value for v in TeamDisclosureVersion]),
     ],
 )
 def test_domain_enums_match_the_contract(schema: str, values: list[str]) -> None:
@@ -178,6 +263,9 @@ OPEN_ENUMS = {
     # 1.8.0: problem codes and quota kinds, so a new operation can add its own.
     "ProblemCode": ProblemCode,
     "QuotaKind": QuotaKind,
+    # 1.13.0: whose limit, and what a team's log records.
+    "QuotaScope": QuotaScope,
+    "TeamActivityKind": TeamActivityKind,
 }
 
 
@@ -207,7 +295,7 @@ def test_quota_member_enums_match_the_domain() -> None:
     assert quota["required"] == ["kind", "scope"]
     assert quota["properties"]["kind"] == {"$ref": "#/components/schemas/QuotaKind"}
     assert SCHEMAS["QuotaKind"]["enum"] == [k.value for k in QuotaKind]
-    assert quota["properties"]["scope"]["enum"] == [s.value for s in QuotaScope]
+    assert quota["properties"]["scope"] == {"$ref": "#/components/schemas/QuotaScope"}
 
 
 def test_scenario_is_discriminated_on_type_with_one_shape_per_type() -> None:
@@ -244,11 +332,11 @@ def test_contract_content_pattern_means_a_non_whitespace_character() -> None:
     assert pattern == ANALYSIS_CONTENT_PATTERN
 
 
-def test_writing_operations_document_service_unavailable_with_retry_after() -> None:
+def test_contended_operations_document_service_unavailable_with_retry_after() -> None:
     assert {op for op, statuses in LAMBDA_STATUSES.items() if 503 in statuses} == (
-        WRITING_OPERATIONS
+        CONTENDED_OPERATIONS
     )
-    for operation_id in WRITING_OPERATIONS:
+    for operation_id in CONTENDED_OPERATIONS:
         method, path = operations()[operation_id]
         response = spec()["paths"][path][method.lower()]["responses"]["503"]
         assert response == {"$ref": "#/components/responses/ServiceUnavailable"}
@@ -277,6 +365,33 @@ def test_limits_match_the_contract() -> None:
     assert parameter == {"$ref": "#/components/schemas/ScenarioId"}
     assert SCHEMAS["VoiceContent"]["properties"]["transcript"]["maxLength"] == MAX_TRANSCRIPT_CHARS
     assert SCHEMAS["Progress"]["properties"]["recent"]["maxItems"] == MAX_RECENT
+
+
+def test_team_request_limits_match_the_contract() -> None:
+    assert SCHEMAS["TeamName"]["maxLength"] == MAX_NAME_CHARS
+    assert SCHEMAS["TeamInvitationSecret"]["pattern"] == LINK_TOKEN_PATTERN
+    assert SCHEMAS["TeamEntityId"]["pattern"] == SCENARIO_ID.pattern
+    invitation = SCHEMAS["CreateTeamInvitationRequest"]["properties"]
+    assert invitation["expiresInDays"]["maximum"] == MAX_INVITATION_DAYS
+    assert invitation["maxUses"]["maximum"] == MAX_INVITATION_USES
+    assert SCHEMAS["CreateTeamAssignmentRequest"]["properties"]["rounds"]["maximum"] == (
+        MAX_TEAM_ROUNDS
+    )
+    assert SCHEMAS["TeamActivity"]["properties"]["entries"]["maxItems"] == ACTIVITY_PAGE
+    assert SCHEMAS["TeamAccuracy"]["properties"]["months"]["maxItems"] == MONTHS_SHOWN
+
+
+def test_a_manager_sees_of_a_person_exactly_what_the_contract_lists() -> None:
+    """The report's member schema is what people agree to (TeamDisclosureVersion): a field
+    of the view that is not in it, or the other way round, fails here."""
+    for view, schema in (
+        (TeamMemberRecordView, "TeamMemberRecord"),
+        (TeamTrainingRecordView, "TeamTrainingRecord"),
+        (TeamTrainingPeriodView, "TeamTrainingPeriod"),
+        (TeamReportView, "TeamReport"),
+    ):
+        aliases = {f.alias for f in view.model_fields.values()}
+        assert aliases == set(SCHEMAS[schema]["properties"]), schema
 
 
 @pytest.mark.parametrize("scenario", load_demo_pool(), ids=lambda s: s.id)
@@ -416,7 +531,7 @@ def test_the_validator_rejects_responses_that_break_the_contract() -> None:
             "generateScenario",
             429,
             "application/problem+json",
-            quota | {"quota": {"kind": "model", "scope": "team"}},
+            quota | {"quota": {"kind": "model", "scope": "planet"}},
             {"Retry-After": "60"},
         )
     with pytest.raises(ValidationError):  # Retry-After is a positive integer

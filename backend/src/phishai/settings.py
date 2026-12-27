@@ -57,6 +57,39 @@ class ConfigurationError(RuntimeError):
     """Configuration is missing or invalid. Raised at import so the function never serves."""
 
 
+class TeamSettings(BaseModel):
+    """Team mode, when it is on (function-contract.json, teamMode): all of these variables
+    are set, or none is and the backend has no teams. Some without the others is a
+    misconfiguration, never half a feature."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore", validate_by_alias=True)
+
+    mode: Literal["on"] = Field(alias="TEAM_MODE")
+    # The most people a team may have. The one place to look when seats are sold: nothing
+    # else in the backend decides how many a team gets.
+    seat_limit: Annotated[int, Field(ge=1, le=250)] = Field(alias="TEAM_SEAT_LIMIT")
+    # How much of each global daily limit one team may use (domain/quota.py, TeamShare).
+    daily_quota_percent: Annotated[int, Field(ge=1, le=100)] = Field(
+        alias="TEAM_DAILY_QUOTA_PERCENT"
+    )
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str]) -> Self | None:
+        names = [field.alias for field in cls.model_fields.values() if field.alias]
+        missing = [n for n in names if not environ.get(n, "").strip()]
+        if len(missing) == len(names):
+            return None
+        if missing:
+            raise ConfigurationError(f"missing environment variables: {', '.join(missing)}")
+        try:
+            return cls.model_validate({n: environ[n] for n in names})
+        except ValidationError as error:
+            invalid = sorted({str(e["loc"][0]) for e in error.errors()})
+            raise ConfigurationError(
+                f"invalid environment variables: {', '.join(invalid)}"
+            ) from None
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore", validate_by_alias=True)
 
@@ -98,6 +131,7 @@ class Settings(BaseModel):
     # SecretBytes, so neither repr nor a validation error ever shows it.
     waitlist_network_key: NetworkKey = Field(alias="WAITLIST_NETWORK_KEY", repr=False)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(alias="LOG_LEVEL")
+    team: TeamSettings | None = None  # None: team mode is off
 
     @model_validator(mode="after")
     def _pool_room(self) -> Self:
@@ -146,7 +180,9 @@ class Settings(BaseModel):
         if missing:
             raise ConfigurationError(f"missing environment variables: {', '.join(missing)}")
         try:
-            return cls.model_validate({n: environ[n] for n in names})
+            return cls.model_validate(
+                {n: environ[n] for n in names} | {"team": TeamSettings.from_env(environ)}
+            )
         except ValidationError as error:
             errors = error.errors()
             invalid = sorted({str(e["loc"][0]) for e in errors if e["loc"]})

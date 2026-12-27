@@ -54,6 +54,12 @@ describe('describeError', () => {
     expect(describeError(global, { fallback: 'Failed.' }).message).toBe('PhishAI has reached today’s limit for everyone.')
     const own = new ApiError(429, { problem: problemBody(429, 'quota_exceeded'), receivedAt })
     expect(describeError(own, { fallback: 'Failed.' }).message).toBe('You have used your daily limit.')
+    // Team mode: neither the person's own limit nor everyone's.
+    const team = new ApiError(429, { problem: problemBody(429, 'quota_exceeded', { quota: { kind: 'model', scope: 'team' } }), receivedAt })
+    expect(describeError(team, { fallback: 'Failed.' }).message).toMatch(/your team/i)
+    // A scope this build does not know: no claim about whose it is.
+    const unknown = new ApiError(429, { problem: problemBody(429, 'quota_exceeded', { quota: { kind: 'model', scope: 'region' } }), receivedAt })
+    expect(describeError(unknown, { fallback: 'Failed.' }).message).toBe('You have reached today’s limit.')
   })
 
   it('makes no claim about whose limit it is when the scope is missing', () => {

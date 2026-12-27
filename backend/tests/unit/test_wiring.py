@@ -23,7 +23,7 @@ from phishai.wiring import (
     UPSTREAM_CONFIG,
     build_services,
 )
-from tests.unit.test_settings import VALID
+from tests.unit.test_settings import TEAM, VALID
 
 LAMBDA_TIMEOUT_SECONDS = 29
 
@@ -155,3 +155,25 @@ def test_the_waitlist_takes_its_mode_and_size_from_the_settings(mode: str) -> No
     assert waitlist._max_entries == 77
     # The waitlist counts through the same quota policy as every other kind.
     assert waitlist._quota._quotas == settings.quota_policy()
+
+
+def test_without_team_mode_nothing_looks_for_a_team() -> None:
+    services = build_services(Settings.from_env(VALID))
+    assert services.teams is None
+    assert services.progression._teams is None
+    assert services.progression._quota._teams is None
+    assert services.training._quota._teams is None
+
+
+def test_team_mode_reaches_every_service_a_team_concerns() -> None:
+    services = build_services(Settings.from_env({**VALID, **TEAM}))
+    assert services.teams is not None
+    assert services.teams._seat_limit == 25
+    store = services.teams._store
+    assert services.progression._teams is store
+    for quota in (services.progression._quota, services.training._quota):
+        assert quota._teams is not None
+        assert quota._teams.teams is store
+        assert quota._teams.share.percent == 50
+    # The waitlist counts networks, which are in no team.
+    assert services.waitlist._quota._teams is None

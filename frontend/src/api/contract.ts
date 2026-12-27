@@ -5,13 +5,14 @@
 // reported as a ContractError, which every screen shows as its "try again" state, instead
 // of reaching a component that reads a field that is not there.
 //
-// The schemas are generated from api/openapi.yaml (responseSchemas.ts, by
+// The schemas are generated from api/openapi.yaml (responseSchemas.ts and teamResponseSchemas.ts, by
 // scripts/generate-api-types.ts), so they cannot drift from the contract. The generator
 // refuses a keyword this file does not check. It drops additionalProperties: a newer API
 // may add a field, and an older page must keep working when it does. For the same reason an
 // enum the contract marks open (x-open-enum, reduced to `open: true`) takes a value outside
 // its list when the value matches the enum's pattern; every other enum is closed.
-import { RESPONSES, SCHEMAS } from './responseSchemas.ts'
+import { RESPONSES as SITE_RESPONSES, SCHEMAS as SITE_SCHEMAS } from './responseSchemas.ts'
+import { RESPONSES as TEAM_RESPONSES, SCHEMAS as TEAM_SCHEMAS } from './teamResponseSchemas.ts'
 
 export type Schema = {
   $ref?: string
@@ -23,6 +24,7 @@ export type Schema = {
   required?: readonly string[]
   properties?: Readonly<Record<string, Schema>>
   items?: Schema
+  minItems?: number
   maxItems?: number
   minimum?: number
   maximum?: number
@@ -32,6 +34,10 @@ export type Schema = {
   oneOf?: readonly Schema[]
   discriminator?: { propertyName: string; mapping: Readonly<Record<string, string>> }
 }
+
+// Team mode's are a file of their own, which a build without it leaves out (vite.config.ts, withoutTeams).
+const RESPONSES: Readonly<Record<string, Schema>> = { ...SITE_RESPONSES, ...TEAM_RESPONSES }
+const SCHEMAS: Readonly<Record<string, Schema>> = { ...SITE_SCHEMAS, ...TEAM_SCHEMAS }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -92,6 +98,7 @@ export function violation(schema: Schema, value: unknown, at = '$'): string | nu
     if (schema.maximum !== undefined && value > schema.maximum) return `${at} is above ${String(schema.maximum)}`
   }
   if (Array.isArray(value)) {
+    if (schema.minItems !== undefined && value.length < schema.minItems) return `${at} has fewer than ${String(schema.minItems)} items`
     if (schema.maxItems !== undefined && value.length > schema.maxItems) return `${at} has more than ${String(schema.maxItems)} items`
     if (schema.items !== undefined) {
       for (const [index, item] of value.entries()) {

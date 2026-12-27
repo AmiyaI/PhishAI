@@ -5,6 +5,7 @@ import { parseShard } from './e2e/shard.ts'
 const AUTH_PORT = 4173
 const PUBLIC_PORT = 4174
 const WAITLIST_PORT = 4175
+const TEAM_PORT = 4176
 /** The policy tests that are about styles and markup, which the other engines run; the sound and media tests rely on Chromium's audio behaviour. */
 const ENGINE_CSP_TESTS = /the public site runs under the deployed policy|per element styles added at run time|company logos and brand colours/
 /** The specs the policy projects of the other two engines run: the policy tests above, and every public page of each build variant. */
@@ -51,7 +52,7 @@ export default defineConfig({
     // The site as deployed with accounts enabled.
     ...looks.map((look) => ({
       ...look,
-      testIgnore: /public-only(-seo)?\.spec\.ts|scroll-fallback\.spec\.ts|waitlist(-seo|-screenshots)?\.spec\.ts/,
+      testIgnore: /public-only(-seo)?\.spec\.ts|scroll-fallback\.spec\.ts|waitlist(-seo|-screenshots)?\.spec\.ts|team(-screenshots)?\.spec\.ts/,
       use: { ...look.use, baseURL: `http://localhost:${AUTH_PORT}` },
     })),
     // A real browser without scroll driven animations (Firefox with them switched off), for the
@@ -116,6 +117,14 @@ export default defineConfig({
       testMatch: /waitlist(-seo|-screenshots)?\.spec\.ts|public-pages\.spec\.ts/,
       use: { ...look.use, baseURL: `http://localhost:${WAITLIST_PORT}` },
     })),
+    // The site as built for an environment with teams (VITE_TEAM_MODE=on). The builds above are the site
+    // without them, which team-off.spec.ts holds to having none of it.
+    ...looks.map((look) => ({
+      ...look,
+      name: `${look.name}-team`,
+      testMatch: /team(-screenshots)?\.spec\.ts/,
+      use: { ...look.use, baseURL: `http://localhost:${TEAM_PORT}` },
+    })),
   ],
   webServer: [
     server(AUTH_PORT, '.e2e/accounts', {
@@ -129,6 +138,12 @@ export default defineConfig({
       VITE_COGNITO_CLIENT_ID: E2E_COGNITO.clientId,
       VITE_AWS_REGION: E2E_COGNITO.region,
       VITE_SIGNUP_MODE: 'waitlist',
+    }),
+    server(TEAM_PORT, '.e2e/team', {
+      VITE_COGNITO_USER_POOL_ID: E2E_COGNITO.userPoolId,
+      VITE_COGNITO_CLIENT_ID: E2E_COGNITO.clientId,
+      VITE_AWS_REGION: E2E_COGNITO.region,
+      VITE_TEAM_MODE: 'on',
     }),
     // The badge art's review sheet, from the dev server, only while the review screenshots are captured.
     ...(process.env.SCREENSHOTS

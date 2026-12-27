@@ -40,6 +40,10 @@
       "stakes.spec.ts › phones › sizes each card to sit its source on the bottom edge, with no card far taller than its words",
       "stakes.spec.ts › phones › tabbing to a source in another card brings that card into view, its link whole"
     ],
+    "desktop-dark-team": [
+      "team-screenshots.spec.ts › team pages",
+      "team-screenshots.spec.ts › team pages for a member and a newcomer"
+    ],
     "desktop-dark-waitlist": [
       "waitlist-screenshots.spec.ts › waitlist pages"
     ],
@@ -90,6 +94,10 @@
       "stakes.spec.ts › phones › shows the facts as a row of cards to swipe, with dots that follow and jump",
       "stakes.spec.ts › phones › sizes each card to sit its source on the bottom edge, with no card far taller than its words",
       "stakes.spec.ts › phones › tabbing to a source in another card brings that card into view, its link whole"
+    ],
+    "desktop-light-team": [
+      "team-screenshots.spec.ts › team pages",
+      "team-screenshots.spec.ts › team pages for a member and a newcomer"
     ],
     "desktop-light-waitlist": [
       "waitlist-screenshots.spec.ts › waitlist pages"
@@ -232,6 +240,10 @@
       "stakes.spec.ts › wide screens › shows every sourced figure at its true value on every frame while it arrives, facts and AI strip alike",
       "swap.spec.ts › a visitor inside the pinned \"why this matters\" section stays at the same distance below its heading after the swap"
     ],
+    "phone-dark-team": [
+      "team-screenshots.spec.ts › team pages",
+      "team-screenshots.spec.ts › team pages for a member and a newcomer"
+    ],
     "phone-dark-waitlist": [
       "waitlist-screenshots.spec.ts › waitlist pages"
     ],
@@ -372,6 +384,10 @@
       "stakes.spec.ts › wide screens › pins only a stage that fits under the header, and lays the facts out static on a short window",
       "stakes.spec.ts › wide screens › shows every sourced figure at its true value on every frame while it arrives, facts and AI strip alike",
       "swap.spec.ts › a visitor inside the pinned \"why this matters\" section stays at the same distance below its heading after the swap"
+    ],
+    "phone-light-team": [
+      "team-screenshots.spec.ts › team pages",
+      "team-screenshots.spec.ts › team pages for a member and a newcomer"
     ],
     "phone-light-waitlist": [
       "waitlist-screenshots.spec.ts › waitlist pages"

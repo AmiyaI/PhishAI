@@ -36,7 +36,7 @@ resource "aws_lambda_function" "api" {
   }
 
   environment {
-    variables = merge(local.function_settings, {
+    variables = merge(local.function_settings, local.team_mode_environment, {
       TABLE_NAME        = aws_dynamodb_table.main.name
       AUDIO_BUCKET      = aws_s3_bucket.audio.bucket
       GUARDRAIL_ID      = aws_bedrock_guardrail.main.guardrail_id
@@ -117,6 +117,14 @@ locals {
     WAITLIST_MAX_ENTRIES        = tostring(var.waitlist_max_entries)
     LOG_LEVEL                   = var.log_level
   }
+
+  # Team mode's variables, all or none (function-contract.json, teamMode): their
+  # bounds are checked by the variables themselves (variables.tf).
+  team_mode_environment = var.team_mode_enabled ? {
+    TEAM_MODE                = "on"
+    TEAM_SEAT_LIMIT          = tostring(var.team_seat_limit)
+    TEAM_DAILY_QUOTA_PERCENT = tostring(var.team_daily_quota_percent)
+  } : {}
 
   setting_rules = local.function_contract.settings
   function_settings_violations = concat(

@@ -1,6 +1,7 @@
 import { SignOutIcon } from '@phosphor-icons/react'
 import { lazy, Suspense, useRef, useState } from 'react'
 import { Outlet, ScrollRestoration, useLocation } from 'react-router'
+import { useTeamFeature } from '../site/teamFeature.ts'
 import { scrollKey } from '../site/scrollKey.ts'
 import { useAuth, useSignedInUser } from '../auth/useAuth.ts'
 import '../styles/focus.css'
@@ -30,6 +31,7 @@ export function AppLayout() {
   const { signOut } = useAuth()
   const { userId } = useSignedInUser()
   const { pathname } = useLocation()
+  const team = useTeamFeature()
   const [menuOpen, setMenuOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const main = useRef<HTMLElement>(null)
@@ -53,7 +55,7 @@ export function AppLayout() {
       </p>
       <SiteHeader
         label="App"
-        items={ITEMS}
+        items={team ? [...ITEMS, team.navItem] : ITEMS}
         onMenuChange={setMenuOpen}
         dock={
           <>
@@ -78,7 +80,7 @@ export function AppLayout() {
               }}
             >
               <SignOutIcon aria-hidden size={18} weight="bold" />
-              {signingOut ? 'Signing out' : 'Sign out'}
+              <span className="focus-sign-out">{signingOut ? 'Signing out' : 'Sign out'}</span>
             </button>
           </>
         )}

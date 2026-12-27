@@ -43,6 +43,44 @@ function siteEnvironment(): Plugin {
   }
 }
 
+/**
+ * Every module that holds something of team mode, and what a build without it reads instead: the
+ * one door into its pages (main.tsx imports nothing else of them but the invitation link), the
+ * API calls, and the checks of their answers.
+ */
+const TEAM_MODULES: Readonly<Record<string, string>> = {
+  '/src/features/team/feature.ts': 'export const teamFeature = null',
+  '/src/api/teamCalls.ts': 'export const teamCalls = () => ({})',
+  '/src/api/teamResponseSchemas.ts': 'export const RESPONSES = {}\nexport const SCHEMAS = {}',
+}
+const STYLES = '/src/styles/index.css'
+
+/**
+ * Leaves team mode out of a build for an environment without it (VITE_TEAM_MODE not `on`).
+ *
+ * The app already drops the feature where the variable is not set, but the bundler still
+ * writes files for some of the pages the dropped code would have loaded, and Tailwind writes a
+ * rule for every class name it finds in the folder. Nothing uses them, yet they would be
+ * published. So such a build reads neither the modules above nor the folder's class names
+ * (e2e/team-off.spec.ts). Before Tailwind in the list of plugins, which reads the stylesheet next.
+ */
+function withoutTeams(): Plugin {
+  let off = true
+  return {
+    name: 'phishai:without-teams',
+    apply: 'build',
+    enforce: 'pre',
+    configResolved(config) {
+      off = (config.env as Record<string, string | undefined>).VITE_TEAM_MODE !== 'on'
+    },
+    load(id) {
+      const module = Object.keys(TEAM_MODULES).find((path) => id.endsWith(path))
+      return off && module ? TEAM_MODULES[module] : null
+    },
+    transform: (code, id) => (off && id.endsWith(STYLES) ? `${code}\n@source not '../features/team';\n` : null),
+  }
+}
+
 /** The landing page's module: the route's code is split from the shell (src/app/routes.tsx) and preloaded on that route only. */
 const LANDING_MODULE = 'src/features/landing/LandingPage.tsx'
 
@@ -174,7 +212,7 @@ function amplifyPreview(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), siteEnvironment(), routePreload(), prerenderSite(), amplifyPreview()],
+  plugins: [react(), withoutTeams(), tailwindcss(), siteEnvironment(), routePreload(), prerenderSite(), amplifyPreview()],
   build: {
     // No source maps in the published site.
     sourcemap: false,

@@ -9,7 +9,9 @@ corrections, completion, reviews wrong then right, a fix-it seen and its check t
 day, several days, a round left to expire and settled, an analysis award; attempts and
 the profile; a generated scenario stored; audio claims, one taken over; the practice pool
 seeded, fills reserved, released and published, items parked and adopted, the backfill's
-judgement; a waitlist join, its repeat, a hidden-field join, and the owner's purge.
+judgement; a waitlist join, its repeat, a hidden-field join, and the owner's purge; and,
+with team mode on and by accounts of their own, a team from its creation to a member
+leaving, and another team deleted.
 
 Then the boundary step: for every numeric and length limit in this release's stored-schema
 snapshot, and for every field a custom validator of ours checks, a stored record holding a
@@ -52,6 +54,7 @@ from pydantic import BaseModel, ValidationError
 
 from phishai.adapters import dynamodb as adapter
 from phishai.adapters.dynamodb import DynamoRepository
+from phishai.adapters.teams import DynamoTeamStore
 from phishai.domain import persisted
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.grading import Attempt
@@ -62,7 +65,14 @@ from phishai.domain.progression import pool
 from phishai.domain.progression.items import ItemUse, PoolItem, Revisit, tier_for_difficulty
 from phishai.domain.progression.pool import Reservation, pool_item
 from phishai.domain.progression.records import AnswerEntry, ModuleEvent
-from phishai.ports import LearnerWrite
+from phishai.domain.quota import QuotaKind
+from phishai.domain.teams.model import (
+    MemberProgress,
+    TeamActivityEntry,
+    TeamActivityKind,
+    TeamState,
+)
+from phishai.ports import LearnerWrite, TeamCredit, TeamWrite
 from tests import stored_items as si
 from tests import stored_schema
 from tests.api.harness import NOW, OTHER_USER, USER, Api, build_api
@@ -77,6 +87,7 @@ SCENARIOS = {s.id: s for s in load_demo_pool()}
 ZONE = "America/New_York"
 ROUNDS = [f"0d5e1a2b-0000-4000-8000-{n:012d}" for n in range(1, 20)]
 REVISIT_USER = "8d1f6a2e-0000-4000-8000-0000000000a3"
+TEAM_USERS = [f"8d1f6a2e-0000-4000-8000-0000000000b{n}" for n in range(1, 6)]
 GENERATED = [f"5c0ffee0-0000-4000-8000-a{n:011d}" for n in range(1, 5)]
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 DESCRIPTION = (
@@ -97,6 +108,9 @@ CAP = 1024  # the longest text or list, and 2**53 the largest number, a search t
 UNREPRESENTABLE: Mapping[str, str] = {
     "LearnerState/version minimum 0": "version 0 means never stored: a stored state is 1 on",
     "LearnerProfile/version minimum 0": "version 0 means never stored: a stored profile is 1 on",
+    "TeamState/version minimum 0": "version 0 means never stored: a stored team is 1 on",
+    "TeamState/activityCount minimum 0": "a team is stored with the entry that created it",
+    "MemberProgress/version minimum 0": "version 0 means never stored: a stored part is 1 on",
 }
 
 # A limit widened for reading only (docs/architecture.md, Stored records, Two-step
@@ -174,9 +188,13 @@ _WRITES = frozenset(
 
 
 def write_methods() -> frozenset[str]:
-    """The adapter's public methods that write to the table, directly or through its
-    private helpers, read from its source."""
-    tree = ast.parse(textwrap.dedent(inspect.getsource(DynamoRepository)))
+    """The adapters' public methods that write to the table, directly or through their
+    private helpers, read from their source."""
+    return _write_methods_of(DynamoRepository) | _write_methods_of(DynamoTeamStore)
+
+
+def _write_methods_of(adapter_class: type) -> frozenset[str]:
+    tree = ast.parse(textwrap.dedent(inspect.getsource(adapter_class)))
     (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef)]
     direct: dict[str, bool] = {}
     calls: dict[str, set[str]] = {}
@@ -230,7 +248,11 @@ class _Recording:
     removes, such as an emptied set, is in the layout inventory too)."""
 
     def __init__(
-        self, client: Any, repo: DynamoRepository, seen: set[str], written: set[Written]
+        self,
+        client: Any,
+        repo: DynamoRepository | DynamoTeamStore,
+        seen: set[str],
+        written: set[Written],
     ) -> None:
         self._inner = client
         self._repo = repo
@@ -469,6 +491,68 @@ def _learner_b(api: Api) -> None:
     for item_id in ids:
         _answer(api, ROUNDS[4], item_id, _wrong(item_id), user=OTHER_USER)
     _ok(api.call("completeRound", user=OTHER_USER, roundId=ROUNDS[4]), 200)
+
+
+def _team(api: Api) -> None:
+    """A team from October into November: an owner, a manager and two members who join by
+    a link; training assigned, one assignment ended and one link withdrawn; rounds that
+    count; someone who practised in a month now over and leaves (the month's figure kept,
+    their part erased), someone removed and someone renamed; a second team, deleted; and a
+    third whose deletion was cut short, so its owner's visit erases what it left."""
+    owner, manager, member, leaver, other = TEAM_USERS
+    person = {"disclosureVersion": "2026-12-27"}
+    team = {"name": "Harbour Dental", "displayName": "Rosa", "timeZone": ZONE, **person}
+    _ok(api.call("createTeam", user=owner, json_body=team), 201)
+    links = []
+    for label in ("Front desk", None):
+        wanted = {"expiresInDays": 30, "maxUses": 10} | ({"label": label} if label else {})
+        links.append(_ok(api.call("createTeamInvitation", user=owner, json_body=wanted), 201).body)
+    for user, name in ((manager, "Max"), (member, "Mia"), (leaver, "Lee"), (other, "Ola")):
+        body = {"token": links[0]["token"], "displayName": name, **person}
+        _ok(api.call("joinTeam", user=user, json_body=body), 200)
+    unused = links[1]["invitation"]["id"]
+    _ok(api.call("revokeTeamInvitation", user=owner, invitationId=unused), 200)
+    people = {
+        m["name"]: m["id"] for m in _ok(api.call("getTeamReport", user=owner), 200).body["members"]
+    }
+    _ok(
+        api.call(
+            "setTeamMemberRole",
+            user=owner,
+            json_body={"role": "manager"},
+            memberId=people["Max"],
+        ),
+        200,
+    )
+    for rounds, repeat in ((1, "monthly"), (2, "once")):
+        due = (api.clock[0].date() + timedelta(days=7)).isoformat()
+        wanted_training = {"rounds": rounds, "dueOn": due, "repeat": repeat}
+        made = _ok(api.call("createTeamAssignment", user=manager, json_body=wanted_training), 201)
+    last = made.body["training"][-1]["assignmentId"]
+    _ok(api.call("endTeamAssignment", user=manager, assignmentId=last), 200)
+    for n, user in enumerate((member, leaver)):
+        ids = _ids(_start(api, ROUNDS[7 + n], user=user))
+        for item_id in ids:
+            _answer(api, ROUNDS[7 + n], item_id, _truth(item_id), user=user)
+        _ok(api.call("completeRound", user=user, roundId=ROUNDS[7 + n]), 200)
+    api.clock[0] += timedelta(days=22)  # November: October's figure can be worked out
+    _ok(api.call("leaveTeam", user=leaver), 200)
+    _ok(api.call("removeTeamMember", user=owner, memberId=people["Ola"]), 200)
+    # Used under the team's own share of the day too.
+    quota = api.progression._quota
+    quota.consume(member, QuotaKind.POOL)
+    _ok(api.call("createTeam", user=leaver, json_body=team | {"name": "Second"}), 201)
+    _ok(api.call("deleteTeam", user=leaver, json_body={"name": "Second"}), 200)
+    renamed = {"displayName": "Mia Long"}
+    _ok(api.call("setTeamDisplayName", user=member, json_body=renamed), 200)
+    _ok(api.call("createTeam", user=leaver, json_body=team | {"name": "Third"}), 201)
+    store = api.progression._teams
+    assert isinstance(store, DynamoTeamStore)
+    pointer = store.get_team_pointer(leaver)
+    third = store.get_team(pointer.team_id) if pointer else None
+    assert third is not None
+    store.close_team(third, api.clock[0])
+    assert _ok(api.call("getTeam", user=leaver), 200).body == {}
 
 
 def _attempts(api: Api, repo: DynamoRepository) -> None:
@@ -714,6 +798,9 @@ def _checked_fields(model: type[BaseModel]) -> set[str]:
 # Where a model occurs in what the journey stored, and how a record of each root is written.
 
 ROOTS: tuple[type[BaseModel], ...] = (
+    TeamState,
+    MemberProgress,
+    TeamActivityEntry,
     ln.LearnerState,
     ln.ClosedRecord,
     AnswerEntry,
@@ -723,7 +810,16 @@ ROOTS: tuple[type[BaseModel], ...] = (
     LearnerProfile,
     Scenario,
 )
-_JSON_ROOTS = (ln.LearnerState, ln.ClosedRecord, AnswerEntry, ModuleEvent, Reservation)
+_JSON_ROOTS = (
+    ln.LearnerState,
+    ln.ClosedRecord,
+    AnswerEntry,
+    ModuleEvent,
+    Reservation,
+    TeamState,
+    MemberProgress,
+    TeamActivityEntry,
+)
 
 
 @dataclass(frozen=True)
@@ -1050,8 +1146,55 @@ def _from_defaults(occurrence: Occurrence, limit: Limit, bound: Any) -> Json | N
         return None
 
 
+def _boundary_team(
+    team_id: str, model: TeamState | TeamActivityEntry, expires: datetime
+) -> TeamWrite:
+    entry = TeamActivityEntry(kind=TeamActivityKind.TEAM_CREATED, at=NOW, actor=team_id)
+    state = TeamState(
+        id=team_id, version=1, name=team_id, time_zone=ZONE, created_at=NOW, members=()
+    )
+    if isinstance(model, TeamState):
+        state = model
+    else:
+        entry = model
+    first = {"id": team_id, "version": 1, "activity_count": 1}
+    return TeamWrite(
+        state=state.model_copy(update=first),
+        expected_version=0,
+        entry=entry,
+        entry_expires_at=expires,
+    )
+
+
+def _write_team_boundary(
+    repo: DynamoRepository,
+    teams: DynamoTeamStore,
+    key: str,
+    model: TeamState | TeamActivityEntry | MemberProgress,
+    expires: datetime,
+) -> None:
+    """A new team of its own at the bound, or one whose first log entry is; or a member's
+    part, credited with a round."""
+    if not isinstance(model, MemberProgress):
+        teams.save_team(_boundary_team(key, model, expires))
+        return
+    credit = TeamCredit(
+        team_id=key,
+        member_id=key,
+        progress=model.model_copy(update={"version": 1}),
+        expected_version=0,
+        expires_at=expires,
+    )
+    blank = ln.LearnerState(version=1)
+    repo.save_learner(key, LearnerWrite(state=blank, expected_version=0, credit=credit))
+
+
 def write_boundary(
-    repo: DynamoRepository, packs: Sequence[_Pack], now: datetime, report: Boundary
+    repo: DynamoRepository,
+    teams: DynamoTeamStore,
+    packs: Sequence[_Pack],
+    now: datetime,
+    report: Boundary,
 ) -> None:
     """Each boundary record written through the adapter's own write path for its root,
     under its own keys (learners boundary-*, the assessment pool's index)."""
@@ -1113,6 +1256,8 @@ def write_boundary(
                 )
             case Scenario():
                 repo.put_scenario(user, model, expires)
+            case TeamState() | TeamActivityEntry() | MemberProgress():
+                _write_team_boundary(repo, teams, user, model, expires)
             case Reservation():
                 live = (
                     model.model_copy(update={"expires_at": expires})
@@ -1159,6 +1304,14 @@ def journey(dynamodb: Any) -> Journey:
     written: set[Written] = set()
     repo._client = _Recording(dynamodb, repo, seen, written)  # type: ignore[assignment]
     api.clock[0] = NOW
+    # Team mode's part, before the rest and by other accounts, so it changes nothing of it.
+    team_api = build_api(dynamodb, team_mode=True)
+    team_api.clock[0] = NOW - timedelta(days=40)
+    team_repo, team_store = team_api.progression._store, team_api.progression._teams
+    assert isinstance(team_repo, DynamoRepository)
+    assert isinstance(team_store, DynamoTeamStore)
+    team_repo._client = _Recording(dynamodb, team_repo, seen, written)  # type: ignore[assignment]
+    team_store._client = _Recording(dynamodb, team_store, seen, written)  # type: ignore[assignment]
     with si.fixed_revisions():
         _seed_pool(repo)
         _learner_a(api)
@@ -1168,8 +1321,9 @@ def journey(dynamodb: Any) -> Journey:
         _claims(api, repo)
         _pool_writes(api, repo)
         _waitlist(api, dynamodb)
+        _team(team_api)
         packs, report = boundary_records(scan(dynamodb))
-        write_boundary(repo, packs, api.clock[0], report)
+        write_boundary(repo, team_store, packs, api.clock[0], report)
     fixture: dict[str, Json] = {
         "description": DESCRIPTION,
         "expect": si.EXPECT,

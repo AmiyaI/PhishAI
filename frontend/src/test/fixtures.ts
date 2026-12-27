@@ -163,6 +163,9 @@ const PROBLEM_TITLES: Record<KnownProblemCode, string> = {
   open_round_mismatch: 'Conflict',
   signup_open: 'Conflict',
   waitlist_full: 'Conflict',
+  already_in_team: 'Conflict',
+  team_full: 'Conflict',
+  invitation_not_valid: 'Not found',
 }
 
 /** The limit a quota refusal names when a test does not say: the learner's own model calls. */

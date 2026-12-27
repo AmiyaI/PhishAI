@@ -33,8 +33,43 @@ VALID = {
 
 
 def test_the_variable_names_are_exactly_the_shared_ones() -> None:
-    aliases = {field.alias for field in Settings.model_fields.values()}
+    aliases = {field.alias for field in Settings.model_fields.values() if field.alias}
     assert aliases == set(VALID)
+
+
+# What team mode adds, and only when it is on (function-contract.json, teamMode).
+TEAM = {"TEAM_MODE": "on", "TEAM_SEAT_LIMIT": "25", "TEAM_DAILY_QUOTA_PERCENT": "50"}
+
+
+def test_team_mode_is_off_without_its_variables() -> None:
+    assert Settings.from_env(VALID).team is None
+    assert Settings.from_env({**VALID, **dict.fromkeys(TEAM, "")}).team is None
+
+
+def test_team_mode_is_on_with_all_of_them() -> None:
+    team = Settings.from_env({**VALID, **TEAM}).team
+    assert team is not None
+    assert (team.seat_limit, team.daily_quota_percent) == (25, 50)
+
+
+@pytest.mark.parametrize("name", sorted(TEAM))
+def test_half_of_team_mode_stops_the_function(name: str) -> None:
+    with pytest.raises(ConfigurationError, match=f"missing environment variables: {name}"):
+        Settings.from_env({**VALID, **{k: v for k, v in TEAM.items() if k != name}})
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("TEAM_MODE", "off"),
+        ("TEAM_SEAT_LIMIT", "0"),
+        ("TEAM_SEAT_LIMIT", "251"),
+        ("TEAM_DAILY_QUOTA_PERCENT", "101"),
+    ],
+)
+def test_team_settings_outside_their_limits_stop_the_function(name: str, value: str) -> None:
+    with pytest.raises(ConfigurationError, match=f"invalid environment variables: {name}"):
+        Settings.from_env({**VALID, **TEAM, name: value})
 
 
 def test_settings_load_from_environment() -> None:

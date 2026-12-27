@@ -19,4 +19,11 @@ export const queryKeys = {
   currentRound: (userId: string) => [ACCOUNT, userId, 'current-round'] as const,
   /** Round items missed and not yet reviewed correctly. */
   reviews: (userId: string) => [ACCOUNT, userId, 'reviews'] as const,
+  /** Everything about the account's team, for a change that touches several of the reads below. */
+  allTeam: (userId: string) => [ACCOUNT, userId, 'team'] as const,
+  /** The team the account is in, with its own part of it. */
+  team: (userId: string) => [ACCOUNT, userId, 'team', 'mine'] as const,
+  teamReport: (userId: string) => [ACCOUNT, userId, 'team', 'report'] as const,
+  teamInvitations: (userId: string) => [ACCOUNT, userId, 'team', 'invitations'] as const,
+  teamActivity: (userId: string) => [ACCOUNT, userId, 'team', 'activity'] as const,
 }
