@@ -255,7 +255,7 @@ export function CheckPage() {
         <header className="mx-auto mb-8 flex max-w-3xl flex-col items-center gap-4 pt-2 text-center sm:mb-10">
           <Breadcrumbs current={checkPage.name} />
           <h1 className="heading-3 sm:heading-2 lg:heading-1">{checkPage.title}</h1>
-          <p className="max-w-[680px] body-2 text-balance text-ink sm:title-2">{checkPage.lead}</p>
+          <p className="max-w-[680px] title-1 text-balance text-ink">{checkPage.lead}</p>
         </header>
         <Checker />
       </div>
