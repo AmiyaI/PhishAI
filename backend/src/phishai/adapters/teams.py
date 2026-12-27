@@ -129,7 +129,8 @@ class DynamoTeamStore(DynamoTable):
 
     def erase_team(self, state: TeamState, now: datetime) -> int:
         # The team's record is gone, so nothing below is reached by any read: each item is
-        # erased on its own, and one that fails expires with the rest of the partition.
+        # erased on its own. One that fails expires on its own date; a pointer has none, and
+        # is replaced when the person next joins a team.
         writes = [w for m in state.members for w in self._gone(state.id, m, now)]
         for page in range(-(-state.activity_count // LOG_PAGE)):
             key = team_activity_sort_key(page)

@@ -1109,8 +1109,10 @@ the owner hands it over or deletes it first.
 
 **If the log says `team erasure incomplete`**, a deletion left the number of
 items in `team_items_left`. The team is gone and nothing reads them; each
-expires on its own date (at most 1,097 days). To remove them sooner, delete the
-items under that `TEAM#<id>` by hand.
+expires on its own date (at most 1,097 days), but for an account's pointer
+(`TEAMOF#<sub>`), which has none. A pointer holds ids and no name, and is
+replaced when the person next joins a team. To remove them sooner, delete the
+items under that `TEAM#<id>`, and the pointers whose `teamId` it is, by hand.
 
 ## Bootstrap (once, by the owner)
 

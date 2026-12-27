@@ -289,7 +289,7 @@ class TeamStore(TeamLookup, Protocol):
     def erase_team(self, state: TeamState, now: datetime) -> int:
         """Erase what else a closed team left: pointers, each member's part, the log.
         Returns how many items could not be erased; they name nobody, nothing reads them,
-        and they expire on their own."""
+        and all but a pointer expire on their own."""
         ...
 
     def get_team_activity(

@@ -1064,9 +1064,11 @@ Their part and their pointer are erased in the same transaction, and the log
 never held their name (it holds member ids, looked up when it is read).
 Deleting a team removes its record first, so nobody is in it, then erases the
 rest item by item; if some of that fails, `team erasure incomplete` is logged
-with a count, and those items expire by TTL. The function cannot delete items
-(IAM is `GetItem`, `PutItem`, `UpdateItem`), so erasing empties an item and
-lets it expire at once.
+with a count. Those items expire by TTL, but for an account's pointer, which
+has none: it holds ids and no name, leads to no team, and is replaced when the
+person next joins one. The function cannot delete items (IAM is `GetItem`,
+`PutItem`, `UpdateItem`), so erasing empties an item and lets it expire at
+once.
 
 **Fair use of the paid quotas.** A paid call by someone in a team also counts
 against the team, whose limit is `team_daily_quota_percent` (50) of each global
