@@ -34,15 +34,25 @@
     display: none;
   }
 }
-/* Tablets: the bar takes the links from 768 px, and a fifth link (teams) or the environment's badge leaves the figures no room
-   until 928 px. */
+/* Tablets: the bar takes the links from 768 px. A fifth link (teams) leaves the figures no room until 928 px, and the
+   environment's badge beside four links none until 832 px. */
 @media (48rem <= width < 58rem) {
-  .focus-dock:where(header:has(li:nth-child(5), .env-badge) *) {
+  .focus-dock:where(header:has(li:nth-child(5)) *) {
     min-width: calc(var(--spacing) * 10);
     width: calc(var(--spacing) * 10);
     padding-inline: 0;
   }
-  .focus-dock-time:where(header:has(li:nth-child(5), .env-badge) *) {
+  .focus-dock-time:where(header:has(li:nth-child(5)) *) {
+    display: none;
+  }
+}
+@media (48rem <= width < 52rem) {
+  .focus-dock:where(header:has(.env-badge) *) {
+    min-width: calc(var(--spacing) * 10);
+    width: calc(var(--spacing) * 10);
+    padding-inline: 0;
+  }
+  .focus-dock-time:where(header:has(.env-badge) *) {
     display: none;
   }
 }
