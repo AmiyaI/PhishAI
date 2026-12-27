@@ -61,7 +61,7 @@ describe('open enums (x-open-enum)', () => {
     expect(rendered).toMatch(/ModuleStatus: \("not_shown" \| [^\n]*\) \| \(string & Record<never, never>\);/)
     expect(rendered).toContain('Verdict: "phishing" | "legitimate";')
     // IndicatorCategory, the seven progression enums of 1.7.0 and ProblemCode and
-    // QuotaKind of 1.8.0 (src/api/contract.test.ts).
-    expect(rendered.match(/string & Record<never, never>/g)).toHaveLength(10)
+    // QuotaKind of 1.8.0, QuotaScope and TeamActivityKind of 1.12.0 (src/api/contract.test.ts).
+    expect(rendered.match(/string & Record<never, never>/g)).toHaveLength(12)
   })
 })

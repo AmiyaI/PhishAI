@@ -23,6 +23,7 @@ export type Schema = {
   required?: readonly string[]
   properties?: Readonly<Record<string, Schema>>
   items?: Schema
+  minItems?: number
   maxItems?: number
   minimum?: number
   maximum?: number
@@ -92,6 +93,7 @@ export function violation(schema: Schema, value: unknown, at = '$'): string | nu
     if (schema.maximum !== undefined && value > schema.maximum) return `${at} is above ${String(schema.maximum)}`
   }
   if (Array.isArray(value)) {
+    if (schema.minItems !== undefined && value.length < schema.minItems) return `${at} has fewer than ${String(schema.minItems)} items`
     if (schema.maxItems !== undefined && value.length > schema.maxItems) return `${at} has more than ${String(schema.maxItems)} items`
     if (schema.items !== undefined) {
       for (const [index, item] of value.entries()) {

@@ -50,7 +50,7 @@ const isObject = (value: Json | undefined): value is JsonObject => typeof value 
  * these, or the dropped ones, stops generation, so the contract can never use a rule the
  * site silently fails to check.
  */
-const CHECKED = new Set(['$ref', 'type', 'enum', 'const', 'required', 'properties', 'items', 'maxItems', 'minimum', 'maximum', 'minLength', 'maxLength', 'pattern', 'oneOf', 'discriminator'])
+const CHECKED = new Set(['$ref', 'type', 'enum', 'const', 'required', 'properties', 'items', 'minItems', 'maxItems', 'minimum', 'maximum', 'minLength', 'maxLength', 'pattern', 'oneOf', 'discriminator'])
 /**
  * Dropped on purpose. Descriptions and formats are documentation. additionalProperties is
  * not enforced by the site: the API may add a field before the site that reads it is live
