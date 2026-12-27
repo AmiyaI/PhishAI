@@ -1,4 +1,5 @@
 import {
+  ArrowRightIcon,
   BuildingsIcon,
   ChartLineUpIcon,
   CrosshairIcon,
@@ -7,10 +8,14 @@ import {
   StackIcon,
   type Icon,
 } from '@phosphor-icons/react'
+import { Link } from 'react-router'
+import { useAuth } from '../../auth/useAuth.ts'
 import { Artwork } from '../../components/Artwork.tsx'
 import { Reveal } from '../../components/Reveal.tsx'
+import { CHECK_PATH } from '../../site/seo/pages.ts'
+import { useSignupMode } from '../../site/signupMode.ts'
 import { channelsArt } from './art.ts'
-import { keyFeatures } from './content.ts'
+import { checkNow, keyFeatures } from './content.ts'
 
 /** Each card's icon and its light, from the brand's light colours: violet leads, the warm orange appears once. */
 const CARDS: Record<(typeof keyFeatures.items)[number]['id'], { icon: Icon; tone: 'violet' | 'blue' | 'cyan' | 'orange' }> = {
@@ -29,6 +34,10 @@ const CARDS: Record<(typeof keyFeatures.items)[number]['id'], { icon: Icon; tone
  * cards rise in one after another as they scroll into view.
  */
 export function KeyFeaturesSection() {
+  const mode = useSignupMode()
+  const { state } = useAuth()
+  /** Nobody new can reach the analyzer behind an account, so its card leads to the checker that is open to all. */
+  const closed = mode === 'waitlist' || state.status === 'unavailable'
   return (
     <section id="key-features" aria-labelledby="key-features-heading" className="benefits-stage">
       <div className="mx-auto w-full max-w-6xl px-4 py-24 sm:px-6">
@@ -65,6 +74,12 @@ export function KeyFeaturesSection() {
                 </span>
                 <h3 className="heading-6">{item.title}</h3>
                 <p className="body-3 text-ink-muted">{item.body}</p>
+                {item.id === 'analyzer' && closed && (
+                  <Link to={CHECK_PATH} className="text-link mt-auto inline-flex items-center gap-1 self-start py-1 title-3">
+                    {checkNow.card}
+                    <ArrowRightIcon aria-hidden size={16} weight="bold" />
+                  </Link>
+                )}
               </Reveal>
             )
           })}

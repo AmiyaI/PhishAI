@@ -1470,7 +1470,7 @@ export interface components {
             interest?: components["schemas"]["WaitlistInterest"];
         };
         /**
-         * @description Since 1.12.0. The offer the visitor asks to hear about, on a list of its own: `teams` (PhishAI for teams) or `brand_watch` (the impersonation check). Omitted for the waitlist. An API before 1.12.0 refuses it with 400.
+         * @description Since 1.12.0. The offer the visitor asks to hear about, on a list of its own: `teams` (PhishAI for teams) or `brand_watch` (the impersonation check). Omitted for the waitlist. An API before 1.12.0 refuses it with 409 `signup_open`, or with 400 in waitlist mode.
          * @enum {string}
          */
         WaitlistInterest: "teams" | "brand_watch";

@@ -6,8 +6,9 @@ export const guidesPage = {
   lead: 'Short answers first, then real looking messages from our own training with every red flag marked. Free, and no account needed.',
   urgentTitle: 'Did you just click something?',
   urgentBody: 'Start here. It tells you what to do in the next few minutes, by what you gave away.',
-  urgentAction: 'See what to do now',
+  urgentAction: 'I clicked. What do I do now?',
   checkerTitle: 'Only want to check a link?',
   checkerBody: 'Paste a link or a sender. The checker shows whose it really is, in your browser, without sending it anywhere.',
-  checkerAction: 'Open the link checker',
+  checkerAction: 'Check a link or a sender',
+  openingAction: 'Read the guide to text scams',
 } as const

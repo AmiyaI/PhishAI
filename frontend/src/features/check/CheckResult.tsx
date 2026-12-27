@@ -31,21 +31,22 @@ export function CheckResult({ result, level = 2, headingRef }: { result: Result;
   const Part = leads ? 'h3' : 'h4'
   const inset = leads ? 'px-4 sm:px-8' : 'px-4 sm:px-6'
   return (
-    <section aria-labelledby={id} data-outcome={result.outcome} className={`scan-answer enter scroll-mt-24 flex flex-col gap-6 py-6 ${leads ? 'sm:gap-8 sm:py-8' : ''}`}>
-      <div className={`flex items-start gap-3 sm:gap-4 ${inset}`}>
+    <section aria-labelledby={id} data-outcome={result.outcome} className={`scan-answer enter scroll-mt-24 flex flex-col gap-6 pb-6 ${leads ? 'sm:gap-8 sm:pb-8' : ''}`}>
+      <div className={`scan-verdict flex items-start gap-3 py-6 sm:gap-4 ${leads ? 'sm:py-8' : ''} ${inset}`}>
         <Icon aria-hidden size={leads ? 40 : 28} weight="fill" className={`shrink-0 ${colour}`} />
-        <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex min-w-0 flex-col gap-2">
           <Heading ref={headingRef} id={id} tabIndex={-1} className={`focus:outline-none ${leads ? 'heading-5 sm:heading-4' : 'heading-6'}`}>
             {result.heading}
           </Heading>
-          <p className="body-3 max-w-2xl text-ink-muted">{result.summary}</p>
+          <p className="body-3 max-w-2xl">{result.summary}</p>
+          <p className={`max-w-2xl ${leads ? 'title-1' : 'title-3'}`}>{result.advice}</p>
         </div>
       </div>
 
-      <div className={`scan-readout flex flex-col gap-3 bg-canvas py-6 sm:py-8 ${inset}`}>
-        <Part className="title-4 text-ink-muted">{checkPage.domainLabel}</Part>
-        <Readout shown={result.shown} trick={result.trick} />
-        <p className="body-6 text-ink-muted">{result.othersPublish ? checkPage.publishedNote : result.passesOn ? checkPage.passesOnNote : checkPage.domainNote}</p>
+      <div className={`scan-readout -mt-6 flex flex-col gap-3 bg-canvas py-6 sm:py-8 ${leads ? 'sm:-mt-8' : ''} ${inset}`}>
+        <Part className="title-4 text-ink-muted">{result.freeMailbox ? checkPage.mailboxLabel : checkPage.domainLabel}</Part>
+        <Readout shown={result.shown} trick={result.trick} nobodys={result.freeMailbox} />
+        <p className="body-6 text-ink-muted">{result.freeMailbox ? checkPage.mailboxNote : result.othersPublish ? checkPage.publishedNote : result.passesOn ? checkPage.passesOnNote : checkPage.domainNote}</p>
         {result.partOfMore && <p className="body-6 text-ink-muted">{result.others.length > 0 ? checkPage.ofSeveral(result.others.length + 1) : checkPage.partOfMore}</p>}
         {result.unread > 0 && <p className="body-6 text-ink-muted">{checkPage.unread(result.unread)}</p>}
       </div>

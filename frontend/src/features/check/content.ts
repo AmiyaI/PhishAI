@@ -5,7 +5,11 @@ export const checkPage = {
   title: 'Is this link a fake?',
   lead: 'Paste a link or an email address. See which part of it counts, whose it is and what looks wrong.',
   privacy: 'Your browser does the checking. The address is not sent, not stored and never opened.',
-  field: 'Link or email address',
+  field: 'Paste the link or email address here',
+  example: 'https://parcel.example/pay',
+  paste: 'Paste',
+  pasteRefused: 'Your browser did not let this page read the clipboard. Press and hold in the box, then tap Paste.',
+  pasteEmpty: 'There is no text on your clipboard. Copy the link first, without opening it.',
   hint: 'Copy the link, do not open it. On a phone, press and hold the link to copy it. On a computer, right click it. You can also paste a whole message.',
   submit: 'Check it',
   clear: 'Check another',
@@ -18,6 +22,8 @@ export const checkPage = {
   domainLabel: 'The part that counts',
   domainNote: 'Whoever registered this part controls everything you see on the page or in the message.',
   publishedNote: 'The company runs this part. The page on it was made by somebody else, so its name says nothing about what you see there.',
+  mailboxLabel: 'The address it came from',
+  mailboxNote: 'Anyone can open a mailbox here. It says nothing about who is writing.',
   passesOnNote: 'This part only passes you on. Whoever runs it did not make the page you end up on.',
   partOfMore: 'There was more text around it. This is about the address in it.',
   ofSeveral: (count: number) => `You pasted ${String(count)} addresses. This is the one to look at first. The others are listed below.`,
@@ -41,6 +47,17 @@ export const SAMPLES = [
   { label: 'A true domain', value: 'https://www.chase.com/' },
   { label: 'A sender with a free mailbox', value: 'PayPal Support <paypal.support@gmail.com>' },
 ] as const
+
+/** The rule the checker works by, shown on one address. */
+export const anatomy = {
+  title: 'Only one part counts',
+  parts: [
+    { text: 'https://www.paypal.com.', title: 'In front', body: 'Whoever owns the middle part can write anything here, a company’s name too.', counts: false },
+    { text: 'account-check.example', title: 'The registered name', body: 'Somebody registered this. The page belongs to them and to nobody else.', counts: true },
+    { text: '/signin', title: 'After the slash', body: 'Also free to choose. It says nothing about the owner.', counts: false },
+  ],
+  note: 'Made up. PayPal has nothing to do with this address, although it names PayPal first.',
+} as const
 
 export const howItWorks = {
   title: 'What it looks at',

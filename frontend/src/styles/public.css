@@ -8,6 +8,24 @@
  * decoration never reads as an answer.
  */
 @layer components {
+  /*
+   * The first screen of a page: as wide as the site's other pages, and wider where the window is,
+   * so that the message, the record or the sonar grows with it. The text below keeps its width.
+   */
+  .stage-frame {
+    width: 100%;
+    max-width: 72rem;
+    margin-inline: auto;
+    padding-inline: calc(var(--spacing) * 4);
+
+    @media (min-width: 40rem) {
+      padding-inline: calc(var(--spacing) * 6);
+    }
+    @media (min-width: 100rem) {
+      max-width: 1368px;
+    }
+  }
+
   /* ---------- The link checker: an address goes through the glass and comes out as its parts. */
   .scan-stage {
     position: relative;
@@ -112,7 +130,17 @@
         linear-gradient(black 0 0) content-box exclude,
         linear-gradient(black 0 0);
     }
-    /* The box is the instrument's stage: no frame of its own, larger type. */
+    /* Where the address goes in: a well in the glass, so that it reads as a place to type. */
+    .scan-well {
+      border: 1px solid var(--ink-muted);
+      background-color: var(--canvas);
+      transition: border-color 300ms var(--ease-base);
+
+      &:has(.scan-field:focus-visible) {
+        outline: 2px solid var(--accent-ink);
+        outline-offset: 2px;
+      }
+    }
     .scan-field {
       display: block;
       width: 100%;
@@ -123,14 +151,11 @@
 
       &::placeholder {
         color: var(--ink-muted);
+        font-weight: var(--font-weight-normal);
       }
       &:focus-visible {
         outline: none;
       }
-    }
-    .scan-panel:has(.scan-field:focus-visible) {
-      outline: 2px solid var(--accent-ink);
-      outline-offset: 4px;
     }
 
     /*
@@ -185,6 +210,10 @@
       border-radius: var(--radius-3xl);
       background-color: var(--surface);
     }
+    .scan-verdict {
+      border-radius: calc(var(--radius-3xl) - 2px) calc(var(--radius-3xl) - 2px) 0 0;
+      background-color: color-mix(in srgb, var(--verdict) 12%, var(--surface));
+    }
     /* The registered name: solid in the verdict's colour, its letters cut out of it. */
     .scan-domain {
       display: inline-block;
@@ -197,6 +226,11 @@
     }
     [data-outcome='nothing'] .scan-domain {
       background-color: var(--ink);
+    }
+    /* A mailbox service: the domain is true and says nothing about the sender. */
+    .scan-domain.scan-nobodys {
+      background-color: var(--surface-3);
+      color: var(--ink);
     }
     /* A company's name that is not its own, and in it the characters that only pass for letters. */
     .scan-borrowed {
@@ -432,6 +466,10 @@
       position: relative;
       width: min(100%, 440px);
       aspect-ratio: 1;
+
+      @media (min-width: 100rem) {
+        width: 560px;
+      }
     }
     .firm-ring {
       position: absolute;
@@ -473,6 +511,10 @@
     /* The finding comes to the front of the sonar it was found on. */
     .firm-report {
       margin-top: -104px;
+
+      @media (min-width: 100rem) {
+        margin-top: -136px;
+      }
     }
     /* The sweep of the search: a quarter turn of light, from the firm's own name outward. */
     .firm-sweep {

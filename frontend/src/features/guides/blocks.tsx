@@ -1,4 +1,4 @@
-import { ArrowRightIcon, ArrowUpRightIcon } from '@phosphor-icons/react'
+import { ArrowRightIcon, ArrowUpRightIcon, SealCheckIcon, WarningOctagonIcon } from '@phosphor-icons/react'
 import { Link } from 'react-router'
 import { CHECK_PATH } from '../../site/seo/pages.ts'
 import { MadeUpFigure, PoolFigure } from './Example.tsx'
@@ -44,15 +44,29 @@ function textKey(text: Text): string {
   return typeof text === 'string' ? text : text.map((part) => (typeof part === 'string' ? part : part.text)).join('')
 }
 
+/** The part that counts, in the checker's language: solid in the verdict's colour, and neutral where it is a mailbox service's. */
+const DOMAIN = {
+  real: 'bg-success text-canvas',
+  fake: 'bg-danger text-canvas',
+  mailbox: 'bg-surface-3 text-ink',
+} as const
+
 function Address({ address }: { address: AddressParts }) {
+  const Icon = address.is === 'real' ? SealCheckIcon : WarningOctagonIcon
   return (
-    <li className="flex flex-col gap-1 px-4 py-4 sm:px-6">
-      <p className="title-2 break-all sm:title-1" translate="no">
+    <li className="flex flex-col gap-2 px-4 py-4 sm:px-6">
+      <p className="title-2 wrap-anywhere sm:title-1" translate="no">
         <span className="text-ink-muted">{address.before}</span>
-        <mark className="evidence inline-block max-w-full">{address.domain}</mark>
+        <mark className={`inline-block max-w-full rounded-md px-1 ${DOMAIN[address.is]}`}>{address.domain}</mark>
         <span className="text-ink-muted">{address.after}</span>
       </p>
-      <p className="body-6 text-ink-muted">{address.whose}</p>
+      <p className="flex items-start gap-2 body-3">
+        <Icon aria-hidden size={20} weight="fill" className={`mt-0.5 shrink-0 ${address.is === 'real' ? 'text-success' : 'text-danger'}`} />
+        <span>
+          <span className="title-3">{address.verdict}.</span>
+          {address.why && ` ${address.why}`}
+        </span>
+      </p>
     </li>
   )
 }

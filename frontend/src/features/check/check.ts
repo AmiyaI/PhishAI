@@ -2,13 +2,13 @@
 // Nothing is fetched, stored or sent, and the address is never opened (CheckPage.tsx, and
 // e2e/check.spec.ts, which watches the network while it runs).
 import { readLink, readMailDomain, startsWithHost, type Address } from './address.ts'
-import { carriedLinks } from './carried.ts'
+import { carriedLinks, showsInside } from './carried.ts'
 import { findingsOf, whose } from './findings.ts'
-import { addressSigns, byWeight, linkSigns, ownerSigns, senderSigns, type Sign } from './signs.ts'
+import { addressSigns, byWeight, isFreeMailbox, linkSigns, ownerSigns, senderSigns, type Sign } from './signs.ts'
 import { companyOf, type Company } from './imitation.ts'
 import { readPasted, type Subject } from './pasted.ts'
 import { publicSuffix, registrableDomain } from './suffixes.ts'
-import { trickIn, type Trick } from './trick.ts'
+import { trickIn, trickInMailbox, type Trick } from './trick.ts'
 
 /**
  * What the address alone allows us to say. There is no outcome for "safe": an address
@@ -24,7 +24,10 @@ export type Result = {
   kind: 'link' | 'sender'
   outcome: Outcome
   heading: string
+  /** Why, in a sentence. */
   summary: string
+  /** What to do about it, the sentence that matters most. */
+  advice: string
   /** The address in three parts, with the one that counts in the middle. */
   shown: { before: string; domain: string; after: string }
   /** Where in that a company's name stands without being its own, for the page to point at. */
@@ -38,6 +41,8 @@ export type Result = {
   othersPublish: boolean
   /** The domain only passes a visitor on, so its owner says nothing about the page at the end. */
   passesOn: boolean
+  /** A sender on a mailbox service, whose owner says nothing about who writes. */
+  freeMailbox: boolean
   /** There was more text around the address that was read. */
   partOfMore: boolean
   /** The other addresses in what was pasted, the worst first. None is worse than this one. */
@@ -95,16 +100,18 @@ const HEADINGS = {
 
 const SUMMARIES = {
   link: {
-    warning: 'This address is written the way deceptive ones are. Do not open it, and do not type anything on the page it leads to.',
-    careful: 'Honest addresses can look like this too, so it proves nothing. Find out more before you open it.',
-    nothing: 'That is not proof that it is what it says. Look at the part that counts: is it a name you know and expected?',
+    warning: { summary: 'This address is written the way deceptive ones are.', advice: 'Do not open it, and do not type anything on the page it leads to.' },
+    careful: { summary: 'Honest addresses can look like this too, so it proves nothing.', advice: 'Find out more before you open it.' },
+    nothing: { summary: 'That is not proof that it is what it says.', advice: 'Look at the part that counts: is it a name you know and expected?' },
   },
   sender: {
-    warning: 'This sender is written the way deceptive ones are. Do not answer, and do not open links or files in the message.',
-    careful: 'Honest senders can look like this too, so it proves nothing. Find out more before you answer.',
-    nothing: 'That is not proof of who wrote it. Look at the part that counts: is it a name you know and expected?',
+    warning: { summary: 'This sender is written the way deceptive ones are.', advice: 'Do not answer, and do not open links or files in the message.' },
+    careful: { summary: 'Honest senders can look like this too, so it proves nothing.', advice: 'Find out more before you answer.' },
+    nothing: { summary: 'That is not proof of who wrote it.', advice: 'Look at the part that counts: is it a name you know and expected?' },
   },
 } as const
+/** On a mailbox service the domain is no name to know somebody by. */
+const ASK_THE_PERSON = 'If you know the person, ask them another way whether they wrote it.'
 
 function stepsFor(outcome: Outcome, company: Company | null, office: Sign['reach']): string[] {
   const reach = company
@@ -132,15 +139,15 @@ function judge(kind: Result['kind'], address: Address, own: Sign[], onward: Resu
   const domain = address.registrable ?? address.host
   const othersPublish = signs.some((sign) => sign.id === 'published')
   const passesOn = signs.some((sign) => sign.id === 'shortener')
+  const freeMailbox = kind === 'sender' && isFreeMailbox(domain)
+  const said = SUMMARIES[kind][outcome === 'known' ? 'nothing' : outcome]
   const shown = shownParts(address)
   return {
     kind,
     outcome,
     heading: outcome === 'known' ? `This is ${String(owner?.name)}’s true domain` : regional ? `This may or may not be ${String(company?.name)}` : HEADINGS[outcome],
-    summary:
-      outcome === 'known'
-        ? `${domain} belongs to ${String(owner?.name)}. That does not make the message around it honest, so mind what it asks of you.`
-        : SUMMARIES[kind][outcome],
+    summary: outcome === 'known' ? `${domain} belongs to ${String(owner?.name)}.` : said.summary,
+    advice: outcome === 'known' ? 'That does not make the message around it honest, so mind what it asks of you.' : freeMailbox && outcome === 'nothing' ? ASK_THE_PERSON : said.advice,
     shown,
     trick: trickIn(address, shown.before),
     domain,
@@ -150,6 +157,7 @@ function judge(kind: Result['kind'], address: Address, own: Sign[], onward: Resu
     onward,
     othersPublish,
     passesOn,
+    freeMailbox,
     partOfMore: false,
     others: [],
     unread: 0,
@@ -171,12 +179,11 @@ function checkLink(address: Address, extra: readonly Sign[] = [], depth = 0): Re
   let onward: Result | null = null
   if (next && depth < MAX_ONWARD) {
     onward = checkLink(next.inner, [], depth + 1)
-    signs.push({
-      id: 'sends-on',
-      tone: 'note',
-      title: 'It passes you on to another address',
-      detail: `${domain} opens first, then sends you to ${onward.domain}. What counts is where you end up.`,
-    })
+    signs.push(
+      showsInside(address)
+        ? { id: 'sends-on', tone: 'note', title: 'It shows you a page from another address', detail: `The page comes from ${onward.domain}, and ${domain} only shows it to you. What counts is whose page it is.` }
+        : { id: 'sends-on', tone: 'note', title: 'It passes you on to another address', detail: `${domain} opens first, then sends you to ${onward.domain}. What counts is where you end up.` },
+    )
   } else if (next) {
     signs.push({ id: 'long-chain', tone: 'danger', title: 'It passes you on again and again', detail: 'One link is wrapped in another many times over. That hides where you end up.' })
   }
@@ -231,7 +238,7 @@ function checkSubject(subject: Subject): Checked {
     const signs = [...addressSigns(address), ...senderSigns(subject.name, subject.mailbox, address, owner, imitation !== null, shown)]
     const result = judge('sender', address, signs, null)
     const before = `${subject.mailbox}@${result.shown.before}`
-    return { kind: 'result', result: { ...result, shown: { before, domain: result.shown.domain, after: '' }, trick: trickIn(address, before) } }
+    return { kind: 'result', result: { ...result, shown: { before, domain: result.shown.domain, after: '' }, trick: result.freeMailbox ? trickInMailbox(subject.mailbox) : trickIn(address, before) } }
   }
   const { text } = subject
   const scheme = /^([a-z][a-z0-9+.-]*):(?!\d)/i.exec(text)?.[1]?.toLowerCase()
@@ -281,7 +288,8 @@ export function check(input: string): Checked {
         ...result,
         outcome: 'nothing',
         heading: 'No address here gives itself away',
-        summary: `${unread > 0 ? 'Those that were read' : 'They all'} are on true domains of companies on our list. That does not make the message around them honest, so mind what it asks of you.`,
+        summary: `${unread > 0 ? 'Those that were read' : 'They all'} are on true domains of companies on our list.`,
+        advice: 'That does not make the message around them honest, so mind what it asks of you.',
       },
     }
   }

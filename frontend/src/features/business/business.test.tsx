@@ -15,6 +15,7 @@ import { INTEREST_CONSENT_VERSION, INTEREST_EMAIL_SENTENCE, INTEREST_NAMES, INTE
 import { rememberArrivalSource } from '../waitlist/source.ts'
 import { businessPages, interestErrors, interestForm } from './content.ts'
 import { BUSINESS_PAGES, businessPath } from './list.ts'
+import { invitationPreview, reportPreview } from './previews.ts'
 
 function captureRequests(): WaitlistRequest[] {
   const bodies: WaitlistRequest[] = []
@@ -154,5 +155,25 @@ describe('the texts about the interest lists', () => {
   it('says of the checker what the checker does', () => {
     const checker = privacy.sections.find((candidate) => candidate.heading === 'The link and sender checker')
     expect(checker?.paragraphs[0]).toMatch(/not sent to PhishAI or anybody else, is not stored, not even in your browser, and is never opened/)
+  })
+})
+
+describe('the pictures of what a firm would get', () => {
+  it.each([
+    ['/teams', invitationPreview],
+    ['/brand-watch', reportPreview],
+  ] as const)('%s says beside its picture that it is made up, and nothing in it can be pressed', async (path, preview) => {
+    renderApp(path)
+    const picture = (await screen.findByRole('heading', { name: preview.title })).closest('section')?.querySelector('figure') ?? document.body
+    expect(picture).toHaveTextContent(preview.label)
+    expect(picture).toHaveTextContent(preview.note)
+    expect(preview.note).toContain('made up')
+    expect(picture.querySelectorAll('a, button, input')).toHaveLength(0)
+  })
+
+  it('writes every address in the report so that nobody can click it', () => {
+    const text = JSON.stringify(reportPreview)
+    expect(text).toContain('rdental[.]example')
+    expect(text).not.toMatch(/dental\.example/)
   })
 })

@@ -9,8 +9,11 @@ export type Text = string | readonly (string | { text: string; to: string })[]
 /** A sentence that states a fact carries the source a reader can open, shown right after it. */
 export type Fact = { text: Text; source?: SourceId | readonly SourceId[] }
 
-/** An address taken apart: only `domain` counts. `whose` says who has it. */
-export type AddressParts = { before: string; domain: string; after: string; whose: string }
+/**
+ * An address taken apart: only `domain` counts. `verdict` says whose it is and `why` how that shows.
+ * `mailbox`: the domain is a mailbox service's, so it is nobody's in particular, as in the checker.
+ */
+export type AddressParts = { before: string; domain: string; after: string; is: 'real' | 'fake' | 'mailbox'; verdict: string; why?: string }
 
 export type Block =
   | ({ kind: 'text' } & Fact)
@@ -52,6 +55,8 @@ export type Guide = {
   lead: string
   /** The whole answer in a few lines, for a reader in a hurry. */
   short: readonly Text[]
+  /** The sections each line of `short` leads to, where the reader has to find their own case fast. */
+  shortLeadsTo?: readonly (readonly string[])[]
   sections: readonly Section[]
   questions: readonly { question: string; answer: string }[]
   next: readonly GuideSlug[]

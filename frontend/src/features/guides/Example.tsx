@@ -1,6 +1,7 @@
 import { QuestionIcon, SealCheckIcon, WarningOctagonIcon } from '@phosphor-icons/react'
 import { useId, type ReactNode } from 'react'
 import { FlagList } from '../../scenario/FlagList.tsx'
+import { flagsInReadingOrder, flagsOf } from '../../scenario/readingOrder.ts'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
 import { poolExample } from './examples.ts'
 import type { Block, NamedFlag } from './guide.ts'
@@ -42,7 +43,8 @@ function ExampleFigure({ caption, verdict, flags, explanation, lit, children }: 
 }
 
 export function PoolFigure({ block, lit }: { block: Extract<Block, { kind: 'scenario' }>; lit: boolean }) {
-  const { scenario, answer, flags, explanation } = poolExample(block.id)
+  const { scenario, answer, explanation, flags: listed } = poolExample(block.id)
+  const flags = flagsOf(scenario, listed)
   return (
     <ExampleFigure caption={block.caption} verdict={answer} flags={flags} explanation={explanation} lit={lit}>
       <ScenarioView scenario={scenario} evidence={flags.map((flag) => flag.evidence)} />
@@ -52,9 +54,10 @@ export function PoolFigure({ block, lit }: { block: Extract<Block, { kind: 'scen
 
 export function MadeUpFigure({ block, lit }: { block: Extract<Block, { kind: 'made-up' }>; lit: boolean }) {
   const { message } = block
-  const evidence = message.flags.map((flag) => flag.evidence)
+  const flags = message.type === 'text' ? flagsInReadingOrder([message.body], message.flags) : flagsOf(message.scenario, message.flags)
+  const evidence = flags.map((flag) => flag.evidence)
   return (
-    <ExampleFigure caption={block.caption} verdict={block.verdict} flags={message.flags} explanation={block.explanation} lit={lit}>
+    <ExampleFigure caption={block.caption} verdict={block.verdict} flags={flags} explanation={block.explanation} lit={lit}>
       {message.type === 'text' ? (
         <TextMessage from={message.from} body={message.body} evidence={evidence} />
       ) : (

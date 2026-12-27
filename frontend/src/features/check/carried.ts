@@ -2,6 +2,7 @@
 // sends the browser on to them. A port of the backend's phishai.domain.analyzer.redirects,
 // held to the same answers by parity.test.ts.
 import { percentDecode, startsWithHost, type Address } from './address.ts'
+import { MORE_REDIRECTS } from './ahead.ts'
 import rules from './data/rules.json' with { type: 'json' }
 
 export type Carried = {
@@ -10,14 +11,20 @@ export type Carried = {
   destination: boolean
 }
 
-function endpointOf(address: Address): (typeof rules.redirects)[number] | null {
+type Endpoint = { domain: string; path: string; parameters: readonly string[] | null }
+const ENDPOINTS: readonly Endpoint[] = [...rules.redirects, ...MORE_REDIRECTS]
+
+function endpointOf(address: Address): Endpoint | null {
   return (
-    rules.redirects.find(
+    ENDPOINTS.find(
       ({ domain, path, parameters }) =>
         address.registrable === domain && (address.path === path || (parameters === null && address.path.startsWith(path))),
     ) ?? null
   )
 }
+
+/** The other site's page is shown inside this address, which never changes to the other's. */
+export const showsInside = (address: Address) => MORE_REDIRECTS.some(({ domain, path }) => address.registrable === domain && address.path === path)
 
 /** The address exists to pass a visitor on. (instagram.com/ is one only with a target, and Instagram's front page without.) */
 export const isRedirect = (address: Address) => endpointOf(address) !== null && address.path !== '/'

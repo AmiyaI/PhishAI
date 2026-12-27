@@ -38,7 +38,8 @@ const BAIT = [
 /** Too short or too common to mean much, only in one word with the name or right beside it. */
 const BAIT_BESIDE = [...BAIT, 'help', 'card', 'pay', 'id']
 const isOne = (words: readonly string[], word: string) => words.includes(word) || (word.endsWith('s') && words.includes(word.slice(0, -1)))
-const isBait = (word: string) => isOne(BAIT, word)
+/** A word that a borrowed name is dressed up with. */
+export const isBaitWord = (word: string) => isOne(BAIT, word)
 const isBaitBeside = (word: string) => isOne(BAIT_BESIDE, word)
 
 const BAIT_INSIDE = `(?:(?:${[...BAIT_BESIDE, 'my'].join('|')})s?)`
@@ -118,13 +119,13 @@ const wordsOf = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter(
 export function namedInQuery(query: string): { company: Company; baited: boolean } | null {
   const words = wordsOf(query)
   const company = DISTINCT.find(({ brand }) => words.includes(brand))
-  return company ? { company, baited: words.some(isBait) } : null
+  return company ? { company, baited: words.some(isBaitWord) } : null
 }
 
 /** A company named in a path or a mailbox, and whether a word beside it makes that sound official. */
 export function namedIn(text: string): { company: Company; baited: boolean } | null {
   const words = wordsOf(text)
-  const baited = words.some(isBait)
+  const baited = words.some(isBaitWord)
   const has = (company: Company) => wordsFor(company, words).includes(company.brand)
   const dressed = COMPANIES.find((company) => words.some((word) => isDressedUp(word, company)))
   if (dressed) return { company: dressed, baited: true }

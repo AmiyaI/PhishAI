@@ -13,6 +13,7 @@ import { REVIEW_ANSWER_UNCONFIRMED, reviewXpLine } from '../../progression/copy.
 import { formatAward, levelsGainedLine } from '../../progression/levels.ts'
 import { useProgression, useProgressionChanged, useReviews } from '../../progression/queries.ts'
 import { CallAudioButton } from '../../scenario/CallAudioButton.tsx'
+import { resultInReadingOrder } from '../../scenario/readingOrder.ts'
 import { ResultPanel } from '../../scenario/ResultPanel.tsx'
 import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
@@ -161,7 +162,7 @@ export function ReviewPage() {
         </div>
       )
   } else if (scenario) {
-    const result = answered?.result
+    const result = answered && resultInReadingOrder(scenario, answered.result)
     const hasNext = untried.some((entry) => entry.scenario.id !== scenario.id)
     const gained = result ? levelsGainedLine(result.levelsGained) : null
     body = (

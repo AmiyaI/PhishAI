@@ -99,7 +99,7 @@
   --danger: #f87171;
   --success: #4ade80;
   --warning: #fbbf24;
-  --mark: #313131;
+  --mark: #6b21a8;
   --scrim: rgb(0 0 0 / 0.72);
   --hero-from: #ffffff;
   --hero-to: #9b9b9b;
@@ -157,7 +157,7 @@
   --danger: #b91c1c;
   --success: #166534;
   --warning: #854d0e;
-  --mark: #f3e8ff;
+  --mark: #e9d5ff;
   --scrim: rgb(255 255 255 / 0.8);
   --hero-from: #000000;
   --hero-to: #666666;
@@ -385,6 +385,10 @@
   :focus-visible {
     outline: 2px solid var(--accent-ink);
     outline-offset: 2px;
+  }
+  /* A place to read from, not a control: a page's heading or a section that focus was moved to. */
+  main :is(h1, h2, h3, section, article)[tabindex='-1']:focus-visible {
+    outline: none;
   }
 
   [id] {
@@ -695,7 +699,7 @@
     --sim-ink: #1f1f1f;
     --sim-muted: #5f6368;
     --sim-line: #dadce0;
-    --mark: #f3e8ff;
+    --mark: #e9d5ff;
     --ink: #0a0a0a;
     --accent-ink: #7e22ce;
     font-family: var(--font-sim);
@@ -708,7 +712,7 @@
     --sim-ink: #ffffff;
     --sim-muted: #b3b3b3;
     --sim-line: #404040;
-    --mark: #313131;
+    --mark: #6b21a8;
     --ink: #fafafa;
     --accent-ink: #c084fc;
   }
@@ -818,17 +822,19 @@
     }
   }
 
-  /* Evidence highlighted inside a scenario. */
+  /* Evidence inside a scenario, as a highlighter leaves it. No underline: on these pages an underline is a link, and evidence must never look like something to press. */
   .evidence {
     background-color: var(--mark);
     color: var(--ink);
     border-radius: var(--radius-xs);
     padding-inline: calc(var(--spacing) * 0.5);
-    text-decoration-line: underline;
-    text-decoration-color: var(--accent-ink);
-    text-decoration-thickness: 2px;
-    text-underline-offset: 3px;
     box-decoration-break: clone;
+  }
+  /* Where the system or the printer drops the fill, a line that no link has. */
+  @media (forced-colors: active), print {
+    .evidence {
+      text-decoration: underline wavy;
+    }
   }
 
   /* Loading skeletons shaped like the content they stand in for. */

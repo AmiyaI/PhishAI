@@ -7,6 +7,7 @@ import organizations from '../../../../backend/tests/fixtures/organizations.json
 import linkChecks from '../../../../backend/tests/fixtures/link_checks.json'
 import servedPool from '../../../../backend/src/phishai/data/demo_scenarios.json'
 import { splitByEvidence } from '../../scenario/highlight.ts'
+import { flagsInReadingOrder } from '../../scenario/readingOrder.ts'
 import { PUBLIC_PAGES } from '../../site/seo/pages.ts'
 import { renderApp } from '../../test/render.tsx'
 import { check } from '../check/check.ts'
@@ -18,7 +19,7 @@ import { sourceIds, type Block, type Fact, type Guide, type Text } from './guide
 import { GUIDES, guideEntry, guidePath } from './list.ts'
 import { GUIDE_MODULES } from './modules.ts'
 import { SOURCES } from './sources.ts'
-import { AFTER_A_CLICK, SPECIMENS } from './specimens.ts'
+import { AFTER_A_CLICK, OPENING, SPECIMENS } from './specimens.ts'
 
 const guides: Guide[] = await Promise.all(GUIDES.map(async ({ slug }) => (await GUIDE_MODULES[slug]()).guide))
 const blocksOf = (guide: Guide): Block[] => guide.sections.flatMap((section) => [...section.blocks])
@@ -97,6 +98,15 @@ describe('the guide for somebody who already clicked', () => {
     expect(steps.findIndex((step) => step.includes('Update'))).toBeGreaterThan(1)
   })
 
+  it('leads from each line of the short answer to its steps, and names the other cases once', async () => {
+    renderApp(guidePath('clicked-a-phishing-link'))
+    const answer = within(await screen.findByRole('region', { name: 'The short answer' }))
+    const others = within(screen.getByRole('navigation', { name: 'Also on this page' }))
+    const ids = (links: HTMLElement[]) => links.map((link) => link.getAttribute('href')?.split('#')[1])
+    expect(ids(answer.getAllByRole('link'))).toEqual(['device', 'money', 'card', 'code', 'password', 'only-clicked'])
+    expect(ids(others.getAllByRole('link'))).toEqual(['identity', 'work', 'report'])
+  })
+
   it('has a line for each way to pay, and sends every amount to the FBI', () => {
     const lines = section('money').map((fact) => plain(fact.text)).join(' ')
     for (const way of ['wire', 'By card', 'gift card', 'Zelle', 'Venmo', 'Cash App', 'cryptocurrency', 'cash by mail']) expect(lines).toContain(way)
@@ -113,7 +123,12 @@ describe('the addresses taken apart', () => {
     expect(checked.kind).toBe('result')
     if (checked.kind !== 'result') return
     expect(checked.result.shown.domain).toBe(address.domain)
-    expect(address.whose.startsWith('PayPal’s own domain'), address.whose).toBe(companyOf(address.domain)?.id === 'paypal')
+    // The colour, the words and the checker say the same.
+    const real = companyOf(address.domain)?.id === 'paypal'
+    expect(address.is === 'real').toBe(real)
+    expect(address.verdict).toBe(real ? 'PayPal’s own domain' : 'Not PayPal')
+    expect(checked.result.outcome === 'known').toBe(real)
+    expect(address.is === 'mailbox').toBe(checked.result.freeMailbox)
   })
 })
 
@@ -210,11 +225,38 @@ describe('a guide’s page', () => {
     for (const example of document.querySelectorAll('.scenario-frame')) expect(example.querySelectorAll('a, button, input')).toHaveLength(0)
   })
 
+  it.each(GUIDES.map((guide) => guide.slug))('%s numbers the flags as they are met in the message', async (slug) => {
+    renderApp(guidePath(slug))
+    await screen.findByRole('heading', { level: 1 })
+    for (const example of document.querySelectorAll('.scenario-frame')) {
+      const met = [...example.querySelectorAll<HTMLElement>('mark[data-flag]')].map((mark) => Number(mark.dataset['flag']))
+      expect([...new Set(met)]).toEqual(Array.from({ length: new Set(met).size }, (_, index) => index + 1))
+    }
+  })
+
+  it('gives the answer before the message, and marks a real domain apart from a borrowed one', async () => {
+    renderApp(guidePath('fake-payment-emails'))
+    const answer = await screen.findByRole('heading', { level: 2, name: 'The short answer' })
+    const example = document.querySelector('.scenario-frame')
+    expect(example && answer.compareDocumentPosition(example) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const domain = (text: string) => screen.getAllByText(text, { selector: 'li > p > mark' })[0]
+    expect(domain('paypal.com')).toHaveClass('bg-success')
+    expect(domain('paypal-security-verify.com')).toHaveClass('bg-danger')
+    expect(domain('gmail.com')).toHaveClass('bg-surface-3')
+  })
+
   it('is listed with every other on the index', async () => {
     renderApp('/guides')
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
     for (const guide of GUIDES) expect(screen.getAllByRole('link', { name: new RegExp(guide.title.replace(/[?.]/g, '\\$&')) })[0]).toHaveAttribute('href', guidePath(guide.slug))
   })
+  it('opens on a message of the guide it leads to, with the same marks', () => {
+    const guide = guides.find(({ slug }) => slug === OPENING.slug)
+    const message = guide ? blocksOf(guide).flatMap((block) => (block.kind === 'made-up' && block.message.type === 'text' ? [block.message] : []))[0] : undefined
+    expect(message).toMatchObject({ from: OPENING.from, body: OPENING.body })
+    expect(flagsInReadingOrder([OPENING.body], message?.flags ?? []).map((flag) => flag.evidence)).toEqual(OPENING.flags.map((flag) => flag.evidence))
+  })
+
   it('opens on a line that is in the example of the guide it stands for', () => {
     // The pool writes a straight apostrophe; the index sets one as the site's own text does.
     const straight = (text: string) => text.replaceAll('’', "'")

@@ -17,7 +17,7 @@ export function FirmStage({ slug }: { slug: BusinessSlug }) {
   return (
     <div ref={stage} data-motion={motion} className="firm-stage pt-24">
       <span aria-hidden className="firm-glow" />
-      <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 sm:px-6 lg:grid-cols-12 lg:items-center lg:gap-12">
+      <div className="stage-frame grid gap-12 lg:grid-cols-12 lg:items-center lg:gap-12">
         <header className="flex flex-col gap-6 lg:col-span-6">
           <div className="flex flex-col gap-4">
             <Breadcrumbs current={businessEntry(slug).name} />

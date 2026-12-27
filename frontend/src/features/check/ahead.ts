@@ -43,6 +43,15 @@ export const MORE_DOMAINS: Readonly<Record<string, readonly string[]>> = {
   amazon: ['amazon-adsystem.com'],
 }
 
+/**
+ * Endings that toll and parcel texts use most besides the backend's: more than a third of 67,907
+ * confirmed toll scam domains were on these two (https://arxiv.org/abs/2510.14198, 2025).
+ */
+export const MORE_ABUSED_ENDINGS: readonly string[] = ['vip', 'xin']
+
+/** Pages of a service that show another site's page inside its own address. */
+export const MORE_REDIRECTS = [{ domain: 'google.com', path: '/translate', parameters: ['u'] }] as const
+
 /** A shorter brand turns up in other words once it is cut (at-t in look-at-t-shirts.com). */
 const MIN_CUT_BRAND = 4
 /** The brand cut at the word breaks of the company's own name (bank, of, america; pay, pal), or empty for one word. */

@@ -4,7 +4,8 @@
 import type { Address } from './address.ts'
 import { whose } from './findings.ts'
 import { hasDigitsForLetters, type Company } from './imitation.ts'
-import { nearMiss } from './names.ts'
+import { namedIn, nearMiss } from './names.ts'
+import { publicSuffix } from './suffixes.ts'
 
 /** A run of the address as it is shown. `letters` are the places in that part, counted from its start. */
 export type Trick = { part: 'before' | 'domain'; start: number; end: number; letters: readonly number[] }
@@ -31,6 +32,13 @@ function written(text: string, { brand, domains, parts }: Company): Found | null
   return null
 }
 
+/** A company's name in a mailbox that anyone could open: the part its user picked. */
+export function trickInMailbox(mailbox: string): Trick | null {
+  const company = namedIn(mailbox)?.company
+  const found = company && (misspelled(mailbox.toLowerCase(), company) ?? written(mailbox.toLowerCase(), company))
+  return found ? { part: 'before', ...found } : null
+}
+
 /** `before` is what the page shows in front of the registered name, whose end is the front of the host. */
 export function trickIn(address: Address, before: string): Trick | null {
   const { host, registrable } = address
@@ -39,7 +47,7 @@ export function trickIn(address: Address, before: string): Trick | null {
   if (owner) return null
   const label = registrable.split('.')[0] ?? ''
   const near = imitation ? null : nearMiss(label)
-  const company = imitation ? (imitation.structure === 'homoglyph' || imitation.structure === 'other_suffix' ? null : imitation.company) : near?.how === 'digits-inside' ? near.company : null
+  const company = imitation ? (imitation.structure === 'homoglyph' || (imitation.structure === 'other_suffix' && !publicSuffix(host)?.hosting) ? null : imitation.company) : near?.how === 'digits-inside' ? near.company : null
   if (!company) return null
   const front = host.slice(0, -registrable.length)
   const offset = before.length - front.length
