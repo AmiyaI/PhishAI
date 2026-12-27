@@ -39,7 +39,7 @@ test('team pages', async ({ page }, testInfo) => {
   await capture(page, 'link', project)
   await page.goto('/app/team/people')
   await page.getByRole('button', { name: 'Manage Luis Ferreira' }).click()
-  await page.getByRole('button', { name: 'Remove Luis Ferreira from the team' }).click()
+  await page.getByRole('button', { name: 'Remove from the team: Luis Ferreira' }).click()
   await expect(page.getByRole('button', { name: 'Remove them' })).toBeVisible()
   await capture(page, 'remove', project)
   await page.goto('/app/team/report')

@@ -370,7 +370,7 @@ describe('a manager', () => {
     const { user } = open('/app/team/people')
     await heading('People')
     await user.click(screen.getByRole('button', { name: 'Manage Luis Ferreira' }))
-    await user.click(screen.getByRole('button', { name: 'Remove Luis Ferreira from the team' }))
+    await user.click(screen.getByRole('button', { name: 'Remove from the team: Luis Ferreira' }))
     expect(screen.getByText('Remove Luis Ferreira?')).toHaveFocus()
     await user.click(screen.getByRole('button', { name: 'Remove them' }))
     await waitFor(() => {
@@ -383,7 +383,7 @@ describe('a manager', () => {
     const { user, team } = open('/app/team/people', { me: 'member-omar' })
     await heading('People')
     await user.click(screen.getByRole('button', { name: 'Manage Luis Ferreira' }))
-    await user.click(screen.getByRole('button', { name: 'Remove Luis Ferreira from the team' }))
+    await user.click(screen.getByRole('button', { name: 'Remove from the team: Luis Ferreira' }))
     team.setRole('member-omar', 'member')
     await user.click(screen.getByRole('button', { name: 'Remove them' }))
     // The team is read again: a member now, so back on the member's page.
@@ -400,7 +400,7 @@ describe('a manager', () => {
     await heading('People')
     team.setRole('member-omar', 'member')
     await user.click(screen.getByRole('button', { name: 'Manage Luis Ferreira' }))
-    await user.click(screen.getByRole('button', { name: 'Remove Luis Ferreira from the team' }))
+    await user.click(screen.getByRole('button', { name: 'Remove from the team: Luis Ferreira' }))
     await user.click(screen.getByRole('button', { name: 'Remove them' }))
     await screen.findByText(/^You are not a manager/)
     await user.click(screen.getByRole('link', { name: 'See your record' }))
@@ -435,7 +435,7 @@ describe('a manager', () => {
     await heading('People')
     const name = 'Dana Whitfield (joined Nov\u00a020,\u00a02026)'
     await user.click(screen.getByRole('button', { name: `Manage ${name}` }))
-    await user.click(screen.getByRole('button', { name: `Remove ${name} from the team` }))
+    await user.click(screen.getByRole('button', { name: `Remove from the team: ${name}` }))
     expect(screen.getByRole('group', { name: `Remove ${name}?` })).toBeInTheDocument()
   })
 

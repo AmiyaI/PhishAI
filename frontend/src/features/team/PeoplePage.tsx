@@ -58,7 +58,7 @@ function Manage({ member, label, owner, onRemoved }: { member: TeamMemberRecord;
       )}
       <ConfirmAction
         action="Remove from the team"
-        actionLabel={`Remove ${label} from the team`}
+        actionLabel={`Remove from the team: ${label}`}
         question={`Remove ${label}?`}
         confirm="Remove them"
         pendingLabel="Removing"
