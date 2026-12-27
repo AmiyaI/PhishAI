@@ -68,7 +68,7 @@ function MyTrainingSection({ training }: { training: readonly MyTraining[] }) {
           )}
           {past.length > 0 && (
             <div className="flex flex-col gap-2">
-              <h3 className="title-3">Before</h3>
+              <h3 className="title-3">Done or past due</h3>
               <ul className="flex flex-col gap-2">
                 {past.map((period) => (
                   <li key={period.periodId} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

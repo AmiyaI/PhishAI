@@ -1,7 +1,7 @@
 import { ArrowRightIcon } from '@phosphor-icons/react'
 import { useId, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { formatDay, rounds, todayIn, trainingTitle } from './format.ts'
+import { formatDay, todayIn, trainingTitle } from './format.ts'
 import { JOIN_PATH, pendingInvitation } from './invitationLink.ts'
 import { useTeam } from './queries.ts'
 import { openTraining } from './training.ts'
@@ -47,7 +47,7 @@ export function DueCard() {
   const left = next.rounds - next.roundsDone
   const today = next.dueOn === todayIn(membership.timeZone)
   return (
-    <Card title={`${membership.name} asks for ${rounds(left)} more`} to="/app/team" link="See your training">
+    <Card title={`${membership.name} asks for ${String(left)} more ${left === 1 ? 'round' : 'rounds'}`} to="/app/team" link="See your training">
       <p className="body-6 text-ink-muted tabular-nums">
         {trainingTitle(next)}, {next.roundsDone} done. Due {today ? 'today' : `by ${formatDay(next.dueOn)}`}.{more.length > 0 ? ` ${more.length === 1 ? '1 more training' : `${String(more.length)} more trainings`} after it.` : ''}
       </p>

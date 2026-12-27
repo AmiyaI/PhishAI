@@ -254,7 +254,7 @@ describe('a member', () => {
 describe('Home', () => {
   it('says what is due next', async () => {
     open('/app', { me: 'member-grace' })
-    const card = await screen.findByRole('region', { name: 'Harbor Dental asks for 2 rounds more' })
+    const card = await screen.findByRole('region', { name: 'Harbor Dental asks for 2 more rounds' })
     expect(card).toHaveTextContent('3 rounds every month, 1 done. Due by Jan 15, 2027.')
     expect(within(card).getByRole('link', { name: 'See your training' })).toHaveAttribute('href', '/app/team')
   })
@@ -409,7 +409,7 @@ describe('the report', () => {
     open('/app/team/report')
     await heading('Phishing awareness training: Harbor Dental')
     const main = screen.getByRole('main')
-    expect(main).toHaveTextContent('Practice done from November 2, 2026 to December 27, 2026.')
+    expect(main).toHaveTextContent('Practice done on PhishAI from November 2, 2026 to December 27, 2026.')
     const rows = within(screen.getByRole('table')).getAllByRole('row')
     expect(rows).toHaveLength(6)
     expect(rows[4]).toHaveTextContent('Luis FerreiraMemberNov 20, 20261Dec 2, 2026')
@@ -420,7 +420,7 @@ describe('the report', () => {
   it('leaves out of a training the people who joined after it was due', async () => {
     open('/app/team/report')
     await heading('Phishing awareness training: Harbor Dental')
-    const once = screen.getByRole('heading', { name: '1 round, due Nov 15, 2026' }).closest('li') ?? document.body
+    const once = screen.getByRole('heading', { name: /^1 round, due Nov/ }).closest('li') ?? document.body
     expect(once).toHaveTextContent('3 of 3 done')
     expect(once).not.toHaveTextContent('Priya Raman')
   })

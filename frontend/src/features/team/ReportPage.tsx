@@ -4,7 +4,7 @@ import type { TeamReport, TeamTrainingPeriod } from '../../api/types.ts'
 import { PageHeader } from '../../layout/PageHeader.tsx'
 import { ROUND_ITEMS } from '../../progression/rules.ts'
 import { readErrors } from './errors.ts'
-import { ROLE_LABELS, formatDay, formatInstant, formatLongDay, formatMonth, people, trainingTitle } from './format.ts'
+import { ROLE_LABELS, formatDay, formatInstant, formatLongDay, formatMonth, trainingTitle } from './format.ts'
 import { Empty, LoadError, Section, Status, TeamSkeleton } from './parts.tsx'
 import { useTeamReport } from './queries.ts'
 import { downloadCsv, reportCsv, reportFileName } from './reportFile.ts'
@@ -28,36 +28,39 @@ const CELL = 'p-2 text-start align-top'
 
 function PeopleTable({ report }: { report: TeamReport }) {
   return (
-    // The table scrolls on its own on a narrow screen; the region can take focus, so the keyboard scrolls it too.
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-    <div role="region" aria-label="People, as a table" tabIndex={0} className="overflow-x-auto">
-      <table className="w-full min-w-xl border-collapse body-6">
-        <thead>
-          <tr className="caption-1 text-ink-muted">
-            <th scope="col" className={CELL}>Person</th>
-            <th scope="col" className={CELL}>Role</th>
-            <th scope="col" className={CELL}>Joined</th>
-            <th scope="col" className={`${CELL} text-end`}>Rounds finished</th>
-            <th scope="col" className={CELL}>Last active</th>
-          </tr>
-        </thead>
-        <tbody>
-          {report.members.map((member) => (
-            <tr key={member.id} className="odd:bg-surface-2">
-              <th scope="row" className={`${CELL} body-5 wrap-anywhere`}>
-                <Link to={`/app/team/report/${member.id}`} className="text-link print:no-underline">
-                  {member.name}
-                </Link>
-              </th>
-              <td className={CELL}>{ROLE_LABELS[member.role]}</td>
-              <td className={`${CELL} whitespace-nowrap tabular-nums`}>{formatDay(member.joinedOn)}</td>
-              <td className={`${CELL} text-end tabular-nums`}>{member.rounds}</td>
-              <td className={`${CELL} whitespace-nowrap tabular-nums`}>{member.lastActiveOn ? formatDay(member.lastActiveOn) : 'Not yet'}</td>
+    <>
+      <p className="caption-2 text-ink-muted sm:hidden print:hidden">Swipe the table sideways to see every column.</p>
+      {/* The table scrolls on its own on a narrow screen; the region can take focus, so the keyboard scrolls it too. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+      <div role="region" aria-label="People, as a table" tabIndex={0} className="overflow-x-auto">
+        <table className="w-full min-w-xl border-collapse body-6">
+          <thead>
+            <tr className="caption-1 text-ink-muted">
+              <th scope="col" className={CELL}>Person</th>
+              <th scope="col" className={CELL}>Role</th>
+              <th scope="col" className={CELL}>Joined</th>
+              <th scope="col" className={CELL}>Rounds finished</th>
+              <th scope="col" className={CELL}>Last active</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {report.members.map((member) => (
+              <tr key={member.id} className="odd:bg-surface-2">
+                <th scope="row" className={`${CELL} body-5 wrap-anywhere`}>
+                  <Link to={`/app/team/report/${member.id}`} className="text-link print:no-underline">
+                    {member.name}
+                  </Link>
+                </th>
+                <td className={CELL}>{ROLE_LABELS[member.role]}</td>
+                <td className={`${CELL} whitespace-nowrap tabular-nums`}>{formatDay(member.joinedOn)}</td>
+                <td className={`${CELL} tabular-nums`}>{member.rounds}</td>
+                <td className={`${CELL} whitespace-nowrap tabular-nums`}>{member.lastActiveOn ? formatDay(member.lastActiveOn) : 'Not yet'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   )
 }
 
@@ -128,7 +131,7 @@ export function ReportPage() {
   const { data } = report
   return (
     <>
-      <PageHeader title={`Phishing awareness training: ${data.name}`} description={`Practice done from ${formatLongDay(data.since)} to ${formatLongDay(data.today)}.`}>
+      <PageHeader title={`Phishing awareness training: ${data.name}`} description={`Practice done on PhishAI from ${formatLongDay(data.since)} to ${formatLongDay(data.today)}.`}>
         <div className="flex flex-wrap gap-2 print:hidden">
           <button
             type="button"
@@ -154,7 +157,7 @@ export function ReportPage() {
       </PageHeader>
       <Facts
         facts={[
-          ['People in the team', people(data.members.length)],
+          ['People in the team', String(data.members.length)],
           ['Rounds finished', String(data.members.reduce((sum, member) => sum + member.rounds, 0))],
           ['Trainings assigned', String(data.training.length)],
           ['Report made', formatInstant(data.generatedAt, data.timeZone)],

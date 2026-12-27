@@ -9,12 +9,17 @@ function utcDay(day: string): Date {
   return new Date(`${day}T00:00:00Z`)
 }
 
+/** A date breaks across no line. */
+function keep(date: string): string {
+  return date.replaceAll(' ', '\u00a0')
+}
+
 export function formatDay(day: string): string {
-  return DAY.format(utcDay(day))
+  return keep(DAY.format(utcDay(day)))
 }
 
 export function formatLongDay(day: string): string {
-  return LONG_DAY.format(utcDay(day))
+  return keep(LONG_DAY.format(utcDay(day)))
 }
 
 export function formatMonth(month: string): string {
@@ -25,7 +30,7 @@ export function formatMonth(month: string): string {
 export function formatInstant(instant: string, timeZone: string): string {
   const options = { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' } as const
   try {
-    return new Intl.DateTimeFormat('en-US', { ...options, timeZone }).format(new Date(instant))
+    return new Intl.DateTimeFormat('en-US', { ...options, timeZone }).format(new Date(instant)).replace(' ', '\u00a0')
   } catch {
     return `${new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' }).format(new Date(instant))} UTC`
   }

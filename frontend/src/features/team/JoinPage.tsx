@@ -115,6 +115,14 @@ function JoinForm({ token, preview }: { token: string; preview: TeamInvitationPr
 
 /** Where an invitation link leads once the person is signed in. */
 export function JoinPage() {
+  return (
+    <div className="team-pages flex flex-col gap-6">
+      <Invitation />
+    </div>
+  )
+}
+
+function Invitation() {
   const api = useApi()
   const { userId } = useSignedInUser()
   const { hash } = useLocation()

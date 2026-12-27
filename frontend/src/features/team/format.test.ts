@@ -6,7 +6,7 @@ const entry = (fields: Partial<TeamActivityEntry>): TeamActivityEntry => ({ numb
 
 describe('dates of a team', () => {
   it('are written as the calendar days they are, whatever zone the reader is in', () => {
-    expect(formatDay('2026-12-31')).toBe('Dec 31, 2026')
+    expect(formatDay('2026-12-31')).toBe('Dec\u00a031,\u00a02026')
     expect(formatMonth('2026-11')).toBe('November 2026')
   })
 
@@ -35,7 +35,7 @@ describe('training', () => {
   })
 
   it('says when it was done', () => {
-    expect(statusWithDay('done', '2026-12-20')).toBe('Done on Dec 20, 2026')
+    expect(statusWithDay('done', '2026-12-20')).toBe('Done on Dec\u00a020,\u00a02026')
     expect(statusWithDay('not_done', undefined)).toBe('Not done')
   })
 })
@@ -45,7 +45,7 @@ describe('the activity log', () => {
     expect(activityLine(entry({ kind: 'role_changed', actor: 'Ana', subject: 'Ben', role: 'manager' }))).toBe('Ana made Ben a manager')
     expect(activityLine(entry({ kind: 'invitation_created', actor: 'Ana', maxUses: 1 }))).toBe('Ana made an invitation link for 1 person')
     expect(activityLine(entry({ kind: 'assignment_created', actor: 'Ana', rounds: 3, dueOn: '2027-01-31', repeat: 'monthly' }))).toBe(
-      'Ana assigned 3 rounds, due Jan 31, 2027, monthly',
+      'Ana assigned 3 rounds, due Jan\u00a031,\u00a02027, monthly',
     )
   })
 

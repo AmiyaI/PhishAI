@@ -80,7 +80,7 @@ function AssignForm({ today }: { today: string }) {
         />
         <Field
           ref={dueRef}
-          label="First due date"
+          label={repeat === 'once' ? 'Due date' : 'First due date'}
           name="due-on"
           type="date"
           min={today}

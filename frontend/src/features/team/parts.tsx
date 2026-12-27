@@ -32,8 +32,8 @@ const STATUS: Record<TeamTrainingStatus, { icon: Icon; colour: string }> = {
 export function Status({ status, completedOn }: { status: TeamTrainingStatus; completedOn?: string | undefined }) {
   const { icon: Mark, colour } = STATUS[status]
   return (
-    <span className="inline-flex items-center gap-1 caption-1">
-      <Mark aria-hidden size={16} weight="fill" className={`shrink-0 ${colour}`} />
+    <span className="inline-flex items-baseline gap-1 caption-1">
+      <Mark aria-hidden size={16} weight="fill" className={`shrink-0 self-center ${colour}`} />
       {statusWithDay(status, completedOn)}
     </span>
   )
