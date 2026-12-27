@@ -22,7 +22,7 @@ function Slip({ specimen }: { specimen: Specimen }) {
         <Icon size={20} weight="bold" className="shrink-0" />
         {from}
       </p>
-      <p className={`text-ink-muted ${short ? 'heading-6 sm:heading-5 lg:heading-4' : 'heading-6 lg:heading-5'} ${address ? 'break-all' : 'text-pretty'}`} translate="no">
+      <p className={`text-ink-muted ${short ? 'heading-6 sm:heading-5 lg:heading-4' : 'heading-6 lg:heading-5'} ${address ? 'wrap-anywhere' : 'text-pretty'}`} translate="no">
         {before}
         <mark className={`evidence ${address ? 'inline-block max-w-full' : ''}`}>{marked}</mark>
         {after}

@@ -527,19 +527,6 @@
     }
   }
 
-  /*
-   * The build's page, before the app is ready. The checker's controls keep their room there, out
-   * of sight, so nothing below them moves when the app shows them.
-   */
-  html:not([data-app-ready]) .scan-stage .auth-card form {
-    display: flex;
-    visibility: hidden;
-  }
-  html:not([data-app-ready]) .scan-stage :is(button, textarea) {
-    display: flex;
-    visibility: hidden;
-  }
-
   /* Under reduced motion nothing moves, even before the app knows the setting. */
   @media (prefers-reduced-motion: reduce) {
     :is(.scan-stage, .specimen-stage, .firm-stage),
@@ -547,4 +534,20 @@
       animation: none !important;
     }
   }
+}
+
+/*
+ * The build's page, before the app is ready. The checker's controls and examples keep their room
+ * there, out of sight, so nothing below them moves when the app shows them. Outside the layer, as
+ * the rules of index.css that these take the place of.
+ */
+html:not([data-app-ready]) .scan-stage .auth-card form {
+  display: flex;
+  visibility: hidden;
+}
+html:not([data-app-ready]) .scan-stage :is(button, textarea) {
+  display: flex;
+}
+html:not([data-app-ready]) .scan-stage :is(button, textarea, .scan-samples) {
+  visibility: hidden;
 }

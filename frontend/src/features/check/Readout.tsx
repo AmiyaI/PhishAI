@@ -42,7 +42,7 @@ export function Readout({ shown, trick }: { shown: Shown; trick: Trick | null })
   const part = (name: Part) => <WithTrick text={shown[name]} trick={trick?.part === name ? trick : null} />
   return (
     <>
-      <p className={`break-all py-2 ${sizeOf(shown)}`} translate="no">
+      <p className={`wrap-anywhere py-2 ${sizeOf(shown)}`} translate="no">
         <span className="scan-part text-ink-muted" data-part="before">
           {part('before')}
         </span>

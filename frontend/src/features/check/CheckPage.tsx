@@ -213,7 +213,7 @@ function Checker() {
                   }}
                 >
                   <span className="title-3 transition-colors duration-300 ease-base group-hover:text-accent-ink">{sample.label}</span>
-                  <span className="caption-2 break-all text-ink-muted" translate="no">
+                  <span className="caption-2 wrap-anywhere text-ink-muted" translate="no">
                     {sample.value}
                   </span>
                 </button>
@@ -232,13 +232,13 @@ const SPECIMENS = [
     https://www.<mark className="evidence">chase.com</mark>/login
   </>,
   <>
-    <mark className="evidence">paypal.com</mark>.account-check.example
+    <mark className="evidence">paypal.com</mark>.account.example
   </>,
   <>
     paypa<mark className="evidence">1</mark>.example
   </>,
   <>
-    chase.com<mark className="evidence">@</mark>account-check.example
+    chase.com<mark className="evidence">@</mark>account.example
   </>,
 ] as const
 

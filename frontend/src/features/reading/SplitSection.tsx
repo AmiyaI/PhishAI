@@ -29,7 +29,7 @@ export function PointList({ items }: { items: readonly { title: string; body: st
         <div key={item.title} className="flex flex-col gap-2">
           <dt className="flex flex-col gap-3 title-1">
             {item.specimen && (
-              <span aria-hidden className="heading-6 break-all text-ink-muted" translate="no">
+              <span aria-hidden className="heading-6 wrap-anywhere text-ink-muted" translate="no">
                 {item.specimen}
               </span>
             )}

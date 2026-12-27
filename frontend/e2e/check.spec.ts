@@ -117,3 +117,71 @@ test('a firm can ask about an offer, and gets a receipt', async ({ page }) => {
   await expect(page.getByRole('heading', { name: interestForm.successTitle })).toBeFocused()
   expect(bodies).toEqual([{ email: 'dana@example.com', interest: 'brand_watch', consentVersion: '2026-12-27' }])
 })
+
+/** What is moving in the page, off screen parts included. */
+const moving = (page: Page) => page.evaluate(() => document.getAnimations().filter((animation) => animation.playState === 'running').map((animation) => (animation instanceof CSSAnimation ? animation.animationName : 'transition')))
+
+test('an answer is all there within a second, and its light is over by then', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/check')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  // The longest animation in the answer, read as it is drawn.
+  await page.evaluate(() => {
+    const seen = window as unknown as { __end?: number }
+    new MutationObserver(() => {
+      const ends = document.getAnimations().flatMap(({ effect }) => (effect instanceof KeyframeEffect && effect.target?.closest('[data-outcome]') ? [Number(effect.getComputedTiming().endTime)] : []))
+      if (ends.length > 0) seen.__end ??= Math.max(...ends)
+    }).observe(document.body, { childList: true, subtree: true })
+  })
+  await page.getByLabel(checkPage.field).fill('https://www.paypa1.example/')
+  await page.getByRole('button', { name: checkPage.submit }).click()
+  await expect(page.locator('[data-outcome] mark')).toHaveText('paypa1.example')
+  const end = await page.evaluate(() => (window as unknown as { __end?: number }).__end)
+  expect(end).toBeGreaterThan(0)
+  expect(end).toBeLessThanOrEqual(1000)
+})
+
+test('the page below the checker’s form does not move when the app arrives', async ({ page }) => {
+  await mockApi(page)
+  await page.addInitScript(() => {
+    const seen = window as unknown as { __shift: number }
+    seen.__shift = 0
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) seen.__shift += (entry as PerformanceEntry & { value: number }).value
+    }).observe({ type: 'layout-shift', buffered: true })
+  })
+  await page.goto('/check')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  await expect(page.getByLabel(checkPage.field)).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(await page.evaluate(() => (window as unknown as { __shift: number }).__shift)).toBeLessThan(0.02)
+})
+
+test('nothing moves on the checker, a guide or a page for firms under reduced motion', async ({ page }) => {
+  await mockApi(page)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const path of ['/check', '/guides/fake-payment-emails', '/brand-watch']) {
+    await page.goto(path)
+    await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+    await expect.poll(() => moving(page), path).toEqual([])
+  }
+})
+
+test('the footer’s control stops the light on the checker, and an answer then stands still', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/check')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  await page.getByRole('contentinfo').getByRole('button', { name: 'Pause animations' }).click()
+  await page.evaluate(() => { window.scrollTo({ top: 0, behavior: 'instant' }) })
+  await page.getByLabel(checkPage.field).fill('https://www.chase.com/')
+  await page.getByRole('button', { name: checkPage.submit }).click()
+  await expect(page.locator('[data-outcome]')).toHaveAttribute('data-outcome', 'known')
+  await expect.poll(async () => (await moving(page)).filter((name) => name.startsWith('scan-'))).toEqual([])
+})
+
+test('the guide for somebody who has just clicked has nothing that moves', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/guides/clicked-a-phishing-link')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  await expect.poll(() => moving(page)).toEqual([])
+})
