@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw/http'
 import { describe, expect, it, vi } from 'vitest'
@@ -246,5 +246,55 @@ describe('focus on a route change in the app', () => {
     // Without a hash the heading still takes focus.
     await act(() => router.navigate('/app/review'))
     expect(await screen.findByRole('heading', { level: 1, name: 'Review' })).toHaveFocus()
+  })
+})
+
+describe('focus on a route change on the public pages', () => {
+  it('moves to the new page’s heading when a footer link is followed', async () => {
+    renderApp('/guides/fake-payment-emails')
+    await screen.findByRole('heading', { level: 1, name: 'Is this PayPal email real? How to check it' })
+    const footer = within(screen.getByRole('contentinfo'))
+    await userEvent.click(footer.getByRole('link', { name: 'Brand watch' }))
+    await waitFor(() => {
+      expect(document.title).toContain('Brand watch')
+    })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+  })
+
+  it('leaves focus to the browser when the page is loaded', async () => {
+    renderApp('/guides')
+    await screen.findByRole('heading', { level: 1 })
+    expect(document.body).toHaveFocus()
+  })
+
+  it('goes to the section a link names, on the same page and on another', async () => {
+    const { router } = renderApp('/guides/clicked-a-phishing-link')
+    await screen.findByRole('heading', { level: 1 })
+    await userEvent.click(first(screen.getAllByRole('link', { name: 'You typed a password' })))
+    await waitFor(() => {
+      expect(document.getElementById('password')).toHaveFocus()
+    })
+    await act(() => router.navigate('/guides/changed-bank-details#sent'))
+    await waitFor(() => {
+      expect(document.getElementById('sent')).toHaveFocus()
+    })
+  })
+
+  it('does not scroll when it takes focus on the way back, so the reader is where they were', async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    const { router } = renderApp('/guides')
+    await screen.findByRole('heading', { level: 1 })
+    await act(() => router.navigate('/brand-watch'))
+    await waitFor(() => {
+      expect(document.title).toContain('Brand watch')
+    })
+    focus.mockClear()
+    await act(() => router.navigate(-1))
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+    })
+    expect(focus.mock.calls.length).toBeGreaterThan(0)
+    expect(focus.mock.calls.every(([options]) => options?.preventScroll === true)).toBe(true)
+    focus.mockRestore()
   })
 })

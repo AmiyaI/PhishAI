@@ -18,7 +18,8 @@ import { claimArrival, handOffFocus, placeFocus } from '../components/focusHando
 export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
   const { pathname, hash } = useLocation()
   // A page load or a history step leaves focus to the browser; a link followed (push or replace) into a layout that was not mounted yet is a route change.
-  const arrivedByNavigation = useNavigationType() !== NavigationType.Pop
+  const step = useNavigationType()
+  const arrivedByNavigation = step !== NavigationType.Pop
   const previous = useRef<string | null>(arrivedByNavigation ? null : pathname)
   /** The late heading this navigation could not focus, said for it only: cleared once another navigation supersedes it. */
   const [late, setLate] = useState<string>('')
@@ -39,7 +40,8 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
     } catch {
       // A malformed escape names the id as written.
     }
-    const options: FocusOptions | undefined = id ? { preventScroll: true } : undefined
+    // A step through the history puts the page back where it was, which is the router's too.
+    const options: FocusOptions | undefined = id || step === NavigationType.Pop ? { preventScroll: true } : undefined
     const focusHeading = (heading: HTMLElement) => {
       // Headings of the signed in pages carry tabIndex -1 and no outline; any other still takes focus.
       if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1
@@ -76,6 +78,24 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
       // The next navigation supersedes this one: what it had to say goes with it.
       setLate('')
     }
-  }, [pathname, hash, main])
+  }, [pathname, hash, step, main])
   return late
+}
+
+/**
+ * Moves focus to the section a followed link names (`/#faq`, `#password`), on this page or on the
+ * one it opens, as the browser does for a plain link: the next Tab then goes on from there, and a
+ * screen reader reads from there. The scroll is the router's. For the public pages, whose lists of
+ * sections are links; call it after useRouteFocus, so that the section wins over the page's heading.
+ */
+export function useSectionFocus(main: RefObject<HTMLElement | null>): void {
+  const { hash, key } = useLocation()
+  const followed = useNavigationType() !== NavigationType.Pop
+  useLayoutEffect(() => {
+    if (!followed || hash === '') return
+    const section = document.getElementById(hash.slice(1))
+    if (!section || !main.current?.contains(section)) return
+    if (!section.hasAttribute('tabindex')) section.tabIndex = -1
+    placeFocus(section, { preventScroll: true })
+  }, [followed, hash, key, main])
 }
