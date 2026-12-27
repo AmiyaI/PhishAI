@@ -115,6 +115,11 @@ test('checker, guides and pages for firms', async ({ page }, testInfo) => {
     await logosDrawn(page.getByRole('main'))
     await capture(page, name, project)
   }
+})
+
+test('answers of the checker', async ({ page }, testInfo) => {
+  await mockApi(page)
+  const project = testInfo.project.name
   await page.goto('/check')
   await page.getByRole('button', { name: /^A name in the wrong place/ }).click()
   await expect(page.locator('[data-outcome]')).toBeVisible()
@@ -124,6 +129,18 @@ test('checker, guides and pages for firms', async ({ page }, testInfo) => {
   await page.keyboard.press('Enter')
   await expect(page.locator('[data-other]')).toBeVisible()
   await capture(page, 'check-several', project)
+  // The other kinds of answer, next to the danger above: a caution, a true domain, and an address with nothing against it.
+  for (const [address, outcome, name] of [
+    ['https://bücher.example/', 'careful', 'check-caution'],
+    ['https://www.chase.com/', 'known', 'check-true-domain'],
+    ['https://unknown-shop.example/', 'nothing', 'check-nothing-found'],
+  ] as const) {
+    await page.getByRole('button', { name: checkPage.clear }).click()
+    await page.getByLabel(checkPage.field).fill(address)
+    await page.keyboard.press('Enter')
+    await expect(page.locator('[data-outcome]')).toHaveAttribute('data-outcome', outcome)
+    await capture(page, name, project)
+  }
 })
 
 test('landing moments', async ({ page }, testInfo) => {
