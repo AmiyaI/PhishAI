@@ -383,7 +383,7 @@ describe('per element styles in the prerendered pages', () => {
     { '-webkit-transition-delay': '1s' },
     { width: '10px' },
   ])('refuse %j, so no caller can inject a declaration', (style) => {
-    expect(() => styleClass(style as never)).toThrow(/styleClass/)
+    expect(() => styleClass(style)).toThrow(/styleClass/)
   })
 
   it('accept exactly the shapes the site uses', () => {

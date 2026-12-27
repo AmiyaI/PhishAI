@@ -272,6 +272,6 @@ export function createPlayer(context: AudioContext, destination: AudioNode = con
       output?.master.disconnect()
       output = null
     },
-    playing: () => current !== null && current.retire === null,
+    playing: () => current?.retire === null,
   }
 }

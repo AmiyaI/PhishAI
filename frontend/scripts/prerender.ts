@@ -167,7 +167,6 @@ export function prerenderSite(): Plugin {
       config = resolved
     },
     closeBundle: {
-      sequential: true,
       order: 'post',
       async handler() {
         if (config.build.ssr) return

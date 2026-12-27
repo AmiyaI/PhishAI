@@ -126,6 +126,9 @@ function Finished({
   )
 }
 
+/** One answer on its way: `round` is only read when the result is back. */
+type Judged = { scenario: Scenario; verdict: Verdict; round: number }
+
 function ChannelPanel({
   channel,
   progress,
@@ -140,7 +143,7 @@ function ChannelPanel({
   const api = useApi()
   const scenarios = useChannelScenarios(channel)
   const grade = useMutation({
-    mutationFn: ({ scenario, verdict }: { scenario: Scenario; verdict: Verdict; round: number }) =>
+    mutationFn: ({ scenario, verdict }: Judged) =>
       api.submitDemoAttempt(scenario.id, verdict),
     // The panel can be gone (another channel) or on another scenario by now: the answer carries what it graded.
     onSuccess: (result, { scenario, round }) => {
