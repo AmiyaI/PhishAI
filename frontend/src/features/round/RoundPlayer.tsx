@@ -13,6 +13,7 @@ import { useMomentPlayback } from '../../reward/playback.ts'
 import { answerHarmony, answerLift } from '../../reward/sound/cues.ts'
 import { useMomentSound } from '../../reward/sound/useMomentSound.ts'
 import { CallAudioButton } from '../../scenario/CallAudioButton.tsx'
+import { resultInReadingOrder } from '../../scenario/readingOrder.ts'
 import { ResultPanel } from '../../scenario/ResultPanel.tsx'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
 import { useCallAudio } from '../../scenario/useCallAudio.ts'
@@ -90,7 +91,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
   useAnnouncement(`${round.id}:${String(index)}:arrival`, arrived)
 
   if (!item || !scenario) return null
-  const result = item.result
+  const result = item.result && resultInReadingOrder(scenario, item.result)
   const hard = isHard(answeredDifficulty(item))
   const done = answeredCount(round)
   const gained = result?.levelsGained ? levelsGainedLine(result.levelsGained) : null
