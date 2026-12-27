@@ -9,7 +9,7 @@ type Props = { id: string; title: string; intro?: ReactNode; children: ReactNode
  */
 export function SplitSection({ id, title, intro, children, className = '' }: Props) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className={`grid scroll-mt-24 gap-6 border-t border-line pt-8 lg:grid-cols-12 lg:gap-8 lg:pt-12 ${className}`}>
+    <section id={id} aria-labelledby={`${id}-title`} className={`grid scroll-mt-24 gap-6 line-above pt-8 lg:grid-cols-12 lg:gap-8 lg:pt-12 ${className}`}>
       <div className="flex flex-col gap-3 self-start lg:sticky lg:top-24 lg:col-span-4">
         <h2 id={`${id}-title`} className="heading-5 sm:heading-4">
           {title}
@@ -21,13 +21,20 @@ export function SplitSection({ id, title, intro, children, className = '' }: Pro
   )
 }
 
-/** Short points with a heading each, in two columns that the lines between them hold together. */
-export function PointList({ items }: { items: readonly { title: string; body: string }[] }) {
+/** Short points with a heading each, in two columns. `specimen` shows one as an example of what the point is about. */
+export function PointList({ items }: { items: readonly { title: string; body: string; specimen?: ReactNode }[] }) {
   return (
-    <dl className="grid gap-x-8 gap-y-6 sm:grid-cols-2 sm:gap-y-10">
+    <dl className="grid gap-x-8 gap-y-8 sm:grid-cols-2 sm:gap-y-12">
       {items.map((item) => (
         <div key={item.title} className="flex flex-col gap-2">
-          <dt className="title-2">{item.title}</dt>
+          <dt className="flex flex-col gap-3 title-1">
+            {item.specimen && (
+              <span aria-hidden className="heading-6 break-all text-ink-muted" translate="no">
+                {item.specimen}
+              </span>
+            )}
+            {item.title}
+          </dt>
           <dd className="body-3 text-ink-muted">{item.body}</dd>
         </div>
       ))}

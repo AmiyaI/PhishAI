@@ -3,7 +3,7 @@ import { PlusIcon } from '@phosphor-icons/react'
 /** Questions that open in place, one per line. Plain disclosures, so they work with scripts off. */
 export function Questions({ items }: { items: readonly { question: string; answer: string }[] }) {
   return (
-    <div className="flex flex-col divide-y divide-line border-y border-line">
+    <div className="flex flex-col divide-y divide-line line-around">
       {items.map((item) => (
         <details key={item.question} className="faq-item group">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-6 rounded-lg py-4 title-2 transition-colors duration-300 ease-base hover:text-accent-ink sm:py-6">

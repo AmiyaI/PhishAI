@@ -185,6 +185,19 @@
 
 /* Text styles from design rules B1, each defined once. */
 /* Display 1: the hero heading only, from lg up (B1). */
+/*
+ * A line that keeps two sections or two rows of a list apart, on the page itself (design rules B4).
+ * It is never the edge of a card: what carries it has no background, no radius and no border.
+ */
+@utility line-above {
+  border-top: 1px solid var(--line);
+}
+@utility line-below {
+  border-bottom: 1px solid var(--line);
+}
+@utility line-around {
+  border-block: 1px solid var(--line);
+}
 @utility display-1 {
   font-size: var(--text-7xl);
   line-height: var(--text-7xl--line-height);
