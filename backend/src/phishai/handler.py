@@ -29,8 +29,9 @@ from phishai.wiring import build_services
 
 settings = Settings.from_env(os.environ)
 logger.setLevel(settings.log_level)
-training, progression, waitlist = build_services(settings)
-app = create_app(training, progression, waitlist)
+services = build_services(settings)
+progression = services.progression
+app = create_app(*services)
 
 # The scheduled rules' events (infra/scheduler.tf), {"phishai": {"task": <task>}}, with the
 # task names of infra/function-contract.json (internalTasks).

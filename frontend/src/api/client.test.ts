@@ -366,7 +366,7 @@ describe('errors', () => {
   })
 
   it.each([
-    ['an unknown scope', { kind: 'model', scope: 'team' }],
+    ['an unknown scope', { kind: 'model', scope: 'company' }],
     ['an unknown kind', { kind: 'video', scope: 'user' }],
     ['a missing scope', { kind: 'model' }],
     ['not an object', 'user'],

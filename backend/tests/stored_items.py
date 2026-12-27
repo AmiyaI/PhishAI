@@ -70,7 +70,9 @@ from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 
 from phishai.adapters import dynamodb as adapter
+from phishai.adapters import teams as team_adapter
 from phishai.adapters.dynamodb import DynamoRepository
+from phishai.adapters.teams import DynamoTeamStore
 from phishai.domain import persisted
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario, ScenarioType, Verdict
@@ -81,10 +83,25 @@ from phishai.domain.progression.pool import Reservation, live_reservations
 from phishai.domain.progression.records import AnswerEntry, ModuleEvent
 from phishai.domain.progression.standing import item_state
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy
+from phishai.domain.teams.errors import NotInTeamError
+from phishai.domain.teams.model import (
+    MemberProgress,
+    TeamActivityEntry,
+    TeamActivityKind,
+    TeamState,
+)
 from phishai.domain.waitlist import WaitlistEntry
-from phishai.ports import LearnerWrite, PoolEntry
+from phishai.ports import (
+    LearnerWrite,
+    PoolEntry,
+    TeamConflictError,
+    TeamCredit,
+    TeamQuota,
+    TeamWrite,
+)
 from phishai.progression_service import ProgressionService
 from phishai.quota_gate import QuotaGate
+from phishai.team_service import TeamService
 
 type Json = Any
 type RawItem = dict[str, Any]
@@ -287,6 +304,56 @@ LAYOUT: tuple[Layout, ...] = (
     Layout("POOL#", "TEMPLATE#", "indexed", "bool", required=False),  # once published
     # An empty set is no attribute: the parked list, all adopted, keeps only its keys.
     Layout("POOL#", adapter.POOL_PARKED_SK, "items", "json-set", PoolItem, required=False),
+    # Team mode (phishai.adapters.teams). What a departure or a deletion erases is an item
+    # emptied to its version and an expiry, so only what both leave is required.
+    Layout(adapter.TEAM_PREFIX, adapter.TEAM_SK, "version", "number"),
+    Layout(
+        adapter.TEAM_PREFIX,
+        adapter.TEAM_SK,
+        team_adapter.TEAM_ATTRIBUTE,
+        "json",
+        TeamState,
+        required=False,
+    ),
+    Layout(adapter.TEAM_PREFIX, adapter.TEAM_SK, _TTL, "number", required=False),
+    Layout(adapter.TEAM_PREFIX, adapter.TEAM_MEMBER_PREFIX, "version", "number"),
+    Layout(
+        adapter.TEAM_PREFIX,
+        adapter.TEAM_MEMBER_PREFIX,
+        adapter.TEAM_PROGRESS_ATTRIBUTE,
+        "json",
+        MemberProgress,
+        required=False,
+    ),
+    Layout(adapter.TEAM_PREFIX, adapter.TEAM_MEMBER_PREFIX, _TTL, "number"),
+    Layout(
+        adapter.TEAM_PREFIX,
+        adapter.TEAM_ACTIVITY_PREFIX,
+        team_adapter.LOG_ENTRIES,
+        "json-list",
+        TeamActivityEntry,
+        required=False,
+    ),
+    Layout(
+        adapter.TEAM_PREFIX,
+        adapter.TEAM_ACTIVITY_PREFIX,
+        team_adapter.LOG_FIRST,
+        "number",
+        required=False,
+    ),
+    Layout(adapter.TEAM_PREFIX, adapter.TEAM_ACTIVITY_PREFIX, _TTL, "number"),
+    Layout(adapter.TEAM_PREFIX, adapter.TEAM_ACTIVITY_PREFIX, "version", "number", required=False),
+    Layout(adapter.TEAM_PREFIX, "QUOTA#", "count", "number"),
+    Layout(adapter.TEAM_PREFIX, "QUOTA#", _TTL, "number"),
+    *(
+        Layout(adapter.TEAM_POINTER_PREFIX, adapter.TEAM_SK, name, "text", required=False)
+        for name in (
+            team_adapter.POINTER_TEAM,
+            team_adapter.POINTER_MEMBER,
+        )
+    ),
+    Layout(adapter.TEAM_POINTER_PREFIX, adapter.TEAM_SK, "version", "number", required=False),
+    Layout(adapter.TEAM_POINTER_PREFIX, adapter.TEAM_SK, _TTL, "number", required=False),
     # The waitlist: the count, an entry per address, the discarded joins' item.
     Layout(
         adapter.WAITLIST_PK, adapter.WAITLIST_COUNT_SK, adapter.WAITLIST_COUNT_ATTRIBUTE, "number"
@@ -653,6 +720,7 @@ def _reads(repo: DynamoRepository, client: Any, stored: Stored, problems: Proble
     _quota_reads(repo, stored, problems)
     _pool_reads(repo, stored, problems)
     _waitlist_reads(repo, client, stored, problems)
+    _team_reads(client, stored, problems)
 
 
 def _found_by(read: Callable[..., object], *key: Any) -> object:
@@ -782,6 +850,41 @@ def _waitlist_reads(
                 problems.add(f"{pk} {sk}: kept, but not in the owner script's export")
 
 
+def _teams(client: Any, table: str = TABLE) -> DynamoTeamStore:
+    return DynamoTeamStore(client, table, sleep=lambda _: None)
+
+
+def _team_reads(client: Any, stored: Stored, problems: Problems) -> None:
+    """Every team item through the adapter: an emptied one (someone left, a team deleted)
+    is read as gone."""
+    store = _teams(client)
+    for pk, sk in stored.keys(adapter.TEAM_POINTER_PREFIX):
+        user = pk.removeprefix(adapter.TEAM_POINTER_PREFIX)
+        problems.check(f"{pk} {sk}: get_team_pointer", partial(store.get_team_pointer, user))
+    for pk, sk in stored.keys(adapter.TEAM_PREFIX):
+        team = pk.removeprefix(adapter.TEAM_PREFIX)
+        if sk == adapter.TEAM_SK:
+            state = problems.check(f"{pk} {sk} team: get_team", partial(store.get_team, team))
+            if state is None:
+                continue
+            count = state.activity_count
+            log = problems.check(
+                f"{pk} {adapter.TEAM_ACTIVITY_PREFIX}* entries: get_team_activity",
+                partial(store.get_team_activity, team, 0, count),
+            )
+            if log is not None and len(log) != count:
+                problems.add(
+                    f"{pk} {adapter.TEAM_ACTIVITY_PREFIX}* entries: {len(log)} read, the team"
+                    f" counts {count}"
+                )
+        elif sk.startswith(adapter.TEAM_MEMBER_PREFIX):
+            member = sk.removeprefix(adapter.TEAM_MEMBER_PREFIX)
+            problems.check(
+                f"{pk} {sk} progress: get_member_progress",
+                partial(store.get_member_progress, team, member),
+            )
+
+
 # 3. The journey's read-only views, as the API computes them.
 
 
@@ -825,6 +928,27 @@ def _dumped(view: object) -> object:
     if isinstance(view, list):
         return [_dumped(v) for v in view]
     return view
+
+
+def _team_service(store: DynamoTeamStore, now: datetime) -> TeamService:
+    return TeamService(
+        store=store,
+        clock=lambda: now,
+        rng=Random(0),
+        new_id=lambda: PROBE_ID,
+        new_secret=lambda: PROBE_ID,
+        sleep=lambda _: None,
+        seat_limit=250,
+    )
+
+
+def _team_view_calls(service: TeamService, user: str) -> dict[str, Callable[[], object]]:
+    return {
+        "getTeam": partial(service.mine, user),
+        "getTeamReport": partial(service.report, user),
+        "listTeamInvitations": partial(service.invitations, user),
+        "getTeamActivity": partial(service.activity, user, None),
+    }
 
 
 def _view_calls(
@@ -904,6 +1028,7 @@ def _layout_checks(items: Sequence[RawItem], problems: Problems) -> None:
 # something else (a quota counter read as 0), is found by what it returns.
 
 OBSERVED = f"{TABLE}-observed"
+TEAM_SPACES = (adapter.TEAM_PREFIX, adapter.TEAM_POINTER_PREFIX)
 
 
 def plain(value: Any) -> Json:  # noqa: PLR0911 (one return per kind of value)
@@ -956,6 +1081,17 @@ def fixed_revisions(first: int = 1) -> Iterator[None]:
         setattr(adapter, "secrets", real)  # noqa: B010
 
 
+def _team_outcome(run: Callable[[], object]) -> Json:
+    """_outcome, with the refusal a team view gives whoever may not see it as a value: it
+    is what that view returns to them."""
+    try:
+        return plain(run())
+    except NotInTeamError:
+        return "not in a team, or not a manager"
+    except Exception as error:  # noqa: BLE001 - as _outcome
+        return {"refused": f"{_error(error)}{_where_failed(error)}"}
+
+
 def _claim_read(repo: DynamoRepository, pk: str, sk: str) -> Json:
     values = repo._get(pk, sk) or {}
     return {"holder": values.get("claimedBy"), "until": values.get(adapter.TTL_ATTRIBUTE)}
@@ -1006,6 +1142,11 @@ def _observed_reads(repo: DynamoRepository, client: Any, stored: Stored) -> dict
             reads[f"entry {pk} {sk}"] = _outcome(partial(_pool_entry_read, repo, use, item_id))
     for pk, sk in stored.keys("", "AUDIOCLAIM#"):
         reads[f"claim {pk} {sk}"] = _outcome(partial(_claim_read, repo, pk, sk))
+    teams = _team_service(_teams(client, OBSERVED), stored.now)
+    for pk, _ in stored.keys(adapter.TEAM_POINTER_PREFIX):
+        user = pk.removeprefix(adapter.TEAM_POINTER_PREFIX)
+        for name, view in _team_view_calls(teams, user).items():
+            reads[f"team {name} {pk}"] = _team_outcome(view)
     if stored.keys(adapter.WAITLIST_PK):
         script = _waitlist_script()
         reads["waitlist count"] = _outcome(repo._count_after)
@@ -1158,6 +1299,62 @@ def _claim_writes(
         }
 
 
+def _team_writes(client: Any, stored: Stored) -> dict[str, Json]:
+    """A model call refused at a team's daily limit, a name changed, and the same change
+    planned from what the team was before it (refused): each with the items it left, here
+    and not in `changed`, which a release from before teams must reproduce."""
+    repo = DynamoRepository(client, OBSERVED, sleep=lambda _: None)
+    store = _teams(client, OBSERVED)
+    writes: dict[str, Json] = {}
+    for pk, sk in stored.keys(adapter.TEAM_PREFIX, "QUOTA#"):
+        kind, _, day = sk.removeprefix("QUOTA#").partition("#")
+        team = pk.removeprefix(adapter.TEAM_PREFIX)
+        used = repo.quota_counts(PROBE_ID, QuotaKind(kind), day, team_id=team).team
+        limits = QuotaLimits(per_user=1_000, global_=1_000_000)
+        scope = repo.consume_quota(
+            PROBE_ID, QuotaKind(kind), day, limits, 0, team=TeamQuota(team, max(used or 0, 1))
+        )
+        writes[f"team {pk} {sk}"] = {
+            "used": used,
+            "at the team's limit": "admitted" if scope is None else f"refused by {scope.value}",
+        }
+    for pk, sk in stored.keys(adapter.TEAM_PREFIX, adapter.TEAM_SK):
+        state = store.get_team(pk.removeprefix(adapter.TEAM_PREFIX))
+        if state is None:
+            continue
+        write = _renamed(state, f"{state.name} {PROBE_ID}", stored.now)
+        writes[f"team {pk} {sk}"] = {
+            "a change": _outcome(partial(store.save_team, write)),
+            "the same again": _conflict(partial(store.save_team, write)),
+            "items": [encode_item(i) for i in scan(client, OBSERVED) if key_of(i)[0] == pk],
+        }
+    return writes
+
+
+def _conflict(run: Callable[[], object]) -> str:
+    try:
+        run()
+    except TeamConflictError:
+        return "found the team changed"
+    return "written over it"
+
+
+def _renamed(state: TeamState, name: str, now: datetime) -> TeamWrite:
+    """The team with another name, as phishai.domain.teams.changes makes every change."""
+    return TeamWrite(
+        state=state.model_copy(
+            update={
+                "name": name,
+                "version": state.version + 1,
+                "activity_count": state.activity_count + 1,
+            }
+        ),
+        expected_version=state.version,
+        entry=TeamActivityEntry(kind=TeamActivityKind.TEAM_RENAMED, at=now, actor=PROBE_ID),
+        entry_expires_at=now + timedelta(days=365),
+    )
+
+
 def observe(fixture: Mapping[str, Any], plan: Mapping[str, Json] | None = None) -> dict[str, Json]:
     """What this release makes of a fixture's items, as plain JSON: `reads`, every read
     path's result; `writes`, each conditional write's outcome; `changed`, every item those
@@ -1180,11 +1377,12 @@ def observe(fixture: Mapping[str, Any], plan: Mapping[str, Json] | None = None) 
         writes: dict[str, Json] = {}
         for step in (_quota_writes, _waitlist_writes, _reservation_writes, _claim_writes):
             step(repo, stored, reads if plan is None else plan, writes)
+        writes |= _team_writes(client, stored)
         after = {key_of(i): encode_item(i) for i in scan(client, OBSERVED)}
     changed = {
         f"{pk} {sk}": after.get((pk, sk))
         for pk, sk in sorted(before.keys() | after.keys())
-        if before.get((pk, sk)) != after.get((pk, sk))
+        if before.get((pk, sk)) != after.get((pk, sk)) and not pk.startswith(TEAM_SPACES)
     }
     observed: dict[str, Json] = json.loads(
         json.dumps({"reads": reads, "writes": writes, "changed": changed})
@@ -1306,6 +1504,7 @@ def _planned_rewrites(repo: DynamoRepository, stored: Stored) -> Iterator[_Rewri
                     )
                 },
             )
+    yield from _planned_team_rewrites(repo, stored)
     for pk, sk in stored.keys(adapter.WAITLIST_PK, "ENTRY#")[:1]:
         yield _Rewrite(
             f"{pk} {sk}: a repeat join through admit_waitlist_join",
@@ -1317,6 +1516,73 @@ def _planned_rewrites(repo: DynamoRepository, stored: Stored) -> Iterator[_Rewri
                 ),
             },
         )
+
+
+def _planned_team_rewrites(repo: DynamoRepository, stored: Stored) -> Iterator[_Rewrite]:
+    store = _teams(repo._client)
+    version = frozenset({"version"})
+    ttl = adapter.TTL_ATTRIBUTE
+    for pk, sk in stored.keys(adapter.TEAM_PREFIX, adapter.TEAM_SK):
+        item = stored.item(pk, sk) or {}
+        if team_adapter.TEAM_ATTRIBUTE not in item:
+            continue
+        count = json.loads(item[team_adapter.TEAM_ATTRIBUTE]["S"])["activityCount"]
+        page = (pk, adapter.team_activity_sort_key(count // adapter.LOG_PAGE))
+        yield _Rewrite(
+            f"{pk} {sk}: rewrite through save_team",
+            partial(_rewrite_team, store, pk.removeprefix(adapter.TEAM_PREFIX), stored.now),
+            {
+                (pk, sk): Allowed(
+                    version,
+                    {team_adapter.TEAM_ATTRIBUTE: frozenset({"version", "activityCount"})},
+                ),
+                page: Allowed(frozenset({"entries", ttl}), check=_entries_kept),
+            },
+            frozenset({page}),
+        )
+    for pk, sk in stored.keys(adapter.TEAM_PREFIX, adapter.TEAM_MEMBER_PREFIX):
+        if adapter.TEAM_PROGRESS_ATTRIBUTE not in (stored.item(pk, sk) or {}):
+            continue
+        team = pk.removeprefix(adapter.TEAM_PREFIX)
+        member = sk.removeprefix(adapter.TEAM_MEMBER_PREFIX)
+        user = f"{PROBE_ID}-{member}"
+        yield _Rewrite(
+            f"{pk} {sk}: rewrite through save_learner",
+            partial(_rewrite_member, repo, user, team, member, stored.now),
+            {(pk, sk): Allowed(version | {ttl}, {adapter.TEAM_PROGRESS_ATTRIBUTE: version})},
+            frozenset({(f"USER#{user}", adapter.PROGRESSION_SK)}),
+        )
+
+
+def _rewrite_team(store: DynamoTeamStore, team: str, now: datetime) -> bool:
+    state = store.get_team(team)
+    assert state is not None  # its item holds the attribute
+    store.save_team(_renamed(state, state.name, now))
+    return True
+
+
+def _entries_kept(before: RawItem, after: RawItem) -> list[str]:
+    """The log page a change was added to still begins with every entry it held."""
+    held = before.get("entries", {"L": []})["L"]
+    changed = _typed_differences({"L": held}, {"L": after["entries"]["L"][: len(held)]}, "")
+    return [f"entries: changed by a rewrite: {line}" for line in changed[:_SHOWN]]
+
+
+def _rewrite_member(
+    repo: DynamoRepository, user: str, team: str, member: str, now: datetime
+) -> bool:
+    progress = _teams(repo._client).get_member_progress(team, member)
+    assert progress is not None  # its item holds the attribute
+    credit = TeamCredit(
+        team_id=team,
+        member_id=member,
+        progress=progress.model_copy(update={"version": progress.version + 1}),
+        expected_version=progress.version,
+        expires_at=now + timedelta(days=365),
+    )
+    state = ln.LearnerState(version=1)
+    repo.save_learner(user, LearnerWrite(state=state, expected_version=0, credit=credit))
+    return True
 
 
 def _rewrites(repo: DynamoRepository, client: Any, stored: Stored, problems: Problems) -> None:

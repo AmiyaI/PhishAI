@@ -18,18 +18,29 @@ from phishai.api.requests import (
     AttemptRequest,
     CompleteRoundRequest,
     CorrectionRequest,
+    CreateTeamAssignmentRequest,
+    CreateTeamInvitationRequest,
+    CreateTeamRequest,
     GenerateRequest,
+    JoinTeamRequest,
+    RenameTeamRequest,
     RequestBody,
     ReviewAnswerRequest,
+    SetTeamRoleRequest,
     StartRoundRequest,
+    TeamDisplayNameRequest,
+    TeamInvitationTokenRequest,
+    TransferTeamRequest,
     WaitlistJoinRequest,
     names_interest,
+    parse_activity_cursor,
     parse_body,
     parse_item_id,
     parse_records_cursor,
     parse_round_id,
     parse_scenario_id,
     parse_scenario_type,
+    parse_team_entity,
 )
 from phishai.domain.errors import (
     ContentBlockedError,
@@ -63,6 +74,19 @@ from phishai.domain.progression.pool import (
     PoolExhaustedError,
 )
 from phishai.domain.quota import QuotaKind, QuotaScope
+from phishai.domain.teams.errors import (
+    AlreadyInTeamError,
+    DueDateError,
+    InvitationNotValidError,
+    NotAManagerError,
+    NotInTeamError,
+    OwnerMustStayError,
+    TeamFullError,
+    TeamNameMismatchError,
+    TooManyAssignmentsError,
+    TooManyInvitationsError,
+    TooManyRenamesError,
+)
 from phishai.observability import error_fields, logger
 from phishai.progression_service import (
     OpenRoundBelief,
@@ -71,6 +95,7 @@ from phishai.progression_service import (
     RecordsCursorError,
 )
 from phishai.service import TrainingService
+from phishai.team_service import NewAssignment, NewInvitation, TeamService
 from phishai.waitlist_service import JoinRequest, WaitlistService
 
 
@@ -102,6 +127,11 @@ def _quota_detail(error: QuotaExceededError) -> str:
     if error.scope is QuotaScope.GLOBAL:
         return (
             f"PhishAI has reached today's {subject} limit for everyone. It resets at midnight UTC."
+        )
+    if error.scope is QuotaScope.TEAM:
+        return (
+            f"The people in your team have together used the team's {subject} limit for"
+            " today. It resets at midnight UTC."
         )
     return f"You have used today's {subject} limit. It resets at midnight UTC."
 
@@ -233,11 +263,71 @@ _WAITLIST_PROBLEMS: Mapping[type[PhishAIError], tuple[ProblemCode, str]] = Mappi
         ),
     }
 )
+# Refusals of the team operations. NOT_FOUND is one text whatever was missing: a team, a
+# right, or the thing named.
+_TEAM_PROBLEMS: Mapping[type[PhishAIError], tuple[ProblemCode, str]] = MappingProxyType(
+    {
+        NotInTeamError: (ProblemCode.NOT_FOUND, "That is not in a team you can change or see."),
+        InvitationNotValidError: (
+            ProblemCode.INVITATION_NOT_VALID,
+            "This invitation link does not work: it may have expired, been withdrawn or been"
+            " used up. Ask whoever sent it for a new one.",
+        ),
+        AlreadyInTeamError: (
+            ProblemCode.ALREADY_IN_TEAM,
+            "You are in a team already, and a person is in one team at a time. Nothing was"
+            " changed.",
+        ),
+        TeamFullError: (
+            ProblemCode.TEAM_FULL,
+            "This team has no free seats. Tell whoever sent you the link; it still works once"
+            " there is one.",
+        ),
+        OwnerMustStayError: (
+            ProblemCode.CONFLICT,
+            "The owner cannot leave the team: hand it to a manager first, or delete it."
+            " Nothing was changed.",
+        ),
+        NotAManagerError: (
+            ProblemCode.CONFLICT,
+            "Only a manager can be handed the team: make them a manager first. Nothing was"
+            " changed.",
+        ),
+        TooManyRenamesError: (
+            ProblemCode.CONFLICT,
+            "You have changed your name as often as you can today. Try again tomorrow."
+            " Nothing was changed.",
+        ),
+        TooManyInvitationsError: (
+            ProblemCode.CONFLICT,
+            "The team has as many working links as it can have at once: withdraw one first."
+            " Nothing was created.",
+        ),
+        TooManyAssignmentsError: (
+            ProblemCode.CONFLICT,
+            "The team has as much training assigned as it can have at once: end some first."
+            " Nothing was created.",
+        ),
+        DueDateError: (
+            ProblemCode.VALIDATION_ERROR,
+            "dueOn: must be from today to a year ahead, in the team's time zone.",
+        ),
+        TeamNameMismatchError: (
+            ProblemCode.VALIDATION_ERROR,
+            "name: must be the team's name, exactly. Nothing was deleted.",
+        ),
+    }
+)
 
 
 def _progression_problem(error: PhishAIError) -> Documented | None:
-    """Refusals with a fixed code and detail: the progression and waitlist operations'."""
-    found = _PROGRESSION_PROBLEMS.get(type(error)) or _WAITLIST_PROBLEMS.get(type(error))
+    """Refusals with a fixed code and detail: the progression, waitlist and team
+    operations'."""
+    found = (
+        _PROGRESSION_PROBLEMS.get(type(error))
+        or _WAITLIST_PROBLEMS.get(type(error))
+        or _TEAM_PROBLEMS.get(type(error))
+    )
     if found is None:
         return None
     if isinstance(error, (PoolExhaustedError, OutOfPracticeError)):
@@ -411,9 +501,146 @@ def _waitlist_routes(
         return _json(HTTPStatus.ACCEPTED, {"status": "received"})
 
 
+def _team_routes(
+    app: APIGatewayHttpResolver,
+    teams: TeamService,
+    caller: Callable[[], str],
+    request_body: BodyReader,
+) -> None:
+    """Teams (docs/architecture.md, Team mode). No path or body names a team: the service
+    finds the caller's own, and checks their role in it, on every request."""
+
+    @app.get("/v1/team")
+    def get_team() -> Response[str]:
+        return _json(HTTPStatus.OK, _dump(teams.mine(caller())))
+
+    @app.post("/v1/team")
+    def create_team() -> Response[str]:
+        user = caller()
+        body = request_body(CreateTeamRequest)
+        view = teams.create(
+            user,
+            name=body.name,
+            display_name=body.display_name,
+            time_zone=body.time_zone,
+            disclosure=body.disclosure_version,
+        )
+        return _json(HTTPStatus.CREATED, _dump(view))
+
+    @app.post("/v1/team/invitation-preview")
+    def preview_team_invitation() -> Response[str]:
+        user = caller()
+        body = request_body(TeamInvitationTokenRequest)
+        return _json(HTTPStatus.OK, _dump(teams.preview(user, body.token)))
+
+    @app.post("/v1/team/join")
+    def join_team() -> Response[str]:
+        user = caller()
+        body = request_body(JoinTeamRequest)
+        view = teams.join(user, body.token, body.display_name, body.disclosure_version)
+        return _json(HTTPStatus.OK, _dump(view))
+
+    @app.post("/v1/team/leave")
+    def leave_team() -> Response[str]:
+        return _json(HTTPStatus.OK, _dump(teams.leave(caller())))
+
+    @app.post("/v1/team/display-name")
+    def set_team_display_name() -> Response[str]:
+        user = caller()
+        body = request_body(TeamDisplayNameRequest)
+        return _json(HTTPStatus.OK, _dump(teams.rename_me(user, body.display_name)))
+
+    @app.post("/v1/team/name")
+    def rename_team() -> Response[str]:
+        user = caller()
+        body = request_body(RenameTeamRequest)
+        return _json(HTTPStatus.OK, _dump(teams.rename(user, body.name)))
+
+    @app.post("/v1/team/transfer")
+    def transfer_team() -> Response[str]:
+        user = caller()
+        body = request_body(TransferTeamRequest)
+        return _json(HTTPStatus.OK, _dump(teams.transfer(user, body.member_id)))
+
+    @app.post("/v1/team/deletion")
+    def delete_team() -> Response[str]:
+        user = caller()
+        body = request_body(RenameTeamRequest)
+        return _json(HTTPStatus.OK, _dump(teams.delete(user, body.name)))
+
+    _team_manager_routes(app, teams, caller, request_body)
+
+
+def _team_manager_routes(
+    app: APIGatewayHttpResolver,
+    teams: TeamService,
+    caller: Callable[[], str],
+    request_body: BodyReader,
+) -> None:
+    """What the owner and the managers use: the report, links, training, people, the log."""
+
+    @app.get("/v1/team/report")
+    def get_team_report() -> Response[str]:
+        return _json(HTTPStatus.OK, _dump(teams.report(caller())))
+
+    @app.get("/v1/team/invitations")
+    def list_team_invitations() -> Response[str]:
+        return _json(HTTPStatus.OK, _dump(teams.invitations(caller())))
+
+    @app.post("/v1/team/invitations")
+    def create_team_invitation() -> Response[str]:
+        user = caller()
+        body = request_body(CreateTeamInvitationRequest)
+        wanted = NewInvitation(body.label, body.expires_in_days, body.max_uses)
+        return _json(HTTPStatus.CREATED, _dump(teams.invite(user, wanted)))
+
+    @app.post("/v1/team/invitations/<invitation_id>/revocation")
+    def revoke_team_invitation(invitation_id: str) -> Response[str]:
+        user = caller()
+        invitation_id = parse_team_entity(invitation_id, "invitationId")
+        return _json(HTTPStatus.OK, _dump(teams.revoke(user, invitation_id)))
+
+    @app.post("/v1/team/assignments")
+    def create_team_assignment() -> Response[str]:
+        user = caller()
+        body = request_body(CreateTeamAssignmentRequest)
+        wanted = NewAssignment(body.rounds, body.due_on, body.repeat)
+        return _json(HTTPStatus.CREATED, _dump(teams.assign(user, wanted)))
+
+    @app.post("/v1/team/assignments/<assignment_id>/end")
+    def end_team_assignment(assignment_id: str) -> Response[str]:
+        user = caller()
+        assignment_id = parse_team_entity(assignment_id, "assignmentId")
+        return _json(HTTPStatus.OK, _dump(teams.end_assignment(user, assignment_id)))
+
+    @app.post("/v1/team/members/<member_id>/removal")
+    def remove_team_member(member_id: str) -> Response[str]:
+        user = caller()
+        member_id = parse_team_entity(member_id, "memberId")
+        return _json(HTTPStatus.OK, _dump(teams.remove(user, member_id)))
+
+    @app.post("/v1/team/members/<member_id>/role")
+    def set_team_member_role(member_id: str) -> Response[str]:
+        user = caller()
+        member_id = parse_team_entity(member_id, "memberId")
+        body = request_body(SetTeamRoleRequest)
+        return _json(HTTPStatus.OK, _dump(teams.set_role(user, member_id, body.role)))
+
+    @app.get("/v1/team/activity")
+    def get_team_activity() -> Response[str]:
+        user = caller()
+        before = parse_activity_cursor(app.current_event.get_query_string_value("before"))
+        return _json(HTTPStatus.OK, _dump(teams.activity(user, before)))
+
+
 def create_app(
-    service: TrainingService, progression: ProgressionService, waitlist: WaitlistService
+    service: TrainingService,
+    progression: ProgressionService,
+    waitlist: WaitlistService,
+    teams: TeamService | None = None,
 ) -> APIGatewayHttpResolver:
+    """The API. Without `teams` (team mode off) no team route exists: a request for one is
+    answered as any other unknown path is."""
     app = APIGatewayHttpResolver()
 
     def request_id() -> str | None:
@@ -477,6 +704,8 @@ def create_app(
 
     _progression_routes(app, progression, caller, request_body)
     _waitlist_routes(app, waitlist, request_body)
+    if teams is not None:
+        _team_routes(app, teams, caller, request_body)
 
     def handle_problem(error: ProblemError) -> Response[str]:
         return problem(error.code, error.detail, request_id())

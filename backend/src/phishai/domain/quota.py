@@ -29,9 +29,10 @@ class QuotaKind(StrEnum):
 
 
 class QuotaScope(StrEnum):
-    """Which of the two counters refused a call."""
+    """Which counter refused a call."""
 
     USER = "user"
+    TEAM = "team"  # the caller's team together (docs/architecture.md, Team mode)
     GLOBAL = "global"
 
 
@@ -46,6 +47,27 @@ class QuotaLimits:
     def __post_init__(self) -> None:
         if self.per_user < 1 or self.global_ < 1:
             raise ValueError("quota limits must be at least 1")
+
+
+@dataclass(frozen=True, slots=True)
+class TeamShare:
+    """What one team may use of a global limit in a day: `percent` of it, so the rest is
+    left for everyone else, but never less than one person's own limit. Each member's own
+    limit still applies as well.
+
+    While the global limit is small the share is no more than one person's own, so one
+    person can use up their team's day and the others get nothing. The join page says that
+    a team shares its limits, and the plan warns the owner (infra/variables.tf,
+    team_daily_limits)."""
+
+    percent: int
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.percent <= 100:  # noqa: PLR2004 - a percentage
+            raise ValueError("a team's share is a percentage from 1 to 100")
+
+    def limit(self, limits: QuotaLimits) -> int:
+        return max(limits.per_user, limits.global_ * self.percent // 100)
 
 
 @dataclass(frozen=True, slots=True)

@@ -277,6 +277,24 @@ def test_a_variable_the_contract_does_not_list_fails(capsys: pytest.CaptureFixtu
     assert "does not list: DEBUG" in out
 
 
+TEAM_ENVIRONMENT = {name: SECRET for name in json.loads(CONTRACT.read_text())["teamMode"]["environment"]}
+
+
+def test_a_function_with_all_of_team_mode_passes(capsys: pytest.CaptureFixture[str]) -> None:
+    variables = {**ENVIRONMENT, **TEAM_ENVIRONMENT}
+    code, out = _run(["function-config", str(CONTRACT)], _config(Environment={"Variables": variables}), capsys)
+    assert code == 0
+    assert f"{len(CONTRACT_NAMES) + 3} environment variable names match" in out
+
+
+@pytest.mark.parametrize("name", sorted(TEAM_ENVIRONMENT))
+def test_a_function_with_some_of_team_mode_fails_and_names_the_rest(name: str, capsys: pytest.CaptureFixture[str]) -> None:
+    others = sorted(set(TEAM_ENVIRONMENT) - {name})
+    code, out = _run(["function-config", str(CONTRACT)], _config(Environment={"Variables": {**ENVIRONMENT, name: SECRET}}), capsys)
+    assert code == 1
+    assert f"missing from the live function: {', '.join(others)}" in out
+
+
 @pytest.mark.parametrize(("key", "value"), [("State", "Failed"), ("State", "Pending"), ("LastUpdateStatus", "Failed"), ("LastUpdateStatus", "InProgress")])
 def test_a_function_that_is_not_active_and_updated_fails(key: str, value: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert _run(["function-config", str(CONTRACT)], _config(**{key: value}), capsys)[0] == 1

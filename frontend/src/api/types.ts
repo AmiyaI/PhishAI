@@ -68,6 +68,7 @@ export type ProblemQuota = NonNullable<Problem['quota']>
 export type QuotaKind = ProblemQuota['kind']
 export type KnownQuotaKind = KnownValues<QuotaKind>
 export type QuotaScope = ProblemQuota['scope']
+export type KnownQuotaScope = KnownValues<QuotaScope>
 export type GatewayError = Schemas['GatewayError']
 export type ScenarioAudio = operations['createPoolItemAudio']['responses'][200]['content']['application/json']
 export type AnalysisRequest = operations['analyzeMessage']['requestBody']['content']['application/json']
@@ -76,6 +77,33 @@ export type WaitlistRequest = Schemas['WaitlistRequest']
 export type WaitlistSource = Schemas['WaitlistSource']
 export type WaitlistInterest = Schemas['WaitlistInterest']
 export type WaitlistConsentVersion = Schemas['WaitlistConsentVersion']
+
+// Team mode (off unless VITE_TEAM_MODE is on).
+export type MyTeam = Schemas['MyTeam']
+export type TeamMembership = Schemas['TeamMembership']
+export type MyTraining = Schemas['MyTraining']
+export type TeamRole = Schemas['TeamRole']
+export type TeamReport = Schemas['TeamReport']
+export type TeamMemberRecord = Schemas['TeamMemberRecord']
+export type TeamTrainingRecord = Schemas['TeamTrainingRecord']
+export type TeamTrainingPeriod = Schemas['TeamTrainingPeriod']
+export type TeamTrainingStatus = Schemas['TeamTrainingStatus']
+export type TeamRepeat = Schemas['TeamRepeat']
+export type TeamAccuracy = Schemas['TeamAccuracy']
+export type TeamInvitations = Schemas['TeamInvitations']
+export type TeamInvitation = Schemas['TeamInvitation']
+export type TeamInvitationCreated = Schemas['TeamInvitationCreated']
+export type TeamInvitationPreview = Schemas['TeamInvitationPreview']
+export type TeamActivity = Schemas['TeamActivity']
+export type TeamActivityEntry = Schemas['TeamActivityEntry']
+/** Open in the contract, like ProblemCode: a kind this build does not know reads as a change to the team. */
+export type TeamActivityKind = Schemas['TeamActivityKind']
+export type KnownTeamActivityKind = KnownValues<TeamActivityKind>
+export type TeamDisclosureVersion = Schemas['TeamDisclosureVersion']
+export type CreateTeamRequest = Schemas['CreateTeamRequest']
+export type JoinTeamRequest = Schemas['JoinTeamRequest']
+export type CreateTeamInvitationRequest = Schemas['CreateTeamInvitationRequest']
+export type CreateTeamAssignmentRequest = Schemas['CreateTeamAssignmentRequest']
 
 export const SCENARIO_TYPES = ['email', 'voice', 'web'] as const satisfies readonly ScenarioType[]
 
@@ -98,17 +126,20 @@ const PROBLEM_CODE_SET: Record<KnownProblemCode, true> = {
   open_round_mismatch: true,
   signup_open: true,
   waitlist_full: true,
+  already_in_team: true,
+  team_full: true,
+  invitation_not_valid: true,
 }
 
 // Records keyed by the generated unions, as for PROBLEM_CODE_SET.
 const QUOTA_KIND_SET: Record<KnownQuotaKind, true> = { model: true, audio: true, pool: true, waitlist: true }
-const QUOTA_SCOPE_SET: Record<QuotaScope, true> = { user: true, global: true }
+const QUOTA_SCOPE_SET: Record<KnownQuotaScope, true> = { user: true, global: true, team: true }
 
 export function isQuotaKind(value: unknown): value is KnownQuotaKind {
   return typeof value === 'string' && Object.hasOwn(QUOTA_KIND_SET, value)
 }
 
-export function isQuotaScope(value: unknown): value is QuotaScope {
+export function isQuotaScope(value: unknown): value is KnownQuotaScope {
   return typeof value === 'string' && Object.hasOwn(QUOTA_SCOPE_SET, value)
 }
 

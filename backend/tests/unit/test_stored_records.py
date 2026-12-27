@@ -105,10 +105,13 @@ def test_the_registry_holds_exactly_these_roots() -> None:
         "ModuleEvent",
         "PoolItem",
         "Reservation",
+        "TeamState",
+        "TeamActivityEntry",
+        "MemberProgress",
     }
     assert set(persisted.STRICT) == {Scenario, LearnerProfile}
-    assert len(persisted_models()) == 46
-    assert len(tolerant_models()) == 36
+    assert len(persisted_models()) == 54
+    assert len(tolerant_models()) == 44
 
 
 @pytest.mark.parametrize("model", sorted(tolerant_models(), key=str), ids=str)

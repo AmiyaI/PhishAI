@@ -36,6 +36,7 @@ from phishai.ports import (
     ProfileVersionConflictError,
     QuotaCounts,
     StoredScenario,
+    TeamQuota,
     pool_audio_owner,
 )
 from phishai.progression_service import ProgressionService
@@ -120,8 +121,16 @@ class FakeRepo:
         self.release_audio_claim(pool_audio_owner(use), item_id, token, now)
 
     def consume_quota(
-        self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
+        self,
+        user_id: str,
+        kind: QuotaKind,
+        day: str,
+        limits: QuotaLimits,
+        expires_at: int,
+        *,
+        team: TeamQuota | None = None,
     ) -> QuotaScope | None:
+        assert team is None  # team mode is off here
         assert day == "2026-11-23"
         assert expires_at == int(datetime(2026, 11, 25, tzinfo=UTC).timestamp())
         user, everyone = (user_id, kind, day), ("GLOBAL", kind, day)
@@ -133,7 +142,9 @@ class FakeRepo:
         self.quota[everyone] = self.quota.get(everyone, 0) + 1
         return None
 
-    def quota_counts(self, user_id: str, kind: QuotaKind, day: str) -> QuotaCounts:
+    def quota_counts(
+        self, user_id: str, kind: QuotaKind, day: str, team_id: str | None = None
+    ) -> QuotaCounts:
         return QuotaCounts(
             user=self.quota.get((user_id, kind, day), 0),
             global_=self.quota.get(("GLOBAL", kind, day), 0),

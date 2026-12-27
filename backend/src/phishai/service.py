@@ -42,7 +42,7 @@ from phishai.ports import (
     pool_audio_owner,
 )
 from phishai.progression_service import ProgressionService
-from phishai.quota_gate import QuotaGate
+from phishai.quota_gate import QuotaGate, TeamQuotas
 
 # Recording an attempt is a versioned profile write; a concurrent submit by the same
 # learner makes it fail and it is retried on a fresh read, after a jittered backoff.
@@ -72,6 +72,7 @@ class TrainingService:
         rng: Random,
         new_id: Callable[[], str],
         sleep: Callable[[float], None],
+        team_quotas: TeamQuotas | None = None,
     ) -> None:
         self._demo = demo
         self._repo = repository
@@ -79,7 +80,7 @@ class TrainingService:
         self._analyzer = analyzer
         self._audio = audio
         self._clips = ClipRenderer(audio, clock, new_id)
-        self._quota = QuotaGate(repository, quotas, clock)
+        self._quota = QuotaGate(repository, quotas, clock, team_quotas)
         self._progression = progression
         self._clock = clock
         self._rng = rng

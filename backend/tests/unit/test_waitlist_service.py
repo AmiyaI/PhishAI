@@ -22,7 +22,7 @@ from phishai.domain.waitlist import (
     WaitlistSource,
     network_principal,
 )
-from phishai.ports import QuotaCounts, WaitlistAdmission
+from phishai.ports import QuotaCounts, TeamQuota, WaitlistAdmission
 from phishai.quota_gate import QuotaGate
 from phishai.waitlist_service import WAITLIST_COUNT_UNREADABLE, JoinRequest, WaitlistService
 from tests.conftest import NETWORK_KEY
@@ -61,12 +61,22 @@ class FakeStore:
             self.entries[entry.email] = entry
         return WaitlistAdmission(admitted=True, count=self.admitted)
 
-    def quota_counts(self, user_id: str, kind: QuotaKind, day: str) -> QuotaCounts:
+    def quota_counts(
+        self, user_id: str, kind: QuotaKind, day: str, team_id: str | None = None
+    ) -> QuotaCounts:
         return QuotaCounts(self.usage.get((user_id, kind), 0), self.global_usage.get(kind, 0))
 
     def consume_quota(
-        self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
+        self,
+        user_id: str,
+        kind: QuotaKind,
+        day: str,
+        limits: QuotaLimits,
+        expires_at: int,
+        *,
+        team: TeamQuota | None = None,
     ) -> QuotaScope | None:
+        assert team is None  # team mode is off here
         if self.usage.get((user_id, kind), 0) >= limits.per_user:
             return QuotaScope.USER
         if self.global_usage.get(kind, 0) >= limits.global_:

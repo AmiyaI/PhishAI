@@ -56,7 +56,7 @@ CI=1 PLAYWRIGHT_JSON_OUTPUT_NAME=test-results/ran.json pnpm exec playwright test
 python3 ../.github/scripts/check_e2e_coverage.py expected-skips --ran test-results/ran.json --out e2e/expected-skips.json
 ```
 
-`SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts e2e/waitlist-screenshots.spec.ts` refreshes the
+`SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts e2e/waitlist-screenshots.spec.ts e2e/team-screenshots.spec.ts` refreshes the
 review screenshots in `docs/screenshots/` for every page in both themes at
 390px and 1280px, and in `docs/screenshots/<look>/brands/` one shot of every
 shipped demo scenario plus the stress cases in `e2e/brands.ts` (very light and
@@ -68,7 +68,9 @@ the shelf. That sheet
 (`src/test/badgeSheet/`) is served by the dev server on port 4179, which the
 run starts only with `SCREENSHOTS=1`; it is never part of a build. The
 second spec runs on the waitlist mode build and adds `waitlist.png`,
-`waitlist-success.png` and `sign-in-waitlist.png`.
+`waitlist-success.png` and `sign-in-waitlist.png`. The third runs on the build
+with teams, at 390px and 1440px, and adds `team-<page>.png`, with
+`team-print.png` as the report prints.
 
 ## Badge art
 
@@ -133,6 +135,7 @@ running app shows a configuration error page instead of a half working site.
 | `VITE_AUDIO_MEDIA_ORIGINS` | Yes | Origins the presigned call audio URLs can have, separated by spaces: Terraform's `audio_media_origins` output. The build writes a Content-Security-Policy meta element that limits media to the site and exactly these origins. |
 | `VITE_ENVIRONMENT` | Yes | Environment name: lower case letters, digits and hyphens, 2 to 11 characters, starting with a letter. `prod` is the real site; any other value (`dev`, `local`) shows a badge next to the logo so a preview is never mistaken for it. |
 | `VITE_SIGNUP_MODE` | Yes | `open` or `waitlist`: Terraform's `signup_mode` for the environment. With `waitlist`, every sign up entry point leads to the waitlist form (`/waitlist`) and `/sign-up` redirects there, since the user pool refuses sign up; existing accounts still sign in. With `open`, `/waitlist` redirects to sign up. Never defaulted. |
+| `VITE_TEAM_MODE` | No | `on` where the environment has teams: Terraform sets it with `team_mode_enabled`. Any other value fails the build. Without it the build holds none of the team pages. |
 | `VITE_COGNITO_USER_POOL_ID` | No | Cognito user pool id, for example `us-east-1_AbC123`. |
 | `VITE_COGNITO_CLIENT_ID` | No | App client id. The client must have no secret and allow `USER_SRP_AUTH` and refresh tokens. |
 | `VITE_AWS_REGION` | No | Region of the user pool. Must match the region in the pool id. |
@@ -250,7 +253,7 @@ src/
   auth/         Amplify adapter behind a small AuthService interface
   app/          providers, routes, query client
   config/       environment validation
-  features/     landing, demo, check, guides, reading, business, auth, waitlist, home, round, review, analyze, progress, legal, not found
+  features/     landing, demo, check, guides, reading, business, auth, waitlist, home, round, review, analyze, progress, legal, team, not found
   reward/       the intensity ladder, which moment each screen plays, count ups
   focus/        the focus timer and focus sounds in the signed in header
   progression/  level ladder, progression copy, next step, queries and marks shared by the app screens
@@ -264,9 +267,9 @@ public/         static files, including the theme bootstrap
 e2e/            Playwright specs and API mocks
 ```
 
-- **Contract first.** `src/api/schema.d.ts` and `src/api/responseSchemas.ts`
-  are generated (`pnpm generate:api`), and a test fails when either no longer
-  matches `../api/openapi.yaml`. The client takes its paths, parameters,
+- **Contract first.** `src/api/schema.d.ts`, `src/api/responseSchemas.ts` and
+  `src/api/teamResponseSchemas.ts` (team mode's, apart) are generated
+  (`pnpm generate:api`), and a test fails when one no longer matches `../api/openapi.yaml`. The client takes its paths, parameters,
   bodies and responses from those types, and checks every success response
   against those schemas at run time (`src/api/contract.ts`) before anything
   reads it: a body that breaks the contract, such as a scenario from an older
@@ -332,6 +335,20 @@ e2e/            Playwright specs and API mocks
     pictures on their first screens are made up and say so (`previews.ts`).
   - Their light is in `styles/public.css` (design rules B4), and what they share
     in `features/reading/` (sections, questions, the way on to the demo).
+- **Teams, where the environment has them.** Everything about teams is in
+  `src/features/team/`, and the site reaches it through one object
+  (`TeamFeature`, `src/site/teamFeature.ts`): its routes, the "Team" link, the
+  card on Home, a line on the sign in page and a part of the privacy page.
+  Its API calls (`src/api/teamCalls.ts`) and the checks of their answers are
+  files of their own. A build without `VITE_TEAM_MODE=on` reads an empty module
+  in place of each, and none of the folder's class names (`withoutTeams` in
+  `vite.config.ts`, `e2e/team-off.spec.ts`). An invitation's
+  secret is taken out of the address before the router starts and kept in
+  `sessionStorage` until the person joins, turns it down or closes the tab
+  (`invitationLink.ts`). What managers see is written once (`disclosure.ts`),
+  shown before joining and after, and quoted by the privacy page. Tests share
+  one stateful stand in for the API (`src/test/teamApi.ts`); the end to end
+  ones run on a fourth build, in the `-team` projects.
 - **Text stays text.** Scenario and model output is never rendered as HTML.
   Scenario links are shown as text, call audio plays only from this site or
   over https, and web scenarios show a picture of a form with no inputs.

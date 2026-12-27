@@ -1,0 +1,42 @@
+/*
+ * Printing a team's pages, mostly the report and a person's record: the page's own content on
+ * white paper, without the site around it. Loaded with the team pages only (TeamLayout.tsx).
+ */
+@media print {
+  :root:has(.team-pages) {
+    /* The light theme's tokens, which paper needs whatever theme the screen is in. */
+    color-scheme: light;
+    --canvas: white;
+    --surface: white;
+    --surface-2: white;
+    --surface-3: rgb(228 228 231);
+    --line: rgb(180 180 188);
+    --ink: black;
+    --ink-muted: rgb(64 64 72);
+    --accent-ink: black;
+    --success: rgb(22 101 52);
+    --warning: rgb(133 77 14);
+  }
+  /* The header with its menu, the footer and anything that floats over the page. */
+  body:has(.team-pages) :is(header:has(> nav), footer, .menu-panel) {
+    display: none;
+  }
+  body:has(.team-pages) main {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+  .team-pages :is(tr, li, dl, .print-together) {
+    break-inside: avoid;
+  }
+  .team-pages :is(h2, h3) {
+    break-after: avoid;
+  }
+  /* The header row again on each sheet of a long table. */
+  .team-pages thead {
+    display: table-header-group;
+  }
+  @page {
+    margin: 16mm;
+  }
+}

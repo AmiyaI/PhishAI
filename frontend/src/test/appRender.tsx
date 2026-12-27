@@ -4,9 +4,10 @@ import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { AppProviders } from '../app/AppProviders.tsx'
 import { createQueryClient } from '../app/queryClient.ts'
-import { routes } from '../app/routes.tsx'
+import { routesWith } from '../app/routes.tsx'
 import type { AuthService } from '../auth/service.ts'
 import type { SignupMode } from '../config/env.ts'
+import type { TeamFeature } from '../site/teamFeature.ts'
 import { API_URL, SITE_URL } from './fixtures.ts'
 import { mockMatchMedia } from './media.ts'
 
@@ -16,6 +17,8 @@ type Options = {
   state?: unknown
   /** The environment's sign up mode; open unless a test is about the waitlist. */
   signupMode?: SignupMode
+  /** Team mode's parts of the site; off, as in every environment today, unless a test is about teams. */
+  team?: TeamFeature | null
 }
 
 /**
@@ -26,10 +29,10 @@ type Options = {
  */
 export function renderApp(
   path: string,
-  { auth = null, state, signupMode = 'open' }: Options = {},
+  { auth = null, state, signupMode = 'open', team = null }: Options = {},
 ): RenderResult & { router: ReturnType<typeof createMemoryRouter>; queryClient: QueryClient } {
   mockMatchMedia()
-  const router = createMemoryRouter(routes, { initialEntries: [{ pathname: path, state }] })
+  const router = createMemoryRouter(routesWith(team?.routes), { initialEntries: [{ pathname: path, state }] })
   const queryClient = createQueryClient({ retry: false })
   const view = render(
     <AppProviders
@@ -37,6 +40,7 @@ export function renderApp(
       siteUrl={SITE_URL}
       environment={{ name: 'prod', production: true }}
       signupMode={signupMode}
+      team={team}
       auth={auth}
       queryClient={queryClient}
     >

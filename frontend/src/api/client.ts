@@ -5,6 +5,7 @@ import { responseViolation, violation } from './contract.ts'
 import type { paths } from './schema.d.ts'
 import type { AnalysisRequest, GatewayError, Practice, Problem, ProblemCode, ProblemQuota, ScenarioType, Verdict, WaitlistRequest } from './types.ts'
 import { isProblemCode, isQuotaKind, isQuotaScope, problemType } from './types.ts'
+import { teamCalls } from './teamCalls.ts'
 import { AuthError, SESSION_ENDED_MESSAGE, isSessionEnded } from '../auth/errors.ts'
 
 type Method = 'get' | 'post'
@@ -17,11 +18,14 @@ type SuccessBody<O> = O extends { responses: infer R }
   : never
 type RequestBody<O> = O extends { requestBody: { content: { 'application/json': infer B } } } ? B : never
 type PathParams<O> = O extends { parameters: { path: infer P } } ? P : never
-type QueryParams<O> = O extends { parameters: { query: infer Q } } ? Q : never
+type QueryParams<O> = O extends { parameters: { query?: infer Q } } ? Exclude<Q, undefined> : never
 
 type RequestOptions<O> = { auth: boolean } & ([PathParams<O>] extends [never] ? unknown : { path: PathParams<O> }) &
   ([QueryParams<O>] extends [never] ? unknown : { query: QueryParams<O> }) &
   ([RequestBody<O>] extends [never] ? unknown : { body: RequestBody<O> })
+
+/** How the calls are sent: a method and a path of the contract, with what it takes, answered by its success body. */
+export type SendRequest = <M extends Method, P extends PathsWith<M>>(method: M, template: P, opts: RequestOptions<Operation<P, M>>) => Promise<SuccessBody<Operation<P, M>>>
 
 const SCENARIO_ID = /^[a-z0-9-]{8,64}$/
 const ROUND_ID = SCENARIO_ID
@@ -264,7 +268,7 @@ export function createApiClient(options: ApiClientOptions) {
       if (value === undefined) throw new Error(`Missing path parameter ${name}.`)
       return encodeURIComponent(value)
     })
-    const search = query ? `?${new URLSearchParams(query).toString()}` : ''
+    const search = query && Object.keys(query).length > 0 ? `?${new URLSearchParams(query).toString()}` : ''
     return `${options.baseUrl}${filled}${search}`
   }
 
@@ -320,7 +324,7 @@ export function createApiClient(options: ApiClientOptions) {
    * read of the page that rendered for it (useApi), is never sent once that session has ended,
    * not even to fetch a token. With no session, no signed in request is sent at all.
    */
-  function requester(bound: { session: SessionRef | null } | null) {
+  function requester(bound: { session: SessionRef | null } | null): SendRequest {
     return async function request<M extends Method, P extends PathsWith<M>>(
       method: M,
       template: P,
@@ -387,7 +391,7 @@ export function createApiClient(options: ApiClientOptions) {
   }
 
   /** The calls, each sent through `request`. */
-  function calls(request: ReturnType<typeof requester>) {
+  function calls(request: SendRequest) {
     return {
       async listDemoScenarios(type: ScenarioType) {
         const result = await request('get', '/v1/demo/scenarios', { auth: false, query: { type } })
@@ -440,6 +444,7 @@ export function createApiClient(options: ApiClientOptions) {
       async joinWaitlist(body: WaitlistRequest) {
         return request('post', '/v1/waitlist', { auth: false, body })
       },
+      ...teamCalls(request),
     }
   }
 

@@ -194,7 +194,10 @@ def converge_problems(plan: Mapping[str, Any]) -> tuple[list[str], list[str]]:
 # --- the live function -------------------------------------------------------------
 
 
-def function_config_problems(config: Mapping[str, Any], expected_names: Iterable[str]) -> list[str]:
+def function_config_problems(config: Mapping[str, Any], expected_names: Iterable[str], team_names: Iterable[str] = ()) -> list[str]:
+    """What is wrong with the live function. `team_names` are team mode's variables
+    (function-contract.json, teamMode): the function has all of them or none, so one of
+    them alone makes the others missing."""
     problems = []
     environment = config.get("Environment") or {}
     error = environment.get("Error")
@@ -207,6 +210,9 @@ def function_config_problems(config: Mapping[str, Any], expected_names: Iterable
         )
     names = set((environment.get("Variables") or {}).keys())
     expected = set(expected_names)
+    team = set(team_names)
+    if names & team:
+        expected |= team
     if not error:
         if missing := sorted(expected - names):
             problems.append(f"environment variables missing from the live function: {', '.join(missing)}")
@@ -350,14 +356,17 @@ def main(argv: list[str], stdin: Any = sys.stdin) -> int:
         print("Converged: a fresh plan has nothing left to change.")
         return 0
     if command == "function-config" and len(args) == 1:
-        expected = json.loads(Path(args[0]).read_text())["environment"]
-        problems = function_config_problems(json.load(stdin), expected)
+        contract = json.loads(Path(args[0]).read_text())
+        expected, team = contract["environment"], contract["teamMode"]["environment"]
+        config = json.load(stdin)
+        problems = function_config_problems(config, expected, team)
         for problem in problems:
             _error(f"Live function: {problem}")
         if problems:
             _error("The site was not published. See infra/README.md, Function cannot start.")
             return 1
-        print(f"Live function: active, updated, and its {len(expected)} environment variable names match infra/function-contract.json.")
+        count = len(config["Environment"]["Variables"])
+        print(f"Live function: active, updated, and its {count} environment variable names match infra/function-contract.json.")
         return 0
     if command == "smoke" and len(args) == 1:
         problems = smoke_problems(args[0])

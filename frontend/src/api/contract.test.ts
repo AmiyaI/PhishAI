@@ -31,8 +31,10 @@ import {
 } from '../test/progression.ts'
 import { graded, organizationsById, served, type StoredScenario } from '../test/served.ts'
 import { responseViolation, violation } from './contract.ts'
-import { SCHEMAS } from './responseSchemas.ts'
+import { SCHEMAS as SITE_SCHEMAS } from './responseSchemas.ts'
+import { SCHEMAS as TEAM_SCHEMAS } from './teamResponseSchemas.ts'
 import { SCENARIO_TYPES } from './types.ts'
+import { ACTIVITY, INVITATIONS, INVITATION_TOKEN, MEMBERS, NO_TEAM, REPORT, myTeam } from '../test/team.ts'
 
 const ORGANIZATIONS = organizationsById(organizationsFixture)
 const stored = [...(demoPool as StoredScenario[]), ...(generated as StoredScenario[])]
@@ -99,6 +101,20 @@ describe('the response contract', () => {
     for (const practice of [preparingPractice, noFillsPractice, outOfPractice]) expect(violation({ $ref: 'Practice' }, practice)).toBeNull()
   })
 
+  it('accepts every team fixture the tests serve, and refuses a team nobody runs', () => {
+    const ok = (method: string, path: string, status: number, body: unknown) => {
+      expect(responseViolation(method, path, status, body), path).toBeNull()
+    }
+    for (const member of MEMBERS) ok('get', '/v1/team', 200, myTeam(member.id))
+    ok('get', '/v1/team', 200, NO_TEAM)
+    ok('get', '/v1/team/report', 200, REPORT)
+    ok('get', '/v1/team/invitations', 200, INVITATIONS)
+    ok('get', '/v1/team/activity', 200, ACTIVITY)
+    ok('post', '/v1/team/invitations', 201, { token: INVITATION_TOKEN, invitation: INVITATIONS.invitations[0] })
+    // minItems: a report has at least its owner.
+    expect(responseViolation('get', '/v1/team/report', 200, { ...REPORT, members: [] })).toBe('$.members has fewer than 1 items')
+  })
+
   it('names what is wrong, by path', () => {
     const [first] = demoScenarios('web')
     expect(scenario({ ...first, organization: { ...first?.organization, color: '#ff9900' } })).toBe('$.organization.color does not match ^#[0-9A-F]{6}$')
@@ -132,15 +148,15 @@ describe('the response contract', () => {
     expect(responseViolation('post', '/v1/analyses', 200, { ...analysis, verdict: 'maybe' })).toMatch(/^\$\.verdict is not one of /)
   })
 
-  it('opens only the enums meant to grow: red flag categories and, from 1.7.0, the progression ones', () => {
-    const open = Object.entries(SCHEMAS).filter(([, schema]) => schema.open === true).map(([name]) => name)
+  it('opens only the enums meant to grow: red flag categories, the progression ones from 1.7.0 and what a team’s log names', () => {
+    const open = Object.entries({ ...SITE_SCHEMAS, ...TEAM_SCHEMAS }).filter(([, schema]) => schema.open === true).map(([name]) => name)
     expect(open.sort()).toEqual(
-      ['AnswerPhase', 'CapReason', 'FixItCause', 'FixItState', 'IndicatorCategory', 'ModuleEventKind', 'ModuleStatus', 'RoundKind'],
+      ['AnswerPhase', 'CapReason', 'FixItCause', 'FixItState', 'IndicatorCategory', 'ModuleEventKind', 'ModuleStatus', 'RoundKind', 'TeamActivityKind'],
     )
   })
 
   it('has a schema for every success response and every schema they refer to', () => {
     expect(responseViolation('get', '/v1/unknown', 200, {})).toBe('the contract defines no get /v1/unknown 200 response')
-    expect(Object.keys(SCHEMAS)).toEqual(expect.arrayContaining(['Scenario', 'EmailScenario', 'VoiceScenario', 'WebScenario', 'Organization', 'AttemptResult', 'Analysis', 'Round', 'RoundSummary', 'Progression', 'Practice']))
+    expect(Object.keys(SITE_SCHEMAS)).toEqual(expect.arrayContaining(['Scenario', 'EmailScenario', 'VoiceScenario', 'WebScenario', 'Organization', 'AttemptResult', 'Analysis', 'Round', 'RoundSummary', 'Progression', 'Practice']))
   })
 })

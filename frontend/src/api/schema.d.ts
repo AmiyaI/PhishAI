@@ -409,6 +409,327 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's own team, or none.
+         * @description Every team operation carries `x-feature: team`: it exists only in an environment where the owner turned team mode on. Elsewhere the routes do not exist and nothing else changes (docs/architecture.md, Team mode).
+         *
+         *     A person is in at most one team, and every team operation acts on the caller's own: no request names a team, so none can reach another one. What anyone may do is decided by their role on the server, on every request. A person without a team, a member who may not do what was asked and a member id, invitation or assignment of another team all get the same 404 `not_found`.
+         */
+        get: operations["getTeam"];
+        put?: never;
+        /**
+         * Create a team and become its owner.
+         * @description The caller takes the first seat and appears in the team's reports like anyone else. Names are not unique, so a name says nothing about other teams. 409 `already_in_team`: leave or delete the current team first.
+         */
+        post: operations["createTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/invitation-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What an invitation link leads to, before joining. Changes nothing.
+         * @description The token travels in the body, never in an address, so no access log holds it. A link that expired, was withdrawn, was used up, or never existed gets the same 404 `invitation_not_valid`.
+         */
+        post: operations["previewTeamInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Join the team an invitation link leads to.
+         * @description `disclosureVersion` names the text the person was shown about what the team's managers will and will not see. Nothing from before the join is ever shared with the team. A repeat by someone already in that team changes nothing and uses the link up no further (200). 404 `invitation_not_valid` as for previewTeamInvitation; 409 `already_in_team` (another team) or `team_full` (every seat is taken; the link is not used up).
+         */
+        post: operations["joinTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leave the team. The caller is out of its reports at once.
+         * @description The team's record of the caller (rounds, training, name) is removed in the same write. 409 `conflict` for the owner, who transfers the ownership or deletes the team instead.
+         */
+        post: operations["leaveTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/display-name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change the name the caller's team shows for them.
+         * @description At most 3 changes a day, in the team's time zone; 409 `conflict` after that. Each one is an entry in the log the managers read, which one person must not be able to fill.
+         */
+        post: operations["setTeamDisplayName"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rename the team. Owner only. */
+        post: operations["renameTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who did what training. Owner and managers.
+         * @description Everything a manager can see about a person is in `TeamMemberRecord`, and nothing about their answers is. Accuracy exists only for the team as a whole, for months that are over, and only with at least `minimumPeople` people in it. It is of one moment: 503 when people kept leaving while it was read.
+         */
+        get: operations["getTeamReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The live invitation links and the seats. Owner and managers.
+         * @description A link's token is shown once, when it is created, and never again.
+         */
+        get: operations["listTeamInvitations"];
+        put?: never;
+        /**
+         * Create an invitation link to copy and send. Owner and managers.
+         * @description PhishAI sends nothing to anyone. The answer holds the only copy of the token there will ever be: the server keeps its hash. 409 `conflict` when the team already has the most links it may have at once.
+         */
+        post: operations["createTeamInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/invitations/{invitationId}/revocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw an invitation link at once. Owner and managers. */
+        post: operations["revokeTeamInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask everyone in the team to finish a number of rounds by a date. Owner and managers.
+         * @description Rounds finished from the day it is created count, up to and including the due date, in the team's time zone. A repeating assignment starts a new period the day after each due date, and each period stands on its own. 409 `conflict` when the team already has the most assignments it may have at once.
+         */
+        post: operations["createTeamAssignment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/assignments/{assignmentId}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop an assignment. Owner and managers.
+         * @description A period still running is withdrawn and no new one starts. Periods whose due date has passed stay in the report. Ending one that is still in the report again changes nothing.
+         */
+        post: operations["endTeamAssignment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/members/{memberId}/removal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove a person from the team. They are out of its reports at once.
+         * @description A manager removes members; the owner also removes managers. The owner cannot be removed, and nobody removes themselves here (leaveTeam). Anyone else's id is 404.
+         */
+        post: operations["removeTeamMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/members/{memberId}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a member a manager, or a manager a member. Owner only. */
+        post: operations["setTeamMemberRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hand the team to one of its managers. Owner only.
+         * @description The manager becomes the owner and the caller a manager, in one write: a team always has exactly one owner. 409 `conflict` when the person is not a manager yet.
+         */
+        post: operations["transferTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete the team and everything it recorded. Owner only.
+         * @description `name` repeats the team's name, so a stale page or a slip deletes nothing (400 when it differs). Everyone is without a team at once; their own progress is theirs and is untouched.
+         */
+        post: operations["deleteTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What was changed in the team, newest first. Owner and managers.
+         * @description Changes to the team only, never anyone's practice. People are named as the team names them now; someone who has left is not named at all.
+         */
+        get: operations["getTeamActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -419,7 +740,7 @@ export interface components {
         Verdict: "phishing" | "legitimate";
         /**
          * @description The taxonomy used for red flags, coaching and adaptive targeting. Request-based categories name what a message asks the learner to do (the ask), the strongest sign of phishing: credential_request, payment_or_gift_card_request, unexpected_attachment, code_request, money_transfer_request, remote_access_request, personal_information_request, callback_request and secrecy_request (the last six added in 1.5.0).
-         *     This enum is open (x-open-enum): a minor version may add a value, and the API may return it before a client built from an older version of this file knows it. Clients must accept any value that matches the pattern, show an unknown one as a generic warning sign and count it with other unknown ones, and must not reject the response. The other open enums (1.7.0: RoundKind, ModuleStatus, CapReason, FixItCause, FixItState, AnswerPhase, ModuleEventKind; 1.8.0: ProblemCode and QuotaKind) follow the same rule, each saying how to show an unknown value; every other enum is closed.
+         *     This enum is open (x-open-enum): a minor version may add a value, and the API may return it before a client built from an older version of this file knows it. Clients must accept any value that matches the pattern, show an unknown one as a generic warning sign and count it with other unknown ones, and must not reject the response. The other open enums (1.7.0: RoundKind, ModuleStatus, CapReason, FixItCause, FixItState, AnswerPhase, ModuleEventKind; 1.8.0: ProblemCode and QuotaKind; 1.13.0: QuotaScope and TeamActivityKind) follow the same rule, each saying how to show an unknown value; every other enum is closed.
          * @enum {string}
          */
         IndicatorCategory: ("lookalike_domain" | "suspicious_link" | "urgency_or_threat" | "credential_request" | "payment_or_gift_card_request" | "sender_mismatch" | "impersonation" | "unexpected_attachment" | "too_good_to_be_true" | "poor_grammar_or_formatting" | "code_request" | "money_transfer_request" | "remote_access_request" | "personal_information_request" | "callback_request" | "secrecy_request") | (string & Record<never, never>);
@@ -1167,13 +1488,246 @@ export interface components {
             /** @enum {string} */
             status: "received";
         };
+        /** @description The id of a member, an invitation or an assignment, random and meaningless outside its team. */
+        TeamEntityId: string;
         /**
-         * @description What went wrong, the most specific signal of a problem (branch on the HTTP status first). `corrections_pending`, `attempt_out_of_step` and `open_round_mismatch` (1.7.0) are described where they are returned; `signup_open` and `waitlist_full` (1.8.0) are returned only by joinWaitlist.
+         * @description `owner`: exactly one, and the only one who changes roles, renames, transfers or deletes the team. `manager`: sees the report, invites, assigns training, removes members. `member`: sees their own part only.
+         * @enum {string}
+         */
+        TeamRole: "owner" | "manager" | "member";
+        /**
+         * @description Which text the person was shown, before joining, about what the team's managers will and will not see, recorded with their membership. The text of each version is kept with the site (frontend/src/features/team/disclosure.ts). A new text is a new value, added to the contract before the site shows it.
+         * @enum {string}
+         */
+        TeamDisclosureVersion: "2026-12-27";
+        /**
+         * Format: date
+         * @description A calendar day in the team's time zone.
+         */
+        TeamDate: string;
+        /** @description A name a person typed, for a team or for themselves. Leading, trailing and repeated spaces are removed; control characters, and invisible ones that hide or reorder text or would leave the name blank, are refused. Untrusted text, like scenario content: show it as text. */
+        TeamName: string;
+        /** @description What makes an invitation link work. Opaque. */
+        TeamInvitationSecret: string;
+        MyTeam: {
+            team?: components["schemas"]["TeamMembership"];
+        };
+        TeamMembership: {
+            name: components["schemas"]["TeamName"];
+            /** @description The IANA time zone every date of the team is in, from the browser that created it. */
+            timeZone: string;
+            createdOn: components["schemas"]["TeamDate"];
+            /** @description Who can see the team's report, the owner first. */
+            managers: components["schemas"]["TeamManager"][];
+            me: components["schemas"]["TeamMe"];
+            /** @description The caller's own training periods, the latest due first. */
+            training: components["schemas"]["MyTraining"][];
+        };
+        TeamManager: {
+            name: components["schemas"]["TeamName"];
+            role: components["schemas"]["TeamRole"];
+        };
+        TeamMe: {
+            id: components["schemas"]["TeamEntityId"];
+            name: components["schemas"]["TeamName"];
+            role: components["schemas"]["TeamRole"];
+            joinedOn: components["schemas"]["TeamDate"];
+            /** @description As `TeamMemberRecord.rounds`, what the managers see. */
+            rounds: number;
+            lastActiveOn?: components["schemas"]["TeamDate"];
+            disclosureVersion: components["schemas"]["TeamDisclosureVersion"];
+        };
+        /**
+         * @description `done`: enough rounds by the due date. `done_late`: enough rounds, after it (an assignment that does not repeat only: in a repeating one, a round after the due date counts for the next period). `to_do`: not enough yet, and the due date has not passed. `not_done`: the due date passed without them. `not_expected`: the person joined after the due date.
+         * @enum {string}
+         */
+        TeamTrainingStatus: "done" | "done_late" | "to_do" | "not_done" | "not_expected";
+        /** @enum {string} */
+        TeamRepeat: "once" | "monthly" | "quarterly" | "yearly";
+        MyTraining: {
+            periodId: components["schemas"]["TeamPeriodId"];
+            rounds: number;
+            /** @description Rounds that count so far, at most `rounds`. Managers do not see it. */
+            roundsDone: number;
+            repeat: components["schemas"]["TeamRepeat"];
+            startsOn: components["schemas"]["TeamDate"];
+            dueOn: components["schemas"]["TeamDate"];
+            status: components["schemas"]["TeamTrainingStatus"];
+            completedOn?: components["schemas"]["TeamDate"];
+        };
+        /** @description One period of one assignment; the assignment's id and the period's number. */
+        TeamPeriodId: string;
+        TeamReport: {
+            name: components["schemas"]["TeamName"];
+            timeZone: string;
+            /** Format: date-time */
+            generatedAt: string;
+            today: components["schemas"]["TeamDate"];
+            /** @description How far back the report goes: two years, or the day the team was created. Older rounds and training periods are no longer kept. */
+            since: components["schemas"]["TeamDate"];
+            /** @description The owner, then the managers, then the members, each by name. */
+            members: components["schemas"]["TeamMemberRecord"][];
+            /** @description Every training period that has started, the latest due first. */
+            training: components["schemas"]["TeamTrainingPeriod"][];
+            accuracy: components["schemas"]["TeamAccuracy"];
+        };
+        /** @description Everything a manager can see about one person. A field added here is a new `TeamDisclosureVersion`: people agreed to the list as it was (frontend/scripts/team-disclosure.test.ts holds the text to these fields). */
+        TeamMemberRecord: {
+            id: components["schemas"]["TeamEntityId"];
+            name: components["schemas"]["TeamName"];
+            role: components["schemas"]["TeamRole"];
+            joinedOn: components["schemas"]["TeamDate"];
+            /** @description Full practice rounds started and finished since joining, within the time the report covers (`since`). A round counts here exactly when it earns its completion bonus. */
+            rounds: number;
+            /** @description The last day the person finished such a round. Absent before the first. */
+            lastActiveOn?: components["schemas"]["TeamDate"];
+            /** @description One entry per training period of the report, in its order. */
+            training: components["schemas"]["TeamTrainingRecord"][];
+        };
+        TeamTrainingRecord: {
+            periodId: components["schemas"]["TeamPeriodId"];
+            status: components["schemas"]["TeamTrainingStatus"];
+            /** @description The day of the round that completed it. Present when done. */
+            completedOn?: components["schemas"]["TeamDate"];
+        };
+        TeamTrainingPeriod: {
+            id: components["schemas"]["TeamPeriodId"];
+            assignmentId: components["schemas"]["TeamEntityId"];
+            rounds: number;
+            repeat: components["schemas"]["TeamRepeat"];
+            startsOn: components["schemas"]["TeamDate"];
+            dueOn: components["schemas"]["TeamDate"];
+            /** @description Whether the assignment is over (its only due date passed, or it was ended), so no further period follows. */
+            ended: boolean;
+            /** @description How many people now in the team this period applies to. */
+            expected: number;
+            /** @description How many of them have done it, late or not. */
+            done: number;
+        };
+        /** @description The team's accuracy, one figure a month: the average of each person's own share of right first answers, everyone counting the same however much they practised, so it is never mostly one person's. A month appears once it is over and its figure can no longer change, so no two looks at the report, and nobody's leaving, can be compared to work out one person's answers. */
+        TeamAccuracy: {
+            /** @description A month with fewer people practising has no `percent`. */
+            minimumPeople: number;
+            months: components["schemas"]["TeamAccuracyMonth"][];
+        };
+        TeamAccuracyMonth: {
+            month: string;
+            percent?: number;
+        };
+        TeamInvitations: {
+            seats: components["schemas"]["TeamSeats"];
+            /** @description Newest first. */
+            invitations: components["schemas"]["TeamInvitation"][];
+        };
+        TeamSeats: {
+            used: number;
+            /** @description The most people a team may have in this environment. Never removes anyone when it falls. */
+            limit: number;
+        };
+        TeamInvitation: {
+            id: components["schemas"]["TeamEntityId"];
+            /** @description The manager's own note of who the link is for. Never shown to them. */
+            label?: components["schemas"]["TeamName"];
+            createdOn: components["schemas"]["TeamDate"];
+            /** Format: date-time */
+            expiresAt: string;
+            maxUses: number;
+            /** @description How many times someone joined with it. A person who leaves and joins again uses it twice, so this is not a count of people. */
+            uses: number;
+        };
+        TeamInvitationCreated: {
+            token: components["schemas"]["TeamInvitationSecret"];
+            invitation: components["schemas"]["TeamInvitation"];
+        };
+        TeamInvitationPreview: {
+            name: components["schemas"]["TeamName"];
+            /** @description The name the team's owner gave themselves. */
+            owner: components["schemas"]["TeamName"];
+            /**
+             * @description Whether the caller is already in this team, or in another one, which they would have to leave first.
+             * @enum {string}
+             */
+            membership: "none" | "this_team" | "other_team";
+        };
+        TeamActivityCursor: string;
+        /**
+         * @description Open (x-open-enum): a client shows a kind it does not know as a change to the team.
+         * @enum {string}
+         */
+        TeamActivityKind: ("team_created" | "team_renamed" | "invitation_created" | "invitation_revoked" | "member_joined" | "member_renamed" | "member_left" | "member_removed" | "role_changed" | "ownership_transferred" | "assignment_created" | "assignment_ended") | (string & Record<never, never>);
+        TeamActivity: {
+            entries: components["schemas"]["TeamActivityEntry"][];
+            nextBefore?: components["schemas"]["TeamActivityCursor"];
+        };
+        TeamActivityEntry: {
+            /** @description Which change this was, counting from 1. */
+            number: number;
+            kind: components["schemas"]["TeamActivityKind"];
+            /** Format: date-time */
+            at: string;
+            /** @description Who did it. Absent when they have left the team. */
+            actor?: components["schemas"]["TeamName"];
+            /** @description Whom it was done to, when that is someone else still in the team. */
+            subject?: components["schemas"]["TeamName"];
+            role?: components["schemas"]["TeamRole"];
+            rounds?: number;
+            dueOn?: components["schemas"]["TeamDate"];
+            repeat?: components["schemas"]["TeamRepeat"];
+            maxUses?: number;
+        };
+        CreateTeamRequest: {
+            name: components["schemas"]["TeamName"];
+            displayName: components["schemas"]["TeamName"];
+            timeZone: components["schemas"]["TimeZone"];
+            disclosureVersion: components["schemas"]["TeamDisclosureVersion"];
+        };
+        TeamInvitationToken: {
+            token: components["schemas"]["TeamInvitationSecret"];
+        };
+        JoinTeamRequest: {
+            token: components["schemas"]["TeamInvitationSecret"];
+            /** @description The name the team's managers will see. PhishAI does not check it. */
+            displayName: components["schemas"]["TeamName"];
+            disclosureVersion: components["schemas"]["TeamDisclosureVersion"];
+        };
+        TeamDisplayNameRequest: {
+            displayName: components["schemas"]["TeamName"];
+        };
+        RenameTeamRequest: {
+            name: components["schemas"]["TeamName"];
+        };
+        CreateTeamInvitationRequest: {
+            label?: components["schemas"]["TeamName"];
+            expiresInDays: number;
+            maxUses: number;
+        };
+        CreateTeamAssignmentRequest: {
+            rounds: number;
+            /** @description The first due date, from today to a year ahead (400 otherwise). */
+            dueOn: components["schemas"]["TeamDate"];
+            repeat: components["schemas"]["TeamRepeat"];
+        };
+        SetTeamRoleRequest: {
+            /** @enum {string} */
+            role: "manager" | "member";
+        };
+        TransferTeamRequest: {
+            memberId: components["schemas"]["TeamEntityId"];
+        };
+        /**
+         * @description Whose limit refused the call. `user`: this caller used its own limit (the account, or for `waitlist` the network the request came from). `team` (1.13.0): the people in the caller's team together used the team's share of the shared limit, returned only to a person in a team. `global`: everyone together used the shared limit, whatever this caller used.
+         *
+         *     Open (x-open-enum) since 1.13.0. Every site since 1.8.0 reads a problem whose scope it does not know as one that does not say whose limit it was, and never refuses it.
+         * @enum {string}
+         */
+        QuotaScope: ("user" | "team" | "global") | (string & Record<never, never>);
+        /**
+         * @description What went wrong, the most specific signal of a problem (branch on the HTTP status first). `corrections_pending`, `attempt_out_of_step` and `open_round_mismatch` (1.7.0) are described where they are returned; `signup_open` and `waitlist_full` (1.8.0) are returned only by joinWaitlist; `already_in_team`, `team_full` and `invitation_not_valid` (1.13.0) only by the team operations.
          *
          *     Open (x-open-enum) since 1.8.0, like IndicatorCategory: a minor version may add a code, returned only by an operation of that version or later. A client must not reject a problem whose code it does not know: it treats it as a problem without a known code (by its HTTP status, then a generic message).
          * @enum {string}
          */
-        ProblemCode: ("validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice" | "corrections_pending" | "attempt_out_of_step" | "open_round_mismatch" | "signup_open" | "waitlist_full") | (string & Record<never, never>);
+        ProblemCode: ("validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice" | "corrections_pending" | "attempt_out_of_step" | "open_round_mismatch" | "signup_open" | "waitlist_full" | "already_in_team" | "team_full" | "invitation_not_valid") | (string & Record<never, never>);
         /**
          * @description Which daily limit a quota_exceeded problem names. `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free); `pool` counts paid calls for the shared practice pool (addPracticePoolItem, and the scheduled filler's fills and voice clips under its own cap); `waitlist` (1.8.0) counts joinWaitlist requests, per network and across everyone.
          *
@@ -1192,11 +1746,7 @@ export interface components {
             /** @description Present exactly when `code` is `quota_exceeded`: which daily limit refused the call. Nothing was counted. */
             quota?: {
                 kind: components["schemas"]["QuotaKind"];
-                /**
-                 * @description `user`: this caller used its own limit (the account, or for `waitlist` the network the request came from). `global`: everyone together used the shared limit, whatever this caller used.
-                 * @enum {string}
-                 */
-                scope: "user" | "global";
+                scope: components["schemas"]["QuotaScope"];
             };
             /** @description Present exactly when `code` is `pool_exhausted` (status `preparing`: how many new scenarios are needed and how many fills today's limits allow) or `out_of_practice` (status `out_of_practice`), as getProgression reports it. */
             practice?: components["schemas"]["Practice"];
@@ -1258,6 +1808,9 @@ export interface components {
         ScenarioId: components["schemas"]["ScenarioId"];
         RoundId: components["schemas"]["RoundId"];
         ItemId: components["schemas"]["ScenarioId"];
+        MemberId: components["schemas"]["TeamEntityId"];
+        InvitationId: components["schemas"]["TeamEntityId"];
+        AssignmentId: components["schemas"]["TeamEntityId"];
     };
     requestBodies: never;
     headers: never;
@@ -1969,6 +2522,522 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's team and their own part in it. `team` is absent without one. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyTeam"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTeamRequest"];
+            };
+        };
+        responses: {
+            /** @description The new team. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyTeam"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewTeamInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamInvitationToken"];
+            };
+        };
+        responses: {
+            /** @description The team the link leads to. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInvitationPreview"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    joinTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinTeamRequest"];
+            };
+        };
+        responses: {
+            /** @description The caller's team. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyTeam"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    leaveTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller has no team now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyTeam"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setTeamDisplayName: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamDisplayNameRequest"];
+            };
+        };
+        responses: {
+            /** @description The caller's team. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyTeam"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameTeamRequest"];
+            };
+        };
+        responses: {
+            /** @description The caller's team. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyTeam"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeamReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report, as of now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamReport"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTeamInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The seats and the links that have not expired or been withdrawn. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInvitations"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createTeamInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTeamInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description The link's token and what it allows. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInvitationCreated"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeTeamInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The seats and the links left. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInvitations"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createTeamAssignment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTeamAssignmentRequest"];
+            };
+        };
+        responses: {
+            /** @description The report, with the new training in it. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamReport"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    endTeamAssignment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignmentId: components["parameters"]["AssignmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report, without the training that was withdrawn. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamReport"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeTeamMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report without them. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamReport"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setTeamMemberRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetTeamRoleRequest"];
+            };
+        };
+        responses: {
+            /** @description The report, with the new role in it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamReport"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    transferTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferTeamRequest"];
+            };
+        };
+        responses: {
+            /** @description The caller's team. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyTeam"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameTeamRequest"];
+            };
+        };
+        responses: {
+            /** @description The caller has no team now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyTeam"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeamActivity: {
+        parameters: {
+            query?: {
+                /** @description The `nextBefore` of the previous page. */
+                before?: components["schemas"]["TeamActivityCursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of at most 25 entries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamActivity"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
             429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Problem"];
         };

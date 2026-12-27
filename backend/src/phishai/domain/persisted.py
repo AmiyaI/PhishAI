@@ -42,6 +42,7 @@ from phishai.domain.stored import (
     UnsupportedStoredValueError,
     json_values_only,
 )
+from phishai.domain.teams.model import MemberProgress, TeamActivityEntry, TeamState
 
 # Every root the table stores whose models are tolerant (phishai.domain.stored).
 TOLERANT: tuple[type[StoredModel], ...] = (
@@ -52,6 +53,9 @@ TOLERANT: tuple[type[StoredModel], ...] = (
     PoolItem,
     Reservation,
     Attempt,
+    TeamState,
+    MemberProgress,
+    TeamActivityEntry,
 )
 
 # Stored roots that still forbid fields they do not know, and why. Each is a follow-up:

@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 import boto3
 import pytest
+from pydantic import BaseModel
 
 import phishai
 from phishai.adapters.audio import PollyAudioStore, audio_key
@@ -30,13 +31,15 @@ from phishai.adapters.dynamodb import (
     WAITLIST_PK,
     audio_claim_sort_key,
     quota_sort_key,
+    team_pk,
+    team_pointer_pk,
     waitlist_entry_sort_key,
 )
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.quota import QuotaKind
 from phishai.ports import pool_audio_owner
 from phishai.progression_service import POOL_ITEMS_UNVERIFIED
-from phishai.settings import ConfigurationError, Settings
+from phishai.settings import ConfigurationError, Settings, TeamSettings
 from phishai.waitlist_service import (
     WAITLIST_COUNT_UNREADABLE,
     WAITLIST_DAILY_LIMIT_REACHED,
@@ -52,7 +55,9 @@ SOURCE = Path(phishai.__file__).resolve().parent
 
 # Which attribute of which adapter holds which boto3 client.
 CLIENT_ATTRIBUTES = {
+    ("DynamoTable", "_client"): "dynamodb",
     ("DynamoRepository", "_client"): "dynamodb",
+    ("DynamoTeamStore", "_client"): "dynamodb",
     ("PollyAudioStore", "_s3"): "s3",
     ("PollyAudioStore", "_polly"): "polly",
     ("BedrockModel", "_client"): "bedrock-runtime",
@@ -114,10 +119,10 @@ def _required_actions() -> set[str]:
     actions: set[str] = set()
     for service, method, call in _client_calls():
         if method == "transact_write_items":
-            dynamodb = SOURCE / "adapters" / "dynamodb.py"
             items = {
                 key.value
-                for node in ast.walk(ast.parse(dynamodb.read_text()))
+                for tree in _adapter_trees()
+                for node in ast.walk(tree)
                 if isinstance(node, ast.Dict)
                 for key in node.keys
                 if isinstance(key, ast.Constant) and key.value in TRANSACTION_ITEM_ACTIONS
@@ -141,6 +146,16 @@ def _required_actions() -> set[str]:
 def test_settings_read_exactly_the_environment_the_function_is_given() -> None:
     aliases = [field.alias for field in Settings.model_fields.values()]
     assert sorted(a for a in aliases if a) == sorted(contract()["environment"])
+
+
+def test_team_mode_reads_exactly_its_own_variables_within_its_bounds() -> None:
+    team = contract()["teamMode"]
+    fields = {f.alias: f for f in TeamSettings.model_fields.values()}
+    assert sorted(str(a) for a in fields) == sorted(team["environment"])
+    assert not set(team["environment"]) & set(contract()["environment"])
+    assert {a for a, f in fields.items() if f.annotation is int} == set(team["bounds"])
+    for name, bound in team["bounds"].items():
+        assert _bounds(name, TeamSettings) == (bound["minimum"], bound["maximum"]), name
 
 
 def test_function_handler_runtime_and_architecture() -> None:
@@ -262,6 +277,12 @@ def test_waitlist_keys_are_the_ones_the_operator_script_reads() -> None:
     )
 
 
+def test_team_keys_are_the_documented_ones() -> None:
+    table = contract()["table"]
+    assert team_pk("abc") == table["teamPartitionKey"].replace("<teamId>", "abc")
+    assert team_pointer_pk("abc") == table["teamPointerPartitionKey"].replace("<sub>", "abc")
+
+
 def test_the_pool_items_without_a_company_record_is_the_one_the_alarm_counts() -> None:
     metric = contract()["logMetrics"]["poolItemsUnverified"]
     assert metric["message"] == POOL_ITEMS_UNVERIFIED
@@ -273,8 +294,8 @@ def test_the_pool_items_without_a_company_record_is_the_one_the_alarm_counts() -
 # cold start on every route.
 
 
-def _bounds(name: str) -> tuple[int, int]:
-    field = next(f for f in Settings.model_fields.values() if f.alias == name)
+def _bounds(name: str, model: type[BaseModel] = Settings) -> tuple[int, int]:
+    field = next(f for f in model.model_fields.values() if f.alias == name)
     low = next(m.ge for m in field.metadata if hasattr(m, "ge"))
     high = next(m.le for m in field.metadata if hasattr(m, "le"))
     return low, high

@@ -27,7 +27,17 @@ describe('parseEnv', () => {
         region: 'us-east-1',
       },
       signupMode: 'open',
+      teamMode: false,
     })
+  })
+
+  it('has no teams unless the build says so exactly', () => {
+    const mode = (value: string | undefined) => parseEnv({ ...site, VITE_API_URL: 'https://api.example.test', VITE_TEAM_MODE: value }).teamMode
+    expect(mode(undefined)).toBe(false)
+    expect(mode('')).toBe(false)
+    expect(mode('on')).toBe(true)
+    // main.tsx compares the value as it is written, so nothing near it may pass here.
+    for (const value of ['On', ' on ', 'true', 'off', '1']) expect(() => mode(value)).toThrow(new ConfigError('VITE_TEAM_MODE must be on, or not set.'))
   })
 
   it.each(['open', 'waitlist'] as const)('reads the sign up mode %s', (mode) => {

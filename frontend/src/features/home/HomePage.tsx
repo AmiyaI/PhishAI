@@ -17,6 +17,7 @@ import { nextStep, openRoundFacts, roundAvailability, type NextStep, type RoundA
 import { roundEntry } from '../../progression/roundEntry.ts'
 import { ROUND_ABOUT_MINUTES, ROUND_ITEMS } from '../../progression/rules.ts'
 import { useProgression, useReviews } from '../../progression/queries.ts'
+import { useTeamFeature } from '../../site/teamFeature.ts'
 import { readNoteSeen, storeNoteSeen } from './migrationNote.ts'
 
 const ERRORS: ErrorCopy = { fallback: 'Your progress did not load. Try again in a moment.' }
@@ -349,6 +350,7 @@ export function HomePage() {
   const progression = useProgression()
   const read = useVisitRead(progression, queryKeys.progression(userId))
   const reviews = useReviews()
+  const team = useTeamFeature()
 
   return (
     <div className="flex flex-col gap-6">
@@ -367,6 +369,7 @@ export function HomePage() {
               void progression.refetch()
             }}
           />
+          {team && <team.HomeCard />}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <StreakCard streak={progression.data.streak} availability={roundAvailability(progression.data)} />
             <ReviewCard items={reviews.data} xpLeft={progression.data.today.reviewXpLeft} failed={reviews.isError} />

@@ -2227,6 +2227,264 @@
       }
     },
     {
+      "model": "phishai.domain.teams.model:TeamState",
+      "what": "every field set, unknown fields on every model object",
+      "stored": {
+        "id": "stored",
+        "version": 1,
+        "name": "stored",
+        "timeZone": "stored",
+        "createdAt": "2026-11-25T10:00:01Z",
+        "members": [
+          {
+            "id": "stored",
+            "userId": "stored",
+            "name": "stored",
+            "role": "owner",
+            "joinedAt": "2026-11-25T10:00:01Z",
+            "disclosureVersion": "stored",
+            "renamedOn": "2026-11-27",
+            "renames": 1,
+            "future1x0": [
+              [
+                7
+              ],
+              {
+                "k0": 4503599627370495.5,
+                "k1": [],
+                "k2": 1041.4057359610226
+              },
+              false
+            ],
+            "future1x1": 0
+          }
+        ],
+        "invitations": [
+          {
+            "id": "stored",
+            "secretHash": "stored",
+            "label": "stored",
+            "createdAt": "2026-11-25T10:00:01Z",
+            "expiresAt": "2026-11-25T10:00:02Z",
+            "maxUses": 2,
+            "uses": 1,
+            "future2x0": 1041.4057359610226
+          }
+        ],
+        "assignments": [
+          {
+            "id": "stored",
+            "rounds": 2,
+            "firstDue": "2026-11-26",
+            "repeat": "once",
+            "createdOn": "2026-11-27",
+            "endedOn": "2026-11-28",
+            "future3x0": {
+              "k0": 1e-130,
+              "k1": 0.25
+            }
+          }
+        ],
+        "accuracy": [
+          {
+            "month": "stored",
+            "percent": 1,
+            "future4x0": {
+              "k0": 1041.4057359610226
+            },
+            "future4x1": null
+          }
+        ],
+        "activityCount": 1,
+        "future0x0": 0,
+        "future0x1": {
+          "k0": {}
+        }
+      }
+    },
+    {
+      "model": "phishai.domain.teams.model:TeamState",
+      "what": "unknown fields under declared fields' Python names",
+      "stored": {
+        "id": "stored",
+        "version": 1,
+        "name": "stored",
+        "timeZone": "stored",
+        "createdAt": "2026-11-25T10:00:01Z",
+        "members": [
+          {
+            "id": "stored",
+            "userId": "stored",
+            "name": "stored",
+            "role": "owner",
+            "joinedAt": "2026-11-25T10:00:01Z",
+            "disclosureVersion": "stored",
+            "renamedOn": "2026-11-27",
+            "renames": 1,
+            "user_id": {
+              "newer": "user_id-1"
+            },
+            "joined_at": {
+              "newer": "joined_at-1"
+            },
+            "disclosure_version": {
+              "newer": "disclosure_version-1"
+            },
+            "renamed_on": {
+              "newer": "renamed_on-1"
+            }
+          }
+        ],
+        "invitations": [
+          {
+            "id": "stored",
+            "secretHash": "stored",
+            "label": "stored",
+            "createdAt": "2026-11-25T10:00:01Z",
+            "expiresAt": "2026-11-25T10:00:02Z",
+            "maxUses": 2,
+            "uses": 1,
+            "secret_hash": {
+              "newer": "secret_hash-2"
+            },
+            "created_at": {
+              "newer": "created_at-2"
+            },
+            "expires_at": {
+              "newer": "expires_at-2"
+            },
+            "max_uses": {
+              "newer": "max_uses-2"
+            }
+          }
+        ],
+        "assignments": [
+          {
+            "id": "stored",
+            "rounds": 2,
+            "firstDue": "2026-11-26",
+            "repeat": "once",
+            "createdOn": "2026-11-27",
+            "endedOn": "2026-11-28",
+            "first_due": {
+              "newer": "first_due-3"
+            },
+            "created_on": {
+              "newer": "created_on-3"
+            },
+            "ended_on": {
+              "newer": "ended_on-3"
+            }
+          }
+        ],
+        "accuracy": [
+          {
+            "month": "stored",
+            "percent": 1
+          }
+        ],
+        "activityCount": 1,
+        "time_zone": {
+          "newer": "time_zone-0"
+        },
+        "created_at": {
+          "newer": "created_at-0"
+        },
+        "activity_count": {
+          "newer": "activity_count-0"
+        }
+      }
+    },
+    {
+      "model": "phishai.domain.teams.model:MemberProgress",
+      "what": "every field set, unknown fields on every model object",
+      "stored": {
+        "version": 1,
+        "roundDays": [
+          "2026-11-26"
+        ],
+        "months": [
+          {
+            "month": "stored",
+            "answered": 1,
+            "correct": 1,
+            "future1x0": [],
+            "future1x1": {
+              "k0": 0,
+              "k1": [
+                "ünïcödé ✓"
+              ]
+            }
+          }
+        ],
+        "future0x0": [
+          true,
+          {},
+          9007199254740992
+        ]
+      }
+    },
+    {
+      "model": "phishai.domain.teams.model:MemberProgress",
+      "what": "unknown fields under declared fields' Python names",
+      "stored": {
+        "version": 1,
+        "roundDays": [
+          "2026-11-26"
+        ],
+        "months": [
+          {
+            "month": "stored",
+            "answered": 1,
+            "correct": 1
+          }
+        ],
+        "round_days": {
+          "newer": "round_days-0"
+        }
+      }
+    },
+    {
+      "model": "phishai.domain.teams.model:TeamActivityEntry",
+      "what": "every field set, unknown fields on every model object",
+      "stored": {
+        "kind": "team_created",
+        "at": "2026-11-25T10:00:01Z",
+        "actor": "stored",
+        "subject": "stored",
+        "role": "owner",
+        "rounds": 2,
+        "dueOn": "2026-11-27",
+        "repeat": "once",
+        "maxUses": 2,
+        "future0x0": "ünïcödé ✓",
+        "future0x1": {
+          "k0": ""
+        }
+      }
+    },
+    {
+      "model": "phishai.domain.teams.model:TeamActivityEntry",
+      "what": "unknown fields under declared fields' Python names",
+      "stored": {
+        "kind": "team_created",
+        "at": "2026-11-25T10:00:01Z",
+        "actor": "stored",
+        "subject": "stored",
+        "role": "owner",
+        "rounds": 2,
+        "dueOn": "2026-11-27",
+        "repeat": "once",
+        "maxUses": 2,
+        "due_on": {
+          "newer": "due_on-0"
+        },
+        "max_uses": {
+          "newer": "max_uses-0"
+        }
+      }
+    },
+    {
       "model": "phishai.domain.progression.learner:LearnerState",
       "what": "spaced revisits: served items marked as revisits",
       "stored": {

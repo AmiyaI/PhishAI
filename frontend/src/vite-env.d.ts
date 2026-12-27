@@ -17,6 +17,8 @@ interface ImportMetaEnv {
   readonly VITE_AWS_REGION?: string
   /** open or waitlist (Terraform's signup_mode). Required. */
   readonly VITE_SIGNUP_MODE?: string
+  /** on, or unset (Terraform's team_mode_enabled). Unset leaves every team page out of the build. */
+  readonly VITE_TEAM_MODE?: string
 }
 
 interface ImportMeta {

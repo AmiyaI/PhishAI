@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
-import { API_TYPES_PATH, RESPONSE_SCHEMAS_PATH, reduce, renderApiTypes, renderResponseSchemas } from './generate-api-types.ts'
+import { API_TYPES_PATH, RESPONSE_SCHEMAS_PATH, TEAM_RESPONSE_SCHEMAS_PATH, reduce, renderApiTypes, renderResponseSchemas } from './generate-api-types.ts'
 
 describe('generated API types', () => {
   it('match api/openapi.yaml (run `pnpm generate:api` if this fails)', async () => {
@@ -16,12 +16,22 @@ describe('generated API types', () => {
 
 describe('generated response schemas', () => {
   it('match api/openapi.yaml (run `pnpm generate:api` if this fails)', async () => {
-    const committed = await readFile(RESPONSE_SCHEMAS_PATH, 'utf8')
-    expect(committed).toBe(await renderResponseSchemas())
+    const { site, team } = await renderResponseSchemas()
+    expect(await readFile(RESPONSE_SCHEMAS_PATH, 'utf8')).toBe(site)
+    expect(await readFile(TEAM_RESPONSE_SCHEMAS_PATH, 'utf8')).toBe(team)
+  })
+
+  it('keep team mode in a file of its own, which a build without teams leaves out', async () => {
+    const { site, team } = await renderResponseSchemas()
+    expect(site).not.toMatch(/team/i)
+    expect(team).toContain('"get /v1/team 200"')
+    expect(team).toContain('"TeamReport"')
+    // Every operation of the file is a team's.
+    expect(team.match(/"(get|post) \/[^"]*"/g)?.filter((key) => !key.includes(' /v1/team'))).toEqual([])
   })
 
   it('cover every success response of every operation', async () => {
-    const rendered = await renderResponseSchemas()
+    const { site } = await renderResponseSchemas()
     for (const key of [
       'get /v1/demo/scenarios 200',
       'post /v1/demo/scenarios/{scenarioId}/attempts 200',
@@ -32,7 +42,7 @@ describe('generated response schemas', () => {
       'post /v1/analyses 200',
       'post /v1/waitlist 202',
     ]) {
-      expect(rendered).toContain(JSON.stringify(key))
+      expect(site).toContain(JSON.stringify(key))
     }
   })
 })
@@ -61,7 +71,7 @@ describe('open enums (x-open-enum)', () => {
     expect(rendered).toMatch(/ModuleStatus: \("not_shown" \| [^\n]*\) \| \(string & Record<never, never>\);/)
     expect(rendered).toContain('Verdict: "phishing" | "legitimate";')
     // IndicatorCategory, the seven progression enums of 1.7.0 and ProblemCode and
-    // QuotaKind of 1.8.0 (src/api/contract.test.ts).
-    expect(rendered.match(/string & Record<never, never>/g)).toHaveLength(10)
+    // QuotaKind of 1.8.0, QuotaScope and TeamActivityKind of 1.13.0 (src/api/contract.test.ts).
+    expect(rendered.match(/string & Record<never, never>/g)).toHaveLength(12)
   })
 })

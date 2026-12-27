@@ -59,6 +59,7 @@ from phishai.ports import (
     QuotaCounts,
     ServedSets,
     StoredScenario,
+    TeamQuota,
     WaitlistAdmission,
 )
 
@@ -214,6 +215,34 @@ def waitlist_entry_sort_key(email: str) -> str:
     return f"ENTRY#{email}"
 
 
+# Teams (docs/architecture.md, Team mode; phishai.adapters.teams): key spaces of their own,
+# written only while team mode is on. A team's partition holds its record, each member's
+# part, the activity log and its daily quota counters; an account's holds which team it is
+# in. Nothing under USER#<sub> changes.
+TEAM_PREFIX = "TEAM#"
+TEAM_POINTER_PREFIX = "TEAMOF#"
+TEAM_SK = "TEAM"
+TEAM_MEMBER_PREFIX = "MEMBER#"
+TEAM_ACTIVITY_PREFIX = "ACTIVITY#"
+TEAM_PROGRESS_ATTRIBUTE = "progress"
+
+
+def team_pk(team_id: str) -> str:
+    return f"{TEAM_PREFIX}{team_id}"
+
+
+def team_pointer_pk(user_id: str) -> str:
+    return f"{TEAM_POINTER_PREFIX}{user_id}"
+
+
+def team_member_sort_key(member_id: str) -> str:
+    return f"{TEAM_MEMBER_PREFIX}{member_id}"
+
+
+def team_activity_sort_key(page: int) -> str:
+    return f"{TEAM_ACTIVITY_PREFIX}{page}"
+
+
 POOL_PARKED_SK = "PARKED"
 # Logged once per pool read, with the count only (pool_items_unwritable), when descriptors
 # hold a value no stored document holds (phishai.domain.persisted): no learner's round
@@ -331,7 +360,10 @@ class PoolRevalidation:
         )
 
 
-class DynamoRepository:
+class DynamoTable:
+    """What every repository on the table shares: its client, strongly consistent reads
+    and version checked writes."""
+
     def __init__(
         self,
         client: DynamoDBClient,
@@ -343,6 +375,42 @@ class DynamoRepository:
         self._sleep = sleep
         self._jitter = secrets.SystemRandom()
 
+    def _get(self, pk: str, sk: str) -> dict[str, Any] | None:
+        response = self._client.get_item(
+            TableName=self._table, Key=_key(pk, sk), ConsistentRead=True
+        )
+        item = response.get("Item")
+        return _deserialize(item) if item else None
+
+    def _versioned(
+        self, key: Item, values: Mapping[str, Any], version: int, expected: int
+    ) -> TransactWriteItemTypeDef:
+        """Write a versioned item's attributes if its stored version is still `expected` (0:
+        the item must not exist yet). An UpdateItem that sets only the attributes this
+        release writes, never a Put of the whole item, so an attribute a newer release
+        added to the item survives this release rewriting it (docs/architecture.md, Stored
+        records)."""
+        attributes = {"version": version, **values}
+        serialized = _serialize(attributes)
+        names = {f"#a{n}": name for n, name in enumerate(attributes)}
+        bound: Item = {f":a{n}": serialized[name] for n, name in enumerate(attributes)}
+        condition = "attribute_not_exists(pk)"
+        if expected:
+            condition = "#a0 = :expected"
+            bound[":expected"] = {"N": str(expected)}
+        return {
+            "Update": {
+                "TableName": self._table,
+                "Key": key,
+                "UpdateExpression": "SET " + ", ".join(f"{n} = :{n[1:]}" for n in names),
+                "ConditionExpression": condition,
+                "ExpressionAttributeNames": names,
+                "ExpressionAttributeValues": bound,
+            }
+        }
+
+
+class DynamoRepository(DynamoTable):
     def get_scenario(self, user_id: str, scenario_id: str) -> StoredScenario | None:
         # Consistent like every read here: a submit or audio request sent right after
         # generate must find the scenario, not a stale "not found".
@@ -426,33 +494,6 @@ class DynamoRepository:
             if reasons[1:2] == [_CONDITION_FAILED] or _CONTENTION.intersection(reasons):
                 raise ProfileVersionConflictError from error
             raise
-
-    def _versioned(
-        self, key: Item, values: Mapping[str, Any], version: int, expected: int
-    ) -> TransactWriteItemTypeDef:
-        """Write a versioned item's attributes if its stored version is still `expected` (0:
-        the item must not exist yet). An UpdateItem that sets only the attributes this
-        release writes, never a Put of the whole item, so an attribute a newer release
-        added to the item survives this release rewriting it (docs/architecture.md, Stored
-        records)."""
-        attributes = {"version": version, **values}
-        serialized = _serialize(attributes)
-        names = {f"#a{n}": name for n, name in enumerate(attributes)}
-        bound: Item = {f":a{n}": serialized[name] for n, name in enumerate(attributes)}
-        condition = "attribute_not_exists(pk)"
-        if expected:
-            condition = "#a0 = :expected"
-            bound[":expected"] = {"N": str(expected)}
-        return {
-            "Update": {
-                "TableName": self._table,
-                "Key": key,
-                "UpdateExpression": "SET " + ", ".join(f"{n} = :{n[1:]}" for n in names),
-                "ConditionExpression": condition,
-                "ExpressionAttributeNames": names,
-                "ExpressionAttributeValues": bound,
-            }
-        }
 
     def claim_audio(
         self, user_id: str, scenario_id: str, token: str, now: datetime, expires_at: datetime
@@ -544,19 +585,34 @@ class DynamoRepository:
             }
         }
 
-    def quota_counts(self, user_id: str, kind: QuotaKind, day: str) -> QuotaCounts:
+    def quota_counts(
+        self, user_id: str, kind: QuotaKind, day: str, team_id: str | None = None
+    ) -> QuotaCounts:
         sk = quota_sort_key(kind, day)
         user = self._get(_user(user_id), sk) or {}
         everyone = self._get(GLOBAL_PK, sk) or {}
-        return QuotaCounts(user=int(user.get("count", 0)), global_=int(everyone.get("count", 0)))
+        team = (self._get(team_pk(team_id), sk) or {}) if team_id else {}
+        return QuotaCounts(
+            user=int(user.get("count", 0)),
+            global_=int(everyone.get("count", 0)),
+            team=int(team.get("count", 0)),
+        )
 
     def consume_quota(
-        self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
+        self,
+        user_id: str,
+        kind: QuotaKind,
+        day: str,
+        limits: QuotaLimits,
+        expires_at: int,
+        *,
+        team: TeamQuota | None = None,
     ) -> QuotaScope | None:
-        """Increment the learner's and the global counter for the day, both or neither.
+        """Increment the learner's and the global counter for the day, and the learner's
+        team's when they are in one: all or none.
 
-        One transaction holds both conditional increments, so a refusal by either counter
-        leaves both untouched: a refused call never consumes allowance, and repeated
+        One transaction holds every conditional increment, so a refusal by any counter
+        leaves all untouched: a refused call never consumes allowance, and repeated
         refusals cannot inflate a counter. Contention is retried with jittered backoff and
         raises ServiceBusyError when it persists; any other error propagates.
         """
@@ -565,6 +621,11 @@ class DynamoRepository:
             self._counter(_user(user_id), sk, limits.per_user, expires_at),
             self._counter(GLOBAL_PK, sk, limits.global_, expires_at),
         ]
+        # The narrowest limit is named first when more than one is reached.
+        scopes = [(0, QuotaScope.USER), (1, QuotaScope.GLOBAL)]
+        if team is not None:
+            items.append(self._counter(team_pk(team.team_id), sk, team.limit, expires_at))
+            scopes.insert(1, (2, QuotaScope.TEAM))
         for attempt in range(QUOTA_CONFLICT_RETRIES):
             if attempt:
                 self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
@@ -574,10 +635,9 @@ class DynamoRepository:
                 reasons = _cancellation_reasons(error)
                 if reasons is None or len(reasons) != len(items):
                     raise
-                if reasons[0] == _CONDITION_FAILED:
-                    return QuotaScope.USER
-                if reasons[1] == _CONDITION_FAILED:
-                    return QuotaScope.GLOBAL
+                for n, scope in scopes:
+                    if reasons[n] == _CONDITION_FAILED:
+                        return scope
                 if _CONTENTION.intersection(reasons):
                     continue
                 raise
@@ -676,13 +736,6 @@ class DynamoRepository:
 
     # Progression
 
-    def _get(self, pk: str, sk: str) -> dict[str, Any] | None:
-        response = self._client.get_item(
-            TableName=self._table, Key=_key(pk, sk), ConsistentRead=True
-        )
-        item = response.get("Item")
-        return _deserialize(item) if item else None
-
     def get_learner(self, user_id: str) -> LearnerState:
         values = self._get(_user(user_id), PROGRESSION_SK)
         if values is None:
@@ -754,6 +807,20 @@ class DynamoRepository:
                         "ConditionExpression": "attribute_not_exists(pk)",
                     }
                 }
+            )
+        if (credit := write.credit) is not None:
+            # A member who left since the credit was worked out has this item erased, which
+            # moves its version, so the round is written again without it.
+            items.append(
+                self._versioned(
+                    _key(team_pk(credit.team_id), team_member_sort_key(credit.member_id)),
+                    {
+                        TEAM_PROGRESS_ATTRIBUTE: storage_json(credit.progress),
+                        TTL_ATTRIBUTE: int(credit.expires_at.timestamp()),
+                    },
+                    credit.progress.version,
+                    credit.expected_version,
+                )
             )
         try:
             self._client.transact_write_items(TransactItems=items)
