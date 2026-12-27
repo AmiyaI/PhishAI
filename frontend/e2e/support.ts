@@ -15,6 +15,7 @@ import {
   problemBody,
 } from '../src/test/fixtures.ts'
 import { FakeLearner, plannedRound, type Answer, type LearnerSetup } from './learner.ts'
+import type { FakeTeam } from '../src/test/teamApi.ts'
 import { graded, organizationsById, served, type OrganizationsFixture, type StoredScenario } from '../src/test/served.ts'
 import { E2E_API_URL, E2E_COGNITO } from './env.ts'
 
@@ -59,6 +60,8 @@ export type ApiOverrides = Partial<{
   reviews: Handler
   reviewAnswer: Handler
   waitlist: Handler
+  /** The team routes' stand in, for the build with teams. Without it a team request is one nothing serves. */
+  team: FakeTeam
   /** Fail the test on a request nothing serves (the default). Only a test of that very check turns it off. */
   strict: boolean
   /** The test is about the static page the build wrote, before the app replaces it (swap, app-ready): navigations do not wait for the app. */
@@ -235,6 +238,9 @@ export async function mockApi(page: Page, overrides: ApiOverrides = {}): Promise
     if (method === 'POST' && path === '/v1/waitlist') {
       return overrides.waitlist ? overrides.waitlist(route) : json(route, { status: 'received' }, 202)
     }
+    if (overrides.team && /^\/v1\/team(\/|$)/.test(path)) {
+      return respond(route, overrides.team.answer(method, path, (bodyOf(route) ?? {}) as Record<string, unknown>, url.searchParams))
+    }
     return unrecognised(route, fake, overrides.strict)
   })
   await page.route(/cognito-idp\..*\.amazonaws\.com/, (route) =>
@@ -290,8 +296,8 @@ export const DANA: E2eUser = { sub: 'e2e-user-sub', email: 'dana@example.com' }
 const COGNITO_PREFIX = `CognitoIdentityServiceProvider.${E2E_COGNITO.clientId}`
 
 /** The localStorage entries Amplify writes for a signed in user, so the real Amplify code reads them. */
-function sessionEntries({ sub: username, email }: E2eUser): Record<string, string> {
-  const now = Math.floor(Date.now() / 1000)
+function sessionEntries({ sub: username, email }: E2eUser, at = Date.now()): Record<string, string> {
+  const now = Math.floor(at / 1000)
   const claims = { sub: username, iat: now, exp: now + 3600, iss: `https://cognito-idp.${E2E_COGNITO.region}.amazonaws.com/${E2E_COGNITO.userPoolId}` }
   return {
     [`${COGNITO_PREFIX}.LastAuthUser`]: username,
@@ -305,14 +311,15 @@ function sessionEntries({ sub: username, email }: E2eUser): Record<string, strin
 /**
  * Stores a session the way Amplify does, so the real Amplify code reads it.
  * The tokens are unsigned; the API is mocked, so nothing verifies them.
+ * `at` is when the session began, for a page whose clock the test sets.
  */
-export async function signIn(page: Page, user: E2eUser = DANA) {
+export async function signIn(page: Page, user: E2eUser = DANA, at?: number) {
   // Seed once per tab, so a reload after signing out behaves like a real browser.
   await page.addInitScript((items) => {
     if (window.sessionStorage.getItem('e2e-session-seeded')) return
     window.sessionStorage.setItem('e2e-session-seeded', 'yes')
     for (const [key, value] of Object.entries(items)) window.localStorage.setItem(key, value)
-  }, sessionEntries(user))
+  }, sessionEntries(user, at))
 }
 
 /**

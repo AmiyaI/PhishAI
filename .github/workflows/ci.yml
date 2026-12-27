@@ -140,7 +140,7 @@ jobs:
             echo "$name=$run" >> "$GITHUB_OUTPUT"
           done <<'COMPONENTS'
           backend|backend/uv.lock|backend/|api/openapi.yaml api/CHANGELOG.md api/release-gates.json api/compatibility/ .github/scripts/compat_probe.py .github/scripts/release_gates.py infra/function-contract.json infra/README.md frontend/public/voiceovers/ .github/workflows/ci.yml
-          frontend|frontend/pnpm-lock.yaml|frontend/|amplify.yml customHttp.yml api/openapi.yaml infra/cognito.tf infra/hosting.tf infra/environments.json infra/function-contract.json infra/data-retention.json backend/src/phishai/data/ backend/tests/fixtures/ backend/src/phishai/domain/pretext_library.py backend/src/phishai/domain/pretext_model.py backend/src/phishai/domain/generation.py backend/src/phishai/domain/progression/rounds.py docs/progression.md docs/design-rules.md docs/discoverability.md SECURITY.md .github/workflows/ci.yml
+          frontend|frontend/pnpm-lock.yaml|frontend/|amplify.yml customHttp.yml api/openapi.yaml infra/cognito.tf infra/hosting.tf infra/environments.json infra/function-contract.json infra/data-retention.json backend/src/phishai/data/ backend/tests/fixtures/ backend/src/phishai/domain/pretext_library.py backend/src/phishai/domain/pretext_model.py backend/src/phishai/domain/generation.py backend/src/phishai/domain/progression/rounds.py backend/src/phishai/domain/teams/accuracy.py docs/progression.md docs/design-rules.md docs/discoverability.md SECURITY.md .github/workflows/ci.yml
           infra|infra/versions.tf|infra/|api/openapi.yaml .github/workflows/ci.yml
           api|api/openapi.yaml|api/|.github/workflows/ci.yml
           workflows|.github/workflows/ci.yml|.github/|amplify.yml customHttp.yml infra/ api/ frontend/public/voiceovers/
