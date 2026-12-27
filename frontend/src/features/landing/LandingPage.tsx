@@ -1,7 +1,10 @@
-import { ArrowClockwiseIcon, WarningCircleIcon } from '@phosphor-icons/react'
+import { ArrowClockwiseIcon, MagnifyingGlassIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ErrorInfo, type ReactNode, type RefObject } from 'react'
-import { useLocation } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { observeInView } from '../../motion/inView.ts'
+import { CHECK_PATH } from '../../site/seo/pages.ts'
+import { guidePath } from '../guides/list.ts'
+import { checkNow } from './content.ts'
 import { HeroStage } from './HeroStage.tsx'
 import { loadBelowTheFold, loadedBelowTheFold } from './belowTheFoldLoader.ts'
 import { useScrollInput } from './settledScroll.ts'
@@ -97,6 +100,24 @@ class BelowTheFoldBoundary extends Component<BoundaryProps, { failed: boolean }>
   }
 }
 
+/** Right under the hero's message: the two ways on for somebody who came with one of their own. */
+function CheckNow() {
+  return (
+    <section aria-label={checkNow.question} className="mx-auto w-full max-w-6xl px-4 pb-8 sm:px-6">
+      <div className="flex flex-col gap-4 line-around py-6 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-6">
+        <p className="title-1 grow">{checkNow.question}</p>
+        <Link to={CHECK_PATH} className="btn btn-secondary">
+          <MagnifyingGlassIcon aria-hidden size={18} weight="bold" />
+          {checkNow.action}
+        </Link>
+        <Link to={guidePath('clicked-a-phishing-link')} className="text-link self-center py-2 title-3">
+          {checkNow.clicked}
+        </Link>
+      </div>
+    </section>
+  )
+}
+
 /**
  * The landing page. The hero is the first screen and comes with the page's
  * own chunk; everything after it (why this matters, the demo and the rest) is
@@ -119,6 +140,7 @@ export function LandingPage() {
   return (
     <>
       <HeroStage />
+      <CheckNow />
       {wanted ? (
         <BelowTheFoldBoundary
           key={attempt.count}
