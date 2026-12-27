@@ -4,9 +4,9 @@ export const guide: Guide = {
   slug: 'clicked-a-phishing-link',
   lead: 'It happens to careful people. What you do now depends on what you gave away. The most urgent comes first.',
   short: [
-    'Only opened the page? You most likely need to do nothing more. Close it.',
+    'Gave money, a card, bank details or a code from your bank? Call your bank first, on the number on your card. Read on after that.',
     'Typed a password? Change it now on the real site, and everywhere else you use it.',
-    'Gave a card, bank details, a code or money? Call your bank first, on the number on your card. Read on after that.',
+    'Only opened the page? You most likely need to do nothing more. Close it.',
   ],
   sections: [
     {
