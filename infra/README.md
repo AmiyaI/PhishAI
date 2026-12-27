@@ -492,6 +492,9 @@ prod's values; `environments/dev.tfvars` lowers them for dev.
 | `waitlist_global_daily_quota` | `500` (dev `100`) | Waitlist requests across everyone per UTC day. At least `waitlist_ip_daily_quota`. When used up, the daily limit alarm fires. |
 | `waitlist_max_entries` | `10000` (dev `1000`) | The most joins the waitlist admits (repeats count, so no answer says whether an address is listed); then every join the daily limits let through is 409 `waitlist_full`. From 90 percent the waitlist near capacity alarm fires. |
 | `waitlist_network_key_generation` | `1` | Raise to rotate the waitlist's network hashing key. |
+| `team_mode_enabled` | `false` | Whether teams exist in the environment: their routes, the function's three variables and the site's switch ([Team mode](#team-mode)). |
+| `team_seat_limit` | `25` | The most people in a team, its owner included, 1 to 250. One number for every team. |
+| `team_daily_quota_percent` | `50` | A team's share of each global daily limit, 1 to 100 percent; never less than one person's own limit. |
 | `log_level`, `log_retention_days` | `INFO`, `30` (dev `14`) | |
 | `lambda_zip_path`, `openapi_spec_path` | `../backend/dist/lambda.zip`, `../api/openapi.yaml` | Relative to `infra/`. |
 | `amplify_app_id` | none (required) | The existing hosting app; account specific, so the deploy passes the `AMPLIFY_APP_ID` repository variable. |
@@ -1062,6 +1065,52 @@ or wait.
 **Rotating the network key** (the HMAC key behind each network's daily
 count): raise `waitlist_network_key_generation` in `environments/<env>.tfvars`
 in a pull request. Today's per network counts restart; nothing else changes.
+
+### Team mode
+
+A manager invites people by link, assigns practice rounds and prints a
+completion report. The design, and what managers can and cannot see, is in
+[docs/architecture.md](../docs/architecture.md#team-mode). It is off in every
+environment: the plan, the API and the site are what they are without it.
+
+**Before turning it on**, the owner decides:
+
+- whether the seat limit (25) suits, since nothing charges for a seat;
+- whether the terms need a part about teams: the privacy page gains its part by
+  itself with the switch, the terms do not change;
+- in waitlist mode, how invited people get an account, since the link does not
+  give one.
+
+**Turning it on**, on dev first: set `team_mode_enabled = true` in
+`environments/<env>.tfvars` and deploy as usual. It needs no bootstrap change:
+no alarm, role or AWS service is added. The function gets its variables and the
+routes in the same apply, and the site follows with its build. Then, with two
+test accounts: create a team, open its link as the second person, finish a
+round, and see it in the report.
+
+**Turning it off** is the reverse. The routes and the site's pages go, and
+nobody can reach their team, their record or the button to leave. The records
+stay as they are and nothing is added to them, so tell teams first and let them
+print what they need. Turned on again, teams are back where they were, without
+the rounds finished meanwhile.
+
+**An account to be deleted.** Someone who asks for their account to be deleted
+may be in a team, whose record holds the name they typed. They can leave in the
+app. If they cannot, take them out before deleting the account; it does what
+the app does, and only says what it would do until `--confirm`:
+
+```sh
+cd backend
+uv run python scripts/leave_team.py --environment dev --account "$EXPECTED_ACCOUNT_ID" --user <COGNITO_SUB>
+```
+
+It refuses an owner whose team has other people: the team is theirs too, so
+the owner hands it over or deletes it first.
+
+**If the log says `team erasure incomplete`**, a deletion left the number of
+items in `team_items_left`. The team is gone and nothing reads them; each
+expires on its own date (at most 1,097 days). To remove them sooner, delete the
+items under that `TEAM#<id>` by hand.
 
 ## Bootstrap (once, by the owner)
 

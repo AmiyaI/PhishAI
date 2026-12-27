@@ -21,6 +21,8 @@ authentication, least privilege, tests, infrastructure as code, CI.
    URL and gets a verdict with the evidence for it.
 4. **Progress.** Totals, accuracy by channel and weakest indicators, computed
    from recorded attempts.
+5. **Teams** (built, off by default). A manager invites people by link, assigns
+   practice rounds by a date and prints a completion report (Team mode, below).
 
 ## Shape
 
@@ -982,6 +984,114 @@ the plan instead of quietly opening or closing sign up. Both environments are
   site side is tested, the pool side is not yet verified against real
   Cognito.
 
+## Team mode
+
+A manager at a small firm runs phishing practice for their people and can show
+an insurer, an auditor or a client what was done. It is built and **off**:
+`team_mode_enabled` is `false` in every environment, and turning it on is the
+owner's ([infra/README.md](../infra/README.md#team-mode)).
+
+**The switch.** One Terraform variable reaches three places. On: API Gateway
+gets the operations `api/openapi.yaml` marks `x-feature: team`, the function
+gets `TEAM_MODE`, `TEAM_SEAT_LIMIT` and `TEAM_DAILY_QUOTA_PERCENT` (all or
+none, which the function checks at cold start and every deploy checks on the
+live function), and the site build gets `VITE_TEAM_MODE`. Off: none of them
+exists. A team request gets the answer any unknown path gets, the function
+builds no team store, so no request reads or writes anything more than before,
+and the site's build leaves the feature's folder out (`e2e/team-off.spec.ts`).
+
+**Who is in a team.** One record (`TeamState`, `TEAM#<id>` / `TEAM`) is the
+truth: its people with their roles, its invitation links and its assignments.
+Every change is a pure function of it (`backend/src/phishai/domain/teams/`)
+and one transaction conditioned on the version that was read, with the log
+entry and the person who came or went, so two people taking the last seat, or a
+manager acting while they lose the role, are settled by the order of the
+writes. An account's pointer (`TEAMOF#<sub>`) says which team to look in, and
+is the condition that keeps a person in one team at a time; it never decides
+alone. There are three roles:
+
+| May | Owner | Manager | Member |
+|---|---|---|---|
+| See and print their own record, change their own name | yes | yes | yes |
+| Leave | after handing over or deleting | yes | yes |
+| See the report, everyone's records and the activity log | yes | yes | no |
+| Make and withdraw invitation links, assign and end training | yes | yes | no |
+| Remove people | managers and members | members | no |
+| Give roles, rename, hand over (to a manager), delete | yes | no | no |
+
+**Invitations.** PhishAI emails nobody: a manager copies a link and sends it.
+Its token is the team's id and 256 random bits; only a SHA-256 of it is stored,
+so a link is shown once. It works for 1 to 30 days and a chosen number of
+people, at most 20 work at a time, and a manager can withdraw it. The token
+sits after the `#`, which a browser never sends, the page takes it out of the
+address before anything else reads it, and the API takes it only in a body, so
+it is in no access log.
+
+**What managers see.** The person reads it before joining, and the version of
+that text is stored with their membership. Managers see a typed name, the role,
+the day of joining, the number of full rounds since, the last active day, and
+for each training whether and when it was done. Never which messages were
+right or wrong: a member's part (`MemberProgress`) holds round days and monthly
+sums, so there is nothing to show. Rounds begun before joining are not counted.
+A test holds the disclosure to the fields the report has
+(`frontend/scripts/team-disclosure.test.ts`).
+
+**Accuracy is only ever the team's.** One whole percentage a month, from the
+second day after the month ends, for a month in which at least 5 people
+practised; otherwise the report says fewer than 5 did. A finished month never
+changes: when somebody leaves, its figure is kept before their numbers are
+erased, so two reports cannot be subtracted. What this does not stop: a manager
+who controls every other account in a team can work out the last one's month,
+and a figure of 0 or 100 percent is true of everyone.
+
+**Training.** An assignment asks for 1 to 20 rounds by a date, once or every
+month, quarter or year, with at most 10 running. Its periods are computed,
+never stored: the first runs from the day it was made to the first due date,
+each later one from the day after a due date to the next. Days are the team's,
+in the time zone it was created in. Only training asked for once can be done
+late. Someone who joins after a due date is left out of that period. Ending an
+assignment withdraws the period under way and keeps the past ones.
+
+**Proof.** The report and each person's record are pages made to be printed,
+and the report is also a CSV written in the page, with any cell a spreadsheet
+could run as a formula made plain text. They say what was done and when, that
+names are typed by the people themselves, and what a round is. They say nothing
+about click rates, risk or any law, and a test keeps those words out. A report
+goes back two years.
+
+**Leaving.** A person who leaves or is removed is out of every read at once.
+Their part and their pointer are erased in the same transaction, and the log
+never held their name (it holds member ids, looked up when it is read).
+Deleting a team removes its record first, so nobody is in it, then erases the
+rest item by item; if some of that fails, `team erasure incomplete` is logged
+with a count, and those items expire by TTL. The function cannot delete items
+(IAM is `GetItem`, `PutItem`, `UpdateItem`), so erasing empties an item and
+lets it expire at once.
+
+**Fair use of the paid quotas.** A paid call by someone in a team also counts
+against the team, whose limit is `team_daily_quota_percent` (50) of each global
+limit and never less than one person's own. So one team's people cannot use up
+what everyone shares, whatever their number. Refused, the answer names the
+scope `team`, and nothing was counted.
+
+**What nobody can find out.** No request names a team: the caller's account
+does. Whoever is not in a team, lacks the role, or names something that is not
+in the team gets the same 404, and a link that is unknown, expired, used up,
+withdrawn or of a deleted team gets one answer too. Nothing asks for or shows
+an email address. Logs carry no team name, person's name or token.
+
+**Rollback.** The records are new item types in key spaces of their own that no
+earlier release reads, so it ships in one release. If a release from before is
+served while teams exist, teams are unreachable and rounds finished meanwhile
+are not credited to them; nothing is lost otherwise.
+
+**Limits known today.** One person is in one team at a time. Seats are one
+number for every team (`team_seat_limit`, 25, at most 250), the place a paid
+plan would change. In waitlist mode an invited person without an account cannot
+make one. A learner's reset (`reset_learner.py`) leaves the team's record of
+rounds as it was. A report reads each member's part on its own, one after
+another, so a team of 250 waits for about 250 reads.
+
 ## Branded scenarios
 
 A message from a real company without its logo is an instant tell, so
@@ -1270,8 +1380,8 @@ gate guarantees, exactly", below.
   convention held by review and the moto tests: a document assembled by hand
   from a model's attributes (the adapter does that, on purpose, for a pool
   judgement's four attributes), a helper reached through another helper.
-  The same file checks that every registered model is tolerant (36 of the
-  46 persisted models; the other 10 are the strict ones below), and plays a
+  The same file checks that every registered model is tolerant (44 of the
+  54 persisted models; the other 10 are the strict ones below), and plays a
   learner through every event that rewrites the progression item with a
   unique unknown field, and one under each declared field's Python name, on
   every object.
@@ -1432,7 +1542,7 @@ rollback returns to: `main`'s commit before the change, and `metBy`):
   the candidate's own validators accept; and that every read path and
   conditional write the reader exercises returns from those items exactly
   what it returns in the candidate, but for the differences acknowledged.
-  Unknown fields on the 36 tolerant models are kept on every rewrite (the
+  Unknown fields on the 44 tolerant models are kept on every rewrite (the
   stored-journey tests).
 - **Neither covers** meaning beyond the exercised read paths and writes:
   whether the older release acts correctly on what it reads anywhere else
@@ -1638,6 +1748,11 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Waitlist discarded | `WAITLIST` | `DISCARDED` | What the first admitted join whose hidden field was filled named (day, consent version, source) and a revision, updated by every such join with the entry's expression, so it has the same operations. Never an address. TTL like an entry. |
 | Waitlist network counter | `USER#waitlist:<hmac>` | `QUOTA#waitlist#<yyyy-mm-dd>` | A daily quota counter (above) whose principal is a truncated HMAC-SHA256, under the environment's `WAITLIST_NETWORK_KEY`, of the caller's IPv4 address or IPv6 /48, never the address. |
 | Pool audio claim | `POOL#<use>` | `AUDIOCLAIM#<itemId>` | As the learner's audio claim, one per pool item whoever asks; the clip is `pool-audio/<use>/<itemId>.mp3`, which no lifecycle rule expires (a learner's own clips under `audio/` expire after 30 days). |
+| Team | `TEAM#<id>` | `TEAM` | Only with team mode on (Team mode, above), like the rows below. The team as one versioned document (JSON text): name, time zone, members (membership id, account id, typed name, role, joined, disclosure version), invitation links (SHA-256 of the token, label, expiry, uses), assignments, the kept monthly accuracy figures and the log count. Erased and expired when the owner deletes the team. |
+| Team member's part | `TEAM#<id>` | `MEMBER#<memberId>` | Days of the rounds that counted since joining (1,097 days back) and per month the sums of first answers and right ones. Written in the round's own transaction, conditioned on its version. TTL 1,097 days after the last round; erased when the person leaves. |
+| Team activity page | `TEAM#<id>` | `ACTIVITY#<n>` | Entries 25n to 25n + 24 of the team's log, appended with the change they describe. Member ids, never names. TTL 730 days after the page's last entry. |
+| Team daily quota | `TEAM#<id>` | `QUOTA#<kind>#<yyyy-mm-dd>` | What the team's people used together, in the transaction of the two counters above. TTL as theirs. |
+| Account's team | `TEAMOF#<sub>` | `TEAM` | Which team the account is in, its membership id, when it joined and the team's zone. Erased when the person leaves. |
 
 Recording an attempt is one DynamoDB transaction: put the attempt if it does
 not exist, and put the new profile if its version is unchanged. The new

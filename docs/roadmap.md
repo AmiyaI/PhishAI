@@ -104,5 +104,13 @@ image storage of roughly eight cents per GB a month.
 
 ## 2f. Team mode
 
-One Cognito user pool with groups for organisations and roles. The Lite tier
-can add claims to the ID token; customising access tokens needs Essentials.
+Built, and off by default: `team_mode_enabled`
+([architecture.md](architecture.md#team-mode)). Teams and roles live in the
+table and are checked on every request, not in Cognito groups or token claims,
+so a role ends the moment it is taken away and the Lite tier is enough. Turning
+it on is the owner's decision
+([infra/README.md](../infra/README.md#team-mode)).
+
+Not built: a price or a plan (the seat limit is one number for every team),
+email reminders (PhishAI emails nobody), more than one team per person, single
+sign on, and training on chosen channels only.
