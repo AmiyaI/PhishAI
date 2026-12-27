@@ -160,7 +160,7 @@ describe('footer', () => {
     const contentinfo = within(screen.getByRole('contentinfo'))
     expect(contentinfo.queryByRole('navigation', { name: 'Explore' })).toBeNull()
     const links = within(contentinfo.getByRole('navigation', { name: 'Legal and help' })).getAllByRole('link')
-    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/check', '/guides', '/privacy', '/terms'])
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/check', '/privacy', '/terms'])
   })
 
   it('states the notice plainly', () => {

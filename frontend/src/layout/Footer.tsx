@@ -12,8 +12,8 @@ const LINKS = [
   { label: 'Terms', to: '/terms' },
 ] as const
 
-/** The signed in app's row: somebody in the middle of practice needs help at hand, not the whole site. */
-const APP_LINKS = [{ label: 'Link checker', to: CHECK_PATH }, { label: 'Guides', to: GUIDES_PATH }, ...LINKS] as const
+/** The signed in app's row: somebody in the middle of practice needs help at hand, not the whole site. Three fit on one line of a phone. */
+const APP_LINKS = [{ label: 'Link checker', to: CHECK_PATH }, ...LINKS] as const
 
 /** The pages worth a link from every public page. Every guide is here, so none is more than one step away. */
 const EXPLORE = [
@@ -65,7 +65,7 @@ export function Footer({ preferences }: { preferences?: ReactNode } = {}) {
           </div>
           <div className="-ms-3 flex flex-col gap-3 sm:ms-0 sm:items-end">
             <nav aria-label={inApp ? 'Legal and help' : 'Legal'}>
-              <ul className="flex flex-wrap gap-1 sm:justify-end">
+              <ul className="flex gap-1">
                 {(inApp ? APP_LINKS : LINKS).map((link) => (
                   <li key={link.to}>
                     <Link to={link.to} className={FOOTER_ACTION}>
