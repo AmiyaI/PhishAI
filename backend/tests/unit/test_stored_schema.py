@@ -69,7 +69,7 @@ def test_the_snapshot_holds_every_persisted_model_and_every_root() -> None:
     built = snapshot()
     assert set(built["roots"]) == {f"{r.__module__}:{r.__qualname__}" for r in persisted.roots()}
     models = {d for d, s in built["definitions"].items() if "x-code" in s}
-    assert len(models) == len(persisted.persisted_models()) == 46
+    assert len(models) == len(persisted.persisted_models()) == 54
     assert "Outbox" not in built["definitions"]  # LearnerState.outbox is never stored
 
 
@@ -109,7 +109,7 @@ def test_a_renamed_raw_attribute_changes_the_snapshot(monkeypatch: pytest.Monkey
     after = snapshot()
     gates = _gates()
     differences = gates.schema_differences(before, after)
-    assert set(differences) == {"raw:USER# QUOTA#", "raw:GLOBAL QUOTA#"}
+    assert set(differences) == {"raw:USER# QUOTA#", "raw:GLOBAL QUOTA#", "raw:TEAM# QUOTA#"}
     assert any(line.startswith("/count: removed") for line in differences["raw:USER# QUOTA#"])
     assert any(line.startswith("/used: added") for line in differences["raw:USER# QUOTA#"])
     (problem,) = gates.compare_schemas(before, after, [], "the release before")

@@ -1111,6 +1111,88 @@ run "every_environment_states_its_signup_mode" {
   }
 }
 
+# Team mode is off by default: the runs above and below assert the exact routes,
+# environment and build variables without it. These say what the switch adds.
+run "without_team_mode_nothing_of_it_exists" {
+  command = apply
+
+  assert {
+    condition     = length([for key in keys(aws_apigatewayv2_route.operation) : key if strcontains(key, "/v1/team")]) == 0
+    error_message = "With team_mode_enabled = false API Gateway must have no team route."
+  }
+
+  assert {
+    condition     = length(setintersection(toset(keys(one(aws_lambda_function.api.environment).variables)), toset(jsondecode(file("function-contract.json")).teamMode.environment))) == 0 && !contains(keys(output.site_build_environment), "VITE_TEAM_MODE")
+    error_message = "With team_mode_enabled = false neither the function nor the site build may get a team variable."
+  }
+}
+
+run "team_mode_adds_exactly_its_routes_and_variables" {
+  command = apply
+
+  variables {
+    team_mode_enabled = true
+    team_seat_limit   = 40
+  }
+
+  assert {
+    condition = toset([for key in keys(aws_apigatewayv2_route.operation) : key if strcontains(key, "/v1/team")]) == toset([
+      "GET /v1/team",
+      "POST /v1/team",
+      "POST /v1/team/invitation-preview",
+      "POST /v1/team/join",
+      "POST /v1/team/leave",
+      "POST /v1/team/display-name",
+      "POST /v1/team/name",
+      "POST /v1/team/transfer",
+      "POST /v1/team/deletion",
+      "GET /v1/team/report",
+      "GET /v1/team/invitations",
+      "POST /v1/team/invitations",
+      "POST /v1/team/invitations/{invitationId}/revocation",
+      "POST /v1/team/assignments",
+      "POST /v1/team/assignments/{assignmentId}/end",
+      "POST /v1/team/members/{memberId}/removal",
+      "POST /v1/team/members/{memberId}/role",
+      "GET /v1/team/activity",
+    ])
+    error_message = "Team mode must add exactly the operations api/openapi.yaml marks x-feature: team."
+  }
+
+  # Every one of them for signed in accounts only.
+  assert {
+    condition = alltrue([
+      for key, route in aws_apigatewayv2_route.operation :
+      route.authorization_type == "JWT" && toset(route.authorization_scopes) == toset(["aws.cognito.signin.user.admin"])
+      if strcontains(key, "/v1/team")
+    ])
+    error_message = "Every team route must require an access token."
+  }
+
+  assert {
+    condition = alltrue([
+      toset(keys(one(aws_lambda_function.api.environment).variables)) == setunion(toset(jsondecode(file("function-contract.json")).environment), toset(jsondecode(file("function-contract.json")).teamMode.environment)),
+      one(aws_lambda_function.api.environment).variables["TEAM_MODE"] == "on",
+      one(aws_lambda_function.api.environment).variables["TEAM_SEAT_LIMIT"] == "40",
+      one(aws_lambda_function.api.environment).variables["TEAM_DAILY_QUOTA_PERCENT"] == "50",
+      output.site_build_environment["VITE_TEAM_MODE"] == "on",
+    ])
+    error_message = "Team mode must give the function its three variables and the site build its switch."
+  }
+}
+
+run "rejects_team_limits_the_function_would_refuse" {
+  command = plan
+
+  variables {
+    team_mode_enabled        = true
+    team_seat_limit          = 251
+    team_daily_quota_percent = 0
+  }
+
+  expect_failures = [var.team_seat_limit, var.team_daily_quota_percent]
+}
+
 run "hosting_app_is_wired_to_the_stack" {
   command = apply
 

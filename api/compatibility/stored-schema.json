@@ -9,7 +9,10 @@
   "phishai.domain.progression.learner:LearnerState": "LearnerState",
   "phishai.domain.progression.pool:Reservation": "Reservation",
   "phishai.domain.progression.records:AnswerEntry": "AnswerEntry",
-  "phishai.domain.progression.records:ModuleEvent": "ModuleEvent"
+  "phishai.domain.progression.records:ModuleEvent": "ModuleEvent",
+  "phishai.domain.teams.model:MemberProgress": "MemberProgress",
+  "phishai.domain.teams.model:TeamActivityEntry": "TeamActivityEntry",
+  "phishai.domain.teams.model:TeamState": "TeamState"
  },
  "definitions": {
   "AchievementId": {
@@ -1423,6 +1426,45 @@
     "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
    }
   },
+  "MemberProgress": {
+   "additionalProperties": {},
+   "properties": {
+    "version": {
+     "default": 0,
+     "minimum": 0,
+     "type": "integer"
+    },
+    "roundDays": {
+     "default": [],
+     "items": {
+      "format": "date",
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "months": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/MonthTally"
+     },
+     "type": "array"
+    }
+   },
+   "type": "object",
+   "x-config": {
+    "alias_generator": "pydantic.alias_generators:to_camel#8a67a4d8a1d9422c",
+    "extra": "allow",
+    "frozen": true,
+    "serialize_by_alias": true,
+    "validate_by_alias": true,
+    "validate_by_name": true
+   },
+   "x-code": {
+    "extra[1]:PlainSerializer#0": "3412787834099945",
+    "model_serializers._unknown_fields_only_to_storage": "13ba146905b7c11c",
+    "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
+   }
+  },
   "ModuleChange": {
    "additionalProperties": {},
    "properties": {
@@ -1720,6 +1762,42 @@
     "mastered"
    ],
    "type": "string"
+  },
+  "MonthTally": {
+   "additionalProperties": {},
+   "properties": {
+    "month": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "answered": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "correct": {
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "answered",
+    "correct",
+    "month"
+   ],
+   "type": "object",
+   "x-config": {
+    "alias_generator": "pydantic.alias_generators:to_camel#8a67a4d8a1d9422c",
+    "extra": "allow",
+    "frozen": true,
+    "serialize_by_alias": true,
+    "validate_by_alias": true,
+    "validate_by_name": true
+   },
+   "x-code": {
+    "extra[1]:PlainSerializer#0": "3412787834099945",
+    "model_serializers._unknown_fields_only_to_storage": "13ba146905b7c11c",
+    "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
+   }
   },
   "OpenRound": {
    "additionalProperties": {},
@@ -2651,6 +2729,438 @@
     "extra[1]:PlainSerializer#0": "3412787834099945",
     "model_serializers._unknown_fields_only_to_storage": "13ba146905b7c11c",
     "model_validators._consistent": "4fcd2f6328680a84",
+    "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
+   }
+  },
+  "TeamAccuracyFigure": {
+   "additionalProperties": {},
+   "properties": {
+    "month": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "percent": {
+     "anyOf": [
+      {
+       "maximum": 100,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "month"
+   ],
+   "type": "object",
+   "x-config": {
+    "alias_generator": "pydantic.alias_generators:to_camel#8a67a4d8a1d9422c",
+    "extra": "allow",
+    "frozen": true,
+    "serialize_by_alias": true,
+    "validate_by_alias": true,
+    "validate_by_name": true
+   },
+   "x-code": {
+    "extra[1]:PlainSerializer#0": "3412787834099945",
+    "model_serializers._unknown_fields_only_to_storage": "13ba146905b7c11c",
+    "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
+   }
+  },
+  "TeamActivityEntry": {
+   "additionalProperties": {},
+   "properties": {
+    "kind": {
+     "$ref": "#/$defs/TeamActivityKind"
+    },
+    "at": {
+     "format": "date-time",
+     "type": "string"
+    },
+    "actor": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "subject": {
+     "anyOf": [
+      {
+       "minLength": 1,
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "role": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/TeamRole"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "rounds": {
+     "anyOf": [
+      {
+       "minimum": 1,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "dueOn": {
+     "anyOf": [
+      {
+       "format": "date",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "repeat": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/TeamRepeat"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "maxUses": {
+     "anyOf": [
+      {
+       "minimum": 1,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "actor",
+    "at",
+    "kind"
+   ],
+   "type": "object",
+   "x-config": {
+    "alias_generator": "pydantic.alias_generators:to_camel#8a67a4d8a1d9422c",
+    "extra": "allow",
+    "frozen": true,
+    "serialize_by_alias": true,
+    "validate_by_alias": true,
+    "validate_by_name": true
+   },
+   "x-code": {
+    "extra[1]:PlainSerializer#0": "3412787834099945",
+    "field.at:AfterValidator#0": "ec66c8068bea5351",
+    "model_serializers._unknown_fields_only_to_storage": "13ba146905b7c11c",
+    "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
+   }
+  },
+  "TeamActivityKind": {
+   "enum": [
+    "team_created",
+    "team_renamed",
+    "invitation_created",
+    "invitation_revoked",
+    "member_joined",
+    "member_renamed",
+    "member_left",
+    "member_removed",
+    "role_changed",
+    "ownership_transferred",
+    "assignment_created",
+    "assignment_ended"
+   ],
+   "type": "string"
+  },
+  "TeamAssignment": {
+   "additionalProperties": {},
+   "properties": {
+    "id": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "rounds": {
+     "minimum": 1,
+     "type": "integer"
+    },
+    "firstDue": {
+     "format": "date",
+     "type": "string"
+    },
+    "repeat": {
+     "$ref": "#/$defs/TeamRepeat"
+    },
+    "createdOn": {
+     "format": "date",
+     "type": "string"
+    },
+    "endedOn": {
+     "anyOf": [
+      {
+       "format": "date",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "createdOn",
+    "firstDue",
+    "id",
+    "repeat",
+    "rounds"
+   ],
+   "type": "object",
+   "x-config": {
+    "alias_generator": "pydantic.alias_generators:to_camel#8a67a4d8a1d9422c",
+    "extra": "allow",
+    "frozen": true,
+    "serialize_by_alias": true,
+    "validate_by_alias": true,
+    "validate_by_name": true
+   },
+   "x-code": {
+    "extra[1]:PlainSerializer#0": "3412787834099945",
+    "model_serializers._unknown_fields_only_to_storage": "13ba146905b7c11c",
+    "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
+   }
+  },
+  "TeamInvitation": {
+   "additionalProperties": {},
+   "properties": {
+    "id": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "secretHash": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "label": {
+     "anyOf": [
+      {
+       "minLength": 1,
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "createdAt": {
+     "format": "date-time",
+     "type": "string"
+    },
+    "expiresAt": {
+     "format": "date-time",
+     "type": "string"
+    },
+    "maxUses": {
+     "minimum": 1,
+     "type": "integer"
+    },
+    "uses": {
+     "default": 0,
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "createdAt",
+    "expiresAt",
+    "id",
+    "maxUses",
+    "secretHash"
+   ],
+   "type": "object",
+   "x-config": {
+    "alias_generator": "pydantic.alias_generators:to_camel#8a67a4d8a1d9422c",
+    "extra": "allow",
+    "frozen": true,
+    "serialize_by_alias": true,
+    "validate_by_alias": true,
+    "validate_by_name": true
+   },
+   "x-code": {
+    "extra[1]:PlainSerializer#0": "3412787834099945",
+    "field.created_at:AfterValidator#0": "ec66c8068bea5351",
+    "field.expires_at:AfterValidator#0": "ec66c8068bea5351",
+    "model_serializers._unknown_fields_only_to_storage": "13ba146905b7c11c",
+    "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
+   }
+  },
+  "TeamMember": {
+   "additionalProperties": {},
+   "properties": {
+    "id": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "userId": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "name": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "role": {
+     "$ref": "#/$defs/TeamRole"
+    },
+    "joinedAt": {
+     "format": "date-time",
+     "type": "string"
+    },
+    "disclosureVersion": {
+     "minLength": 1,
+     "type": "string"
+    }
+   },
+   "required": [
+    "disclosureVersion",
+    "id",
+    "joinedAt",
+    "name",
+    "role",
+    "userId"
+   ],
+   "type": "object",
+   "x-config": {
+    "alias_generator": "pydantic.alias_generators:to_camel#8a67a4d8a1d9422c",
+    "extra": "allow",
+    "frozen": true,
+    "serialize_by_alias": true,
+    "validate_by_alias": true,
+    "validate_by_name": true
+   },
+   "x-code": {
+    "extra[1]:PlainSerializer#0": "3412787834099945",
+    "field.joined_at:AfterValidator#0": "ec66c8068bea5351",
+    "model_serializers._unknown_fields_only_to_storage": "13ba146905b7c11c",
+    "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
+   }
+  },
+  "TeamRepeat": {
+   "enum": [
+    "once",
+    "monthly",
+    "quarterly",
+    "yearly"
+   ],
+   "type": "string"
+  },
+  "TeamRole": {
+   "enum": [
+    "owner",
+    "manager",
+    "member"
+   ],
+   "type": "string"
+  },
+  "TeamState": {
+   "additionalProperties": {},
+   "properties": {
+    "id": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "version": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "name": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "timeZone": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "createdAt": {
+     "format": "date-time",
+     "type": "string"
+    },
+    "members": {
+     "items": {
+      "$ref": "#/$defs/TeamMember"
+     },
+     "type": "array"
+    },
+    "invitations": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/TeamInvitation"
+     },
+     "type": "array"
+    },
+    "assignments": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/TeamAssignment"
+     },
+     "type": "array"
+    },
+    "accuracy": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/TeamAccuracyFigure"
+     },
+     "type": "array"
+    },
+    "activityCount": {
+     "default": 0,
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "createdAt",
+    "id",
+    "members",
+    "name",
+    "timeZone",
+    "version"
+   ],
+   "type": "object",
+   "x-config": {
+    "alias_generator": "pydantic.alias_generators:to_camel#8a67a4d8a1d9422c",
+    "extra": "allow",
+    "frozen": true,
+    "serialize_by_alias": true,
+    "validate_by_alias": true,
+    "validate_by_name": true
+   },
+   "x-code": {
+    "extra[1]:PlainSerializer#0": "3412787834099945",
+    "field.created_at:AfterValidator#0": "ec66c8068bea5351",
+    "model_serializers._unknown_fields_only_to_storage": "13ba146905b7c11c",
     "model_validators._unknown_fields_only_from_storage": "a1cd97e43982cd1c"
    }
   },
@@ -3967,6 +4477,32 @@
    ],
    "type": "object"
   },
+  "MemberProgress": {
+   "additionalProperties": {},
+   "properties": {
+    "version": {
+     "default": 0,
+     "minimum": 0,
+     "type": "integer"
+    },
+    "roundDays": {
+     "default": [],
+     "items": {
+      "format": "date",
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "months": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/MonthTally"
+     },
+     "type": "array"
+    }
+   },
+   "type": "object"
+  },
   "ModuleChange": {
    "additionalProperties": {},
    "properties": {
@@ -4221,6 +4757,29 @@
     "mastered"
    ],
    "type": "string"
+  },
+  "MonthTally": {
+   "additionalProperties": {},
+   "properties": {
+    "month": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "answered": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "correct": {
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "answered",
+    "correct",
+    "month"
+   ],
+   "type": "object"
   },
   "OpenRound": {
    "additionalProperties": {},
@@ -4920,6 +5479,355 @@
    },
    "type": "object"
   },
+  "TeamAccuracyFigure": {
+   "additionalProperties": {},
+   "properties": {
+    "month": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "percent": {
+     "anyOf": [
+      {
+       "maximum": 100,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "month"
+   ],
+   "type": "object"
+  },
+  "TeamActivityEntry": {
+   "additionalProperties": {},
+   "properties": {
+    "kind": {
+     "$ref": "#/$defs/TeamActivityKind"
+    },
+    "at": {
+     "format": "date-time",
+     "type": "string"
+    },
+    "actor": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "subject": {
+     "anyOf": [
+      {
+       "minLength": 1,
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "role": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/TeamRole"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "rounds": {
+     "anyOf": [
+      {
+       "minimum": 1,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "dueOn": {
+     "anyOf": [
+      {
+       "format": "date",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "repeat": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/TeamRepeat"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "maxUses": {
+     "anyOf": [
+      {
+       "minimum": 1,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "actor",
+    "at",
+    "kind"
+   ],
+   "type": "object"
+  },
+  "TeamActivityKind": {
+   "enum": [
+    "team_created",
+    "team_renamed",
+    "invitation_created",
+    "invitation_revoked",
+    "member_joined",
+    "member_renamed",
+    "member_left",
+    "member_removed",
+    "role_changed",
+    "ownership_transferred",
+    "assignment_created",
+    "assignment_ended"
+   ],
+   "type": "string"
+  },
+  "TeamAssignment": {
+   "additionalProperties": {},
+   "properties": {
+    "id": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "rounds": {
+     "minimum": 1,
+     "type": "integer"
+    },
+    "firstDue": {
+     "format": "date",
+     "type": "string"
+    },
+    "repeat": {
+     "$ref": "#/$defs/TeamRepeat"
+    },
+    "createdOn": {
+     "format": "date",
+     "type": "string"
+    },
+    "endedOn": {
+     "anyOf": [
+      {
+       "format": "date",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "createdOn",
+    "firstDue",
+    "id",
+    "repeat",
+    "rounds"
+   ],
+   "type": "object"
+  },
+  "TeamInvitation": {
+   "additionalProperties": {},
+   "properties": {
+    "id": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "secretHash": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "label": {
+     "anyOf": [
+      {
+       "minLength": 1,
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "createdAt": {
+     "format": "date-time",
+     "type": "string"
+    },
+    "expiresAt": {
+     "format": "date-time",
+     "type": "string"
+    },
+    "maxUses": {
+     "minimum": 1,
+     "type": "integer"
+    },
+    "uses": {
+     "default": 0,
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "createdAt",
+    "expiresAt",
+    "id",
+    "maxUses",
+    "secretHash"
+   ],
+   "type": "object"
+  },
+  "TeamMember": {
+   "additionalProperties": {},
+   "properties": {
+    "id": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "userId": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "name": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "role": {
+     "$ref": "#/$defs/TeamRole"
+    },
+    "joinedAt": {
+     "format": "date-time",
+     "type": "string"
+    },
+    "disclosureVersion": {
+     "minLength": 1,
+     "type": "string"
+    }
+   },
+   "required": [
+    "disclosureVersion",
+    "id",
+    "joinedAt",
+    "name",
+    "role",
+    "userId"
+   ],
+   "type": "object"
+  },
+  "TeamRepeat": {
+   "enum": [
+    "once",
+    "monthly",
+    "quarterly",
+    "yearly"
+   ],
+   "type": "string"
+  },
+  "TeamRole": {
+   "enum": [
+    "owner",
+    "manager",
+    "member"
+   ],
+   "type": "string"
+  },
+  "TeamState": {
+   "additionalProperties": {},
+   "properties": {
+    "id": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "version": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "name": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "timeZone": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "createdAt": {
+     "format": "date-time",
+     "type": "string"
+    },
+    "members": {
+     "items": {
+      "$ref": "#/$defs/TeamMember"
+     },
+     "type": "array"
+    },
+    "invitations": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/TeamInvitation"
+     },
+     "type": "array"
+    },
+    "assignments": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/TeamAssignment"
+     },
+     "type": "array"
+    },
+    "accuracy": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/TeamAccuracyFigure"
+     },
+     "type": "array"
+    },
+    "activityCount": {
+     "default": 0,
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "createdAt",
+    "id",
+    "members",
+    "name",
+    "timeZone",
+    "version"
+   ],
+   "type": "object"
+  },
   "TypeProgress": {
    "additionalProperties": false,
    "properties": {
@@ -5146,6 +6054,87 @@
    "itemId": {
     "encoding": "text",
     "required": true
+   }
+  },
+  "TEAM# ACTIVITY#": {
+   "entries": {
+    "encoding": "json-list",
+    "required": false,
+    "model": "TeamActivityEntry"
+   },
+   "expiresAt": {
+    "encoding": "number",
+    "required": true
+   },
+   "version": {
+    "encoding": "number",
+    "required": false
+   }
+  },
+  "TEAM# MEMBER#": {
+   "expiresAt": {
+    "encoding": "number",
+    "required": true
+   },
+   "progress": {
+    "encoding": "json",
+    "required": false,
+    "model": "MemberProgress"
+   },
+   "version": {
+    "encoding": "number",
+    "required": true
+   }
+  },
+  "TEAM# QUOTA#": {
+   "count": {
+    "encoding": "number",
+    "required": true
+   },
+   "expiresAt": {
+    "encoding": "number",
+    "required": true
+   }
+  },
+  "TEAM# TEAM": {
+   "expiresAt": {
+    "encoding": "number",
+    "required": false
+   },
+   "team": {
+    "encoding": "json",
+    "required": false,
+    "model": "TeamState"
+   },
+   "version": {
+    "encoding": "number",
+    "required": true
+   }
+  },
+  "TEAMOF# TEAM": {
+   "expiresAt": {
+    "encoding": "number",
+    "required": false
+   },
+   "joinedAt": {
+    "encoding": "text",
+    "required": false
+   },
+   "memberId": {
+    "encoding": "text",
+    "required": false
+   },
+   "teamId": {
+    "encoding": "text",
+    "required": false
+   },
+   "timeZone": {
+    "encoding": "text",
+    "required": false
+   },
+   "version": {
+    "encoding": "number",
+    "required": false
    }
   },
   "USER# ANSWERS#": {

@@ -371,6 +371,37 @@ variable "signup_mode" {
   }
 }
 
+variable "team_mode_enabled" {
+  description = "Whether teams exist in this environment (docs/architecture.md, Team mode): a manager invites people by link, assigns practice and prints a completion report. Off unless the owner turns it on per environment. On: API Gateway gets the operations api/openapi.yaml marks x-feature: team, the function TEAM_MODE, TEAM_SEAT_LIMIT and TEAM_DAILY_QUOTA_PERCENT, and the site build VITE_TEAM_MODE. Off: none of these exist, and the plan, the API and the site are what they are without the feature. infra/README.md, Team mode, says what to do first."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "team_seat_limit" {
+  description = "The most people a team may have, its owner included, while team_mode_enabled. One number for every team: the place a paid plan would change. From 1 to 250 (function-contract.json, teamMode): a report reads one item per person, so this bounds what one request reads."
+  type        = number
+  default     = 25
+  nullable    = false
+
+  validation {
+    condition     = var.team_seat_limit >= jsondecode(file("${path.module}/function-contract.json")).teamMode.bounds.TEAM_SEAT_LIMIT.minimum && var.team_seat_limit <= jsondecode(file("${path.module}/function-contract.json")).teamMode.bounds.TEAM_SEAT_LIMIT.maximum && floor(var.team_seat_limit) == var.team_seat_limit
+    error_message = "team_seat_limit must be a whole number from 1 to 250."
+  }
+}
+
+variable "team_daily_quota_percent" {
+  description = "How much of each global daily limit (model, audio and pool calls) the people of one team may use together per UTC day, in percent, while team_mode_enabled; never less than one person's own limit. Keeps one busy team from using up the day for everyone else."
+  type        = number
+  default     = 50
+  nullable    = false
+
+  validation {
+    condition     = var.team_daily_quota_percent >= jsondecode(file("${path.module}/function-contract.json")).teamMode.bounds.TEAM_DAILY_QUOTA_PERCENT.minimum && var.team_daily_quota_percent <= jsondecode(file("${path.module}/function-contract.json")).teamMode.bounds.TEAM_DAILY_QUOTA_PERCENT.maximum && floor(var.team_daily_quota_percent) == var.team_daily_quota_percent
+    error_message = "team_daily_quota_percent must be a whole number from 1 to 100."
+  }
+}
+
 variable "waitlist_ip_daily_quota" {
   description = "Waitlist requests allowed per network (an IPv4 address or an IPv6 /48, the largest block normally delegated to one customer) per UTC day, through the same counters as the paid quotas (kind waitlist). From 1 to 1,000,000 like every quota (function-contract.json, settings)."
   type        = number

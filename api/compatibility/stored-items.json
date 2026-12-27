@@ -257,6 +257,142 @@
    "required": false
   },
   {
+   "partition": "TEAM#",
+   "sort": "TEAM",
+   "attribute": "version",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "TEAM#",
+   "sort": "TEAM",
+   "attribute": "team",
+   "encoding": "json",
+   "model": "phishai.domain.teams.model:TeamState",
+   "required": false
+  },
+  {
+   "partition": "TEAM#",
+   "sort": "TEAM",
+   "attribute": "expiresAt",
+   "encoding": "number",
+   "model": null,
+   "required": false
+  },
+  {
+   "partition": "TEAM#",
+   "sort": "MEMBER#",
+   "attribute": "version",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "TEAM#",
+   "sort": "MEMBER#",
+   "attribute": "progress",
+   "encoding": "json",
+   "model": "phishai.domain.teams.model:MemberProgress",
+   "required": false
+  },
+  {
+   "partition": "TEAM#",
+   "sort": "MEMBER#",
+   "attribute": "expiresAt",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "TEAM#",
+   "sort": "ACTIVITY#",
+   "attribute": "entries",
+   "encoding": "json-list",
+   "model": "phishai.domain.teams.model:TeamActivityEntry",
+   "required": false
+  },
+  {
+   "partition": "TEAM#",
+   "sort": "ACTIVITY#",
+   "attribute": "expiresAt",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "TEAM#",
+   "sort": "ACTIVITY#",
+   "attribute": "version",
+   "encoding": "number",
+   "model": null,
+   "required": false
+  },
+  {
+   "partition": "TEAM#",
+   "sort": "QUOTA#",
+   "attribute": "count",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "TEAM#",
+   "sort": "QUOTA#",
+   "attribute": "expiresAt",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "TEAMOF#",
+   "sort": "TEAM",
+   "attribute": "teamId",
+   "encoding": "text",
+   "model": null,
+   "required": false
+  },
+  {
+   "partition": "TEAMOF#",
+   "sort": "TEAM",
+   "attribute": "memberId",
+   "encoding": "text",
+   "model": null,
+   "required": false
+  },
+  {
+   "partition": "TEAMOF#",
+   "sort": "TEAM",
+   "attribute": "joinedAt",
+   "encoding": "text",
+   "model": null,
+   "required": false
+  },
+  {
+   "partition": "TEAMOF#",
+   "sort": "TEAM",
+   "attribute": "timeZone",
+   "encoding": "text",
+   "model": null,
+   "required": false
+  },
+  {
+   "partition": "TEAMOF#",
+   "sort": "TEAM",
+   "attribute": "version",
+   "encoding": "number",
+   "model": null,
+   "required": false
+  },
+  {
+   "partition": "TEAMOF#",
+   "sort": "TEAM",
+   "attribute": "expiresAt",
+   "encoding": "number",
+   "model": null,
+   "required": false
+  },
+  {
    "partition": "WAITLIST",
    "sort": "COUNT",
    "attribute": "count",
@@ -346,6 +482,20 @@
   }
  ],
  "items": [
+  {
+   "count": {
+    "N": "1"
+   },
+   "expiresAt": {
+    "N": "1794009600"
+   },
+   "pk": {
+    "S": "GLOBAL"
+   },
+   "sk": {
+    "S": "QUOTA#pool#2026-11-05"
+   }
+  },
   {
    "count": {
     "N": "4"
@@ -10243,6 +10393,379 @@
    "entries": {
     "L": [
      {
+      "S": "{\"kind\":\"team_created\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000002\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+     },
+     {
+      "S": "{\"kind\":\"invitation_created\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000002\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":10}"
+     },
+     {
+      "S": "{\"kind\":\"invitation_created\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000002\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":10}"
+     },
+     {
+      "S": "{\"kind\":\"member_joined\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000005\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+     },
+     {
+      "S": "{\"kind\":\"member_joined\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000006\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+     },
+     {
+      "S": "{\"kind\":\"member_joined\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000007\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+     },
+     {
+      "S": "{\"kind\":\"member_joined\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000008\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+     },
+     {
+      "S": "{\"kind\":\"invitation_revoked\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000002\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+     },
+     {
+      "S": "{\"kind\":\"role_changed\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000002\",\"subject\":\"5c0ffee0-0000-4000-8000-000000000005\",\"role\":\"manager\",\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+     },
+     {
+      "S": "{\"kind\":\"assignment_created\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000005\",\"subject\":null,\"role\":null,\"rounds\":1,\"dueOn\":\"2026-10-21\",\"repeat\":\"monthly\",\"maxUses\":null}"
+     },
+     {
+      "S": "{\"kind\":\"assignment_created\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000005\",\"subject\":null,\"role\":null,\"rounds\":2,\"dueOn\":\"2026-10-21\",\"repeat\":\"once\",\"maxUses\":null}"
+     },
+     {
+      "S": "{\"kind\":\"assignment_ended\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000005\",\"subject\":null,\"role\":null,\"rounds\":1,\"dueOn\":\"2026-10-21\",\"repeat\":\"monthly\",\"maxUses\":null}"
+     },
+     {
+      "S": "{\"kind\":\"member_left\",\"at\":\"2026-11-05T22:04:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000007\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+     },
+     {
+      "S": "{\"kind\":\"member_removed\",\"at\":\"2026-11-05T22:04:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000002\",\"subject\":\"5c0ffee0-0000-4000-8000-000000000008\",\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+     }
+    ]
+   },
+   "expiresAt": {
+    "N": "1856988240"
+   },
+   "pk": {
+    "S": "TEAM#5c0ffee0000040008000000000000001"
+   },
+   "sk": {
+    "S": "ACTIVITY#0"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1886796120"
+   },
+   "pk": {
+    "S": "TEAM#5c0ffee0000040008000000000000001"
+   },
+   "progress": {
+    "S": "{\"version\":1,\"roundDays\":[\"2026-10-14\"],\"months\":[{\"month\":\"2026-10\",\"answered\":8,\"correct\":8}]}"
+   },
+   "sk": {
+    "S": "MEMBER#5c0ffee0-0000-4000-8000-000000000006"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1793916240"
+   },
+   "pk": {
+    "S": "TEAM#5c0ffee0000040008000000000000001"
+   },
+   "sk": {
+    "S": "MEMBER#5c0ffee0-0000-4000-8000-000000000007"
+   },
+   "version": {
+    "N": "2"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1793916240"
+   },
+   "pk": {
+    "S": "TEAM#5c0ffee0000040008000000000000001"
+   },
+   "sk": {
+    "S": "MEMBER#5c0ffee0-0000-4000-8000-000000000008"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "count": {
+    "N": "1"
+   },
+   "expiresAt": {
+    "N": "1794009600"
+   },
+   "pk": {
+    "S": "TEAM#5c0ffee0000040008000000000000001"
+   },
+   "sk": {
+    "S": "QUOTA#pool#2026-11-05"
+   }
+  },
+  {
+   "pk": {
+    "S": "TEAM#5c0ffee0000040008000000000000001"
+   },
+   "sk": {
+    "S": "TEAM"
+   },
+   "team": {
+    "S": "{\"id\":\"5c0ffee0000040008000000000000001\",\"version\":14,\"name\":\"Harbour Dental\",\"timeZone\":\"America/New_York\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000002\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b1\",\"name\":\"Rosa\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"}],\"invitations\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000003\",\"secretHash\":\"c82371860c9c882c327946b78dc44312f5085283733b9125c80f59006f86ac24\",\"label\":\"Front desk\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":10,\"uses\":4}],\"assignments\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000010\",\"rounds\":2,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2026-10\",\"percent\":null}],\"activityCount\":14}"
+   },
+   "version": {
+    "N": "14"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1793916240"
+   },
+   "pk": {
+    "S": "TEAM#5c0ffee0000040008000000000000011"
+   },
+   "sk": {
+    "S": "ACTIVITY#0"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1793916240"
+   },
+   "pk": {
+    "S": "TEAM#5c0ffee0000040008000000000000011"
+   },
+   "sk": {
+    "S": "MEMBER#5c0ffee0-0000-4000-8000-000000000012"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1793916240"
+   },
+   "pk": {
+    "S": "TEAM#5c0ffee0000040008000000000000011"
+   },
+   "sk": {
+    "S": "TEAM"
+   },
+   "version": {
+    "N": "2"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1827182175"
+   },
+   "pk": {
+    "S": "TEAM#boundary-017"
+   },
+   "progress": {
+    "S": "{\"version\":1,\"roundDays\":[\"2026-10-14\"],\"months\":[{\"month\":\"2\",\"answered\":0,\"correct\":0}]}"
+   },
+   "sk": {
+    "S": "MEMBER#boundary-017"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "entries": {
+    "L": [
+     {
+      "S": "{\"kind\":\"team_created\",\"at\":\"2026-11-23T22:00:00Z\",\"actor\":\"boundary-023\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+     }
+    ]
+   },
+   "expiresAt": {
+    "N": "1827182175"
+   },
+   "pk": {
+    "S": "TEAM#boundary-023"
+   },
+   "sk": {
+    "S": "ACTIVITY#0"
+   }
+  },
+  {
+   "pk": {
+    "S": "TEAM#boundary-023"
+   },
+   "sk": {
+    "S": "TEAM"
+   },
+   "team": {
+    "S": "{\"id\":\"boundary-023\",\"version\":1,\"name\":\"H\",\"timeZone\":\"A\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5\",\"userId\":\"8\",\"name\":\"R\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"}],\"invitations\":[{\"id\":\"5\",\"secretHash\":\"c\",\"label\":\"F\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":1,\"uses\":0}],\"assignments\":[{\"id\":\"5\",\"rounds\":1,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2\",\"percent\":100}],\"activityCount\":1}"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "entries": {
+    "L": [
+     {
+      "S": "{\"kind\":\"team_created\",\"at\":\"2026-11-23T22:00:00Z\",\"actor\":\"boundary-024\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+     }
+    ]
+   },
+   "expiresAt": {
+    "N": "1827182175"
+   },
+   "pk": {
+    "S": "TEAM#boundary-024"
+   },
+   "sk": {
+    "S": "ACTIVITY#0"
+   }
+  },
+  {
+   "pk": {
+    "S": "TEAM#boundary-024"
+   },
+   "sk": {
+    "S": "TEAM"
+   },
+   "team": {
+    "S": "{\"id\":\"boundary-024\",\"version\":1,\"name\":\"Harbour Dental\",\"timeZone\":\"America/New_York\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000002\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b1\",\"name\":\"Rosa\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"}],\"invitations\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000003\",\"secretHash\":\"c82371860c9c882c327946b78dc44312f5085283733b9125c80f59006f86ac24\",\"label\":\"Front desk\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":10,\"uses\":4}],\"assignments\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000010\",\"rounds\":2,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2026-10\",\"percent\":0}],\"activityCount\":1}"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "entries": {
+    "L": [
+     {
+      "S": "{\"kind\":\"team_created\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5\",\"subject\":\"x\",\"role\":null,\"rounds\":1,\"dueOn\":null,\"repeat\":null,\"maxUses\":1}"
+     }
+    ]
+   },
+   "expiresAt": {
+    "N": "1827182175"
+   },
+   "pk": {
+    "S": "TEAM#boundary-025"
+   },
+   "sk": {
+    "S": "ACTIVITY#0"
+   }
+  },
+  {
+   "pk": {
+    "S": "TEAM#boundary-025"
+   },
+   "sk": {
+    "S": "TEAM"
+   },
+   "team": {
+    "S": "{\"id\":\"boundary-025\",\"version\":1,\"name\":\"boundary-025\",\"timeZone\":\"America/New_York\",\"createdAt\":\"2026-11-23T22:00:00Z\",\"members\":[],\"invitations\":[],\"assignments\":[],\"accuracy\":[],\"activityCount\":1}"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "joinedAt": {
+    "S": "2026-10-14T22:00:00+00:00"
+   },
+   "memberId": {
+    "S": "5c0ffee0-0000-4000-8000-000000000002"
+   },
+   "pk": {
+    "S": "TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b1"
+   },
+   "sk": {
+    "S": "TEAM"
+   },
+   "teamId": {
+    "S": "5c0ffee0000040008000000000000001"
+   },
+   "timeZone": {
+    "S": "America/New_York"
+   }
+  },
+  {
+   "joinedAt": {
+    "S": "2026-10-14T22:00:00+00:00"
+   },
+   "memberId": {
+    "S": "5c0ffee0-0000-4000-8000-000000000005"
+   },
+   "pk": {
+    "S": "TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b2"
+   },
+   "sk": {
+    "S": "TEAM"
+   },
+   "teamId": {
+    "S": "5c0ffee0000040008000000000000001"
+   },
+   "timeZone": {
+    "S": "America/New_York"
+   }
+  },
+  {
+   "joinedAt": {
+    "S": "2026-10-14T22:00:00+00:00"
+   },
+   "memberId": {
+    "S": "5c0ffee0-0000-4000-8000-000000000006"
+   },
+   "pk": {
+    "S": "TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b3"
+   },
+   "sk": {
+    "S": "TEAM"
+   },
+   "teamId": {
+    "S": "5c0ffee0000040008000000000000001"
+   },
+   "timeZone": {
+    "S": "America/New_York"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1793916240"
+   },
+   "pk": {
+    "S": "TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b4"
+   },
+   "sk": {
+    "S": "TEAM"
+   },
+   "version": {
+    "N": "2"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1793916240"
+   },
+   "pk": {
+    "S": "TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b5"
+   },
+   "sk": {
+    "S": "TEAM"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "entries": {
+    "L": [
+     {
       "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"itemId\":\"demo-email-01-c2\",\"templateId\":\"tpl-email-payment-unauthorized-account\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":false,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-11-25T22:34:30Z\",\"seconds\":15.0,\"rulesVersion\":1}"
      },
      {
@@ -11298,6 +11821,236 @@
      "tpl-email-job-application-received",
      "tpl-email-job-offer-details",
      "tpl-voice-parcel-seized-inspector-threat"
+    ]
+   }
+  },
+  {
+   "entries": {
+    "L": [
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000008\",\"itemId\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:00:15Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     },
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000008\",\"itemId\":\"demo-email-05-c2\",\"templateId\":\"tpl-email-maintenance-notice\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:00:30Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     },
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000008\",\"itemId\":\"demo-email-02-c1\",\"templateId\":\"tpl-email-job-offer-details\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:00:45Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     },
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000008\",\"itemId\":\"demo-email-02-c2\",\"templateId\":\"tpl-email-prize-reply-gift-card-fee\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:01:00Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     },
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000008\",\"itemId\":\"demo-email-01\",\"templateId\":\"tpl-email-account-closure-reply-id\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:01:15Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     },
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000008\",\"itemId\":\"demo-voice-02\",\"templateId\":\"tpl-voice-account-hacked-password\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:01:30Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     },
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000008\",\"itemId\":\"demo-voice-05-c1\",\"templateId\":\"tpl-voice-learner-calls-bill-number-charge-question\",\"module\":\"voice\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:01:45Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     },
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000008\",\"itemId\":\"demo-email-01-c1\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:02:00Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     }
+    ]
+   },
+   "pk": {
+    "S": "USER#8d1f6a2e-0000-4000-8000-0000000000b3"
+   },
+   "sk": {
+    "S": "ANSWERS#0"
+   }
+  },
+  {
+   "pk": {
+    "S": "USER#8d1f6a2e-0000-4000-8000-0000000000b3"
+   },
+   "sk": {
+    "S": "PROGRESSION"
+   },
+   "state": {
+    "S": "{\"version\":10,\"totalXp\":100,\"ledger\":{\"day\":{\"day\":\"2026-10-14\",\"endsAt\":\"2026-10-15T04:00:00Z\"},\"firstRoundPaid\":true,\"reviews\":0,\"analyses\":0},\"streak\":{\"current\":1,\"longest\":1,\"day\":{\"day\":\"2026-10-14\",\"endsAt\":\"2026-10-15T04:00:00Z\"},\"lastFreezeDay\":null},\"skill\":{\"channels\":{\"email\":{\"rating\":1071.807903418419,\"uncertainty\":257.28216171875,\"lastPlayedAt\":\"2026-10-14T22:02:00Z\"},\"voice\":{\"rating\":1029.0920829304973,\"uncertainty\":315.875,\"lastPlayedAt\":\"2026-10-14T22:02:00Z\"},\"web\":{\"rating\":1000.0,\"uncertainty\":350.0,\"lastPlayedAt\":null}}},\"achievements\":{\"earned\":[\"first_catch\",\"clean_round\",\"no_overreach\"],\"phishingCaught\":5,\"cleanRounds\":1,\"noOverreachRounds\":1,\"longestStreak\":1,\"hardLegitimateRun\":0,\"bestHardLegitimateRun\":0,\"correctByChannel\":{\"email\":6,\"voice\":2},\"categoryWindows\":{\"lookalike_domain\":[true,true,true,true],\"urgency_or_threat\":[true,true,true,true,true],\"payment_or_gift_card_request\":[true,true,true],\"too_good_to_be_true\":[true,true],\"personal_information_request\":[true,true],\"suspicious_link\":[true,true],\"credential_request\":[true,true],\"impersonation\":[true],\"remote_access_request\":[true]},\"legitimateWindow\":[true,true,true],\"onceWeak\":[],\"analyses\":0,\"certificatesPassed\":0},\"byChannel\":{\"email\":{\"answered\":6,\"correct\":6},\"voice\":{\"answered\":2,\"correct\":2}},\"byCategory\":{\"lookalike_domain\":{\"seen\":4,\"caught\":4},\"urgency_or_threat\":{\"seen\":5,\"caught\":5},\"payment_or_gift_card_request\":{\"seen\":3,\"caught\":3},\"too_good_to_be_true\":{\"seen\":2,\"caught\":2},\"personal_information_request\":{\"seen\":2,\"caught\":2},\"suspicious_link\":{\"seen\":2,\"caught\":2},\"credential_request\":{\"seen\":2,\"caught\":2},\"impersonation\":{\"seen\":1,\"caught\":1},\"remote_access_request\":{\"seen\":1,\"caught\":1}},\"recentCalls\":[{\"answer\":\"legitimate\",\"verdict\":\"legitimate\"},{\"answer\":\"legitimate\",\"verdict\":\"legitimate\"},{\"answer\":\"phishing\",\"verdict\":\"phishing\"},{\"answer\":\"phishing\",\"verdict\":\"phishing\"},{\"answer\":\"phishing\",\"verdict\":\"phishing\"},{\"answer\":\"phishing\",\"verdict\":\"phishing\"},{\"answer\":\"legitimate\",\"verdict\":\"legitimate\"},{\"answer\":\"phishing\",\"verdict\":\"phishing\"}],\"timeZone\":\"America/New_York\",\"timeZoneSetAt\":\"2026-10-14T22:00:00Z\",\"servedCount\":8,\"openRound\":null,\"reviews\":[],\"modules\":{\"email\":{\"phishing\":[{\"itemId\":\"demo-email-02-c1\",\"tier\":1,\"correct\":true,\"at\":\"2026-10-14T22:00:45Z\"},{\"itemId\":\"demo-email-02-c2\",\"tier\":1,\"correct\":true,\"at\":\"2026-10-14T22:01:00Z\"},{\"itemId\":\"demo-email-01\",\"tier\":1,\"correct\":true,\"at\":\"2026-10-14T22:01:15Z\"},{\"itemId\":\"demo-email-01-c1\",\"tier\":1,\"correct\":true,\"at\":\"2026-10-14T22:02:00Z\"}],\"genuine\":[{\"itemId\":\"demo-email-05-c1\",\"tier\":1,\"correct\":true,\"at\":\"2026-10-14T22:00:15Z\"},{\"itemId\":\"demo-email-05-c2\",\"tier\":1,\"correct\":true,\"at\":\"2026-10-14T22:00:30Z\"}],\"phishingHistory\":{\"answered\":4,\"correct\":4,\"harderCorrect\":0},\"genuineHistory\":{\"answered\":2,\"correct\":2,\"harderCorrect\":0},\"status\":\"not_shown\",\"firstProficientAt\":null,\"masteredAt\":null,\"lastEvidenceAt\":\"2026-10-14T22:02:00Z\"},\"voice\":{\"phishing\":[{\"itemId\":\"demo-voice-02\",\"tier\":1,\"correct\":true,\"at\":\"2026-10-14T22:01:30Z\"}],\"genuine\":[{\"itemId\":\"demo-voice-05-c1\",\"tier\":1,\"correct\":true,\"at\":\"2026-10-14T22:01:45Z\"}],\"phishingHistory\":{\"answered\":1,\"correct\":1,\"harderCorrect\":0},\"genuineHistory\":{\"answered\":1,\"correct\":1,\"harderCorrect\":0},\"status\":\"not_shown\",\"firstProficientAt\":null,\"masteredAt\":null,\"lastEvidenceAt\":\"2026-10-14T22:01:45Z\"}},\"fixIts\":[],\"answerLogCount\":8,\"moduleEventCount\":0,\"modulesMigrated\":true}"
+   },
+   "version": {
+    "N": "10"
+   }
+  },
+  {
+   "count": {
+    "N": "1"
+   },
+   "expiresAt": {
+    "N": "1794009600"
+   },
+   "pk": {
+    "S": "USER#8d1f6a2e-0000-4000-8000-0000000000b3"
+   },
+   "sk": {
+    "S": "QUOTA#pool#2026-11-05"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1794607320"
+   },
+   "pk": {
+    "S": "USER#8d1f6a2e-0000-4000-8000-0000000000b3"
+   },
+   "record": {
+    "S": "{\"round\":{\"id\":\"0d5e1a2b-0000-4000-8000-000000000008\",\"items\":[{\"item\":{\"id\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"channel\":\"email\",\"answer\":\"legitimate\",\"tier\":1,\"categories\":[],\"use\":\"practice\",\"organization\":\"google\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"552c37f3b5672820\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-05-c2\",\"templateId\":\"tpl-email-maintenance-notice\",\"channel\":\"email\",\"answer\":\"legitimate\",\"tier\":1,\"categories\":[],\"use\":\"practice\",\"organization\":\"google\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"0d43c8fef31bd2f4\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-02-c1\",\"templateId\":\"tpl-email-job-offer-details\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"urgency_or_threat\",\"payment_or_gift_card_request\",\"too_good_to_be_true\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"target\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"f7f052b9b959d3a5\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-02-c2\",\"templateId\":\"tpl-email-prize-reply-gift-card-fee\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"urgency_or_threat\",\"payment_or_gift_card_request\",\"too_good_to_be_true\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"target\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"fa22627e2c52ecb9\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-01\",\"templateId\":\"tpl-email-account-closure-reply-id\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"suspicious_link\",\"urgency_or_threat\",\"credential_request\"],\"use\":\"practice\",\"organization\":\"paypal\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"d5bf8e8351e1d122\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-voice-02\",\"templateId\":\"tpl-voice-account-hacked-password\",\"channel\":\"voice\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"urgency_or_threat\",\"payment_or_gift_card_request\",\"impersonation\",\"remote_access_request\"],\"use\":\"practice\",\"organization\":\"apple\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"9db80e1948ea026c\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-voice-05-c1\",\"templateId\":\"tpl-voice-learner-calls-bill-number-charge-question\",\"channel\":\"voice\",\"answer\":\"legitimate\",\"tier\":1,\"categories\":[],\"use\":\"practice\",\"organization\":\"verizon\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"2e6e8917638d32b3\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-01-c1\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"suspicious_link\",\"urgency_or_threat\",\"credential_request\"],\"use\":\"practice\",\"organization\":\"paypal\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"72fd9112786c282f\",\"rejected\":null},\"fresh\":true}],\"openedAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-10-14T22:30:00Z\"},\"answers\":{\"demo-email-05-c1\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:00:15Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-05-c2\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:00:30Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-02-c1\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:00:45Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-02-c2\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:01:00Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-01\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:01:15Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-voice-02\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:01:30Z\",\"xp\":10,\"module\":{\"module\":\"voice\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-voice-05-c1\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:01:45Z\",\"xp\":10,\"module\":{\"module\":\"voice\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-01-c1\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:02:00Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}}},\"summary\":{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000008\",\"status\":\"counts\",\"closedAt\":\"2026-10-14T22:02:00Z\",\"xp\":{\"answers\":80,\"completionBonus\":10,\"firstRoundBonus\":10,\"total\":100},\"totalXp\":100,\"level\":{\"level\":2,\"title\":\"Trainee\",\"totalXp\":100,\"xpIntoLevel\":20,\"xpForNextLevel\":100,\"xpToNextLevel\":80,\"fraction\":0.2},\"levelsGained\":[2],\"calibration\":{\"hits\":5,\"misses\":0,\"falseAlarms\":0,\"correctRejections\":3,\"hitRate\":1.0,\"falseAlarmRate\":0.0,\"bias\":\"balanced\"},\"streak\":{\"change\":\"extended\",\"days\":1,\"longest\":1,\"frozenDay\":null,\"milestone\":null},\"achievementsEarned\":[{\"id\":\"first_catch\",\"name\":\"First catch\",\"criterion\":\"Identify a phishing message correctly.\",\"earned\":true},{\"id\":\"clean_round\",\"name\":\"Clean round\",\"criterion\":\"Answer every item in a full round correctly.\",\"earned\":true},{\"id\":\"no_overreach\",\"name\":\"No overreach\",\"criterion\":\"Finish a round with at least 3 legitimate messages and no false alarms, catching most of the phishing.\",\"earned\":true}]},\"corrections\":null,\"check\":null}"
+   },
+   "sk": {
+    "S": "ROUND#0d5e1a2b-0000-4000-8000-000000000008"
+   }
+  },
+  {
+   "ids": {
+    "SS": [
+     "demo-email-01",
+     "demo-email-01-c1",
+     "demo-email-02-c1",
+     "demo-email-02-c2",
+     "demo-email-05-c1",
+     "demo-email-05-c2",
+     "demo-voice-02",
+     "demo-voice-05-c1"
+    ]
+   },
+   "pk": {
+    "S": "USER#8d1f6a2e-0000-4000-8000-0000000000b3"
+   },
+   "sk": {
+    "S": "SERVED#0"
+   },
+   "templateDays": {
+    "SS": [
+     "tpl-email-account-closure-reply-id@2026-10-14",
+     "tpl-email-code-reply-to-approve@2026-10-14",
+     "tpl-email-colleague-shared-file@2026-10-14",
+     "tpl-email-job-offer-details@2026-10-14",
+     "tpl-email-maintenance-notice@2026-10-14",
+     "tpl-email-prize-reply-gift-card-fee@2026-10-14",
+     "tpl-voice-account-hacked-password@2026-10-14",
+     "tpl-voice-learner-calls-bill-number-charge-question@2026-10-14"
+    ]
+   },
+   "templates": {
+    "SS": [
+     "tpl-email-account-closure-reply-id",
+     "tpl-email-code-reply-to-approve",
+     "tpl-email-colleague-shared-file",
+     "tpl-email-job-offer-details",
+     "tpl-email-maintenance-notice",
+     "tpl-email-prize-reply-gift-card-fee",
+     "tpl-voice-account-hacked-password",
+     "tpl-voice-learner-calls-bill-number-charge-question"
+    ]
+   }
+  },
+  {
+   "entries": {
+    "L": [
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000009\",\"itemId\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:02:15Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     },
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000009\",\"itemId\":\"demo-email-05-c2\",\"templateId\":\"tpl-email-maintenance-notice\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:02:30Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     },
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000009\",\"itemId\":\"demo-email-04\",\"templateId\":\"tpl-email-card-expiring-notice\",\"module\":\"email\",\"kind\":\"legitimate\",\"tier\":2,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:02:45Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     },
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000009\",\"itemId\":\"demo-email-02-c2\",\"templateId\":\"tpl-email-prize-reply-gift-card-fee\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:03:00Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     },
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000009\",\"itemId\":\"demo-email-01\",\"templateId\":\"tpl-email-account-closure-reply-id\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:03:15Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     },
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000009\",\"itemId\":\"demo-voice-02\",\"templateId\":\"tpl-voice-account-hacked-password\",\"module\":\"voice\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:03:30Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     },
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000009\",\"itemId\":\"demo-voice-05-c1\",\"templateId\":\"tpl-voice-learner-calls-bill-number-charge-question\",\"module\":\"voice\",\"kind\":\"legitimate\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"legitimate\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:03:45Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     },
+     {
+      "S": "{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000009\",\"itemId\":\"demo-email-01-c1\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"module\":\"email\",\"kind\":\"phishing\",\"tier\":1,\"phase\":\"first\",\"verdict\":\"phishing\",\"correct\":true,\"new\":true,\"counted\":true,\"attempt\":null,\"fixItId\":null,\"at\":\"2026-10-14T22:04:00Z\",\"seconds\":15.0,\"rulesVersion\":1}"
+     }
+    ]
+   },
+   "pk": {
+    "S": "USER#8d1f6a2e-0000-4000-8000-0000000000b4"
+   },
+   "sk": {
+    "S": "ANSWERS#0"
+   }
+  },
+  {
+   "pk": {
+    "S": "USER#8d1f6a2e-0000-4000-8000-0000000000b4"
+   },
+   "sk": {
+    "S": "PROGRESSION"
+   },
+   "state": {
+    "S": "{\"version\":10,\"totalXp\":105,\"ledger\":{\"day\":{\"day\":\"2026-10-14\",\"endsAt\":\"2026-10-15T04:00:00Z\"},\"firstRoundPaid\":true,\"reviews\":0,\"analyses\":0},\"streak\":{\"current\":1,\"longest\":1,\"day\":{\"day\":\"2026-10-14\",\"endsAt\":\"2026-10-15T04:00:00Z\"},\"lastFreezeDay\":null},\"skill\":{\"channels\":{\"email\":{\"rating\":1084.329304315633,\"uncertainty\":257.28216171875,\"lastPlayedAt\":\"2026-10-14T22:04:00Z\"},\"voice\":{\"rating\":1029.0920829304973,\"uncertainty\":315.875,\"lastPlayedAt\":\"2026-10-14T22:04:00Z\"},\"web\":{\"rating\":1000.0,\"uncertainty\":350.0,\"lastPlayedAt\":null}}},\"achievements\":{\"earned\":[\"first_catch\",\"clean_round\",\"no_overreach\"],\"phishingCaught\":4,\"cleanRounds\":1,\"noOverreachRounds\":1,\"longestStreak\":1,\"hardLegitimateRun\":0,\"bestHardLegitimateRun\":0,\"correctByChannel\":{\"email\":6,\"voice\":2},\"categoryWindows\":{\"lookalike_domain\":[true,true,true],\"urgency_or_threat\":[true,true,true,true],\"payment_or_gift_card_request\":[true,true],\"too_good_to_be_true\":[true],\"personal_information_request\":[true],\"suspicious_link\":[true,true],\"credential_request\":[true,true],\"impersonation\":[true],\"remote_access_request\":[true]},\"legitimateWindow\":[true,true,true,true],\"onceWeak\":[],\"analyses\":0,\"certificatesPassed\":0},\"byChannel\":{\"email\":{\"answered\":6,\"correct\":6},\"voice\":{\"answered\":2,\"correct\":2}},\"byCategory\":{\"lookalike_domain\":{\"seen\":3,\"caught\":3},\"urgency_or_threat\":{\"seen\":4,\"caught\":4},\"payment_or_gift_card_request\":{\"seen\":2,\"caught\":2},\"too_good_to_be_true\":{\"seen\":1,\"caught\":1},\"personal_information_request\":{\"seen\":1,\"caught\":1},\"suspicious_link\":{\"seen\":2,\"caught\":2},\"credential_request\":{\"seen\":2,\"caught\":2},\"impersonation\":{\"seen\":1,\"caught\":1},\"remote_access_request\":{\"seen\":1,\"caught\":1}},\"recentCalls\":[{\"answer\":\"legitimate\",\"verdict\":\"legitimate\"},{\"answer\":\"legitimate\",\"verdict\":\"legitimate\"},{\"answer\":\"legitimate\",\"verdict\":\"legitimate\"},{\"answer\":\"phishing\",\"verdict\":\"phishing\"},{\"answer\":\"phishing\",\"verdict\":\"phishing\"},{\"answer\":\"phishing\",\"verdict\":\"phishing\"},{\"answer\":\"legitimate\",\"verdict\":\"legitimate\"},{\"answer\":\"phishing\",\"verdict\":\"phishing\"}],\"timeZone\":\"America/New_York\",\"timeZoneSetAt\":\"2026-10-14T22:02:00Z\",\"servedCount\":8,\"openRound\":null,\"reviews\":[],\"modules\":{\"email\":{\"phishing\":[{\"itemId\":\"demo-email-02-c2\",\"tier\":1,\"correct\":true,\"at\":\"2026-10-14T22:03:00Z\"},{\"itemId\":\"demo-email-01\",\"tier\":1,\"correct\":true,\"at\":\"2026-10-14T22:03:15Z\"},{\"itemId\":\"demo-email-01-c1\",\"tier\":1,\"correct\":true,\"at\":\"2026-10-14T22:04:00Z\"}],\"genuine\":[{\"itemId\":\"demo-email-05-c1\",\"tier\":1,\"correct\":true,\"at\":\"2026-10-14T22:02:15Z\"},{\"itemId\":\"demo-email-05-c2\",\"tier\":1,\"correct\":true,\"at\":\"2026-10-14T22:02:30Z\"},{\"itemId\":\"demo-email-04\",\"tier\":2,\"correct\":true,\"at\":\"2026-10-14T22:02:45Z\"}],\"phishingHistory\":{\"answered\":3,\"correct\":3,\"harderCorrect\":0},\"genuineHistory\":{\"answered\":3,\"correct\":3,\"harderCorrect\":1},\"status\":\"not_shown\",\"firstProficientAt\":null,\"masteredAt\":null,\"lastEvidenceAt\":\"2026-10-14T22:04:00Z\"},\"voice\":{\"phishing\":[{\"itemId\":\"demo-voice-02\",\"tier\":1,\"correct\":true,\"at\":\"2026-10-14T22:03:30Z\"}],\"genuine\":[{\"itemId\":\"demo-voice-05-c1\",\"tier\":1,\"correct\":true,\"at\":\"2026-10-14T22:03:45Z\"}],\"phishingHistory\":{\"answered\":1,\"correct\":1,\"harderCorrect\":0},\"genuineHistory\":{\"answered\":1,\"correct\":1,\"harderCorrect\":0},\"status\":\"not_shown\",\"firstProficientAt\":null,\"masteredAt\":null,\"lastEvidenceAt\":\"2026-10-14T22:03:45Z\"}},\"fixIts\":[],\"answerLogCount\":8,\"moduleEventCount\":0,\"modulesMigrated\":true}"
+   },
+   "version": {
+    "N": "10"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1794607440"
+   },
+   "pk": {
+    "S": "USER#8d1f6a2e-0000-4000-8000-0000000000b4"
+   },
+   "record": {
+    "S": "{\"round\":{\"id\":\"0d5e1a2b-0000-4000-8000-000000000009\",\"items\":[{\"item\":{\"id\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"channel\":\"email\",\"answer\":\"legitimate\",\"tier\":1,\"categories\":[],\"use\":\"practice\",\"organization\":\"google\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"552c37f3b5672820\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-05-c2\",\"templateId\":\"tpl-email-maintenance-notice\",\"channel\":\"email\",\"answer\":\"legitimate\",\"tier\":1,\"categories\":[],\"use\":\"practice\",\"organization\":\"google\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"0d43c8fef31bd2f4\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-04\",\"templateId\":\"tpl-email-card-expiring-notice\",\"channel\":\"email\",\"answer\":\"legitimate\",\"tier\":2,\"categories\":[],\"use\":\"practice\",\"organization\":\"spotify\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"e32addccf8f239f2\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-02-c2\",\"templateId\":\"tpl-email-prize-reply-gift-card-fee\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"urgency_or_threat\",\"payment_or_gift_card_request\",\"too_good_to_be_true\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"target\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"fa22627e2c52ecb9\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-01\",\"templateId\":\"tpl-email-account-closure-reply-id\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"suspicious_link\",\"urgency_or_threat\",\"credential_request\"],\"use\":\"practice\",\"organization\":\"paypal\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"d5bf8e8351e1d122\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-voice-02\",\"templateId\":\"tpl-voice-account-hacked-password\",\"channel\":\"voice\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"urgency_or_threat\",\"payment_or_gift_card_request\",\"impersonation\",\"remote_access_request\"],\"use\":\"practice\",\"organization\":\"apple\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"9db80e1948ea026c\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-voice-05-c1\",\"templateId\":\"tpl-voice-learner-calls-bill-number-charge-question\",\"channel\":\"voice\",\"answer\":\"legitimate\",\"tier\":1,\"categories\":[],\"use\":\"practice\",\"organization\":\"verizon\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"2e6e8917638d32b3\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-01-c1\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"suspicious_link\",\"urgency_or_threat\",\"credential_request\"],\"use\":\"practice\",\"organization\":\"paypal\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"72fd9112786c282f\",\"rejected\":null},\"fresh\":true}],\"openedAt\":\"2026-10-14T22:02:00Z\",\"expiresAt\":\"2026-10-14T22:32:00Z\"},\"answers\":{\"demo-email-05-c1\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:02:15Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-05-c2\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:02:30Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-04\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:02:45Z\",\"xp\":15,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-02-c2\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:03:00Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-01\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:03:15Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-voice-02\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:03:30Z\",\"xp\":10,\"module\":{\"module\":\"voice\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-voice-05-c1\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:03:45Z\",\"xp\":10,\"module\":{\"module\":\"voice\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-01-c1\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-10-14T22:04:00Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}}},\"summary\":{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000009\",\"status\":\"counts\",\"closedAt\":\"2026-10-14T22:04:00Z\",\"xp\":{\"answers\":85,\"completionBonus\":10,\"firstRoundBonus\":10,\"total\":105},\"totalXp\":105,\"level\":{\"level\":2,\"title\":\"Trainee\",\"totalXp\":105,\"xpIntoLevel\":25,\"xpForNextLevel\":100,\"xpToNextLevel\":75,\"fraction\":0.25},\"levelsGained\":[2],\"calibration\":{\"hits\":4,\"misses\":0,\"falseAlarms\":0,\"correctRejections\":4,\"hitRate\":1.0,\"falseAlarmRate\":0.0,\"bias\":\"balanced\"},\"streak\":{\"change\":\"extended\",\"days\":1,\"longest\":1,\"frozenDay\":null,\"milestone\":null},\"achievementsEarned\":[{\"id\":\"first_catch\",\"name\":\"First catch\",\"criterion\":\"Identify a phishing message correctly.\",\"earned\":true},{\"id\":\"clean_round\",\"name\":\"Clean round\",\"criterion\":\"Answer every item in a full round correctly.\",\"earned\":true},{\"id\":\"no_overreach\",\"name\":\"No overreach\",\"criterion\":\"Finish a round with at least 3 legitimate messages and no false alarms, catching most of the phishing.\",\"earned\":true}]},\"corrections\":null,\"check\":null}"
+   },
+   "sk": {
+    "S": "ROUND#0d5e1a2b-0000-4000-8000-000000000009"
+   }
+  },
+  {
+   "ids": {
+    "SS": [
+     "demo-email-01",
+     "demo-email-01-c1",
+     "demo-email-02-c2",
+     "demo-email-04",
+     "demo-email-05-c1",
+     "demo-email-05-c2",
+     "demo-voice-02",
+     "demo-voice-05-c1"
+    ]
+   },
+   "pk": {
+    "S": "USER#8d1f6a2e-0000-4000-8000-0000000000b4"
+   },
+   "sk": {
+    "S": "SERVED#0"
+   },
+   "templateDays": {
+    "SS": [
+     "tpl-email-account-closure-reply-id@2026-10-14",
+     "tpl-email-card-expiring-notice@2026-10-14",
+     "tpl-email-code-reply-to-approve@2026-10-14",
+     "tpl-email-colleague-shared-file@2026-10-14",
+     "tpl-email-maintenance-notice@2026-10-14",
+     "tpl-email-prize-reply-gift-card-fee@2026-10-14",
+     "tpl-voice-account-hacked-password@2026-10-14",
+     "tpl-voice-learner-calls-bill-number-charge-question@2026-10-14"
+    ]
+   },
+   "templates": {
+    "SS": [
+     "tpl-email-account-closure-reply-id",
+     "tpl-email-card-expiring-notice",
+     "tpl-email-code-reply-to-approve",
+     "tpl-email-colleague-shared-file",
+     "tpl-email-maintenance-notice",
+     "tpl-email-prize-reply-gift-card-fee",
+     "tpl-voice-account-hacked-password",
+     "tpl-voice-learner-calls-bill-number-charge-question"
     ]
    }
   },
@@ -12399,7 +13152,21 @@
   },
   {
    "pk": {
-    "S": "USER#boundary-019"
+    "S": "USER#boundary-017"
+   },
+   "sk": {
+    "S": "PROGRESSION"
+   },
+   "state": {
+    "S": "{\"version\":1,\"totalXp\":0,\"ledger\":{\"day\":null,\"firstRoundPaid\":false,\"reviews\":0,\"analyses\":0},\"streak\":{\"current\":0,\"longest\":0,\"day\":null,\"lastFreezeDay\":null},\"skill\":{\"channels\":{\"email\":{\"rating\":1000.0,\"uncertainty\":350.0,\"lastPlayedAt\":null},\"voice\":{\"rating\":1000.0,\"uncertainty\":350.0,\"lastPlayedAt\":null},\"web\":{\"rating\":1000.0,\"uncertainty\":350.0,\"lastPlayedAt\":null}}},\"achievements\":{\"earned\":[],\"phishingCaught\":0,\"cleanRounds\":0,\"noOverreachRounds\":0,\"longestStreak\":0,\"hardLegitimateRun\":0,\"bestHardLegitimateRun\":0,\"correctByChannel\":{},\"categoryWindows\":{},\"legitimateWindow\":[],\"onceWeak\":[],\"analyses\":0,\"certificatesPassed\":0},\"byChannel\":{},\"byCategory\":{},\"recentCalls\":[],\"timeZone\":\"UTC\",\"timeZoneSetAt\":null,\"servedCount\":0,\"openRound\":null,\"reviews\":[],\"modules\":{},\"fixIts\":[],\"answerLogCount\":0,\"moduleEventCount\":0,\"modulesMigrated\":false}"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "pk": {
+    "S": "USER#boundary-020"
    },
    "sk": {
     "S": "PROGRESSION"
@@ -12416,7 +13183,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-019"
+    "S": "USER#boundary-020"
    },
    "record": {
     "S": "{\"round\":{\"id\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"items\":[{\"item\":{\"id\":\"demo-email-01-c1\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"suspicious_link\",\"urgency_or_threat\",\"credential_request\"],\"use\":\"practice\",\"organization\":\"paypal\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"72fd9112786c282f\",\"rejected\":null},\"fresh\":false,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":0}},{\"item\":{\"id\":\"demo-email-02-c1\",\"templateId\":\"tpl-email-job-offer-details\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"urgency_or_threat\",\"payment_or_gift_card_request\",\"too_good_to_be_true\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"target\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"f7f052b9b959d3a5\",\"rejected\":null},\"fresh\":false,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}},{\"item\":{\"id\":\"demo-email-03-c1\",\"templateId\":\"tpl-email-device-id-locked\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":3,\"categories\":[\"suspicious_link\",\"urgency_or_threat\",\"credential_request\",\"sender_mismatch\"],\"use\":\"practice\",\"organization\":\"apple\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"642f12e4145bf150\",\"rejected\":null},\"fresh\":false,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}},{\"item\":{\"id\":\"demo-email-04-c1\",\"templateId\":\"tpl-email-job-application-received\",\"channel\":\"email\",\"answer\":\"legitimate\",\"tier\":2,\"categories\":[],\"use\":\"practice\",\"organization\":\"spotify\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"95b35cb10ed31d57\",\"rejected\":null},\"fresh\":false,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}},{\"item\":{\"id\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"channel\":\"email\",\"answer\":\"legitimate\",\"tier\":1,\"categories\":[],\"use\":\"practice\",\"organization\":\"google\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"552c37f3b5672820\",\"rejected\":null},\"fresh\":false,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}},{\"item\":{\"id\":\"demo-voice-01-c1\",\"templateId\":\"tpl-voice-parcel-seized-inspector-threat\",\"channel\":\"voice\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"urgency_or_threat\",\"impersonation\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"fedex\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"b482f1cd06dc1c99\",\"rejected\":null},\"fresh\":false,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}}],\"openedAt\":\"2026-12-15T22:00:00Z\",\"expiresAt\":\"2026-12-15T22:30:00Z\"},\"answers\":{\"demo-email-01-c1\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-12-15T22:00:15Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-email-02-c1\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-12-15T22:00:30Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-03-c1\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-12-15T22:00:45Z\",\"xp\":20,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-04-c1\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-12-15T22:01:00Z\",\"xp\":15,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-05-c1\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-12-15T22:01:15Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":41,\"statusBefore\":\"not_shown\",\"statusAfter\":\"in_progress\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-voice-01-c1\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-12-15T22:01:30Z\",\"xp\":10,\"module\":{\"module\":\"voice\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}}},\"summary\":{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"status\":\"counts\",\"closedAt\":\"2026-12-15T22:01:30Z\",\"xp\":{\"answers\":65,\"completionBonus\":10,\"firstRoundBonus\":10,\"total\":85},\"totalXp\":180,\"level\":{\"level\":3,\"title\":\"Observer\",\"totalXp\":180,\"xpIntoLevel\":0,\"xpForNextLevel\":120,\"xpToNextLevel\":120,\"fraction\":0.0},\"levelsGained\":[3],\"calibration\":{\"hits\":3,\"misses\":1,\"falseAlarms\":0,\"correctRejections\":2,\"hitRate\":0.75,\"falseAlarmRate\":0.0,\"bias\":null},\"streak\":{\"change\":\"reset\",\"days\":1,\"longest\":1,\"frozenDay\":null,\"milestone\":null},\"achievementsEarned\":[]},\"corrections\":null,\"check\":null}"
@@ -12430,7 +13197,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-020"
+    "S": "USER#boundary-021"
    },
    "scenario": {
     "M": {
@@ -12533,7 +13300,7 @@
   },
   {
    "pk": {
-    "S": "USER#boundary-021"
+    "S": "USER#boundary-022"
    },
    "sk": {
     "S": "PROGRESSION"
@@ -12555,7 +13322,7 @@
       "BOOL": true
      },
      "scenarioId": {
-      "S": "boundary-022"
+      "S": "boundary-026"
      },
      "type": {
       "S": "email"
@@ -12566,15 +13333,15 @@
     }
    },
    "pk": {
-    "S": "USER#boundary-022"
+    "S": "USER#boundary-026"
    },
    "sk": {
-    "S": "ATTEMPT#boundary-022"
+    "S": "ATTEMPT#boundary-026"
    }
   },
   {
    "pk": {
-    "S": "USER#boundary-022"
+    "S": "USER#boundary-026"
    },
    "profile": {
     "M": {
@@ -12773,7 +13540,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-023"
+    "S": "USER#boundary-027"
    },
    "scenario": {
     "M": {
@@ -12863,7 +13630,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-024"
+    "S": "USER#boundary-028"
    },
    "scenario": {
     "M": {
@@ -12922,7 +13689,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-025"
+    "S": "USER#boundary-029"
    },
    "scenario": {
     "M": {
@@ -12991,7 +13758,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-026"
+    "S": "USER#boundary-030"
    },
    "scenario": {
     "M": {
@@ -17340,17 +18107,25 @@
      ]
     ]
    },
+   "quota USER#8d1f6a2e-0000-4000-8000-0000000000b3 QUOTA#pool#2026-11-05": {
+    "user": 1,
+    "global_": 1,
+    "team": 0
+   },
    "quota USER#waitlist:400294e76de546bcf71db991238c8bd7 QUOTA#waitlist#2026-11-25": {
     "user": 1,
-    "global_": 4
+    "global_": 4,
+    "team": 0
    },
    "quota USER#waitlist:861e89f2b117bb811a991c7855afe657 QUOTA#waitlist#2026-11-25": {
     "user": 1,
-    "global_": 4
+    "global_": 4,
+    "team": 0
    },
    "quota USER#waitlist:9df8158b5794e6e827f0d42e6fcc4669 QUOTA#waitlist#2026-11-25": {
     "user": 2,
-    "global_": 4
+    "global_": 4,
+    "team": 0
    },
    "pool POOL#practice": {
     "count": 50,
@@ -19301,6 +20076,647 @@
     "holder": "audio-second",
     "until": 1795646235
    },
+   "team getTeam TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b1": {
+    "team": {
+     "name": "Harbour Dental",
+     "timeZone": "America/New_York",
+     "createdOn": "2026-10-14",
+     "managers": [
+      {
+       "name": "Rosa",
+       "role": "owner"
+      },
+      {
+       "name": "Max",
+       "role": "manager"
+      }
+     ],
+     "me": {
+      "id": "5c0ffee0-0000-4000-8000-000000000002",
+      "name": "Rosa",
+      "role": "owner",
+      "joinedOn": "2026-10-14",
+      "rounds": 0,
+      "lastActiveOn": null,
+      "disclosureVersion": "2026-12-27"
+     },
+     "training": [
+      {
+       "periodId": "5c0ffee0-0000-4000-8000-000000000010.0",
+       "rounds": 2,
+       "roundsDone": 0,
+       "repeat": "once",
+       "startsOn": "2026-10-14",
+       "dueOn": "2026-10-21",
+       "status": "not_done",
+       "completedOn": null
+      }
+     ]
+    }
+   },
+   "team getTeamReport TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b1": {
+    "name": "Harbour Dental",
+    "timeZone": "America/New_York",
+    "generatedAt": "2026-11-25T22:36:15+00:00",
+    "today": "2026-11-25",
+    "since": "2026-10-14",
+    "members": [
+     {
+      "id": "5c0ffee0-0000-4000-8000-000000000002",
+      "name": "Rosa",
+      "role": "owner",
+      "joinedOn": "2026-10-14",
+      "rounds": 0,
+      "lastActiveOn": null,
+      "training": [
+       {
+        "periodId": "5c0ffee0-0000-4000-8000-000000000010.0",
+        "status": "not_done",
+        "completedOn": null
+       }
+      ]
+     },
+     {
+      "id": "5c0ffee0-0000-4000-8000-000000000005",
+      "name": "Max",
+      "role": "manager",
+      "joinedOn": "2026-10-14",
+      "rounds": 0,
+      "lastActiveOn": null,
+      "training": [
+       {
+        "periodId": "5c0ffee0-0000-4000-8000-000000000010.0",
+        "status": "not_done",
+        "completedOn": null
+       }
+      ]
+     },
+     {
+      "id": "5c0ffee0-0000-4000-8000-000000000006",
+      "name": "Mia",
+      "role": "member",
+      "joinedOn": "2026-10-14",
+      "rounds": 1,
+      "lastActiveOn": "2026-10-14",
+      "training": [
+       {
+        "periodId": "5c0ffee0-0000-4000-8000-000000000010.0",
+        "status": "not_done",
+        "completedOn": null
+       }
+      ]
+     }
+    ],
+    "training": [
+     {
+      "id": "5c0ffee0-0000-4000-8000-000000000010.0",
+      "assignmentId": "5c0ffee0-0000-4000-8000-000000000010",
+      "rounds": 2,
+      "repeat": "once",
+      "startsOn": "2026-10-14",
+      "dueOn": "2026-10-21",
+      "ended": true,
+      "expected": 3,
+      "done": 0
+     }
+    ],
+    "accuracy": {
+     "minimumPeople": 5,
+     "months": [
+      {
+       "month": "2026-10",
+       "percent": null
+      }
+     ]
+    }
+   },
+   "team listTeamInvitations TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b1": {
+    "seats": {
+     "used": 3,
+     "limit": 250
+    },
+    "invitations": []
+   },
+   "team getTeamActivity TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b1": {
+    "entries": [
+     {
+      "number": 14,
+      "kind": "member_removed",
+      "at": "2026-11-05T22:04:00+00:00",
+      "actor": "Rosa",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 13,
+      "kind": "member_left",
+      "at": "2026-11-05T22:04:00+00:00",
+      "actor": null,
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 12,
+      "kind": "assignment_ended",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Max",
+      "subject": null,
+      "role": null,
+      "rounds": 1,
+      "dueOn": "2026-10-21",
+      "repeat": "monthly",
+      "maxUses": null
+     },
+     {
+      "number": 11,
+      "kind": "assignment_created",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Max",
+      "subject": null,
+      "role": null,
+      "rounds": 2,
+      "dueOn": "2026-10-21",
+      "repeat": "once",
+      "maxUses": null
+     },
+     {
+      "number": 10,
+      "kind": "assignment_created",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Max",
+      "subject": null,
+      "role": null,
+      "rounds": 1,
+      "dueOn": "2026-10-21",
+      "repeat": "monthly",
+      "maxUses": null
+     },
+     {
+      "number": 9,
+      "kind": "role_changed",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Rosa",
+      "subject": "Max",
+      "role": "manager",
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 8,
+      "kind": "invitation_revoked",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Rosa",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 7,
+      "kind": "member_joined",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": null,
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 6,
+      "kind": "member_joined",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": null,
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 5,
+      "kind": "member_joined",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Mia",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 4,
+      "kind": "member_joined",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Max",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 3,
+      "kind": "invitation_created",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Rosa",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": 10
+     },
+     {
+      "number": 2,
+      "kind": "invitation_created",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Rosa",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": 10
+     },
+     {
+      "number": 1,
+      "kind": "team_created",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Rosa",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     }
+    ],
+    "nextBefore": null
+   },
+   "team getTeam TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b2": {
+    "team": {
+     "name": "Harbour Dental",
+     "timeZone": "America/New_York",
+     "createdOn": "2026-10-14",
+     "managers": [
+      {
+       "name": "Rosa",
+       "role": "owner"
+      },
+      {
+       "name": "Max",
+       "role": "manager"
+      }
+     ],
+     "me": {
+      "id": "5c0ffee0-0000-4000-8000-000000000005",
+      "name": "Max",
+      "role": "manager",
+      "joinedOn": "2026-10-14",
+      "rounds": 0,
+      "lastActiveOn": null,
+      "disclosureVersion": "2026-12-27"
+     },
+     "training": [
+      {
+       "periodId": "5c0ffee0-0000-4000-8000-000000000010.0",
+       "rounds": 2,
+       "roundsDone": 0,
+       "repeat": "once",
+       "startsOn": "2026-10-14",
+       "dueOn": "2026-10-21",
+       "status": "not_done",
+       "completedOn": null
+      }
+     ]
+    }
+   },
+   "team getTeamReport TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b2": {
+    "name": "Harbour Dental",
+    "timeZone": "America/New_York",
+    "generatedAt": "2026-11-25T22:36:15+00:00",
+    "today": "2026-11-25",
+    "since": "2026-10-14",
+    "members": [
+     {
+      "id": "5c0ffee0-0000-4000-8000-000000000002",
+      "name": "Rosa",
+      "role": "owner",
+      "joinedOn": "2026-10-14",
+      "rounds": 0,
+      "lastActiveOn": null,
+      "training": [
+       {
+        "periodId": "5c0ffee0-0000-4000-8000-000000000010.0",
+        "status": "not_done",
+        "completedOn": null
+       }
+      ]
+     },
+     {
+      "id": "5c0ffee0-0000-4000-8000-000000000005",
+      "name": "Max",
+      "role": "manager",
+      "joinedOn": "2026-10-14",
+      "rounds": 0,
+      "lastActiveOn": null,
+      "training": [
+       {
+        "periodId": "5c0ffee0-0000-4000-8000-000000000010.0",
+        "status": "not_done",
+        "completedOn": null
+       }
+      ]
+     },
+     {
+      "id": "5c0ffee0-0000-4000-8000-000000000006",
+      "name": "Mia",
+      "role": "member",
+      "joinedOn": "2026-10-14",
+      "rounds": 1,
+      "lastActiveOn": "2026-10-14",
+      "training": [
+       {
+        "periodId": "5c0ffee0-0000-4000-8000-000000000010.0",
+        "status": "not_done",
+        "completedOn": null
+       }
+      ]
+     }
+    ],
+    "training": [
+     {
+      "id": "5c0ffee0-0000-4000-8000-000000000010.0",
+      "assignmentId": "5c0ffee0-0000-4000-8000-000000000010",
+      "rounds": 2,
+      "repeat": "once",
+      "startsOn": "2026-10-14",
+      "dueOn": "2026-10-21",
+      "ended": true,
+      "expected": 3,
+      "done": 0
+     }
+    ],
+    "accuracy": {
+     "minimumPeople": 5,
+     "months": [
+      {
+       "month": "2026-10",
+       "percent": null
+      }
+     ]
+    }
+   },
+   "team listTeamInvitations TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b2": {
+    "seats": {
+     "used": 3,
+     "limit": 250
+    },
+    "invitations": []
+   },
+   "team getTeamActivity TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b2": {
+    "entries": [
+     {
+      "number": 14,
+      "kind": "member_removed",
+      "at": "2026-11-05T22:04:00+00:00",
+      "actor": "Rosa",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 13,
+      "kind": "member_left",
+      "at": "2026-11-05T22:04:00+00:00",
+      "actor": null,
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 12,
+      "kind": "assignment_ended",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Max",
+      "subject": null,
+      "role": null,
+      "rounds": 1,
+      "dueOn": "2026-10-21",
+      "repeat": "monthly",
+      "maxUses": null
+     },
+     {
+      "number": 11,
+      "kind": "assignment_created",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Max",
+      "subject": null,
+      "role": null,
+      "rounds": 2,
+      "dueOn": "2026-10-21",
+      "repeat": "once",
+      "maxUses": null
+     },
+     {
+      "number": 10,
+      "kind": "assignment_created",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Max",
+      "subject": null,
+      "role": null,
+      "rounds": 1,
+      "dueOn": "2026-10-21",
+      "repeat": "monthly",
+      "maxUses": null
+     },
+     {
+      "number": 9,
+      "kind": "role_changed",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Rosa",
+      "subject": "Max",
+      "role": "manager",
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 8,
+      "kind": "invitation_revoked",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Rosa",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 7,
+      "kind": "member_joined",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": null,
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 6,
+      "kind": "member_joined",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": null,
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 5,
+      "kind": "member_joined",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Mia",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 4,
+      "kind": "member_joined",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Max",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
+     {
+      "number": 3,
+      "kind": "invitation_created",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Rosa",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": 10
+     },
+     {
+      "number": 2,
+      "kind": "invitation_created",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Rosa",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": 10
+     },
+     {
+      "number": 1,
+      "kind": "team_created",
+      "at": "2026-10-14T22:00:00+00:00",
+      "actor": "Rosa",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     }
+    ],
+    "nextBefore": null
+   },
+   "team getTeam TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b3": {
+    "team": {
+     "name": "Harbour Dental",
+     "timeZone": "America/New_York",
+     "createdOn": "2026-10-14",
+     "managers": [
+      {
+       "name": "Rosa",
+       "role": "owner"
+      },
+      {
+       "name": "Max",
+       "role": "manager"
+      }
+     ],
+     "me": {
+      "id": "5c0ffee0-0000-4000-8000-000000000006",
+      "name": "Mia",
+      "role": "member",
+      "joinedOn": "2026-10-14",
+      "rounds": 1,
+      "lastActiveOn": "2026-10-14",
+      "disclosureVersion": "2026-12-27"
+     },
+     "training": [
+      {
+       "periodId": "5c0ffee0-0000-4000-8000-000000000010.0",
+       "rounds": 2,
+       "roundsDone": 1,
+       "repeat": "once",
+       "startsOn": "2026-10-14",
+       "dueOn": "2026-10-21",
+       "status": "not_done",
+       "completedOn": null
+      }
+     ]
+    }
+   },
+   "team getTeamReport TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b3": "not in a team, or not a manager",
+   "team listTeamInvitations TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b3": "not in a team, or not a manager",
+   "team getTeamActivity TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b3": "not in a team, or not a manager",
+   "team getTeam TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b4": {
+    "team": null
+   },
+   "team getTeamReport TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b4": "not in a team, or not a manager",
+   "team listTeamInvitations TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b4": "not in a team, or not a manager",
+   "team getTeamActivity TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b4": "not in a team, or not a manager",
+   "team getTeam TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b5": {
+    "team": null
+   },
+   "team getTeamReport TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b5": "not in a team, or not a manager",
+   "team listTeamInvitations TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b5": "not in a team, or not a manager",
+   "team getTeamActivity TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b5": "not in a team, or not a manager",
    "waitlist count": 4,
    "waitlist stored count": 4,
    "waitlist export": [
@@ -19314,6 +20730,11 @@
    ]
   },
   "writes": {
+   "consume USER#8d1f6a2e-0000-4000-8000-0000000000b3 QUOTA#pool#2026-11-05": {
+    "at the learner's limit": "refused by the user counter",
+    "at the global limit": "refused by the global counter",
+    "below both limits": "admitted"
+   },
    "consume USER#waitlist:400294e76de546bcf71db991238c8bd7 QUOTA#waitlist#2026-11-25": {
     "at the learner's limit": "refused by the user counter",
     "at the global limit": "refused by the global counter",
@@ -19358,9 +20779,289 @@
    "claim USER#6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f AUDIOCLAIM#5c0ffee0-0000-4000-8000-a00000000001": {
     "while held": false,
     "at its expiry": true
+   },
+   "team TEAM#5c0ffee0000040008000000000000001 QUOTA#pool#2026-11-05": {
+    "used": 1,
+    "at the team's limit": "refused by team"
+   },
+   "team TEAM#5c0ffee0000040008000000000000001 TEAM": {
+    "a change": null,
+    "the same again": "found the team changed",
+    "items": [
+     {
+      "entries": {
+       "L": [
+        {
+         "S": "{\"kind\":\"team_created\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000002\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        },
+        {
+         "S": "{\"kind\":\"invitation_created\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000002\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":10}"
+        },
+        {
+         "S": "{\"kind\":\"invitation_created\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000002\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":10}"
+        },
+        {
+         "S": "{\"kind\":\"member_joined\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000005\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        },
+        {
+         "S": "{\"kind\":\"member_joined\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000006\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        },
+        {
+         "S": "{\"kind\":\"member_joined\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000007\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        },
+        {
+         "S": "{\"kind\":\"member_joined\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000008\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        },
+        {
+         "S": "{\"kind\":\"invitation_revoked\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000002\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        },
+        {
+         "S": "{\"kind\":\"role_changed\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000002\",\"subject\":\"5c0ffee0-0000-4000-8000-000000000005\",\"role\":\"manager\",\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        },
+        {
+         "S": "{\"kind\":\"assignment_created\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000005\",\"subject\":null,\"role\":null,\"rounds\":1,\"dueOn\":\"2026-10-21\",\"repeat\":\"monthly\",\"maxUses\":null}"
+        },
+        {
+         "S": "{\"kind\":\"assignment_created\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000005\",\"subject\":null,\"role\":null,\"rounds\":2,\"dueOn\":\"2026-10-21\",\"repeat\":\"once\",\"maxUses\":null}"
+        },
+        {
+         "S": "{\"kind\":\"assignment_ended\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000005\",\"subject\":null,\"role\":null,\"rounds\":1,\"dueOn\":\"2026-10-21\",\"repeat\":\"monthly\",\"maxUses\":null}"
+        },
+        {
+         "S": "{\"kind\":\"member_left\",\"at\":\"2026-11-05T22:04:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000007\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        },
+        {
+         "S": "{\"kind\":\"member_removed\",\"at\":\"2026-11-05T22:04:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000002\",\"subject\":\"5c0ffee0-0000-4000-8000-000000000008\",\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        },
+        {
+         "S": "{\"kind\":\"team_renamed\",\"at\":\"2026-11-25T22:36:15Z\",\"actor\":\"stored-items-probe\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        }
+       ]
+      },
+      "expiresAt": {
+       "N": "1827182175"
+      },
+      "pk": {
+       "S": "TEAM#5c0ffee0000040008000000000000001"
+      },
+      "sk": {
+       "S": "ACTIVITY#0"
+      }
+     },
+     {
+      "expiresAt": {
+       "N": "1886796120"
+      },
+      "pk": {
+       "S": "TEAM#5c0ffee0000040008000000000000001"
+      },
+      "progress": {
+       "S": "{\"version\":1,\"roundDays\":[\"2026-10-14\"],\"months\":[{\"month\":\"2026-10\",\"answered\":8,\"correct\":8}]}"
+      },
+      "sk": {
+       "S": "MEMBER#5c0ffee0-0000-4000-8000-000000000006"
+      },
+      "version": {
+       "N": "1"
+      }
+     },
+     {
+      "expiresAt": {
+       "N": "1793916240"
+      },
+      "pk": {
+       "S": "TEAM#5c0ffee0000040008000000000000001"
+      },
+      "sk": {
+       "S": "MEMBER#5c0ffee0-0000-4000-8000-000000000007"
+      },
+      "version": {
+       "N": "2"
+      }
+     },
+     {
+      "expiresAt": {
+       "N": "1793916240"
+      },
+      "pk": {
+       "S": "TEAM#5c0ffee0000040008000000000000001"
+      },
+      "sk": {
+       "S": "MEMBER#5c0ffee0-0000-4000-8000-000000000008"
+      },
+      "version": {
+       "N": "1"
+      }
+     },
+     {
+      "count": {
+       "N": "1"
+      },
+      "expiresAt": {
+       "N": "1794009600"
+      },
+      "pk": {
+       "S": "TEAM#5c0ffee0000040008000000000000001"
+      },
+      "sk": {
+       "S": "QUOTA#pool#2026-11-05"
+      }
+     },
+     {
+      "pk": {
+       "S": "TEAM#5c0ffee0000040008000000000000001"
+      },
+      "sk": {
+       "S": "TEAM"
+      },
+      "team": {
+       "S": "{\"id\":\"5c0ffee0000040008000000000000001\",\"version\":15,\"name\":\"Harbour Dental stored-items-probe\",\"timeZone\":\"America/New_York\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000002\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b1\",\"name\":\"Rosa\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"}],\"invitations\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000003\",\"secretHash\":\"c82371860c9c882c327946b78dc44312f5085283733b9125c80f59006f86ac24\",\"label\":\"Front desk\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":10,\"uses\":4}],\"assignments\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000010\",\"rounds\":2,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2026-10\",\"percent\":null}],\"activityCount\":15}"
+      },
+      "version": {
+       "N": "15"
+      }
+     }
+    ]
+   },
+   "team TEAM#boundary-023 TEAM": {
+    "a change": null,
+    "the same again": "found the team changed",
+    "items": [
+     {
+      "entries": {
+       "L": [
+        {
+         "S": "{\"kind\":\"team_created\",\"at\":\"2026-11-23T22:00:00Z\",\"actor\":\"boundary-023\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        },
+        {
+         "S": "{\"kind\":\"team_renamed\",\"at\":\"2026-11-25T22:36:15Z\",\"actor\":\"stored-items-probe\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        }
+       ]
+      },
+      "expiresAt": {
+       "N": "1827182175"
+      },
+      "pk": {
+       "S": "TEAM#boundary-023"
+      },
+      "sk": {
+       "S": "ACTIVITY#0"
+      }
+     },
+     {
+      "pk": {
+       "S": "TEAM#boundary-023"
+      },
+      "sk": {
+       "S": "TEAM"
+      },
+      "team": {
+       "S": "{\"id\":\"boundary-023\",\"version\":2,\"name\":\"H stored-items-probe\",\"timeZone\":\"A\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5\",\"userId\":\"8\",\"name\":\"R\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"}],\"invitations\":[{\"id\":\"5\",\"secretHash\":\"c\",\"label\":\"F\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":1,\"uses\":0}],\"assignments\":[{\"id\":\"5\",\"rounds\":1,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2\",\"percent\":100}],\"activityCount\":2}"
+      },
+      "version": {
+       "N": "2"
+      }
+     }
+    ]
+   },
+   "team TEAM#boundary-024 TEAM": {
+    "a change": null,
+    "the same again": "found the team changed",
+    "items": [
+     {
+      "entries": {
+       "L": [
+        {
+         "S": "{\"kind\":\"team_created\",\"at\":\"2026-11-23T22:00:00Z\",\"actor\":\"boundary-024\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        },
+        {
+         "S": "{\"kind\":\"team_renamed\",\"at\":\"2026-11-25T22:36:15Z\",\"actor\":\"stored-items-probe\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        }
+       ]
+      },
+      "expiresAt": {
+       "N": "1827182175"
+      },
+      "pk": {
+       "S": "TEAM#boundary-024"
+      },
+      "sk": {
+       "S": "ACTIVITY#0"
+      }
+     },
+     {
+      "pk": {
+       "S": "TEAM#boundary-024"
+      },
+      "sk": {
+       "S": "TEAM"
+      },
+      "team": {
+       "S": "{\"id\":\"boundary-024\",\"version\":2,\"name\":\"Harbour Dental stored-items-probe\",\"timeZone\":\"America/New_York\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000002\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b1\",\"name\":\"Rosa\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"}],\"invitations\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000003\",\"secretHash\":\"c82371860c9c882c327946b78dc44312f5085283733b9125c80f59006f86ac24\",\"label\":\"Front desk\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":10,\"uses\":4}],\"assignments\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000010\",\"rounds\":2,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2026-10\",\"percent\":0}],\"activityCount\":2}"
+      },
+      "version": {
+       "N": "2"
+      }
+     }
+    ]
+   },
+   "team TEAM#boundary-025 TEAM": {
+    "a change": null,
+    "the same again": "found the team changed",
+    "items": [
+     {
+      "entries": {
+       "L": [
+        {
+         "S": "{\"kind\":\"team_created\",\"at\":\"2026-10-14T22:00:00Z\",\"actor\":\"5\",\"subject\":\"x\",\"role\":null,\"rounds\":1,\"dueOn\":null,\"repeat\":null,\"maxUses\":1}"
+        },
+        {
+         "S": "{\"kind\":\"team_renamed\",\"at\":\"2026-11-25T22:36:15Z\",\"actor\":\"stored-items-probe\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        }
+       ]
+      },
+      "expiresAt": {
+       "N": "1827182175"
+      },
+      "pk": {
+       "S": "TEAM#boundary-025"
+      },
+      "sk": {
+       "S": "ACTIVITY#0"
+      }
+     },
+     {
+      "pk": {
+       "S": "TEAM#boundary-025"
+      },
+      "sk": {
+       "S": "TEAM"
+      },
+      "team": {
+       "S": "{\"id\":\"boundary-025\",\"version\":2,\"name\":\"boundary-025 stored-items-probe\",\"timeZone\":\"America/New_York\",\"createdAt\":\"2026-11-23T22:00:00Z\",\"members\":[],\"invitations\":[],\"assignments\":[],\"accuracy\":[],\"activityCount\":2}"
+      },
+      "version": {
+       "N": "2"
+      }
+     }
+    ]
    }
   },
   "changed": {
+   "GLOBAL QUOTA#pool#2026-11-05": {
+    "count": {
+     "N": "2"
+    },
+    "expiresAt": {
+     "N": "1795732575"
+    },
+    "pk": {
+     "S": "GLOBAL"
+    },
+    "sk": {
+     "S": "QUOTA#pool#2026-11-05"
+    }
+   },
    "GLOBAL QUOTA#waitlist#2026-11-25": {
     "count": {
      "N": "7"
@@ -19432,6 +21133,20 @@
     },
     "sk": {
      "S": "AUDIOCLAIM#5c0ffee0-0000-4000-8000-a00000000001"
+    }
+   },
+   "USER#8d1f6a2e-0000-4000-8000-0000000000b3 QUOTA#pool#2026-11-05": {
+    "count": {
+     "N": "2"
+    },
+    "expiresAt": {
+     "N": "1795732575"
+    },
+    "pk": {
+     "S": "USER#8d1f6a2e-0000-4000-8000-0000000000b3"
+    },
+    "sk": {
+     "S": "QUOTA#pool#2026-11-05"
     }
    },
    "USER#waitlist:400294e76de546bcf71db991238c8bd7 QUOTA#waitlist#2026-11-25": {

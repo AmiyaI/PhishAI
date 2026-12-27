@@ -19,7 +19,15 @@ from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import PoolItem, Revisit
 from phishai.domain.progression.pool import Reservation
 from phishai.domain.stored import StoredModel
+from phishai.domain.teams import changes
+from phishai.domain.teams.model import (
+    MemberProgress,
+    MonthTally,
+    TeamAccuracyFigure,
+    TeamRepeat,
+)
 from tests.unit.progression.factories import LEGITIMATE, PHISHING, T0, item, other
+from tests.unit.teams import factories as teams
 from tests.unit.test_content_rules import closure
 
 type Json = Any
@@ -259,8 +267,30 @@ def sample_records() -> list[BaseModel]:
             correct=True,
             attempted_at=T0,
         ),
+        *_team_records(),
     ]
     return records
+
+
+def _team_records() -> list[BaseModel]:
+    """A team with every part a team can have, a member's part of it and a log entry."""
+    state = teams.joined(teams.team(), "ana")
+    change = changes.assign(
+        state,
+        "user-owner",
+        assignment_id="assignment-1",
+        rounds=2,
+        first_due=teams.NOW.date() + timedelta(days=9),
+        repeat=TeamRepeat.MONTHLY,
+        now=teams.NOW + timedelta(hours=1),
+    )
+    figure = TeamAccuracyFigure(month="2026-02", percent=80)
+    progress = MemberProgress(
+        version=1,
+        round_days=(teams.NOW.date(),),
+        months=(MonthTally(month="2026-03", answered=8, correct=6),),
+    )
+    return [change.state.model_copy(update={"accuracy": (figure,)}), change.entry, progress]
 
 
 # Unknown fields

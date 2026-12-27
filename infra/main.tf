@@ -81,7 +81,8 @@ locals {
   # (infra/hosting/render-custom-http.sh) and VITE_ENVIRONMENT lets the site
   # label a preview. VITE_SIGNUP_MODE is the same signup_mode the user pool
   # and the function get, so the site shows sign up or the waitlist to match.
-  site_build_environment = {
+  # VITE_TEAM_MODE is there only while team_mode_enabled.
+  site_build_environment = merge({
     AMPLIFY_MONOREPO_APP_ROOT = var.frontend_app_root
     VITE_API_URL              = local.api_url
     VITE_SITE_URL             = local.site_url
@@ -92,7 +93,7 @@ locals {
     VITE_ENVIRONMENT          = var.environment
     VITE_SIGNUP_MODE          = var.signup_mode
     PHISHAI_ROBOTS_TAG        = local.env.robotsTag
-  }
+  }, var.team_mode_enabled ? { VITE_TEAM_MODE = "on" } : {})
 
   # Every signed-in route requires this access token scope. A token from
   # Cognito API sign-in (SRP, what the site uses) carries exactly it, and an ID
@@ -107,7 +108,9 @@ locals {
     "arn:${local.partition}:bedrock:${r}:${local.account_id}:guardrail-profile/${var.guardrail_profile_id}"
   ]
 
-  # One API route per operation in the OpenAPI contract.
+  # One API route per operation in the OpenAPI contract, but those of team mode
+  # (x-feature: team) while it is off, so a request for one gets the answer any
+  # unknown path gets, from API Gateway.
   openapi      = yamldecode(file(var.openapi_spec_path))
   http_methods = ["get", "put", "post", "delete", "patch", "head", "options"]
   operations = merge([
@@ -117,7 +120,7 @@ locals {
         # An operation is public in the contract when it overrides the global
         # security requirement with an empty list.
         contract_public = try(length(operation.security) == 0, false)
-      } if contains(local.http_methods, method)
+      } if contains(local.http_methods, method) && (var.team_mode_enabled || try(operation["x-feature"], "") != "team")
     }
   ]...)
 

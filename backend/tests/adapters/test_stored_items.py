@@ -70,7 +70,7 @@ def test_the_journey_touches_every_persisted_model() -> None:
     seen = {type(m) for d in si.documents(items) for m in si.models_in(si.read(d))}
     missing = sorted(m.__qualname__ for m in persisted.persisted_models() - seen)
     assert not missing, f"the journey stores no {', '.join(missing)}: add a step that does"
-    assert len(persisted.persisted_models()) == 46
+    assert len(persisted.persisted_models()) == 54
 
 
 def test_the_journey_runs_every_adapter_method_that_writes() -> None:
@@ -80,7 +80,8 @@ def test_the_journey_runs_every_adapter_method_that_writes() -> None:
     assert {"save_learner", "add_pool_item", "admit_waitlist_join", "revalidate_pool"} <= expected
     assert not any(m.startswith("_") for m in expected)
     assert expected - _played().writes == set(), "add the method to the journey"
-    assert len(expected) == 14
+    assert {"save_team", "close_team", "erase_team"} <= expected
+    assert len(expected) == 17
 
 
 def test_every_limit_of_the_snapshot_is_written_at_its_bound() -> None:
@@ -154,7 +155,17 @@ def test_the_journey_records_what_its_read_paths_and_writes_make_of_its_items() 
     assert refused == []
     kinds = {name.split(" ", 1)[0] for name in reads}
     assert {"view", "served", "quota", "pool", "entry", "claim", "waitlist"} <= kinds
-    assert {name.split(" ", 1)[0] for name in writes} == {"consume", "admit", "reserve", "claim"}
+    assert {name.split(" ", 1)[0] for name in writes} == {
+        "consume",
+        "admit",
+        "reserve",
+        "claim",
+        "team",
+    }
+    # What a release from before teams must reproduce holds nothing of theirs.
+    assert not any(key.startswith(si.TEAM_SPACES) for key in expected["changed"])
+    assert "refused by team" in json.dumps(writes)
+    assert "found the team changed" in json.dumps(writes)
     for outcome in (v for k, v in writes.items() if k.startswith("consume ")):
         assert outcome == {
             "at the learner's limit": "refused by the user counter",
@@ -379,9 +390,12 @@ CHANGES: dict[str, tuple[list[tuple[str, str, str]], str]] = {
             ),
             (
                 ADAPTER,
-                'QuotaCounts(user=int(user.get("count", 0)),'
-                ' global_=int(everyone.get("count", 0)))',
-                'QuotaCounts(user=int(user.get("used", 0)), global_=int(everyone.get("used", 0)))',
+                'user=int(user.get("count", 0)),\n'
+                '            global_=int(everyone.get("count", 0)),\n'
+                '            team=int(team.get("count", 0)),',
+                'user=int(user.get("used", 0)),\n'
+                '            global_=int(everyone.get("used", 0)),\n'
+                '            team=int(team.get("used", 0)),',
             ),
             (
                 READER,
@@ -392,6 +406,11 @@ CHANGES: dict[str, tuple[list[tuple[str, str, str]], str]] = {
                 READER,
                 'Layout(adapter.GLOBAL_PK, "QUOTA#", "count", "number")',
                 'Layout(adapter.GLOBAL_PK, "QUOTA#", "used", "number")',
+            ),
+            (
+                READER,
+                'Layout(adapter.TEAM_PREFIX, "QUOTA#", "count", "number")',
+                'Layout(adapter.TEAM_PREFIX, "QUOTA#", "used", "number")',
             ),
         ],
         "QUOTA#waitlist#2026-11-25 count: missing, and this release reads it here (USER# QUOTA#);"
