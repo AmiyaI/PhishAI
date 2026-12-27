@@ -67,6 +67,7 @@ function Manage({ member, owner, onRemoved }: { member: TeamMemberRecord; owner:
         }}
       >
         <p>They disappear from the report at once and their record is deleted. If you need it, print or download it first. Their own account and progress stay theirs.</p>
+        <p>An invitation link that still works would let them join again. Withdraw it under Invitations.</p>
       </ConfirmAction>
     </div>
   )
