@@ -121,6 +121,8 @@ from phishai.domain.progression.views import (
     XpChange,
 )
 from phishai.domain.quota import QuotaKind
+from phishai.domain.teams.progress import FinishedRound, credited
+from phishai.domain.teams.schedule import KEPT_DAYS
 from phishai.observability import error_fields, logger
 from phishai.ports import (
     AudioStore,
@@ -131,6 +133,8 @@ from phishai.ports import (
     ProfileVersionConflictError,
     ProgressionStore,
     ScenarioGenerator,
+    TeamCredit,
+    TeamLookup,
     pool_audio_owner,
 )
 from phishai.quota_gate import QuotaGate
@@ -322,7 +326,9 @@ class ProgressionService:
         sleep: Callable[[float], None],
         audio: AudioStore,
         filler_daily_quota: int,
+        teams: TeamLookup | None = None,
     ) -> None:
+        self._teams = teams  # None while team mode is off: nothing below looks for a team
         self._filler_daily_quota = filler_daily_quota
         self._audio = audio
         self._clips = ClipRenderer(audio, clock, new_id)
@@ -385,9 +391,35 @@ class ProgressionService:
                 answers_from=answers_from,
                 events=outbox.events,
                 events_from=events_from,
+                credit=self._team_credit(user_id, closed) if closed else None,
             ),
         )
         return stored
+
+    def _team_credit(self, user_id: str, closed: ln.ClosedRecord) -> TeamCredit | None:
+        """What a closed round adds to the learner's team record, when they are in a team,
+        the round counts and they began it after joining (docs/architecture.md, Team mode).
+        Written with the round, so it is added exactly once; someone who leaves meanwhile
+        makes the write conflict, and the retry finds no team."""
+        if self._teams is None or (round_ := FinishedRound.of(closed)) is None:
+            return None
+        pointer = self._teams.get_team_pointer(user_id)
+        if pointer is None:
+            return None
+        before = self._teams.get_member_progress(pointer.team_id, pointer.member_id)
+        if before is None:
+            return None
+        now = self._clock()
+        after = credited(before, round_, pointer.time_zone, pointer.joined_at, now)
+        if after is None:
+            return None
+        return TeamCredit(
+            team_id=pointer.team_id,
+            member_id=pointer.member_id,
+            progress=after,
+            expected_version=before.version,
+            expires_at=now + timedelta(days=KEPT_DAYS),
+        )
 
     def _current(self, user_id: str) -> ln.LearnerState:
         """The learner's state for a read: migrated, and with an expired open round settled,

@@ -110,16 +110,6 @@ class TeamState(StoredModel):
     activity_count: Count = 0
 
 
-class TeamPointer(StoredModel):
-    """Which team an account is in: an index only. It counts when the team's record names
-    the member it points to; a team deleted halfway can leave one that does not."""
-
-    team_id: Text
-    member_id: Text
-    joined_at: Instant
-    time_zone: Text
-
-
 class MonthTally(StoredModel):
     month: Text  # yyyy-mm
     answered: Count

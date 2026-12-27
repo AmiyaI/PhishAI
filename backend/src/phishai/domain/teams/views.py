@@ -327,9 +327,10 @@ def preview_view(state: TeamState, user_id: str, *, elsewhere: bool) -> TeamInvi
 
 
 def activity_view(
-    state: TeamState, entries: Sequence[TeamActivityEntry], *, start: int
+    state: TeamState, entries: Sequence[TeamActivityEntry], *, start: int, more: bool
 ) -> TeamActivityView:
-    """Entries `start` onwards of the log (from 0, oldest first), shown newest first."""
+    """Entries `start` onwards of the log (from 0, oldest first), shown newest first.
+    `more`: whether older ones can still be read."""
     names = {m.id: m.name for m in state.members}
     shown = [
         TeamActivityEntryView(
@@ -347,5 +348,5 @@ def activity_view(
         for offset, e in enumerate(entries)
     ]
     return TeamActivityView(
-        entries=tuple(reversed(shown)), next_before=str(start + 1) if start else None
+        entries=tuple(reversed(shown)), next_before=str(start + 1) if more else None
     )

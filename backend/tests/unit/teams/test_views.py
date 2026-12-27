@@ -135,10 +135,10 @@ def test_the_activity_log_names_people_as_they_are_now_and_nobody_who_left() -> 
             subject="member-gone",
         ),
     )
-    view = activity_view(state, entries, start=4)
+    view = activity_view(state, entries, start=4, more=True)
     assert [(e.number, e.actor, e.subject) for e in view.entries] == [
         (6, "Adam", None),
         (5, "Rosa", None),
     ]
     assert view.next_before == "5"
-    assert activity_view(state, entries, start=0).next_before is None
+    assert activity_view(state, entries, start=0, more=False).next_before is None

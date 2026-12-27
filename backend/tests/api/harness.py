@@ -20,13 +20,15 @@ from phishai.adapters.bedrock import (
     Regeneration,
 )
 from phishai.adapters.dynamodb import DynamoRepository
+from phishai.adapters.teams import DynamoTeamStore
 from phishai.api.app import create_app
 from phishai.domain.demo import DemoPool, load_demo_pool
-from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy
+from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy, TeamShare
 from phishai.domain.waitlist import SignupMode
 from phishai.progression_service import ProgressionService
-from phishai.quota_gate import QuotaGate
+from phishai.quota_gate import QuotaGate, TeamQuotas
 from phishai.service import TrainingService
+from phishai.team_service import TeamService
 from phishai.waitlist_service import WaitlistService
 from phishai.wiring import REGENERATION_LATEST_START_SECONDS, S3_CONFIG
 from tests.bedrock_stubs import GUARDRAIL_ID, GUARDRAIL_VERSION, MODEL_ID, bedrock_client
@@ -61,6 +63,10 @@ QUOTAS = QuotaPolicy(
     }
 )
 URL_TTL = 300
+# Team mode, where a test turns it on: the seats of a team and its share of each global
+# daily limit (of 5 model calls, 3: a person's own limit is the least a team ever gets).
+TEAM_SEATS = 7
+TEAM_QUOTA_PERCENT = 60
 # Every (operationId, status) that Api.call has seen in this test session.
 OBSERVED: set[tuple[str, int]] = set()
 
@@ -211,9 +217,15 @@ class Api:
         return response
 
 
-def build_api(dynamodb: DynamoDBClient, signup_mode: SignupMode = SignupMode.WAITLIST) -> Api:
+def build_api(
+    dynamodb: DynamoDBClient,
+    signup_mode: SignupMode = SignupMode.WAITLIST,
+    *,
+    team_mode: bool = False,
+) -> Api:
     """The app with real adapters: moto DynamoDB and S3, stubbed Bedrock and Polly. The
-    waitlist is open unless signup_mode says sign up is open.
+    waitlist is open unless signup_mode says sign up is open. Team mode is off, as it is by
+    default, unless asked for.
 
     `Api.clock[0]` is the service's current time; tests move it to cross days or expiry.
     """
@@ -238,16 +250,33 @@ def build_api(dynamodb: DynamoDBClient, signup_mode: SignupMode = SignupMode.WAI
         engine="generative",
         url_ttl_seconds=URL_TTL,
     )
+    team_store = DynamoTeamStore(dynamodb, TABLE, sleep=lambda _: None) if team_mode else None
+    team_quotas = TeamQuotas(team_store, TeamShare(TEAM_QUOTA_PERCENT)) if team_store else None
+    secret_numbers = iter(range(1, 1000))
+    teams = (
+        TeamService(
+            store=team_store,
+            clock=lambda: clock[0],
+            rng=AlwaysPhishing(),
+            new_id=lambda: next(ids),
+            new_secret=lambda: f"invitation-secret-{next(secret_numbers):025d}",
+            sleep=lambda _: None,
+            seat_limit=TEAM_SEATS,
+        )
+        if team_store
+        else None
+    )
     progression = ProgressionService(
         store=repo,
         generator=generator,
-        quota=QuotaGate(repo, QUOTAS, lambda: clock[0]),
+        quota=QuotaGate(repo, QUOTAS, lambda: clock[0], team_quotas),
         clock=lambda: clock[0],
         rng=AlwaysPhishing(),
         new_id=lambda: next(ids),
         sleep=lambda _: None,
         audio=audio,
         filler_daily_quota=FILLER_DAILY_QUOTA,
+        teams=team_store,
     )
     service = TrainingService(
         demo=DemoPool(load_demo_pool()),
@@ -261,6 +290,7 @@ def build_api(dynamodb: DynamoDBClient, signup_mode: SignupMode = SignupMode.WAI
         rng=AlwaysPhishing(),
         new_id=lambda: next(ids),
         sleep=lambda _: None,
+        team_quotas=team_quotas,
     )
     waitlist = WaitlistService(
         store=repo,
@@ -271,7 +301,7 @@ def build_api(dynamodb: DynamoDBClient, signup_mode: SignupMode = SignupMode.WAI
         network_key=NETWORK_KEY,
     )
     return Api(
-        create_app(service, progression, waitlist),
+        create_app(service, progression, waitlist, teams),
         bedrock_stub,
         polly_stub,
         dynamodb,

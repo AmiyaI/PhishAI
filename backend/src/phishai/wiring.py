@@ -19,12 +19,15 @@ from phishai.adapters.bedrock import (
     Regeneration,
 )
 from phishai.adapters.dynamodb import DynamoRepository
+from phishai.adapters.teams import DynamoTeamStore
 from phishai.api.app import create_app
 from phishai.domain.demo import DemoPool, load_demo_pool
+from phishai.domain.quota import TeamShare
 from phishai.progression_service import ProgressionService
-from phishai.quota_gate import QuotaGate
+from phishai.quota_gate import QuotaGate, TeamQuotas
 from phishai.service import TrainingService
 from phishai.settings import ConfigurationError, Settings
+from phishai.team_service import TeamService, new_secret
 from phishai.waitlist_service import WaitlistService
 
 if TYPE_CHECKING:
@@ -117,6 +120,7 @@ class Services(NamedTuple):
     training: TrainingService
     progression: ProgressionService
     waitlist: WaitlistService
+    teams: TeamService | None  # None while team mode is off
 
 
 def build_services(settings: Settings) -> Services:
@@ -130,20 +134,29 @@ def build_services(settings: Settings) -> Services:
         engine=settings.polly_engine,
         url_ttl_seconds=AUDIO_URL_TTL_SECONDS,
     )
-    repository = DynamoRepository(boto3.client("dynamodb", config=AWS_CONFIG), settings.table_name)
+    dynamodb = boto3.client("dynamodb", config=AWS_CONFIG)
+    repository = DynamoRepository(dynamodb, settings.table_name)
+    # Team mode's store and quota share exist only while it is on: otherwise nothing looks
+    # for a team, and every request makes the calls it made before teams existed.
+    team = settings.team
+    team_store = DynamoTeamStore(dynamodb, settings.table_name) if team else None
+    team_quotas = (
+        TeamQuotas(team_store, TeamShare(team.daily_quota_percent)) if team and team_store else None
+    )
     generator = scenario_generator(model, _model(settings, REGENERATION_CONFIG))
     clock = lambda: datetime.now(UTC)  # noqa: E731 - one clock shared by every service
     rng = secrets.SystemRandom()
     progression = ProgressionService(
         store=repository,
         generator=generator,
-        quota=QuotaGate(repository, settings.quota_policy(), clock),
+        quota=QuotaGate(repository, settings.quota_policy(), clock, team_quotas),
         clock=clock,
         rng=rng,
         new_id=lambda: str(uuid.uuid4()),
         sleep=time.sleep,
         audio=audio,
         filler_daily_quota=settings.pool_filler_daily_quota,
+        teams=team_store,
     )
     training = TrainingService(
         demo=DemoPool(load_demo_pool()),
@@ -157,6 +170,20 @@ def build_services(settings: Settings) -> Services:
         rng=rng,
         new_id=lambda: str(uuid.uuid4()),
         sleep=time.sleep,
+        team_quotas=team_quotas,
+    )
+    teams = (
+        TeamService(
+            store=team_store,
+            clock=clock,
+            rng=rng,
+            new_id=lambda: str(uuid.uuid4()),
+            new_secret=new_secret,
+            sleep=time.sleep,
+            seat_limit=team.seat_limit,
+        )
+        if team and team_store
+        else None
     )
     waitlist = WaitlistService(
         store=repository,
@@ -166,7 +193,7 @@ def build_services(settings: Settings) -> Services:
         max_entries=settings.waitlist_max_entries,
         network_key=settings.network_key(),
     )
-    return Services(training, progression, waitlist)
+    return Services(training, progression, waitlist, teams)
 
 
 def build_app(settings: Settings) -> APIGatewayHttpResolver:

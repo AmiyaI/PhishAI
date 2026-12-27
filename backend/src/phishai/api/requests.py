@@ -4,7 +4,8 @@ import base64
 import binascii
 import math
 import re
-from typing import Annotated, ClassVar
+from datetime import date
+from typing import Annotated, ClassVar, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
@@ -22,6 +23,8 @@ from pydantic_core import ErrorDetails
 from phishai.api.problems import ProblemCode, ProblemError
 from phishai.domain.analysis import MessageKind
 from phishai.domain.models import ScenarioType, Verdict
+from phishai.domain.teams.model import TeamDisclosureVersion, TeamRepeat, TeamRole
+from phishai.domain.teams.names import MAX_NAME_CHARS, clean_name
 from phishai.domain.waitlist import (
     MAX_EMAIL_CHARS,
     MAX_HONEYPOT_CHARS,
@@ -173,6 +176,106 @@ class WaitlistJoinRequest(RequestBody):
     source: WaitlistSource | None = None
     # The hidden field: people never see it, so anything in it was filled by a program.
     website: Annotated[str, StringConstraints(max_length=MAX_HONEYPOT_CHARS)] = ""
+
+
+# Team mode (docs/architecture.md, Team mode)
+
+LINK_TOKEN_PATTERN = r"^[A-Za-z0-9_-]{20,200}$"  # noqa: S105 - a pattern, not a token
+MAX_LINK_TOKEN_CHARS = 200
+MAX_TEAM_ROUNDS = 20
+MAX_INVITATION_DAYS = 30
+MAX_INVITATION_USES = 250
+
+# clean_name's errors are fixed texts, so the error detail never repeats the name.
+TeamName = Annotated[
+    str,
+    StringConstraints(min_length=1, max_length=MAX_NAME_CHARS),
+    AfterValidator(clean_name),
+]
+LinkToken = Annotated[
+    str, StringConstraints(pattern=LINK_TOKEN_PATTERN, max_length=MAX_LINK_TOKEN_CHARS)
+]
+
+
+class CreateTeamRequest(RequestBody):
+    max_body_bytes: ClassVar[int] = body_limit(MAX_NAME_CHARS, MAX_NAME_CHARS, MAX_TIME_ZONE_CHARS)
+
+    name: TeamName
+    display_name: TeamName = Field(alias="displayName")
+    time_zone: TimeZoneName | None = Field(alias="timeZone")
+    disclosure_version: TeamDisclosureVersion = Field(alias="disclosureVersion")
+
+
+class TeamInvitationTokenRequest(RequestBody):
+    max_body_bytes: ClassVar[int] = body_limit(MAX_LINK_TOKEN_CHARS)
+
+    token: LinkToken
+
+
+class JoinTeamRequest(RequestBody):
+    max_body_bytes: ClassVar[int] = body_limit(MAX_LINK_TOKEN_CHARS, MAX_NAME_CHARS)
+
+    token: LinkToken
+    display_name: TeamName = Field(alias="displayName")
+    disclosure_version: TeamDisclosureVersion = Field(alias="disclosureVersion")
+
+
+class TeamDisplayNameRequest(RequestBody):
+    max_body_bytes: ClassVar[int] = body_limit(MAX_NAME_CHARS)
+
+    display_name: TeamName = Field(alias="displayName")
+
+
+class RenameTeamRequest(RequestBody):
+    """renameTeam's new name, and the name deleteTeam asks to be repeated."""
+
+    max_body_bytes: ClassVar[int] = body_limit(MAX_NAME_CHARS)
+
+    name: TeamName
+
+
+class CreateTeamInvitationRequest(RequestBody):
+    max_body_bytes: ClassVar[int] = body_limit(MAX_NAME_CHARS)
+
+    label: TeamName | None = None
+    expires_in_days: Annotated[StrictInt, Field(ge=1, le=MAX_INVITATION_DAYS)] = Field(
+        alias="expiresInDays"
+    )
+    max_uses: Annotated[StrictInt, Field(ge=1, le=MAX_INVITATION_USES)] = Field(alias="maxUses")
+
+
+class CreateTeamAssignmentRequest(RequestBody):
+    rounds: Annotated[StrictInt, Field(ge=1, le=MAX_TEAM_ROUNDS)]
+    due_on: Annotated[date, Field(strict=True)] = Field(alias="dueOn")
+    repeat: TeamRepeat
+
+
+class SetTeamRoleRequest(RequestBody):
+    role: Literal[TeamRole.MANAGER, TeamRole.MEMBER]
+
+
+class TransferTeamRequest(RequestBody):
+    max_body_bytes: ClassVar[int] = body_limit(MAX_ROUND_ID_CHARS)
+
+    member_id: Annotated[str, StringConstraints(pattern=ROUND_ID_PATTERN)] = Field(alias="memberId")
+
+
+# A page of the activity log: the entry number the previous page stopped at.
+TEAM_ACTIVITY_CURSOR = re.compile(r"^[0-9]{1,9}$")
+
+
+def parse_team_entity(value: str, name: str) -> str:
+    if not SCENARIO_ID.fullmatch(value):
+        raise ProblemError(ProblemCode.VALIDATION_ERROR, f"{name} is not a valid id.")
+    return value
+
+
+def parse_activity_cursor(value: str | None) -> int | None:
+    if value is None:
+        return None
+    if not TEAM_ACTIVITY_CURSOR.fullmatch(value):
+        raise ProblemError(ProblemCode.VALIDATION_ERROR, "before is not an activity cursor.")
+    return int(value)
 
 
 def _describe(error: ErrorDetails) -> str:

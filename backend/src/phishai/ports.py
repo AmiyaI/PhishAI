@@ -16,6 +16,12 @@ from phishai.domain.progression.learner import ClosedRecord, LearnerState
 from phishai.domain.progression.pool import Reservation
 from phishai.domain.progression.records import AnswerEntry, ModuleEvent
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
+from phishai.domain.teams.model import (
+    MemberProgress,
+    TeamActivityEntry,
+    TeamMember,
+    TeamState,
+)
 from phishai.domain.waitlist import WaitlistEntry
 
 
@@ -44,28 +50,48 @@ class StoredScenario:
 
 @dataclass(frozen=True, slots=True)
 class QuotaCounts:
-    """How many calls a day's counters have counted: the learner's and everyone's."""
+    """How many calls a day's counters have counted: the learner's, everyone's, and the
+    learner's team's when one was asked for."""
 
     user: int
     global_: int
+    team: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class TeamQuota:
+    """The team a call counts against too, and how many calls it may make in the day."""
+
+    team_id: str
+    limit: int
 
 
 class QuotaCounters(Protocol):
     """The daily counters every quota check reads and increments (quota_gate.py). The
     caller is a learner, the scheduled filler, or for the waitlist a network."""
 
-    def quota_counts(self, user_id: str, kind: QuotaKind, day: str) -> QuotaCounts:
-        """The caller's and the global counter for the day, read strongly consistently
-        (0 for a counter not written yet)."""
+    def quota_counts(
+        self, user_id: str, kind: QuotaKind, day: str, team_id: str | None = None
+    ) -> QuotaCounts:
+        """The caller's and the global counter for the day, and the team's when one is
+        named, read strongly consistently (0 for a counter not written yet)."""
         ...
 
     def consume_quota(
-        self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
+        self,
+        user_id: str,
+        kind: QuotaKind,
+        day: str,
+        limits: QuotaLimits,
+        expires_at: int,
+        *,
+        team: TeamQuota | None = None,
     ) -> QuotaScope | None:
-        """Count one call against the caller's and the global counter, atomically.
+        """Count one call against the caller's, the global and, with `team`, the team's
+        counter, atomically.
 
-        Returns None when both were incremented, or the scope whose limit is reached, in
-        which case neither was. Contention that outlasts the retries raises
+        Returns None when all were incremented, or the scope whose limit is reached, in
+        which case none was. Contention that outlasts the retries raises
         ServiceBusyError and other storage errors raise too, so callers fail closed.
         """
         ...
@@ -185,6 +211,96 @@ class PoolAddOutcome(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class TeamPointer:
+    """Which team an account is in: an index into the teams, never the truth. It counts
+    only when the team's own record names the member (phishai.domain.teams.model)."""
+
+    team_id: str
+    member_id: str
+    joined_at: datetime
+    time_zone: str
+
+
+@dataclass(frozen=True, slots=True)
+class TeamCredit:
+    """A finished round's effect on the learner's part of their team's record, written in
+    the transaction that closes the round, so it is counted exactly once."""
+
+    team_id: str
+    member_id: str
+    progress: MemberProgress  # its version is one more than `expected_version`
+    expected_version: int
+    expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class TeamWrite:
+    """One change to a team, all in one transaction: the new state (its version one more
+    than `expected_version`, 0 for a new team), the log entry, and the account that joined
+    or the member who is gone. `replaces` is a stale pointer the joining account still has,
+    if any."""
+
+    state: TeamState
+    expected_version: int
+    entry: TeamActivityEntry
+    entry_expires_at: datetime
+    joined: TeamMember | None = None
+    replaces: TeamPointer | None = None
+    gone: TeamMember | None = None
+
+
+class TeamConflictError(Exception):
+    """The team, or the account's pointer, changed since it was read, or the write met
+    contention: read again and decide again."""
+
+
+class TeamLookup(Protocol):
+    """What the rest of the backend asks of team mode: which team an account counts for."""
+
+    def get_team_pointer(self, user_id: str) -> TeamPointer | None:
+        """The pointer as stored, strongly consistent."""
+        ...
+
+    def get_member_progress(self, team_id: str, member_id: str) -> MemberProgress | None:
+        """A member's part of the record; an empty one (version 0) before their first
+        round, and None once it was erased because they left."""
+        ...
+
+
+class TeamStore(TeamLookup, Protocol):
+    """Teams (docs/architecture.md, Team mode). Every read is strongly consistent."""
+
+    def get_team(self, team_id: str) -> TeamState | None:
+        """The team's record, or None when it never existed or was deleted."""
+        ...
+
+    def save_team(self, write: TeamWrite) -> None:
+        """Everything in `write` or nothing. Someone who is gone loses their pointer and
+        their part of the record in the same write. Raises TeamConflictError when the team
+        is no longer at `expected_version`, the joining account has a pointer other than
+        `replaces`, or the write met contention."""
+        ...
+
+    def close_team(self, state: TeamState, now: datetime) -> None:
+        """Delete the team's record if it is still at the state's version, so nobody is in
+        it from then on. Raises TeamConflictError as save_team does."""
+        ...
+
+    def erase_team(self, state: TeamState, now: datetime) -> int:
+        """Erase what else a closed team left: pointers, each member's part, the log.
+        Returns how many items could not be erased; they name nobody, nothing reads them,
+        and they expire on their own."""
+        ...
+
+    def get_team_activity(
+        self, team_id: str, start: int, stop: int
+    ) -> tuple[TeamActivityEntry, ...]:
+        """Entries `start` to `stop` (exclusive) of the team's log, in order. Pages that
+        have expired are left out."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
 class LearnerWrite:
     """What one progression event writes, all in one transaction with the learner state.
 
@@ -209,6 +325,8 @@ class LearnerWrite:
     answers_from: int = 0
     events: tuple[ModuleEvent, ...] = ()
     events_from: int = 0
+    # Team mode only: what the closed round adds to the learner's team record.
+    credit: TeamCredit | None = None
 
     def __post_init__(self) -> None:
         if self.served and self.served_on is None:

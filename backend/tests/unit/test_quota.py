@@ -8,10 +8,12 @@ from phishai.domain.quota import (
     QuotaLimits,
     QuotaPolicy,
     QuotaScope,
+    TeamShare,
     quota_day,
     quota_expiry,
     seconds_until_reset,
 )
+from phishai.ports import TeamQuota
 from phishai.quota_gate import QuotaGate
 
 
@@ -51,7 +53,14 @@ class _Counters:
         self.calls: list[tuple[str, QuotaKind, QuotaLimits]] = []
 
     def consume_quota(
-        self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
+        self,
+        user_id: str,
+        kind: QuotaKind,
+        day: str,
+        limits: QuotaLimits,
+        expires_at: int,
+        *,
+        team: TeamQuota | None = None,
     ) -> QuotaScope | None:
         self.calls.append((user_id, kind, limits))
         return None
@@ -102,3 +111,26 @@ def test_policy_needs_limits_for_every_kind() -> None:
 def test_limits_are_positive(per_user: int, global_: int) -> None:
     with pytest.raises(ValueError, match="at least 1"):
         QuotaLimits(per_user=per_user, global_=global_)
+
+
+# Team mode: a team shares a part of the global limit
+
+
+@pytest.mark.parametrize(
+    ("percent", "per_user", "global_", "limit"),
+    [
+        (50, 20, 300, 150),
+        (50, 20, 301, 150),  # rounded down: never more than the share
+        (10, 20, 100, 20),  # never less than one person's own limit
+        (100, 20, 300, 300),
+        (1, 1, 1, 1),
+    ],
+)
+def test_a_teams_share_of_a_limit(percent: int, per_user: int, global_: int, limit: int) -> None:
+    assert TeamShare(percent).limit(QuotaLimits(per_user, global_)) == limit
+
+
+@pytest.mark.parametrize("percent", [0, 101])
+def test_a_teams_share_is_a_percentage(percent: int) -> None:
+    with pytest.raises(ValueError, match="percentage"):
+        TeamShare(percent)

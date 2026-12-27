@@ -29,9 +29,10 @@ class QuotaKind(StrEnum):
 
 
 class QuotaScope(StrEnum):
-    """Which of the two counters refused a call."""
+    """Which counter refused a call."""
 
     USER = "user"
+    TEAM = "team"  # the caller's team together (docs/architecture.md, Team mode)
     GLOBAL = "global"
 
 
@@ -46,6 +47,23 @@ class QuotaLimits:
     def __post_init__(self) -> None:
         if self.per_user < 1 or self.global_ < 1:
             raise ValueError("quota limits must be at least 1")
+
+
+@dataclass(frozen=True, slots=True)
+class TeamShare:
+    """What one team may use of a global limit in a day: `percent` of it, so the rest is
+    always left for everyone else, but never less than one person's own limit, so being in
+    a team never leaves someone with less than they would have alone on the team's first
+    call. Each member's own limit still applies as well."""
+
+    percent: int
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.percent <= 100:  # noqa: PLR2004 - a percentage
+            raise ValueError("a team's share is a percentage from 1 to 100")
+
+    def limit(self, limits: QuotaLimits) -> int:
+        return max(limits.per_user, limits.global_ * self.percent // 100)
 
 
 @dataclass(frozen=True, slots=True)

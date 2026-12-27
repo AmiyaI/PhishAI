@@ -19,19 +19,30 @@ from mypy_boto3_dynamodb import DynamoDBClient
 from phishai.api.problems import ProblemError
 from phishai.api.requests import (
     MAX_ANALYSIS_CHARS,
+    MAX_LINK_TOKEN_CHARS,
     MAX_ROUND_ID_CHARS,
     MAX_TIME_ZONE_CHARS,
     AnalyzeRequest,
     AttemptRequest,
     CompleteRoundRequest,
     CorrectionRequest,
+    CreateTeamAssignmentRequest,
+    CreateTeamInvitationRequest,
+    CreateTeamRequest,
     GenerateRequest,
+    JoinTeamRequest,
+    RenameTeamRequest,
     RequestBody,
     ReviewAnswerRequest,
+    SetTeamRoleRequest,
     StartRoundRequest,
+    TeamDisplayNameRequest,
+    TeamInvitationTokenRequest,
+    TransferTeamRequest,
     WaitlistJoinRequest,
     parse_body,
 )
+from phishai.domain.teams.names import MAX_NAME_CHARS
 from phishai.domain.waitlist import MAX_HONEYPOT_CHARS, MAX_LOCAL_PART_CHARS
 from tests.api.harness import Api, build_api
 from tests.conftest import TABLE
@@ -58,6 +69,8 @@ def _largest(fields: dict[str, str]) -> str:
 
 WIDE = "\U0001f600"  # one character, twelve bytes escaped
 LONGEST_EMAIL = f"{'a' * MAX_LOCAL_PART_CHARS}@{'b' * 63}.{'c' * 63}.{'d' * 57}.com"
+
+DISCLOSURE = "2026-12-27"
 
 # The largest body each model accepts: every string at its maximum length, in its longest
 # JSON form, and no whitespace.
@@ -94,6 +107,37 @@ LARGEST: list[tuple[type[RequestBody], str]] = [
             }
         ),
     ),
+    (
+        CreateTeamRequest,
+        _largest(
+            {
+                "name": WIDE * MAX_NAME_CHARS,
+                "displayName": WIDE * MAX_NAME_CHARS,
+                "timeZone": "A" * MAX_TIME_ZONE_CHARS,
+                "disclosureVersion": DISCLOSURE,
+            }
+        ),
+    ),
+    (TeamInvitationTokenRequest, _largest({"token": "t" * MAX_LINK_TOKEN_CHARS})),
+    (
+        JoinTeamRequest,
+        _largest(
+            {
+                "token": "t" * MAX_LINK_TOKEN_CHARS,
+                "displayName": WIDE * MAX_NAME_CHARS,
+                "disclosureVersion": DISCLOSURE,
+            }
+        ),
+    ),
+    (TeamDisplayNameRequest, _largest({"displayName": WIDE * MAX_NAME_CHARS})),
+    (RenameTeamRequest, _largest({"name": WIDE * MAX_NAME_CHARS})),
+    (
+        CreateTeamInvitationRequest,
+        _largest({"label": WIDE * MAX_NAME_CHARS})[:-1] + ',"expiresInDays":30,"maxUses":250}',
+    ),
+    (CreateTeamAssignmentRequest, '{"rounds":20,"dueOn":"2027-01-31","repeat":"quarterly"}'),
+    (SetTeamRoleRequest, _largest({"role": "manager"})),
+    (TransferTeamRequest, _largest({"memberId": "m" * MAX_ROUND_ID_CHARS})),
 ]
 
 
