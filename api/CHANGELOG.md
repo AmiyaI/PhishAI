@@ -13,6 +13,31 @@ open pull requests may take the same next version: whichever merges into
 its section here), so a merge that keeps both sections under one heading
 fails that test.
 
+## 1.12.0
+
+- B2B monetization, Team Mode, 12 month completion certificates and Brand Watch:
+  - Organizations and Team Mode: `GET /v1/orgs`, `POST /v1/orgs`,
+    `GET /v1/orgs/{orgId}`, `POST /v1/orgs/{orgId}/invites`,
+    `POST /v1/orgs/join`, `GET /v1/orgs/{orgId}/members`,
+    `POST /v1/orgs/{orgId}/members/{userId}/remove` (POST preserves GET/POST
+    CORS), and `GET /v1/orgs/{orgId}/compliance-report` (JSON and CSV).
+    Invites are in-app copyable codes and URLs only; PhishAI stores only the
+    SHA-256 hash of each code and never sends email.
+  - 12 month completion certificates: `POST /v1/certificates`,
+    `GET /v1/certificates`, and public zero-PII
+    `GET /v1/certificates/verify/{certificateId}` (`security: []`).
+    Certificates confirm recognition scores on PhishAI training modules and
+    are never called certifications.
+  - Stripe billing: `POST /v1/billing/checkout-session`,
+    `POST /v1/billing/portal-session`, and public HMAC-SHA256 verified
+    `POST /v1/billing/webhook` (`security: []`, fails closed when unconfigured,
+    idempotent per event id).
+  - Brand Watch (Business tier): `POST /v1/orgs/{orgId}/brand-watch/domains`,
+    `GET /v1/orgs/{orgId}/brand-watch/alerts`, and
+    `POST /v1/orgs/{orgId}/brand-watch/scan`. Alerts are framed as suspicion,
+    not proof of malicious intent.
+- `ProblemCode` gains `forbidden` (403, open enum).
+
 ## 1.11.0
 
 - Spaced revisits (release 2 of 2, after the stored shapes were read in

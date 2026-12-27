@@ -407,6 +407,284 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/orgs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List organizations the signed in learner belongs to. */
+        get: operations["listOrgs"];
+        put?: never;
+        /**
+         * Create an organization with the caller as owner.
+         * @description Creates a single-item organization document and adds it to the caller's B2B record. Invites are in-app copyable codes and URLs only; PhishAI never sends email.
+         */
+        post: operations["createOrg"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join an organization using an in-app shareable invite code. */
+        post: operations["joinOrg"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{orgId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Organization details, plan tier, seat count and caller role. */
+        get: operations["getOrg"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{orgId}/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a copyable in-app invite code for the organization.
+         * @description Stores only the SHA-256 hash of the generated invite code. The raw code is returned once in this response. PhishAI never sends invite emails.
+         */
+        post: operations["createOrgInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{orgId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List organization members with their module recognition scores. */
+        get: operations["listOrgMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{orgId}/members/{userId}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove a member from the organization (POST to preserve GET/POST CORS). */
+        post: operations["removeOrgMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{orgId}/compliance-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Team training recognition summary as JSON or CSV.
+         * @description Returns each member's training module recognition scores and active certificate status. Scores reflect recognition on PhishAI practice items and never claim to reduce real-world click rates.
+         */
+        get: operations["getOrgComplianceReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{orgId}/brand-watch/domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a domain to Brand Watch (Business plan required). */
+        post: operations["addBrandWatchDomain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{orgId}/brand-watch/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List monitored Brand Watch domains and candidate lookalike alerts.
+         * @description Matches come from public certificate transparency logs. Every alert is suspicion, not proof of malicious intent.
+         */
+        get: operations["listBrandWatchAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{orgId}/brand-watch/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a certificate transparency log scan for monitored domains (Business plan). */
+        post: operations["scanBrandWatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the signed in learner's 12 month completion certificates. */
+        get: operations["listCertificates"];
+        put?: never;
+        /**
+         * Issue a 12 month completion certificate if all required modules are Proficient.
+         * @description Requires email, voice and web modules to be Proficient (score 80 or above with the history condition met). Returns 200 with the existing active certificate when one is already valid, or 201 when newly issued. This is a completion certificate for practice recognition, never a certification.
+         */
+        post: operations["issueCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/certificates/verify/{certificateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public read-only verification of a 12 month completion certificate.
+         * @description Returns validity and module scores only, with zero personal data.
+         */
+        get: operations["verifyCertificate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/billing/checkout-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a Stripe Checkout session for Pro, Team or Business plans. */
+        post: operations["createCheckoutSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/billing/portal-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a Stripe billing portal session for an organization. */
+        post: operations["createPortalSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/billing/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receive Stripe billing webhooks with HMAC-SHA256 signature verification.
+         * @description Verifies the Stripe-Signature header and fails closed when billing is unconfigured (STRIPE_WEBHOOK_SECRET is empty). Event processing is idempotent per event id.
+         */
+        post: operations["handleBillingWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1165,7 +1443,7 @@ export interface components {
          *     Open (x-open-enum) since 1.8.0, like IndicatorCategory: a minor version may add a code, returned only by an operation of that version or later. A client must not reject a problem whose code it does not know: it treats it as a problem without a known code (by its HTTP status, then a generic message).
          * @enum {string}
          */
-        ProblemCode: ("validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice" | "corrections_pending" | "attempt_out_of_step" | "open_round_mismatch" | "signup_open" | "waitlist_full") | (string & Record<never, never>);
+        ProblemCode: ("validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice" | "corrections_pending" | "attempt_out_of_step" | "open_round_mismatch" | "signup_open" | "waitlist_full" | "forbidden") | (string & Record<never, never>);
         /**
          * @description Which daily limit a quota_exceeded problem names. `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free); `pool` counts paid calls for the shared practice pool (addPracticePoolItem, and the scheduled filler's fills and voice clips under its own cap); `waitlist` (1.8.0) counts joinWaitlist requests, per network and across everyone.
          *
@@ -1199,6 +1477,189 @@ export interface components {
         };
         GatewayError: {
             message: string;
+        };
+        /** @enum {string} */
+        PlanTier: "free" | "pro" | "team" | "business";
+        /** @enum {string} */
+        PaidPlanTier: "pro" | "team" | "business";
+        /** @enum {string} */
+        OrgRole: "owner" | "admin" | "member";
+        /** @enum {string} */
+        SubscriptionStatus: "none" | "active" | "past_due" | "canceled";
+        OrgSummary: {
+            id: components["schemas"]["ScenarioId"];
+            name: string;
+            plan: components["schemas"]["PlanTier"];
+            seatLimit: number;
+            memberCount: number;
+            role: components["schemas"]["OrgRole"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        OrgList: {
+            orgs: components["schemas"]["OrgSummary"][];
+        };
+        OrgDetail: {
+            id: components["schemas"]["ScenarioId"];
+            name: string;
+            plan: components["schemas"]["PlanTier"];
+            seatLimit: number;
+            memberCount: number;
+            role: components["schemas"]["OrgRole"];
+            ownerId: string;
+            subscriptionStatus: components["schemas"]["SubscriptionStatus"];
+            billingEnabled: boolean;
+            brandWatchEnabled: boolean;
+            brandWatchDomainsCount: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        CreateOrgRequest: {
+            name: string;
+            displayLabel?: string;
+        };
+        CreateInviteRequest: {
+            maxUses?: number;
+            expiresInDays?: number;
+        };
+        OrgInvite: {
+            code: string;
+            invitePath: string;
+            /** Format: date-time */
+            expiresAt: string;
+            maxUses: number;
+            usedCount: number;
+        };
+        JoinOrgRequest: {
+            code: string;
+            displayLabel?: string;
+        };
+        MemberModuleScore: {
+            module: components["schemas"]["ScenarioType"];
+            score?: number;
+            status: components["schemas"]["ModuleStatus"];
+            passMark: number;
+        };
+        OrgMemberView: {
+            userId: string;
+            displayLabel: string;
+            role: components["schemas"]["OrgRole"];
+            /** Format: date-time */
+            joinedAt: string;
+            proficientModules: number;
+            requiredModules: number;
+            certificateActive: boolean;
+            /** Format: date-time */
+            certificateExpiresAt?: string;
+            modules: components["schemas"]["MemberModuleScore"][];
+        };
+        OrgMemberList: {
+            orgId: components["schemas"]["ScenarioId"];
+            seatLimit: number;
+            memberCount: number;
+            members: components["schemas"]["OrgMemberView"][];
+        };
+        ComplianceReport: {
+            orgId: components["schemas"]["ScenarioId"];
+            orgName: string;
+            /** Format: date-time */
+            generatedAt: string;
+            statement: string;
+            seatLimit: number;
+            memberCount: number;
+            certificateCount: number;
+            passMark: number;
+            members: components["schemas"]["OrgMemberView"][];
+        };
+        /** @enum {string} */
+        CertificateStatus: "active" | "expired";
+        CertificateModuleScore: {
+            module: components["schemas"]["ScenarioType"];
+            name: string;
+            score: number;
+            status: components["schemas"]["ModuleStatus"];
+        };
+        IssueCertificateRequest: {
+            recipientLabel?: string;
+        };
+        Certificate: {
+            certificateId: components["schemas"]["ScenarioId"];
+            recipientLabel?: string;
+            /** Format: date-time */
+            issuedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            status: components["schemas"]["CertificateStatus"];
+            passMark: number;
+            rulesVersion: number;
+            modules: components["schemas"]["CertificateModuleScore"][];
+            statement: string;
+        };
+        CertificateList: {
+            certificates: components["schemas"]["Certificate"][];
+        };
+        CertificateVerification: {
+            certificateId: components["schemas"]["ScenarioId"];
+            valid: boolean;
+            status: components["schemas"]["CertificateStatus"];
+            /** Format: date-time */
+            issuedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            passMark: number;
+            rulesVersion: number;
+            modules: components["schemas"]["CertificateModuleScore"][];
+            statement: string;
+        };
+        CheckoutSessionRequest: {
+            plan: components["schemas"]["PaidPlanTier"];
+            orgId?: components["schemas"]["ScenarioId"];
+            /** Format: uri */
+            successUrl: string;
+            /** Format: uri */
+            cancelUrl: string;
+        };
+        CheckoutSession: {
+            sessionId: string;
+            /** Format: uri */
+            url: string;
+        };
+        PortalSessionRequest: {
+            orgId: components["schemas"]["ScenarioId"];
+            /** Format: uri */
+            returnUrl: string;
+        };
+        PortalSession: {
+            /** Format: uri */
+            url: string;
+        };
+        WebhookReceipt: {
+            received: boolean;
+            duplicate: boolean;
+        };
+        AddBrandWatchDomainRequest: {
+            domain: string;
+        };
+        BrandWatchAlert: {
+            id: components["schemas"]["ScenarioId"];
+            monitoredDomain: string;
+            candidateDomain: string;
+            reason: string;
+            /** @enum {string} */
+            matchKind: "combo" | "subdomain" | "homoglyph" | "digits" | "other_suffix";
+            /** Format: date-time */
+            detectedAt: string;
+            note: string;
+        };
+        BrandWatchOverview: {
+            orgId: components["schemas"]["ScenarioId"];
+            plan: components["schemas"]["PlanTier"];
+            enabled: boolean;
+            domains: string[];
+            alerts: components["schemas"]["BrandWatchAlert"][];
+            /** Format: date-time */
+            lastScanAt?: string;
+            statement: string;
         };
     };
     responses: {
@@ -1250,6 +1711,9 @@ export interface components {
         ScenarioId: components["schemas"]["ScenarioId"];
         RoundId: components["schemas"]["RoundId"];
         ItemId: components["schemas"]["ScenarioId"];
+        OrgId: components["schemas"]["ScenarioId"];
+        UserId: string;
+        CertificateId: components["schemas"]["ScenarioId"];
     };
     requestBodies: never;
     headers: never;
@@ -1962,6 +2426,517 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listOrgs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's organizations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createOrg: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateOrgRequest"];
+            };
+        };
+        responses: {
+            /** @description Organization created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgDetail"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    joinOrg: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinOrgRequest"];
+            };
+        };
+        responses: {
+            /** @description Joined organization summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgSummary"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOrg: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization detail. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgDetail"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createOrgInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CreateInviteRequest"];
+            };
+        };
+        responses: {
+            /** @description Invite created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgInvite"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listOrgMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization members and seat summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgMemberList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeOrgMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+                userId: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated organization detail. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgDetail"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOrgComplianceReport: {
+        parameters: {
+            query?: {
+                format?: "json" | "csv";
+            };
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Compliance report in JSON or CSV. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceReport"];
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    addBrandWatchDomain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddBrandWatchDomainRequest"];
+            };
+        };
+        responses: {
+            /** @description Domain added to Brand Watch. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandWatchOverview"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listBrandWatchAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Brand Watch domains and alerts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandWatchOverview"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    scanBrandWatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: components["parameters"]["OrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated Brand Watch overview after scanning. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandWatchOverview"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["Problem"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCertificates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Certificates belonging to the signed in learner. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    issueCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["IssueCertificateRequest"];
+            };
+        };
+        responses: {
+            /** @description Existing active certificate. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Certificate"];
+                };
+            };
+            /** @description Newly issued 12 month certificate. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Certificate"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    verifyCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                certificateId: components["parameters"]["CertificateId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Public certificate verification record (zero PII). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateVerification"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createCheckoutSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Stripe Checkout session created. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutSession"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createPortalSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortalSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Stripe billing portal session created. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalSession"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    handleBillingWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Webhook processed or already received. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookReceipt"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
             default: components["responses"]["Problem"];
         };
     };

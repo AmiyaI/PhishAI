@@ -31,6 +31,7 @@ class ProblemCode(StrEnum):
     OPEN_ROUND_MISMATCH = "open_round_mismatch"
     SIGNUP_OPEN = "signup_open"
     WAITLIST_FULL = "waitlist_full"
+    FORBIDDEN = "forbidden"
 
 
 STATUS: Mapping[ProblemCode, HTTPStatus] = MappingProxyType(
@@ -51,6 +52,7 @@ STATUS: Mapping[ProblemCode, HTTPStatus] = MappingProxyType(
         ProblemCode.OPEN_ROUND_MISMATCH: HTTPStatus.CONFLICT,
         ProblemCode.SIGNUP_OPEN: HTTPStatus.CONFLICT,
         ProblemCode.WAITLIST_FULL: HTTPStatus.CONFLICT,
+        ProblemCode.FORBIDDEN: HTTPStatus.FORBIDDEN,
     }
 )
 

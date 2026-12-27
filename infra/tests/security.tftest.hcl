@@ -193,6 +193,23 @@ run "every_non_demo_route_requires_the_jwt_authorizer" {
       "GET /v1/me/fix-its",
       "POST /v1/me/fix-its/{itemId}/acknowledgement",
       "GET /v1/me/records",
+      "GET /v1/orgs",
+      "POST /v1/orgs",
+      "POST /v1/orgs/join",
+      "GET /v1/orgs/{orgId}",
+      "POST /v1/orgs/{orgId}/invites",
+      "GET /v1/orgs/{orgId}/members",
+      "POST /v1/orgs/{orgId}/members/{userId}/remove",
+      "GET /v1/orgs/{orgId}/compliance-report",
+      "POST /v1/orgs/{orgId}/brand-watch/domains",
+      "GET /v1/orgs/{orgId}/brand-watch/alerts",
+      "POST /v1/orgs/{orgId}/brand-watch/scan",
+      "GET /v1/certificates",
+      "POST /v1/certificates",
+      "GET /v1/certificates/verify/{certificateId}",
+      "POST /v1/billing/checkout-session",
+      "POST /v1/billing/portal-session",
+      "POST /v1/billing/webhook",
     ])
     error_message = "Routes must be exactly one per operation in api/openapi.yaml."
   }
@@ -201,9 +218,9 @@ run "every_non_demo_route_requires_the_jwt_authorizer" {
     condition = alltrue([
       for key, route in aws_apigatewayv2_route.operation :
       route.authorization_type == "JWT" && route.authorizer_id == aws_apigatewayv2_authorizer.cognito.id
-      if !startswith(split(" ", key)[1], "/v1/demo/") && key != "POST /v1/waitlist"
+      if !startswith(split(" ", key)[1], "/v1/demo/") && !contains(["POST /v1/waitlist", "POST /v1/billing/webhook", "GET /v1/certificates/verify/{certificateId}"], key)
     ])
-    error_message = "Every route but the demo and the waitlist must use the Cognito JWT authorizer."
+    error_message = "Every route except demo, waitlist, billing webhook and public certificate verification must use the Cognito JWT authorizer."
   }
 
   # API Gateway cannot tell an access token from an ID token, and both carry the
@@ -215,26 +232,26 @@ run "every_non_demo_route_requires_the_jwt_authorizer" {
     condition = alltrue([
       for key, route in aws_apigatewayv2_route.operation :
       route.authorization_scopes == toset(["aws.cognito.signin.user.admin"])
-      if !startswith(split(" ", key)[1], "/v1/demo/") && key != "POST /v1/waitlist"
+      if !startswith(split(" ", key)[1], "/v1/demo/") && !contains(["POST /v1/waitlist", "POST /v1/billing/webhook", "GET /v1/certificates/verify/{certificateId}"], key)
     ])
-    error_message = "Every route but the demo and the waitlist must require the access token scope aws.cognito.signin.user.admin, so ID tokens are rejected."
+    error_message = "Every signed in route must require the access token scope aws.cognito.signin.user.admin, so ID tokens are rejected."
   }
 
   assert {
     condition = alltrue([
       for key, route in aws_apigatewayv2_route.operation :
       length(coalesce(route.authorization_scopes, toset([]))) == 0 && route.authorization_type == "NONE"
-      if startswith(split(" ", key)[1], "/v1/demo/") || key == "POST /v1/waitlist"
+      if startswith(split(" ", key)[1], "/v1/demo/") || contains(["POST /v1/waitlist", "POST /v1/billing/webhook", "GET /v1/certificates/verify/{certificateId}"], key)
     ])
-    error_message = "The public demo routes and the waitlist take no token, so they require no scope."
+    error_message = "The public routes take no token, so they require no scope."
   }
 
   assert {
     condition = toset([
       for key, route in aws_apigatewayv2_route.operation : key
       if route.authorization_type == "NONE"
-    ]) == toset(["GET /v1/demo/scenarios", "POST /v1/demo/scenarios/{scenarioId}/attempts", "POST /v1/waitlist"])
-    error_message = "Only the two demo routes and the waitlist may be public."
+    ]) == toset(["GET /v1/demo/scenarios", "POST /v1/demo/scenarios/{scenarioId}/attempts", "POST /v1/waitlist", "POST /v1/billing/webhook", "GET /v1/certificates/verify/{certificateId}"])
+    error_message = "Only demo, waitlist, billing webhook and public certificate verification may be public."
   }
 
   assert {
@@ -622,6 +639,11 @@ run "lambda_is_bounded_and_configured" {
       WAITLIST_MAX_ENTRIES        = "10000"
       WAITLIST_NETWORK_KEY        = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
       LOG_LEVEL                   = "INFO"
+      STRIPE_SECRET_KEY           = ""
+      STRIPE_WEBHOOK_SECRET       = ""
+      STRIPE_PRICE_PRO            = ""
+      STRIPE_PRICE_TEAM           = ""
+      STRIPE_PRICE_BUSINESS       = ""
     })
     error_message = "Function environment variables do not match the backend contract."
   }
@@ -1202,9 +1224,24 @@ run "hosting_app_is_wired_to_the_stack" {
         status = "301"
       },
       {
+        source = "/teams.html"
+        target = "/teams"
+        status = "301"
+      },
+      {
+        source = "/verify.html"
+        target = "/verify"
+        status = "301"
+      },
+      {
         source = "/app.html"
         target = "/app"
         status = "301"
+      },
+      {
+        source = "</^\\/verify(\\/[^.]*)?$/>"
+        target = "/verify.html"
+        status = "200"
       },
       {
         source = "</^\\/app(\\/[^.]*)?$/>"
@@ -1217,7 +1254,7 @@ run "hosting_app_is_wired_to_the_stack" {
         status = "404"
       },
     ]
-    error_message = "The rewrites must be, in order: each page's file name redirected (301) to its address, then /app and every address under it without a file extension answered with app.html (200), then any address without a file answered with 404.html (404)."
+    error_message = "The rewrites must be, in order: each page's file name redirected (301) to its address, then /verify and /app and every address under them without a file extension answered with verify.html / app.html (200), then any address without a file answered with 404.html (404)."
   }
 
   assert {

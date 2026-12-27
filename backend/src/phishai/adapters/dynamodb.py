@@ -20,6 +20,14 @@ from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 from botocore.exceptions import BotoCoreError, ClientError
 
 from phishai.backoff import full_jitter
+from phishai.domain.b2b import (
+    BILLING_EVENT_RETENTION,
+    BillingEventRecord,
+    CertificateRecord,
+    OrganizationRecord,
+    OrgInviteRecord,
+    UserB2BRecord,
+)
 from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.grading import Attempt
@@ -50,6 +58,7 @@ from phishai.domain.waitlist import WaitlistEntry
 from phishai.observability import logger
 from phishai.ports import (
     AttemptAlreadyRecordedError,
+    B2BConflictError,
     LearnerWrite,
     PoolAddOutcome,
     PoolEntry,
@@ -1202,6 +1211,259 @@ class DynamoRepository:
             )
         return judged
 
+    # B2B single-item documents (no Query, no DeleteItem).
+
+    def get_user_b2b(self, user_id: str) -> UserB2BRecord:
+        values = self._get(_user(user_id), USER_B2B_SK)
+        return read_json(UserB2BRecord, values["b2b"]) if values else UserB2BRecord()
+
+    def get_org(self, org_id: str) -> OrganizationRecord | None:
+        values = self._get(org_pk(org_id), ORG_META_SK)
+        return read_json(OrganizationRecord, values["org"]) if values else None
+
+    def create_org(
+        self,
+        org: OrganizationRecord,
+        creator_b2b: UserB2BRecord,
+        expected_user_version: int,
+    ) -> None:
+        org_item = _key(org_pk(org.id), ORG_META_SK) | _serialize(
+            {"version": org.version, "org": storage_json(org)}
+        )
+        items: list[TransactWriteItemTypeDef] = [
+            {
+                "Put": {
+                    "TableName": self._table,
+                    "Item": org_item,
+                    "ConditionExpression": "attribute_not_exists(pk)",
+                }
+            },
+            self._versioned(
+                _key(_user(org.owner_id), USER_B2B_SK),
+                {"b2b": storage_json(creator_b2b)},
+                creator_b2b.version,
+                expected_user_version,
+            ),
+        ]
+        try:
+            self._client.transact_write_items(TransactItems=items)
+        except ClientError as error:
+            reasons = _cancellation_reasons(error)
+            if reasons is None:
+                raise
+            if _CONDITION_FAILED in reasons or _CONTENTION.intersection(reasons):
+                raise B2BConflictError from error
+            raise
+
+    def update_org(self, org: OrganizationRecord, expected_version: int) -> None:
+        write = self._versioned(
+            _key(org_pk(org.id), ORG_META_SK),
+            {"org": storage_json(org)},
+            org.version,
+            expected_version,
+        )
+        try:
+            self._client.update_item(**write["Update"])
+        except ClientError as error:
+            code = _error_code(error)
+            if code in _THROTTLED:
+                raise ServiceBusyError from error
+            if code in {_CONDITION_FAILED_EXCEPTION, _TRANSACTION_CONFLICT}:
+                raise B2BConflictError from error
+            raise
+
+    def get_org_invite(self, code_hash: str) -> OrgInviteRecord | None:
+        values = self._get(invite_pk(code_hash), INVITE_META_SK)
+        return read_json(OrgInviteRecord, values["invite"]) if values else None
+
+    def put_org_invite(self, invite: OrgInviteRecord) -> None:
+        item = _key(invite_pk(invite.code_hash), INVITE_META_SK) | _serialize(
+            {
+                "invite": storage_json(invite),
+                "usedCount": invite.used_count,
+                TTL_ATTRIBUTE: int(invite.expires_at.timestamp()),
+            }
+        )
+        try:
+            self._client.put_item(
+                TableName=self._table,
+                Item=item,
+                ConditionExpression="attribute_not_exists(pk)",
+            )
+        except ClientError as error:
+            code = _error_code(error)
+            if code in _THROTTLED:
+                raise ServiceBusyError from error
+            if code == _CONDITION_FAILED_EXCEPTION:
+                raise B2BConflictError from error
+            raise
+
+    def redeem_org_invite(
+        self,
+        *,
+        code_hash: str,
+        expected_used_count: int,
+        org: OrganizationRecord,
+        expected_org_version: int,
+        user_id: str,
+        user_b2b: UserB2BRecord,
+        expected_user_version: int,
+    ) -> None:
+        current_invite = self.get_org_invite(code_hash)
+        if current_invite is None:
+            raise B2BConflictError
+        updated_invite = current_invite.model_copy(update={"used_count": expected_used_count + 1})
+        items: list[TransactWriteItemTypeDef] = [
+            {
+                "Update": {
+                    "TableName": self._table,
+                    "Key": _key(invite_pk(code_hash), INVITE_META_SK),
+                    "UpdateExpression": "SET #invite = :invite, #used = :nextUsed",
+                    "ConditionExpression": (
+                        "attribute_exists(pk) AND "
+                        "(attribute_not_exists(#used) OR #used = :expectedUsed)"
+                    ),
+                    "ExpressionAttributeNames": {"#invite": "invite", "#used": "usedCount"},
+                    "ExpressionAttributeValues": {
+                        ":invite": {"S": storage_json(updated_invite)},
+                        ":nextUsed": {"N": str(expected_used_count + 1)},
+                        ":expectedUsed": {"N": str(expected_used_count)},
+                    },
+                }
+            },
+            self._versioned(
+                _key(org_pk(org.id), ORG_META_SK),
+                {"org": storage_json(org)},
+                org.version,
+                expected_org_version,
+            ),
+            self._versioned(
+                _key(_user(user_id), USER_B2B_SK),
+                {"b2b": storage_json(user_b2b)},
+                user_b2b.version,
+                expected_user_version,
+            ),
+        ]
+        try:
+            self._client.transact_write_items(TransactItems=items)
+        except ClientError as error:
+            reasons = _cancellation_reasons(error)
+            if reasons is None:
+                raise
+            if _CONDITION_FAILED in reasons or _CONTENTION.intersection(reasons):
+                raise B2BConflictError from error
+            raise
+
+    def remove_org_member(
+        self,
+        *,
+        org: OrganizationRecord,
+        expected_org_version: int,
+        user_id: str,
+        user_b2b: UserB2BRecord,
+        expected_user_version: int,
+    ) -> None:
+        items: list[TransactWriteItemTypeDef] = [
+            self._versioned(
+                _key(org_pk(org.id), ORG_META_SK),
+                {"org": storage_json(org)},
+                org.version,
+                expected_org_version,
+            ),
+            self._versioned(
+                _key(_user(user_id), USER_B2B_SK),
+                {"b2b": storage_json(user_b2b)},
+                user_b2b.version,
+                expected_user_version,
+            ),
+        ]
+        try:
+            self._client.transact_write_items(TransactItems=items)
+        except ClientError as error:
+            reasons = _cancellation_reasons(error)
+            if reasons is None:
+                raise
+            if _CONDITION_FAILED in reasons or _CONTENTION.intersection(reasons):
+                raise B2BConflictError from error
+            raise
+
+    def get_certificate(self, certificate_id: str) -> CertificateRecord | None:
+        values = self._get(cert_pk(certificate_id), CERT_META_SK)
+        return read_json(CertificateRecord, values["cert"]) if values else None
+
+    def issue_certificate(
+        self,
+        cert: CertificateRecord,
+        user_b2b: UserB2BRecord,
+        expected_user_version: int,
+    ) -> None:
+        cert_item = _key(cert_pk(cert.id), CERT_META_SK) | _serialize({"cert": storage_json(cert)})
+        items: list[TransactWriteItemTypeDef] = [
+            {
+                "Put": {
+                    "TableName": self._table,
+                    "Item": cert_item,
+                    "ConditionExpression": "attribute_not_exists(pk)",
+                }
+            },
+            self._versioned(
+                _key(_user(cert.user_id), USER_B2B_SK),
+                {"b2b": storage_json(user_b2b)},
+                user_b2b.version,
+                expected_user_version,
+            ),
+        ]
+        try:
+            self._client.transact_write_items(TransactItems=items)
+        except ClientError as error:
+            reasons = _cancellation_reasons(error)
+            if reasons is None:
+                raise
+            if _CONDITION_FAILED in reasons or _CONTENTION.intersection(reasons):
+                raise B2BConflictError from error
+            raise
+
+    def record_billing_event(
+        self,
+        event: BillingEventRecord,
+        org: OrganizationRecord | None = None,
+        expected_org_version: int | None = None,
+    ) -> bool:
+        expires_at = int((event.received_at + BILLING_EVENT_RETENTION).timestamp())
+        event_item = _key(billing_event_pk(event.id), BILLING_EVENT_META_SK) | _serialize(
+            {"event": storage_json(event), TTL_ATTRIBUTE: expires_at}
+        )
+        items: list[TransactWriteItemTypeDef] = [
+            {
+                "Put": {
+                    "TableName": self._table,
+                    "Item": event_item,
+                    "ConditionExpression": "attribute_not_exists(pk)",
+                }
+            }
+        ]
+        if org is not None and expected_org_version is not None:
+            items.append(
+                self._versioned(
+                    _key(org_pk(org.id), ORG_META_SK),
+                    {"org": storage_json(org)},
+                    org.version,
+                    expected_org_version,
+                )
+            )
+        try:
+            self._client.transact_write_items(TransactItems=items)
+        except ClientError as error:
+            reasons = _cancellation_reasons(error)
+            if reasons is None:
+                raise
+            if reasons[:1] == [_CONDITION_FAILED]:
+                return False
+            if _CONDITION_FAILED in reasons or _CONTENTION.intersection(reasons):
+                raise B2BConflictError from error
+            raise
+        return True
+
 
 def _judgement_update(judged: PoolItem, path: str, names: dict[str, str]) -> dict[str, Any]:
     """The update expression that records a judgement at `path` (a descriptor in a page's
@@ -1222,6 +1484,34 @@ def _judgement_update(judged: PoolItem, path: str, names: dict[str, str]) -> dic
         | {"#checked": "checked", "#rejected": "rejected", "#premise": "premise"}
         | ({"#org": "organization"} if judged.organization is not None else {}),
     }
+
+
+# B2B single-item documents (no Query, no DeleteItem).
+ORG_PREFIX = "ORG#"
+ORG_META_SK = "META"
+USER_B2B_SK = "B2B"
+INVITE_PREFIX = "INVITE#"
+INVITE_META_SK = "META"
+CERT_PREFIX = "CERT#"
+CERT_META_SK = "META"
+BILLING_EVENT_PREFIX = "BILLING_EVENT#"
+BILLING_EVENT_META_SK = "META"
+
+
+def org_pk(org_id: str) -> str:
+    return f"{ORG_PREFIX}{org_id}"
+
+
+def invite_pk(code_hash: str) -> str:
+    return f"{INVITE_PREFIX}{code_hash}"
+
+
+def cert_pk(certificate_id: str) -> str:
+    return f"{CERT_PREFIX}{certificate_id}"
+
+
+def billing_event_pk(event_id: str) -> str:
+    return f"{BILLING_EVENT_PREFIX}{event_id}"
 
 
 def _judgement_values(judged: PoolItem) -> Item:

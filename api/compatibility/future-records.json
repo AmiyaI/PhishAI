@@ -2227,6 +2227,369 @@
       }
     },
     {
+      "model": "phishai.domain.b2b:OrganizationRecord",
+      "what": "every field set, unknown fields on every model object",
+      "stored": {
+        "id": "stored",
+        "name": "stored",
+        "plan": "free",
+        "seatLimit": 2,
+        "ownerId": "stored",
+        "createdAt": "2026-11-25T10:00:01Z",
+        "updatedAt": "2026-11-25T10:00:02Z",
+        "version": 1,
+        "members": {
+          "stored": {
+            "userId": "stored",
+            "displayLabel": "stored",
+            "role": "owner",
+            "joinedAt": "2026-11-25T10:00:01Z",
+            "future1x0": [
+              [
+                7
+              ],
+              {
+                "k0": 4503599627370495.5,
+                "k1": [],
+                "k2": 1041.4057359610226
+              },
+              false
+            ],
+            "future1x1": 0
+          }
+        },
+        "billing": {
+          "stripeCustomerId": "stored",
+          "stripeSubscriptionId": "stored",
+          "subscriptionStatus": "none",
+          "future2x0": 1041.4057359610226
+        },
+        "brandWatch": {
+          "domains": [
+            "stored"
+          ],
+          "alerts": [
+            {
+              "id": "stored",
+              "monitoredDomain": "stored",
+              "candidateDomain": "stored",
+              "reason": "stored",
+              "matchKind": "combo",
+              "detectedAt": "2026-11-25T10:00:01Z",
+              "note": "stored",
+              "future4x0": {
+                "k0": 1041.4057359610226
+              },
+              "future4x1": null
+            }
+          ],
+          "lastScanAt": "2026-11-25T10:00:01Z",
+          "future3x0": {
+            "k0": 1e-130,
+            "k1": 0.25
+          }
+        },
+        "future0x0": 0,
+        "future0x1": {
+          "k0": {}
+        }
+      }
+    },
+    {
+      "model": "phishai.domain.b2b:OrganizationRecord",
+      "what": "unknown fields under declared fields' Python names",
+      "stored": {
+        "id": "stored",
+        "name": "stored",
+        "plan": "free",
+        "seatLimit": 2,
+        "ownerId": "stored",
+        "createdAt": "2026-11-25T10:00:01Z",
+        "updatedAt": "2026-11-25T10:00:02Z",
+        "version": 1,
+        "members": {
+          "stored": {
+            "userId": "stored",
+            "displayLabel": "stored",
+            "role": "owner",
+            "joinedAt": "2026-11-25T10:00:01Z",
+            "user_id": {
+              "newer": "user_id-1"
+            },
+            "display_label": {
+              "newer": "display_label-1"
+            },
+            "joined_at": {
+              "newer": "joined_at-1"
+            }
+          }
+        },
+        "billing": {
+          "stripeCustomerId": "stored",
+          "stripeSubscriptionId": "stored",
+          "subscriptionStatus": "none",
+          "stripe_customer_id": {
+            "newer": "stripe_customer_id-2"
+          },
+          "stripe_subscription_id": {
+            "newer": "stripe_subscription_id-2"
+          },
+          "subscription_status": {
+            "newer": "subscription_status-2"
+          }
+        },
+        "brandWatch": {
+          "domains": [
+            "stored"
+          ],
+          "alerts": [
+            {
+              "id": "stored",
+              "monitoredDomain": "stored",
+              "candidateDomain": "stored",
+              "reason": "stored",
+              "matchKind": "combo",
+              "detectedAt": "2026-11-25T10:00:01Z",
+              "note": "stored",
+              "monitored_domain": {
+                "newer": "monitored_domain-4"
+              },
+              "candidate_domain": {
+                "newer": "candidate_domain-4"
+              },
+              "match_kind": {
+                "newer": "match_kind-4"
+              },
+              "detected_at": {
+                "newer": "detected_at-4"
+              }
+            }
+          ],
+          "lastScanAt": "2026-11-25T10:00:01Z",
+          "last_scan_at": {
+            "newer": "last_scan_at-3"
+          }
+        },
+        "seat_limit": {
+          "newer": "seat_limit-0"
+        },
+        "owner_id": {
+          "newer": "owner_id-0"
+        },
+        "created_at": {
+          "newer": "created_at-0"
+        },
+        "updated_at": {
+          "newer": "updated_at-0"
+        },
+        "brand_watch": {
+          "newer": "brand_watch-0"
+        }
+      }
+    },
+    {
+      "model": "phishai.domain.b2b:UserB2BRecord",
+      "what": "every field set, unknown fields on every model object",
+      "stored": {
+        "orgIds": [
+          "stored"
+        ],
+        "certificateIds": [
+          "stored"
+        ],
+        "version": 1,
+        "future0x0": [
+          true,
+          {},
+          9007199254740992
+        ]
+      }
+    },
+    {
+      "model": "phishai.domain.b2b:UserB2BRecord",
+      "what": "unknown fields under declared fields' Python names",
+      "stored": {
+        "orgIds": [
+          "stored"
+        ],
+        "certificateIds": [
+          "stored"
+        ],
+        "version": 1,
+        "org_ids": {
+          "newer": "org_ids-0"
+        },
+        "certificate_ids": {
+          "newer": "certificate_ids-0"
+        }
+      }
+    },
+    {
+      "model": "phishai.domain.b2b:OrgInviteRecord",
+      "what": "every field set, unknown fields on every model object",
+      "stored": {
+        "codeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "orgId": "stored",
+        "createdBy": "stored",
+        "createdAt": "2026-11-25T10:00:01Z",
+        "expiresAt": "2026-11-25T10:00:02Z",
+        "maxUses": 2,
+        "usedCount": 1,
+        "revoked": true,
+        "future0x0": [],
+        "future0x1": {
+          "k0": 0,
+          "k1": [
+            "ünïcödé ✓"
+          ]
+        }
+      }
+    },
+    {
+      "model": "phishai.domain.b2b:OrgInviteRecord",
+      "what": "unknown fields under declared fields' Python names",
+      "stored": {
+        "codeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "orgId": "stored",
+        "createdBy": "stored",
+        "createdAt": "2026-11-25T10:00:01Z",
+        "expiresAt": "2026-11-25T10:00:02Z",
+        "maxUses": 2,
+        "usedCount": 1,
+        "revoked": true,
+        "code_hash": {
+          "newer": "code_hash-0"
+        },
+        "org_id": {
+          "newer": "org_id-0"
+        },
+        "created_by": {
+          "newer": "created_by-0"
+        },
+        "created_at": {
+          "newer": "created_at-0"
+        },
+        "expires_at": {
+          "newer": "expires_at-0"
+        },
+        "max_uses": {
+          "newer": "max_uses-0"
+        },
+        "used_count": {
+          "newer": "used_count-0"
+        }
+      }
+    },
+    {
+      "model": "phishai.domain.b2b:CertificateRecord",
+      "what": "every field set, unknown fields on every model object",
+      "stored": {
+        "id": "stored",
+        "userId": "stored",
+        "recipientLabel": "stored",
+        "issuedAt": "2026-11-25T10:00:01Z",
+        "expiresAt": "2026-11-25T10:00:02Z",
+        "passMark": 2,
+        "rulesVersion": 2,
+        "modules": [
+          {
+            "module": "email",
+            "name": "stored",
+            "score": 1,
+            "status": "not_shown",
+            "future1x0": {
+              "k0": -1,
+              "k1": [
+                {}
+              ]
+            }
+          }
+        ],
+        "future0x0": "ünïcödé ✓",
+        "future0x1": {
+          "k0": ""
+        }
+      }
+    },
+    {
+      "model": "phishai.domain.b2b:CertificateRecord",
+      "what": "unknown fields under declared fields' Python names",
+      "stored": {
+        "id": "stored",
+        "userId": "stored",
+        "recipientLabel": "stored",
+        "issuedAt": "2026-11-25T10:00:01Z",
+        "expiresAt": "2026-11-25T10:00:02Z",
+        "passMark": 2,
+        "rulesVersion": 2,
+        "modules": [
+          {
+            "module": "email",
+            "name": "stored",
+            "score": 1,
+            "status": "not_shown"
+          }
+        ],
+        "user_id": {
+          "newer": "user_id-0"
+        },
+        "recipient_label": {
+          "newer": "recipient_label-0"
+        },
+        "issued_at": {
+          "newer": "issued_at-0"
+        },
+        "expires_at": {
+          "newer": "expires_at-0"
+        },
+        "pass_mark": {
+          "newer": "pass_mark-0"
+        },
+        "rules_version": {
+          "newer": "rules_version-0"
+        }
+      }
+    },
+    {
+      "model": "phishai.domain.b2b:BillingEventRecord",
+      "what": "every field set, unknown fields on every model object",
+      "stored": {
+        "id": "stored",
+        "eventType": "stored",
+        "orgId": "stored",
+        "receivedAt": "2026-11-25T10:00:01Z",
+        "future0x0": null,
+        "future0x1": [
+          {
+            "k0": "ünïcödé ✓"
+          },
+          {
+            "k0": false
+          },
+          -3.5
+        ]
+      }
+    },
+    {
+      "model": "phishai.domain.b2b:BillingEventRecord",
+      "what": "unknown fields under declared fields' Python names",
+      "stored": {
+        "id": "stored",
+        "eventType": "stored",
+        "orgId": "stored",
+        "receivedAt": "2026-11-25T10:00:01Z",
+        "event_type": {
+          "newer": "event_type-0"
+        },
+        "org_id": {
+          "newer": "org_id-0"
+        },
+        "received_at": {
+          "newer": "received_at-0"
+        }
+      }
+    },
+    {
       "model": "phishai.domain.progression.learner:LearnerState",
       "what": "spaced revisits: served items marked as revisits",
       "stored": {

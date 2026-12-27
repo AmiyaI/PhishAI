@@ -150,6 +150,7 @@ const PROBLEM_TITLES: Record<KnownProblemCode, string> = {
   validation_error: 'Invalid request',
   unauthenticated: 'Not signed in',
   not_found: 'Not found',
+  forbidden: 'Forbidden',
   conflict: 'Conflict',
   content_blocked: 'Content blocked',
   quota_exceeded: 'Daily limit reached',

@@ -7,6 +7,14 @@ from typing import Protocol
 
 from phishai.domain.analysis import Analysis, MessageKind
 from phishai.domain.analyzer.checks import CheckReport
+from phishai.domain.b2b import (
+    BillingEventRecord,
+    CertificateRecord,
+    OrganizationRecord,
+    OrgInviteRecord,
+    PaidPlanTier,
+    UserB2BRecord,
+)
 from phishai.domain.generation import GenerationPlan
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario
@@ -319,3 +327,100 @@ class AudioStore(Protocol):
     def synthesize(self, owner: str, scenario_id: str, text: str) -> None: ...
 
     def presign(self, owner: str, scenario_id: str) -> str: ...
+
+
+class B2BConflictError(Exception):
+    """A conditional B2B write conflicted with a concurrent update or existing item."""
+
+
+@dataclass(frozen=True, slots=True)
+class StripeCheckoutResult:
+    session_id: str
+    url: str
+
+
+@dataclass(frozen=True, slots=True)
+class StripePortalResult:
+    url: str
+
+
+class StripeClient(Protocol):
+    def create_checkout_session(
+        self,
+        *,
+        plan: PaidPlanTier,
+        price_id: str,
+        user_id: str,
+        org_id: str | None,
+        success_url: str,
+        cancel_url: str,
+    ) -> StripeCheckoutResult: ...
+
+    def create_portal_session(self, *, customer_id: str, return_url: str) -> StripePortalResult: ...
+
+
+class CtLogClient(Protocol):
+    def find_candidate_hosts(self, domain: str) -> tuple[str, ...]:
+        """Return candidate hostnames observed in public CT logs for a monitored domain."""
+        ...
+
+
+class B2BStore(Protocol):
+    def get_learner(self, user_id: str) -> LearnerState: ...
+
+    def get_user_b2b(self, user_id: str) -> UserB2BRecord: ...
+
+    def get_org(self, org_id: str) -> OrganizationRecord | None: ...
+
+    def create_org(
+        self,
+        org: OrganizationRecord,
+        creator_b2b: UserB2BRecord,
+        expected_user_version: int,
+    ) -> None: ...
+
+    def update_org(self, org: OrganizationRecord, expected_version: int) -> None: ...
+
+    def get_org_invite(self, code_hash: str) -> OrgInviteRecord | None: ...
+
+    def put_org_invite(self, invite: OrgInviteRecord) -> None: ...
+
+    def redeem_org_invite(
+        self,
+        *,
+        code_hash: str,
+        expected_used_count: int,
+        org: OrganizationRecord,
+        expected_org_version: int,
+        user_id: str,
+        user_b2b: UserB2BRecord,
+        expected_user_version: int,
+    ) -> None: ...
+
+    def remove_org_member(
+        self,
+        *,
+        org: OrganizationRecord,
+        expected_org_version: int,
+        user_id: str,
+        user_b2b: UserB2BRecord,
+        expected_user_version: int,
+    ) -> None: ...
+
+    def get_certificate(self, certificate_id: str) -> CertificateRecord | None: ...
+
+    def issue_certificate(
+        self,
+        cert: CertificateRecord,
+        user_b2b: UserB2BRecord,
+        expected_user_version: int,
+    ) -> None: ...
+
+    def record_billing_event(
+        self,
+        event: BillingEventRecord,
+        org: OrganizationRecord | None = None,
+        expected_org_version: int | None = None,
+    ) -> bool:
+        """Atomically record a billing event (False when already processed) and update org."""
+        ...

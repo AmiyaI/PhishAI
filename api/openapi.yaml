@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: PhishAI API
   license: { name: PhishAI Source-Available License, url: 'https://github.com/AmiyaI/PhishAI/blob/main/LICENSE' }
-  version: 1.11.0
+  version: 1.12.0
   description: >
     Source of truth for the contract between the web app and the backend.
     Frontend types are generated from this file and backend responses are
@@ -26,8 +26,9 @@ info:
     counted either unless the problem's `detail` says a daily limit had
     already counted the request (`ServiceUnavailable`).
 
-    Public operations (`security: []`) are the demo and joinWaitlist. Every
-    other operation requires the access token.
+    Public operations (`security: []`) are the demo, joinWaitlist,
+    verifyCertificate and handleBillingWebhook. Every other operation requires
+    the access token.
 servers:
   - url: https://api.phishai.co
 security:
@@ -730,6 +731,378 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         default: { $ref: '#/components/responses/Problem' }
+  /v1/orgs:
+    get:
+      operationId: listOrgs
+      summary: List organizations the signed in learner belongs to.
+      responses:
+        '200':
+          description: The caller's organizations.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrgList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createOrg
+      summary: Create an organization with the caller as owner.
+      description: >
+        Creates a single-item organization document and adds it to the caller's
+        B2B record. Invites are in-app copyable codes and URLs only; PhishAI
+        never sends email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateOrgRequest' }
+      responses:
+        '201':
+          description: Organization created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrgDetail' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/orgs/join:
+    post:
+      operationId: joinOrg
+      summary: Join an organization using an in-app shareable invite code.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JoinOrgRequest' }
+      responses:
+        '200':
+          description: Joined organization summary.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrgSummary' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/orgs/{orgId}:
+    get:
+      operationId: getOrg
+      summary: Organization details, plan tier, seat count and caller role.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      responses:
+        '200':
+          description: Organization detail.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrgDetail' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/orgs/{orgId}/invites:
+    post:
+      operationId: createOrgInvite
+      summary: Create a copyable in-app invite code for the organization.
+      description: >
+        Stores only the SHA-256 hash of the generated invite code. The raw code
+        is returned once in this response. PhishAI never sends invite emails.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateInviteRequest' }
+      responses:
+        '201':
+          description: Invite created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrgInvite' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/orgs/{orgId}/members:
+    get:
+      operationId: listOrgMembers
+      summary: List organization members with their module recognition scores.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      responses:
+        '200':
+          description: Organization members and seat summary.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrgMemberList' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/orgs/{orgId}/members/{userId}/remove:
+    post:
+      operationId: removeOrgMember
+      summary: Remove a member from the organization (POST to preserve GET/POST CORS).
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: Updated organization detail.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrgDetail' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/orgs/{orgId}/compliance-report:
+    get:
+      operationId: getOrgComplianceReport
+      summary: Team training recognition summary as JSON or CSV.
+      description: >
+        Returns each member's training module recognition scores and active
+        certificate status. Scores reflect recognition on PhishAI practice
+        items and never claim to reduce real-world click rates.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - name: format
+          in: query
+          required: false
+          schema: { type: string, enum: [json, csv] }
+      responses:
+        '200':
+          description: Compliance report in JSON or CSV.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ComplianceReport' }
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/orgs/{orgId}/brand-watch/domains:
+    post:
+      operationId: addBrandWatchDomain
+      summary: Add a domain to Brand Watch (Business plan required).
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddBrandWatchDomainRequest' }
+      responses:
+        '201':
+          description: Domain added to Brand Watch.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BrandWatchOverview' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/orgs/{orgId}/brand-watch/alerts:
+    get:
+      operationId: listBrandWatchAlerts
+      summary: List monitored Brand Watch domains and candidate lookalike alerts.
+      description: >
+        Matches come from public certificate transparency logs. Every alert is
+        suspicion, not proof of malicious intent.
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      responses:
+        '200':
+          description: Brand Watch domains and alerts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BrandWatchOverview' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/orgs/{orgId}/brand-watch/scan:
+    post:
+      operationId: scanBrandWatch
+      summary: Run a certificate transparency log scan for monitored domains (Business plan).
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      responses:
+        '200':
+          description: Updated Brand Watch overview after scanning.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BrandWatchOverview' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/certificates:
+    get:
+      operationId: listCertificates
+      summary: List the signed in learner's 12 month completion certificates.
+      responses:
+        '200':
+          description: Certificates belonging to the signed in learner.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CertificateList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: issueCertificate
+      summary: Issue a 12 month completion certificate if all required modules are Proficient.
+      description: >
+        Requires email, voice and web modules to be Proficient (score 80 or above
+        with the history condition met). Returns 200 with the existing active
+        certificate when one is already valid, or 201 when newly issued. This is
+        a completion certificate for practice recognition, never a certification.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IssueCertificateRequest' }
+      responses:
+        '200':
+          description: Existing active certificate.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Certificate' }
+        '201':
+          description: Newly issued 12 month certificate.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Certificate' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/certificates/verify/{certificateId}:
+    get:
+      operationId: verifyCertificate
+      summary: Public read-only verification of a 12 month completion certificate.
+      description: Returns validity and module scores only, with zero personal data.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CertificateId'
+      responses:
+        '200':
+          description: Public certificate verification record (zero PII).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CertificateVerification' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/billing/checkout-session:
+    post:
+      operationId: createCheckoutSession
+      summary: Create a Stripe Checkout session for Pro, Team or Business plans.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CheckoutSessionRequest' }
+      responses:
+        '200':
+          description: Stripe Checkout session created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckoutSession' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/billing/portal-session:
+    post:
+      operationId: createPortalSession
+      summary: Create a Stripe billing portal session for an organization.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PortalSessionRequest' }
+      responses:
+        '200':
+          description: Stripe billing portal session created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PortalSession' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/billing/webhook:
+    post:
+      operationId: handleBillingWebhook
+      summary: Receive Stripe billing webhooks with HMAC-SHA256 signature verification.
+      description: >
+        Verifies the Stripe-Signature header and fails closed when billing is
+        unconfigured (STRIPE_WEBHOOK_SECRET is empty). Event processing is
+        idempotent per event id.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200':
+          description: Webhook processed or already received.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookReceipt' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
 components:
   securitySchemes:
     cognitoJwt:
@@ -752,6 +1125,21 @@ components:
       schema: { $ref: '#/components/schemas/RoundId' }
     ItemId:
       name: itemId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/ScenarioId' }
+    OrgId:
+      name: orgId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/ScenarioId' }
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' }
+    CertificateId:
+      name: certificateId
       in: path
       required: true
       schema: { $ref: '#/components/schemas/ScenarioId' }
@@ -2163,6 +2551,7 @@ components:
         - open_round_mismatch
         - signup_open
         - waitlist_full
+        - forbidden
     QuotaKind:
       type: string
       description: >
@@ -2227,3 +2616,270 @@ components:
       required: [message]
       properties:
         message: { type: string }
+    PlanTier:
+      type: string
+      enum: [free, pro, team, business]
+    PaidPlanTier:
+      type: string
+      enum: [pro, team, business]
+    OrgRole:
+      type: string
+      enum: [owner, admin, member]
+    SubscriptionStatus:
+      type: string
+      enum: [none, active, past_due, canceled]
+    OrgSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, plan, seatLimit, memberCount, role, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/ScenarioId' }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        plan: { $ref: '#/components/schemas/PlanTier' }
+        seatLimit: { type: integer, minimum: 1, maximum: 10000 }
+        memberCount: { type: integer, minimum: 1, maximum: 10000 }
+        role: { $ref: '#/components/schemas/OrgRole' }
+        createdAt: { type: string, format: date-time }
+    OrgList:
+      type: object
+      additionalProperties: false
+      required: [orgs]
+      properties:
+        orgs:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/OrgSummary' }
+    OrgDetail:
+      type: object
+      additionalProperties: false
+      required: [id, name, plan, seatLimit, memberCount, role, ownerId, subscriptionStatus, billingEnabled, brandWatchEnabled, brandWatchDomainsCount, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/ScenarioId' }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        plan: { $ref: '#/components/schemas/PlanTier' }
+        seatLimit: { type: integer, minimum: 1, maximum: 10000 }
+        memberCount: { type: integer, minimum: 1, maximum: 10000 }
+        role: { $ref: '#/components/schemas/OrgRole' }
+        ownerId: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' }
+        subscriptionStatus: { $ref: '#/components/schemas/SubscriptionStatus' }
+        billingEnabled: { type: boolean }
+        brandWatchEnabled: { type: boolean }
+        brandWatchDomainsCount: { type: integer, minimum: 0, maximum: 5 }
+        createdAt: { type: string, format: date-time }
+    CreateOrgRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80, pattern: '\S' }
+        displayLabel: { type: string, minLength: 1, maxLength: 64, pattern: '\S' }
+    CreateInviteRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        maxUses: { type: integer, minimum: 1, maximum: 100 }
+        expiresInDays: { type: integer, minimum: 1, maximum: 30 }
+    OrgInvite:
+      type: object
+      additionalProperties: false
+      required: [code, invitePath, expiresAt, maxUses, usedCount]
+      properties:
+        code: { type: string, minLength: 16, maxLength: 128 }
+        invitePath: { type: string, minLength: 1, maxLength: 200 }
+        expiresAt: { type: string, format: date-time }
+        maxUses: { type: integer, minimum: 1, maximum: 100 }
+        usedCount: { type: integer, minimum: 0, maximum: 100 }
+    JoinOrgRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string, minLength: 16, maxLength: 128, pattern: '^[A-Za-z0-9_-]+$' }
+        displayLabel: { type: string, minLength: 1, maxLength: 64, pattern: '\S' }
+    MemberModuleScore:
+      type: object
+      additionalProperties: false
+      required: [module, status, passMark]
+      properties:
+        module: { $ref: '#/components/schemas/ScenarioType' }
+        score: { type: integer, minimum: 0, maximum: 100 }
+        status: { $ref: '#/components/schemas/ModuleStatus' }
+        passMark: { type: integer, minimum: 1, maximum: 100 }
+    OrgMemberView:
+      type: object
+      additionalProperties: false
+      required: [userId, displayLabel, role, joinedAt, proficientModules, requiredModules, certificateActive, modules]
+      properties:
+        userId: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' }
+        displayLabel: { type: string, minLength: 1, maxLength: 64 }
+        role: { $ref: '#/components/schemas/OrgRole' }
+        joinedAt: { type: string, format: date-time }
+        proficientModules: { type: integer, minimum: 0, maximum: 3 }
+        requiredModules: { type: integer, minimum: 3, maximum: 3 }
+        certificateActive: { type: boolean }
+        certificateExpiresAt: { type: string, format: date-time }
+        modules:
+          type: array
+          maxItems: 3
+          items: { $ref: '#/components/schemas/MemberModuleScore' }
+    OrgMemberList:
+      type: object
+      additionalProperties: false
+      required: [orgId, seatLimit, memberCount, members]
+      properties:
+        orgId: { $ref: '#/components/schemas/ScenarioId' }
+        seatLimit: { type: integer, minimum: 1, maximum: 10000 }
+        memberCount: { type: integer, minimum: 1, maximum: 10000 }
+        members:
+          type: array
+          maxItems: 10000
+          items: { $ref: '#/components/schemas/OrgMemberView' }
+    ComplianceReport:
+      type: object
+      additionalProperties: false
+      required: [orgId, orgName, generatedAt, statement, seatLimit, memberCount, certificateCount, passMark, members]
+      properties:
+        orgId: { $ref: '#/components/schemas/ScenarioId' }
+        orgName: { type: string, minLength: 1, maxLength: 80 }
+        generatedAt: { type: string, format: date-time }
+        statement: { type: string }
+        seatLimit: { type: integer, minimum: 1, maximum: 10000 }
+        memberCount: { type: integer, minimum: 1, maximum: 10000 }
+        certificateCount: { type: integer, minimum: 0, maximum: 10000 }
+        passMark: { type: integer, minimum: 1, maximum: 100 }
+        members:
+          type: array
+          maxItems: 10000
+          items: { $ref: '#/components/schemas/OrgMemberView' }
+    CertificateStatus:
+      type: string
+      enum: [active, expired]
+    CertificateModuleScore:
+      type: object
+      additionalProperties: false
+      required: [module, name, score, status]
+      properties:
+        module: { $ref: '#/components/schemas/ScenarioType' }
+        name: { type: string }
+        score: { type: integer, minimum: 0, maximum: 100 }
+        status: { $ref: '#/components/schemas/ModuleStatus' }
+    IssueCertificateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        recipientLabel: { type: string, minLength: 1, maxLength: 80, pattern: '\S' }
+    Certificate:
+      type: object
+      additionalProperties: false
+      required: [certificateId, issuedAt, expiresAt, status, passMark, rulesVersion, modules, statement]
+      properties:
+        certificateId: { $ref: '#/components/schemas/ScenarioId' }
+        recipientLabel: { type: string, minLength: 1, maxLength: 80 }
+        issuedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/CertificateStatus' }
+        passMark: { type: integer, minimum: 1, maximum: 100 }
+        rulesVersion: { type: integer, minimum: 1 }
+        modules:
+          type: array
+          maxItems: 3
+          items: { $ref: '#/components/schemas/CertificateModuleScore' }
+        statement: { type: string }
+    CertificateList:
+      type: object
+      additionalProperties: false
+      required: [certificates]
+      properties:
+        certificates:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/Certificate' }
+    CertificateVerification:
+      type: object
+      additionalProperties: false
+      required: [certificateId, valid, status, issuedAt, expiresAt, passMark, rulesVersion, modules, statement]
+      properties:
+        certificateId: { $ref: '#/components/schemas/ScenarioId' }
+        valid: { type: boolean }
+        status: { $ref: '#/components/schemas/CertificateStatus' }
+        issuedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        passMark: { type: integer, minimum: 1, maximum: 100 }
+        rulesVersion: { type: integer, minimum: 1 }
+        modules:
+          type: array
+          maxItems: 3
+          items: { $ref: '#/components/schemas/CertificateModuleScore' }
+        statement: { type: string }
+    CheckoutSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [plan, successUrl, cancelUrl]
+      properties:
+        plan: { $ref: '#/components/schemas/PaidPlanTier' }
+        orgId: { $ref: '#/components/schemas/ScenarioId' }
+        successUrl: { type: string, format: uri, maxLength: 500 }
+        cancelUrl: { type: string, format: uri, maxLength: 500 }
+    CheckoutSession:
+      type: object
+      additionalProperties: false
+      required: [sessionId, url]
+      properties:
+        sessionId: { type: string, minLength: 1, maxLength: 200 }
+        url: { type: string, format: uri }
+    PortalSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [orgId, returnUrl]
+      properties:
+        orgId: { $ref: '#/components/schemas/ScenarioId' }
+        returnUrl: { type: string, format: uri, maxLength: 500 }
+    PortalSession:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url: { type: string, format: uri }
+    WebhookReceipt:
+      type: object
+      additionalProperties: false
+      required: [received, duplicate]
+      properties:
+        received: { type: boolean }
+        duplicate: { type: boolean }
+    AddBrandWatchDomainRequest:
+      type: object
+      additionalProperties: false
+      required: [domain]
+      properties:
+        domain: { type: string, minLength: 4, maxLength: 253, pattern: '^[A-Za-z0-9.-]+$' }
+    BrandWatchAlert:
+      type: object
+      additionalProperties: false
+      required: [id, monitoredDomain, candidateDomain, reason, matchKind, detectedAt, note]
+      properties:
+        id: { $ref: '#/components/schemas/ScenarioId' }
+        monitoredDomain: { type: string }
+        candidateDomain: { type: string }
+        reason: { type: string }
+        matchKind: { type: string, enum: [combo, subdomain, homoglyph, digits, other_suffix] }
+        detectedAt: { type: string, format: date-time }
+        note: { type: string }
+    BrandWatchOverview:
+      type: object
+      additionalProperties: false
+      required: [orgId, plan, enabled, domains, alerts, statement]
+      properties:
+        orgId: { $ref: '#/components/schemas/ScenarioId' }
+        plan: { $ref: '#/components/schemas/PlanTier' }
+        enabled: { type: boolean }
+        domains:
+          type: array
+          maxItems: 5
+          items: { type: string }
+        alerts:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/BrandWatchAlert' }
+        lastScanAt: { type: string, format: date-time }
+        statement: { type: string }

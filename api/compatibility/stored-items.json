@@ -343,9 +343,164 @@
    "encoding": "text",
    "model": null,
    "required": true
+  },
+  {
+   "partition": "ORG#",
+   "sort": "META",
+   "attribute": "version",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "ORG#",
+   "sort": "META",
+   "attribute": "org",
+   "encoding": "json",
+   "model": "phishai.domain.b2b:OrganizationRecord",
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "B2B",
+   "attribute": "version",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "B2B",
+   "attribute": "b2b",
+   "encoding": "json",
+   "model": "phishai.domain.b2b:UserB2BRecord",
+   "required": true
+  },
+  {
+   "partition": "INVITE#",
+   "sort": "META",
+   "attribute": "invite",
+   "encoding": "json",
+   "model": "phishai.domain.b2b:OrgInviteRecord",
+   "required": true
+  },
+  {
+   "partition": "INVITE#",
+   "sort": "META",
+   "attribute": "usedCount",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "INVITE#",
+   "sort": "META",
+   "attribute": "expiresAt",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "CERT#",
+   "sort": "META",
+   "attribute": "cert",
+   "encoding": "json",
+   "model": "phishai.domain.b2b:CertificateRecord",
+   "required": true
+  },
+  {
+   "partition": "BILLING_EVENT#",
+   "sort": "META",
+   "attribute": "event",
+   "encoding": "json",
+   "model": "phishai.domain.b2b:BillingEventRecord",
+   "required": true
+  },
+  {
+   "partition": "BILLING_EVENT#",
+   "sort": "META",
+   "attribute": "expiresAt",
+   "encoding": "number",
+   "model": null,
+   "required": true
   }
  ],
  "items": [
+  {
+   "event": {
+    "S": "{\"id\":\"evt_boundary_0003\",\"eventType\":\"checkout.session.completeddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"orgId\":\"o\",\"receivedAt\":\"2026-11-25T22:36:15Z\"}"
+   },
+   "expiresAt": {
+    "N": "1803422175"
+   },
+   "pk": {
+    "S": "BILLING_EVENT#evt_boundary_0003"
+   },
+   "sk": {
+    "S": "META"
+   }
+  },
+  {
+   "event": {
+    "S": "{\"id\":\"evt_boundary_0004\",\"eventType\":\"c\",\"orgId\":\"org-journey-0001\",\"receivedAt\":\"2026-11-25T22:36:15Z\"}"
+   },
+   "expiresAt": {
+    "N": "1803422175"
+   },
+   "pk": {
+    "S": "BILLING_EVENT#evt_boundary_0004"
+   },
+   "sk": {
+    "S": "META"
+   }
+  },
+  {
+   "event": {
+    "S": "{\"id\":\"evt_journey_0001\",\"eventType\":\"checkout.session.completed\",\"orgId\":\"org-journey-0001\",\"receivedAt\":\"2026-11-25T22:36:15Z\"}"
+   },
+   "expiresAt": {
+    "N": "1803422175"
+   },
+   "pk": {
+    "S": "BILLING_EVENT#evt_journey_0001"
+   },
+   "sk": {
+    "S": "META"
+   }
+  },
+  {
+   "cert": {
+    "S": "{\"id\":\"b2b-cert-0010\",\"userId\":\"boundary-010\",\"recipientLabel\":\"Example Learnerrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\"issuedAt\":\"2026-11-25T22:36:15Z\",\"expiresAt\":\"2027-11-25T22:36:15Z\",\"passMark\":100,\"rulesVersion\":1,\"modules\":[{\"module\":\"email\",\"name\":\"E\",\"score\":100,\"status\":\"proficient\"},{\"module\":\"voice\",\"name\":\"Phone calls\",\"score\":90,\"status\":\"proficient\"},{\"module\":\"web\",\"name\":\"Sign-in pages\",\"score\":85,\"status\":\"proficient\"}]}"
+   },
+   "pk": {
+    "S": "CERT#b2b-cert-0010"
+   },
+   "sk": {
+    "S": "META"
+   }
+  },
+  {
+   "cert": {
+    "S": "{\"id\":\"b2b-cert-0011\",\"userId\":\"boundary-011\",\"recipientLabel\":\"E\",\"issuedAt\":\"2026-11-25T22:36:15Z\",\"expiresAt\":\"2027-11-25T22:36:15Z\",\"passMark\":1,\"rulesVersion\":1,\"modules\":[{\"module\":\"email\",\"name\":\"Email\",\"score\":0,\"status\":\"proficient\"},{\"module\":\"voice\",\"name\":\"Phone calls\",\"score\":90,\"status\":\"proficient\"},{\"module\":\"web\",\"name\":\"Sign-in pages\",\"score\":85,\"status\":\"proficient\"}]}"
+   },
+   "pk": {
+    "S": "CERT#b2b-cert-0011"
+   },
+   "sk": {
+    "S": "META"
+   }
+  },
+  {
+   "cert": {
+    "S": "{\"id\":\"cert-journey-0001\",\"userId\":\"6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f\",\"recipientLabel\":\"Example Learner\",\"issuedAt\":\"2026-11-25T22:36:15Z\",\"expiresAt\":\"2027-11-25T22:36:15Z\",\"passMark\":80,\"rulesVersion\":1,\"modules\":[{\"module\":\"email\",\"name\":\"Email\",\"score\":88,\"status\":\"proficient\"},{\"module\":\"voice\",\"name\":\"Phone calls\",\"score\":90,\"status\":\"proficient\"},{\"module\":\"web\",\"name\":\"Sign-in pages\",\"score\":85,\"status\":\"proficient\"}]}"
+   },
+   "pk": {
+    "S": "CERT#cert-journey-0001"
+   },
+   "sk": {
+    "S": "META"
+   }
+  },
   {
    "count": {
     "N": "4"
@@ -358,6 +513,155 @@
    },
    "sk": {
     "S": "QUOTA#waitlist#2026-11-25"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1796250975"
+   },
+   "invite": {
+    "S": "{\"codeHash\":\"5095ced7c7ef292bac4c9e2153cab3b8d0abb61a420b97e4eae26661693ad353\",\"orgId\":\"org-journey-0001\",\"createdBy\":\"6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f\",\"createdAt\":\"2026-11-25T22:36:15Z\",\"expiresAt\":\"2026-12-02T22:36:15Z\",\"maxUses\":5,\"usedCount\":1,\"revoked\":false}"
+   },
+   "pk": {
+    "S": "INVITE#5095ced7c7ef292bac4c9e2153cab3b8d0abb61a420b97e4eae26661693ad353"
+   },
+   "sk": {
+    "S": "META"
+   },
+   "usedCount": {
+    "N": "1"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1827182175"
+   },
+   "invite": {
+    "S": "{\"codeHash\":\"62c4cbab8f69e79cfc6940ab7a727a452a938a36cf1e1aaac5e97e9780f4b652\",\"orgId\":\"org-journey-0001\",\"createdBy\":\"6\",\"createdAt\":\"2026-11-25T22:36:15Z\",\"expiresAt\":\"2027-11-25T22:36:15Z\",\"maxUses\":1,\"usedCount\":0,\"revoked\":false}"
+   },
+   "pk": {
+    "S": "INVITE#62c4cbab8f69e79cfc6940ab7a727a452a938a36cf1e1aaac5e97e9780f4b652"
+   },
+   "sk": {
+    "S": "META"
+   },
+   "usedCount": {
+    "N": "0"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1827182175"
+   },
+   "invite": {
+    "S": "{\"codeHash\":\"7ee4dd1dfd07cf6c4dbd6446db59cad2d095d4b17c272a61c23158de8511196a\",\"orgId\":\"o\",\"createdBy\":\"6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"createdAt\":\"2026-11-25T22:36:15Z\",\"expiresAt\":\"2027-11-25T22:36:15Z\",\"maxUses\":100,\"usedCount\":100,\"revoked\":false}"
+   },
+   "pk": {
+    "S": "INVITE#7ee4dd1dfd07cf6c4dbd6446db59cad2d095d4b17c272a61c23158de8511196a"
+   },
+   "sk": {
+    "S": "META"
+   },
+   "usedCount": {
+    "N": "100"
+   }
+  },
+  {
+   "org": {
+    "S": "{\"id\":\"b2b-org-0005\",\"name\":\"Acme Security Teammmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\",\"plan\":\"business\",\"seatLimit\":10000,\"ownerId\":\"boundary-005\",\"createdAt\":\"2026-11-25T22:36:15Z\",\"updatedAt\":\"2026-11-25T22:37:15Z\",\"version\":1,\"members\":{\"6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f\":{\"userId\":\"6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"displayLabel\":\"Ownerrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\"role\":\"owner\",\"joinedAt\":\"2026-11-25T22:36:15Z\"}},\"billing\":{\"stripeCustomerId\":\"cus_journey123\",\"stripeSubscriptionId\":\"sub_journey123\",\"subscriptionStatus\":\"active\"},\"brandWatch\":{\"domains\":[\"acme.example\",\"acme.example\",\"acme.example\",\"acme.example\",\"acme.example\"],\"alerts\":[{\"id\":\"a\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b1\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b2\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b3\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b4\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b5\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b6\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b7\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b8\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b9\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b10\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b11\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b12\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b13\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b14\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b15\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b16\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b17\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b18\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b19\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b20\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b21\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b22\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b23\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b24\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b25\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b26\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b27\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b28\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b29\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b30\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b31\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b32\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b33\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b34\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b35\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b36\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b37\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b38\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b39\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b40\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b41\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b42\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b43\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b44\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b45\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b46\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b47\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b48\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"},{\"id\":\"a-b49\",\"monitoredDomain\":\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"candidateDomain\":\"acme-login.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"reason\":\"C\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"S\"}],\"lastScanAt\":\"2026-11-25T22:36:15Z\"}}"
+   },
+   "pk": {
+    "S": "ORG#b2b-org-0005"
+   },
+   "sk": {
+    "S": "META"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "org": {
+    "S": "{\"id\":\"b2b-org-0006\",\"name\":\"A\",\"plan\":\"business\",\"seatLimit\":1,\"ownerId\":\"boundary-006\",\"createdAt\":\"2026-11-25T22:36:15Z\",\"updatedAt\":\"2026-11-25T22:37:15Z\",\"version\":1,\"members\":{\"6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f\":{\"userId\":\"6\",\"displayLabel\":\"O\",\"role\":\"owner\",\"joinedAt\":\"2026-11-25T22:36:15Z\"}},\"billing\":{\"stripeCustomerId\":\"cus_journey123\",\"stripeSubscriptionId\":\"sub_journey123\",\"subscriptionStatus\":\"active\"},\"brandWatch\":{\"domains\":[\"acme.exampleeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"],\"alerts\":[{\"id\":\"alert-journey-0001\",\"monitoredDomain\":\"acme\",\"candidateDomain\":\"acme\",\"reason\":\"Combines acme with extra words on another domain.\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"Suspicion, not proof: certificate issuance alone does not confirm malicious use.\"}],\"lastScanAt\":\"2026-11-25T22:36:15Z\"}}"
+   },
+   "pk": {
+    "S": "ORG#b2b-org-0006"
+   },
+   "sk": {
+    "S": "META"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "org": {
+    "S": "{\"id\":\"b2b-org-0007\",\"name\":\"Acme Security Team\",\"plan\":\"business\",\"seatLimit\":100,\"ownerId\":\"boundary-007\",\"createdAt\":\"2026-11-25T22:36:15Z\",\"updatedAt\":\"2026-11-25T22:37:15Z\",\"version\":1,\"members\":{\"6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f\":{\"userId\":\"6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f\",\"displayLabel\":\"Owner\",\"role\":\"owner\",\"joinedAt\":\"2026-11-25T22:36:15Z\"}},\"billing\":{\"stripeCustomerId\":\"cus_journey123\",\"stripeSubscriptionId\":\"sub_journey123\",\"subscriptionStatus\":\"active\"},\"brandWatch\":{\"domains\":[\"acme\"],\"alerts\":[{\"id\":\"alert-journey-0001\",\"monitoredDomain\":\"acme.example\",\"candidateDomain\":\"acme-login.example\",\"reason\":\"Combines acme with extra words on another domain.\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"Suspicion, not proof: certificate issuance alone does not confirm malicious use.\"}],\"lastScanAt\":\"2026-11-25T22:36:15Z\"}}"
+   },
+   "pk": {
+    "S": "ORG#b2b-org-0007"
+   },
+   "sk": {
+    "S": "META"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "org": {
+    "S": "{\"id\":\"b2b-uorg-0032\",\"name\":\"Boundary Team\",\"plan\":\"free\",\"seatLimit\":5,\"ownerId\":\"boundary-032\",\"createdAt\":\"2026-11-25T22:36:15Z\",\"updatedAt\":\"2026-11-25T22:36:15Z\",\"version\":1,\"members\":{\"boundary-032\":{\"userId\":\"boundary-032\",\"displayLabel\":\"Boundary\",\"role\":\"owner\",\"joinedAt\":\"2026-11-25T22:36:15Z\"}},\"billing\":{\"stripeCustomerId\":null,\"stripeSubscriptionId\":null,\"subscriptionStatus\":\"none\"},\"brandWatch\":{\"domains\":[],\"alerts\":[],\"lastScanAt\":null}}"
+   },
+   "pk": {
+    "S": "ORG#b2b-uorg-0032"
+   },
+   "sk": {
+    "S": "META"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "org": {
+    "S": "{\"id\":\"b2b-uorg-0033\",\"name\":\"Boundary Team\",\"plan\":\"free\",\"seatLimit\":5,\"ownerId\":\"boundary-033\",\"createdAt\":\"2026-11-25T22:36:15Z\",\"updatedAt\":\"2026-11-25T22:36:15Z\",\"version\":1,\"members\":{\"boundary-033\":{\"userId\":\"boundary-033\",\"displayLabel\":\"Boundary\",\"role\":\"owner\",\"joinedAt\":\"2026-11-25T22:36:15Z\"}},\"billing\":{\"stripeCustomerId\":null,\"stripeSubscriptionId\":null,\"subscriptionStatus\":\"none\"},\"brandWatch\":{\"domains\":[],\"alerts\":[],\"lastScanAt\":null}}"
+   },
+   "pk": {
+    "S": "ORG#b2b-uorg-0033"
+   },
+   "sk": {
+    "S": "META"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "org": {
+    "S": "{\"id\":\"b2b-uorg-0034\",\"name\":\"Boundary Team\",\"plan\":\"free\",\"seatLimit\":5,\"ownerId\":\"boundary-034\",\"createdAt\":\"2026-11-25T22:36:15Z\",\"updatedAt\":\"2026-11-25T22:36:15Z\",\"version\":1,\"members\":{\"boundary-034\":{\"userId\":\"boundary-034\",\"displayLabel\":\"Boundary\",\"role\":\"owner\",\"joinedAt\":\"2026-11-25T22:36:15Z\"}},\"billing\":{\"stripeCustomerId\":null,\"stripeSubscriptionId\":null,\"subscriptionStatus\":\"none\"},\"brandWatch\":{\"domains\":[],\"alerts\":[],\"lastScanAt\":null}}"
+   },
+   "pk": {
+    "S": "ORG#b2b-uorg-0034"
+   },
+   "sk": {
+    "S": "META"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "org": {
+    "S": "{\"id\":\"org-journey-0001\",\"name\":\"Acme Security Team\",\"plan\":\"business\",\"seatLimit\":100,\"ownerId\":\"6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f\",\"createdAt\":\"2026-11-25T22:36:15Z\",\"updatedAt\":\"2026-11-25T22:37:15Z\",\"version\":4,\"members\":{\"6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f\":{\"userId\":\"6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f\",\"displayLabel\":\"Owner\",\"role\":\"owner\",\"joinedAt\":\"2026-11-25T22:36:15Z\"}},\"billing\":{\"stripeCustomerId\":\"cus_journey123\",\"stripeSubscriptionId\":\"sub_journey123\",\"subscriptionStatus\":\"active\"},\"brandWatch\":{\"domains\":[\"acme.example\"],\"alerts\":[{\"id\":\"alert-journey-0001\",\"monitoredDomain\":\"acme.example\",\"candidateDomain\":\"acme-login.example\",\"reason\":\"Combines acme with extra words on another domain.\",\"matchKind\":\"combo\",\"detectedAt\":\"2026-11-25T22:36:15Z\",\"note\":\"Suspicion, not proof: certificate issuance alone does not confirm malicious use.\"}],\"lastScanAt\":\"2026-11-25T22:36:15Z\"}}"
+   },
+   "pk": {
+    "S": "ORG#org-journey-0001"
+   },
+   "sk": {
+    "S": "META"
+   },
+   "version": {
+    "N": "4"
    }
   },
   {
@@ -10276,6 +10580,20 @@
    }
   },
   {
+   "b2b": {
+    "S": "{\"orgIds\":[],\"certificateIds\":[],\"version\":2}"
+   },
+   "pk": {
+    "S": "USER#6f1c2d3e-4b5a-4c7d-8e9f-000000000000"
+   },
+   "sk": {
+    "S": "B2B"
+   },
+   "version": {
+    "N": "2"
+   }
+  },
+  {
    "entries": {
     "L": [
      {
@@ -10530,6 +10848,20 @@
    },
    "sk": {
     "S": "AUDIOCLAIM#5c0ffee0-0000-4000-8000-a00000000001"
+   }
+  },
+  {
+   "b2b": {
+    "S": "{\"orgIds\":[\"org-journey-0001\"],\"certificateIds\":[\"cert-journey-0001\"],\"version\":2}"
+   },
+   "pk": {
+    "S": "USER#6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f"
+   },
+   "sk": {
+    "S": "B2B"
+   },
+   "version": {
+    "N": "2"
    }
   },
   {
@@ -11374,8 +11706,50 @@
    }
   },
   {
+   "b2b": {
+    "S": "{\"orgIds\":[\"b2b-org-0005\"],\"certificateIds\":[],\"version\":1}"
+   },
    "pk": {
-    "S": "USER#boundary-003"
+    "S": "USER#boundary-005"
+   },
+   "sk": {
+    "S": "B2B"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "b2b": {
+    "S": "{\"orgIds\":[\"b2b-org-0006\"],\"certificateIds\":[],\"version\":1}"
+   },
+   "pk": {
+    "S": "USER#boundary-006"
+   },
+   "sk": {
+    "S": "B2B"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "b2b": {
+    "S": "{\"orgIds\":[\"b2b-org-0007\"],\"certificateIds\":[],\"version\":1}"
+   },
+   "pk": {
+    "S": "USER#boundary-007"
+   },
+   "sk": {
+    "S": "B2B"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "pk": {
+    "S": "USER#boundary-008"
    },
    "sk": {
     "S": "PROGRESSION"
@@ -11392,7 +11766,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-003"
+    "S": "USER#boundary-008"
    },
    "record": {
     "S": "{\"round\":{\"id\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"items\":[{\"item\":{\"id\":\"demo-email-01-c2\",\"templateId\":\"tpl-email-payment-unauthorized-account\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"suspicious_link\",\"urgency_or_threat\",\"credential_request\"],\"use\":\"practice\",\"organization\":\"paypal\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"040315aead8e1f96\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-02\",\"templateId\":\"tpl-email-code-confirm-on-page\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"urgency_or_threat\",\"payment_or_gift_card_request\",\"too_good_to_be_true\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"target\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"798fca808cefcb1d\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-02-c1\",\"templateId\":\"tpl-email-job-offer-details\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"urgency_or_threat\",\"payment_or_gift_card_request\",\"too_good_to_be_true\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"target\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"f7f052b9b959d3a5\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-02-c2\",\"templateId\":\"tpl-email-prize-reply-gift-card-fee\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"urgency_or_threat\",\"payment_or_gift_card_request\",\"too_good_to_be_true\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"target\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"fa22627e2c52ecb9\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-04-c2\",\"templateId\":\"tpl-email-password-reset-requested\",\"channel\":\"email\",\"answer\":\"legitimate\",\"tier\":2,\"categories\":[],\"use\":\"practice\",\"organization\":\"spotify\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"be119a1b5bf68467\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-voice-05\",\"templateId\":\"tpl-voice-interview-scheduling-call\",\"channel\":\"voice\",\"answer\":\"legitimate\",\"tier\":1,\"categories\":[],\"use\":\"practice\",\"organization\":\"verizon\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"9588e0830821b212\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-voice-01\",\"templateId\":\"tpl-voice-account-disable-code\",\"channel\":\"voice\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"urgency_or_threat\",\"impersonation\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"fedex\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"de2e990110ad5a31\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-01-c1\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"suspicious_link\",\"urgency_or_threat\",\"credential_request\"],\"use\":\"practice\",\"organization\":\"paypal\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"72fd9112786c282f\",\"rejected\":null},\"fresh\":true}],\"openedAt\":\"2026-11-25T22:34:15Z\",\"expiresAt\":\"2026-11-25T23:04:15Z\"},\"answers\":{\"demo-email-01-c2\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:34:30Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-email-02\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:34:45Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-email-02-c1\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:35:00Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-email-02-c2\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:35:15Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-email-04-c2\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:35:30Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-voice-05\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:35:45Z\",\"xp\":0,\"module\":{\"module\":\"voice\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-voice-01\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:36:00Z\",\"xp\":0,\"module\":{\"module\":\"voice\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-email-01-c1\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:36:15Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}}},\"summary\":{\"roundId\":\"0\",\"status\":\"counts\",\"closedAt\":\"2026-11-25T22:36:15Z\",\"xp\":{\"answers\":0,\"completionBonus\":0,\"firstRoundBonus\":0,\"total\":0},\"totalXp\":0,\"level\":{\"level\":20,\"title\":\"Trainee\",\"totalXp\":0,\"xpIntoLevel\":0,\"xpForNextLevel\":80,\"xpToNextLevel\":60,\"fraction\":1.0},\"levelsGained\":[],\"calibration\":{\"hits\":0,\"misses\":0,\"falseAlarms\":0,\"correctRejections\":0,\"hitRate\":1.0,\"falseAlarmRate\":1.0,\"bias\":null},\"streak\":{\"change\":\"extended\",\"days\":0,\"longest\":0,\"frozenDay\":null,\"milestone\":null},\"achievementsEarned\":[]},\"corrections\":null,\"check\":null}"
@@ -11403,7 +11777,7 @@
   },
   {
    "pk": {
-    "S": "USER#boundary-004"
+    "S": "USER#boundary-009"
    },
    "sk": {
     "S": "PROGRESSION"
@@ -11420,7 +11794,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-004"
+    "S": "USER#boundary-009"
    },
    "record": {
     "S": "{\"round\":{\"id\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"items\":[{\"item\":{\"id\":\"demo-email-01-c2\",\"templateId\":\"tpl-email-payment-unauthorized-account\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"suspicious_link\",\"urgency_or_threat\",\"credential_request\"],\"use\":\"practice\",\"organization\":\"paypal\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"040315aead8e1f96\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-02\",\"templateId\":\"tpl-email-code-confirm-on-page\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"urgency_or_threat\",\"payment_or_gift_card_request\",\"too_good_to_be_true\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"target\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"798fca808cefcb1d\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-02-c1\",\"templateId\":\"tpl-email-job-offer-details\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"urgency_or_threat\",\"payment_or_gift_card_request\",\"too_good_to_be_true\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"target\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"f7f052b9b959d3a5\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-02-c2\",\"templateId\":\"tpl-email-prize-reply-gift-card-fee\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"urgency_or_threat\",\"payment_or_gift_card_request\",\"too_good_to_be_true\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"target\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"fa22627e2c52ecb9\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-04-c2\",\"templateId\":\"tpl-email-password-reset-requested\",\"channel\":\"email\",\"answer\":\"legitimate\",\"tier\":2,\"categories\":[],\"use\":\"practice\",\"organization\":\"spotify\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"be119a1b5bf68467\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-voice-05\",\"templateId\":\"tpl-voice-interview-scheduling-call\",\"channel\":\"voice\",\"answer\":\"legitimate\",\"tier\":1,\"categories\":[],\"use\":\"practice\",\"organization\":\"verizon\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"9588e0830821b212\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-voice-01\",\"templateId\":\"tpl-voice-account-disable-code\",\"channel\":\"voice\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"urgency_or_threat\",\"impersonation\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"fedex\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"de2e990110ad5a31\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-01-c1\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"suspicious_link\",\"urgency_or_threat\",\"credential_request\"],\"use\":\"practice\",\"organization\":\"paypal\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"72fd9112786c282f\",\"rejected\":null},\"fresh\":true}],\"openedAt\":\"2026-11-25T22:34:15Z\",\"expiresAt\":\"2026-11-25T23:04:15Z\"},\"answers\":{\"demo-email-01-c2\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:34:30Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-email-02\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:34:45Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-email-02-c1\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:35:00Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-email-02-c2\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:35:15Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-email-04-c2\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:35:30Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-voice-05\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:35:45Z\",\"xp\":0,\"module\":{\"module\":\"voice\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-voice-01\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:36:00Z\",\"xp\":0,\"module\":{\"module\":\"voice\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-email-01-c1\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-25T22:36:15Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}}},\"summary\":{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000005\",\"status\":\"counts\",\"closedAt\":\"2026-11-25T22:36:15Z\",\"xp\":{\"answers\":0,\"completionBonus\":10,\"firstRoundBonus\":10,\"total\":20},\"totalXp\":20,\"level\":{\"level\":1,\"title\":\"Trainee\",\"totalXp\":20,\"xpIntoLevel\":20,\"xpForNextLevel\":80,\"xpToNextLevel\":60,\"fraction\":0.0},\"levelsGained\":[],\"calibration\":{\"hits\":0,\"misses\":6,\"falseAlarms\":2,\"correctRejections\":0,\"hitRate\":0.0,\"falseAlarmRate\":0.0,\"bias\":null},\"streak\":{\"change\":\"extended\",\"days\":1,\"longest\":1,\"frozenDay\":null,\"milestone\":null},\"achievementsEarned\":[]},\"corrections\":null,\"check\":null}"
@@ -11430,8 +11804,36 @@
    }
   },
   {
+   "b2b": {
+    "S": "{\"orgIds\":[],\"certificateIds\":[\"b2b-cert-0010\"],\"version\":1}"
+   },
    "pk": {
-    "S": "USER#boundary-005"
+    "S": "USER#boundary-010"
+   },
+   "sk": {
+    "S": "B2B"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "b2b": {
+    "S": "{\"orgIds\":[],\"certificateIds\":[\"b2b-cert-0011\"],\"version\":1}"
+   },
+   "pk": {
+    "S": "USER#boundary-011"
+   },
+   "sk": {
+    "S": "B2B"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "pk": {
+    "S": "USER#boundary-012"
    },
    "sk": {
     "S": "PROGRESSION"
@@ -11448,7 +11850,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-005"
+    "S": "USER#boundary-012"
    },
    "record": {
     "S": "{\"round\":{\"id\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"items\":[{\"item\":{\"id\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"channel\":\"email\",\"answer\":\"legitimate\",\"tier\":1,\"categories\":[],\"use\":\"practice\",\"organization\":\"google\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"552c37f3b5672820\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-05-c2\",\"templateId\":\"tpl-email-maintenance-notice\",\"channel\":\"email\",\"answer\":\"legitimate\",\"tier\":1,\"categories\":[],\"use\":\"practice\",\"organization\":\"google\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"0d43c8fef31bd2f4\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-02-c1\",\"templateId\":\"tpl-email-job-offer-details\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"urgency_or_threat\",\"payment_or_gift_card_request\",\"too_good_to_be_true\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"target\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"f7f052b9b959d3a5\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-02-c2\",\"templateId\":\"tpl-email-prize-reply-gift-card-fee\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"urgency_or_threat\",\"payment_or_gift_card_request\",\"too_good_to_be_true\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"target\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"fa22627e2c52ecb9\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-01\",\"templateId\":\"tpl-email-account-closure-reply-id\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"suspicious_link\",\"urgency_or_threat\",\"credential_request\"],\"use\":\"practice\",\"organization\":\"paypal\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"d5bf8e8351e1d122\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-voice-02\",\"templateId\":\"tpl-voice-account-hacked-password\",\"channel\":\"voice\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"urgency_or_threat\",\"payment_or_gift_card_request\",\"impersonation\",\"remote_access_request\"],\"use\":\"practice\",\"organization\":\"apple\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"9db80e1948ea026c\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-voice-05-c1\",\"templateId\":\"tpl-voice-learner-calls-bill-number-charge-question\",\"channel\":\"voice\",\"answer\":\"legitimate\",\"tier\":1,\"categories\":[],\"use\":\"practice\",\"organization\":\"verizon\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"2e6e8917638d32b3\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-01-c1\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"suspicious_link\",\"urgency_or_threat\",\"credential_request\"],\"use\":\"practice\",\"organization\":\"paypal\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"72fd9112786c282f\",\"rejected\":null},\"fresh\":true}],\"openedAt\":\"2026-11-23T22:00:00Z\",\"expiresAt\":\"2026-11-23T22:30:00Z\"},\"answers\":{\"demo-email-05-c1\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-23T22:00:15Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-email-05-c2\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-23T22:00:30Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-02-c1\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-23T22:00:45Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-02-c2\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-23T22:01:00Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-01\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-23T22:01:15Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-voice-02\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-23T22:01:30Z\",\"xp\":10,\"module\":{\"module\":\"voice\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-voice-05-c1\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-23T22:01:45Z\",\"xp\":10,\"module\":{\"module\":\"voice\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-01-c1\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-23T22:02:00Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}}},\"summary\":{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000001\",\"status\":\"counts\",\"closedAt\":\"2026-11-23T22:02:00Z\",\"xp\":{\"answers\":70,\"completionBonus\":10,\"firstRoundBonus\":10,\"total\":90},\"totalXp\":90,\"level\":{\"level\":2,\"title\":\"Trainee\",\"totalXp\":90,\"xpIntoLevel\":10,\"xpForNextLevel\":100,\"xpToNextLevel\":90,\"fraction\":0.1},\"levelsGained\":[2],\"calibration\":{\"hits\":5,\"misses\":0,\"falseAlarms\":1,\"correctRejections\":2,\"hitRate\":1.0,\"falseAlarmRate\":0.3333333333333333,\"bias\":\"balanced\"},\"streak\":{\"change\":\"extended\",\"days\":1,\"longest\":1,\"frozenDay\":null,\"milestone\":null},\"achievementsEarned\":[{\"id\":\"first_catch\",\"name\":\"First catch\",\"criterion\":\"Identify a phishing message correctly.\",\"earned\":true}]},\"corrections\":{\"demo-email-05-c1\":{\"attempts\":0,\"correctedAt\":\"2026-11-23T22:02:00Z\"}},\"check\":null}"
@@ -11462,7 +11864,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-006"
+    "S": "USER#boundary-013"
    },
    "scenario": {
     "M": {
@@ -11568,7 +11970,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-007"
+    "S": "USER#boundary-014"
    },
    "scenario": {
     "M": {
@@ -11633,7 +12035,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-008"
+    "S": "USER#boundary-015"
    },
    "scenario": {
     "M": {
@@ -11746,7 +12148,7 @@
   },
   {
    "pk": {
-    "S": "USER#boundary-009"
+    "S": "USER#boundary-016"
    },
    "sk": {
     "S": "PROGRESSION"
@@ -11763,7 +12165,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-009"
+    "S": "USER#boundary-016"
    },
    "record": {
     "S": "{\"round\":{\"id\":\"0d5e1a2b-0000-4000-8000-000000000002\",\"items\":[{\"item\":{\"id\":\"demo-email-01-c2\",\"templateId\":\"tpl-email-payment-unauthorized-account\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"suspicious_link\",\"urgency_or_threat\",\"credential_request\"],\"use\":\"practice\",\"organization\":\"paypal\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"040315aead8e1f96\",\"rejected\":null},\"fresh\":true},{\"item\":{\"id\":\"demo-email-05\",\"templateId\":\"tpl-email-blocked-signin-attempt\",\"channel\":\"email\",\"answer\":\"legitimate\",\"tier\":1,\"categories\":[],\"use\":\"practice\",\"organization\":\"google\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"df858396bd8034fd\",\"rejected\":null},\"fresh\":true}],\"openedAt\":\"2026-11-24T22:02:00Z\",\"expiresAt\":\"2026-11-24T22:32:00Z\"},\"answers\":{\"demo-email-01-c2\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-24T22:02:15Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":false,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-05\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-11-24T22:02:30Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":false,\"fixItOpened\":false,\"fixItCleared\":true}}},\"summary\":{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000002\",\"status\":\"too_small\",\"closedAt\":\"2026-11-24T22:02:30Z\",\"xp\":{\"answers\":0,\"completionBonus\":0,\"firstRoundBonus\":0,\"total\":0},\"totalXp\":105,\"level\":{\"level\":2,\"title\":\"Trainee\",\"totalXp\":105,\"xpIntoLevel\":25,\"xpForNextLevel\":100,\"xpToNextLevel\":75,\"fraction\":0.25},\"levelsGained\":[],\"calibration\":{\"hits\":1,\"misses\":0,\"falseAlarms\":0,\"correctRejections\":1,\"hitRate\":1.0,\"falseAlarmRate\":0.0,\"bias\":null},\"streak\":{\"change\":\"not_counted\",\"days\":1,\"longest\":1,\"frozenDay\":null,\"milestone\":null},\"achievementsEarned\":[]},\"corrections\":null,\"check\":{\"fixItId\":\"d\",\"similarId\":\"d\",\"contrastId\":\"d\"}}"
@@ -11774,7 +12176,7 @@
   },
   {
    "pk": {
-    "S": "USER#boundary-010"
+    "S": "USER#boundary-017"
    },
    "sk": {
     "S": "PROGRESSION"
@@ -11796,7 +12198,7 @@
       "BOOL": true
      },
      "scenarioId": {
-      "S": "boundary-011"
+      "S": "boundary-018"
      },
      "type": {
       "S": "email"
@@ -11807,15 +12209,15 @@
     }
    },
    "pk": {
-    "S": "USER#boundary-011"
+    "S": "USER#boundary-018"
    },
    "sk": {
-    "S": "ATTEMPT#boundary-011"
+    "S": "ATTEMPT#boundary-018"
    }
   },
   {
    "pk": {
-    "S": "USER#boundary-011"
+    "S": "USER#boundary-018"
    },
    "profile": {
     "M": {
@@ -12299,7 +12701,7 @@
   },
   {
    "pk": {
-    "S": "USER#boundary-012"
+    "S": "USER#boundary-019"
    },
    "sk": {
     "S": "PROGRESSION"
@@ -12313,7 +12715,7 @@
   },
   {
    "pk": {
-    "S": "USER#boundary-013"
+    "S": "USER#boundary-020"
    },
    "sk": {
     "S": "PROGRESSION"
@@ -12327,7 +12729,7 @@
   },
   {
    "pk": {
-    "S": "USER#boundary-014"
+    "S": "USER#boundary-021"
    },
    "sk": {
     "S": "PROGRESSION"
@@ -12348,7 +12750,7 @@
     ]
    },
    "pk": {
-    "S": "USER#boundary-015"
+    "S": "USER#boundary-022"
    },
    "sk": {
     "S": "MODULEEVENTS#0"
@@ -12356,7 +12758,7 @@
   },
   {
    "pk": {
-    "S": "USER#boundary-015"
+    "S": "USER#boundary-022"
    },
    "sk": {
     "S": "PROGRESSION"
@@ -12377,7 +12779,7 @@
     ]
    },
    "pk": {
-    "S": "USER#boundary-016"
+    "S": "USER#boundary-023"
    },
    "sk": {
     "S": "MODULEEVENTS#0"
@@ -12385,7 +12787,7 @@
   },
   {
    "pk": {
-    "S": "USER#boundary-016"
+    "S": "USER#boundary-023"
    },
    "sk": {
     "S": "PROGRESSION"
@@ -12399,7 +12801,7 @@
   },
   {
    "pk": {
-    "S": "USER#boundary-019"
+    "S": "USER#boundary-028"
    },
    "sk": {
     "S": "PROGRESSION"
@@ -12416,7 +12818,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-019"
+    "S": "USER#boundary-028"
    },
    "record": {
     "S": "{\"round\":{\"id\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"items\":[{\"item\":{\"id\":\"demo-email-01-c1\",\"templateId\":\"tpl-email-code-reply-to-approve\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"suspicious_link\",\"urgency_or_threat\",\"credential_request\"],\"use\":\"practice\",\"organization\":\"paypal\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"72fd9112786c282f\",\"rejected\":null},\"fresh\":false,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":0}},{\"item\":{\"id\":\"demo-email-02-c1\",\"templateId\":\"tpl-email-job-offer-details\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"lookalike_domain\",\"urgency_or_threat\",\"payment_or_gift_card_request\",\"too_good_to_be_true\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"target\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"f7f052b9b959d3a5\",\"rejected\":null},\"fresh\":false,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}},{\"item\":{\"id\":\"demo-email-03-c1\",\"templateId\":\"tpl-email-device-id-locked\",\"channel\":\"email\",\"answer\":\"phishing\",\"tier\":3,\"categories\":[\"suspicious_link\",\"urgency_or_threat\",\"credential_request\",\"sender_mismatch\"],\"use\":\"practice\",\"organization\":\"apple\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"642f12e4145bf150\",\"rejected\":null},\"fresh\":false,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}},{\"item\":{\"id\":\"demo-email-04-c1\",\"templateId\":\"tpl-email-job-application-received\",\"channel\":\"email\",\"answer\":\"legitimate\",\"tier\":2,\"categories\":[],\"use\":\"practice\",\"organization\":\"spotify\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"95b35cb10ed31d57\",\"rejected\":null},\"fresh\":false,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}},{\"item\":{\"id\":\"demo-email-05-c1\",\"templateId\":\"tpl-email-colleague-shared-file\",\"channel\":\"email\",\"answer\":\"legitimate\",\"tier\":1,\"categories\":[],\"use\":\"practice\",\"organization\":\"google\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"552c37f3b5672820\",\"rejected\":null},\"fresh\":false,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}},{\"item\":{\"id\":\"demo-voice-01-c1\",\"templateId\":\"tpl-voice-parcel-seized-inspector-threat\",\"channel\":\"voice\",\"answer\":\"phishing\",\"tier\":1,\"categories\":[\"urgency_or_threat\",\"impersonation\",\"personal_information_request\"],\"use\":\"practice\",\"organization\":\"fedex\",\"generation\":0,\"checked\":\"c72b555823ddadca\",\"premise\":\"b482f1cd06dc1c99\",\"rejected\":null},\"fresh\":false,\"revisit\":{\"lastSeenOn\":\"2026-11-23\",\"daysSinceSeen\":22}}],\"openedAt\":\"2026-12-15T22:00:00Z\",\"expiresAt\":\"2026-12-15T22:30:00Z\"},\"answers\":{\"demo-email-01-c1\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-12-15T22:00:15Z\",\"xp\":0,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":true,\"fixItCleared\":false}},\"demo-email-02-c1\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-12-15T22:00:30Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-03-c1\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-12-15T22:00:45Z\",\"xp\":20,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-04-c1\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-12-15T22:01:00Z\",\"xp\":15,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-email-05-c1\":{\"verdict\":\"legitimate\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-12-15T22:01:15Z\",\"xp\":10,\"module\":{\"module\":\"email\",\"scoreBefore\":null,\"scoreAfter\":41,\"statusBefore\":\"not_shown\",\"statusAfter\":\"in_progress\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}},\"demo-voice-01-c1\":{\"verdict\":\"phishing\",\"secondsTaken\":15.0,\"answeredAt\":\"2026-12-15T22:01:30Z\",\"xp\":10,\"module\":{\"module\":\"voice\",\"scoreBefore\":null,\"scoreAfter\":null,\"statusBefore\":\"not_shown\",\"statusAfter\":\"not_shown\",\"counted\":true,\"fixItOpened\":false,\"fixItCleared\":false}}},\"summary\":{\"roundId\":\"0d5e1a2b-0000-4000-8000-000000000007\",\"status\":\"counts\",\"closedAt\":\"2026-12-15T22:01:30Z\",\"xp\":{\"answers\":65,\"completionBonus\":10,\"firstRoundBonus\":10,\"total\":85},\"totalXp\":180,\"level\":{\"level\":3,\"title\":\"Observer\",\"totalXp\":180,\"xpIntoLevel\":0,\"xpForNextLevel\":120,\"xpToNextLevel\":120,\"fraction\":0.0},\"levelsGained\":[3],\"calibration\":{\"hits\":3,\"misses\":1,\"falseAlarms\":0,\"correctRejections\":2,\"hitRate\":0.75,\"falseAlarmRate\":0.0,\"bias\":null},\"streak\":{\"change\":\"reset\",\"days\":1,\"longest\":1,\"frozenDay\":null,\"milestone\":null},\"achievementsEarned\":[]},\"corrections\":null,\"check\":null}"
@@ -12430,7 +12832,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-020"
+    "S": "USER#boundary-029"
    },
    "scenario": {
     "M": {
@@ -12533,7 +12935,7 @@
   },
   {
    "pk": {
-    "S": "USER#boundary-021"
+    "S": "USER#boundary-030"
    },
    "sk": {
     "S": "PROGRESSION"
@@ -12555,7 +12957,7 @@
       "BOOL": true
      },
      "scenarioId": {
-      "S": "boundary-022"
+      "S": "boundary-031"
      },
      "type": {
       "S": "email"
@@ -12566,15 +12968,15 @@
     }
    },
    "pk": {
-    "S": "USER#boundary-022"
+    "S": "USER#boundary-031"
    },
    "sk": {
-    "S": "ATTEMPT#boundary-022"
+    "S": "ATTEMPT#boundary-031"
    }
   },
   {
    "pk": {
-    "S": "USER#boundary-022"
+    "S": "USER#boundary-031"
    },
    "profile": {
     "M": {
@@ -12769,11 +13171,53 @@
    }
   },
   {
+   "b2b": {
+    "S": "{\"orgIds\":[\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\",\"org-journey-0001\"],\"certificateIds\":[\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\",\"cert-journey-0001\"],\"version\":1}"
+   },
+   "pk": {
+    "S": "USER#boundary-032"
+   },
+   "sk": {
+    "S": "B2B"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "b2b": {
+    "S": "{\"orgIds\":[\"o\"],\"certificateIds\":[\"c\"],\"version\":1}"
+   },
+   "pk": {
+    "S": "USER#boundary-033"
+   },
+   "sk": {
+    "S": "B2B"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "b2b": {
+    "S": "{\"orgIds\":[],\"certificateIds\":[],\"version\":1}"
+   },
+   "pk": {
+    "S": "USER#boundary-034"
+   },
+   "sk": {
+    "S": "B2B"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
    "expiresAt": {
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-023"
+    "S": "USER#boundary-035"
    },
    "scenario": {
     "M": {
@@ -12863,7 +13307,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-024"
+    "S": "USER#boundary-036"
    },
    "scenario": {
     "M": {
@@ -12922,7 +13366,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-025"
+    "S": "USER#boundary-037"
    },
    "scenario": {
     "M": {
@@ -12991,7 +13435,7 @@
     "N": "1827182175"
    },
    "pk": {
-    "S": "USER#boundary-026"
+    "S": "USER#boundary-038"
    },
    "scenario": {
     "M": {

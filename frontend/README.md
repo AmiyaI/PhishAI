@@ -574,3 +574,12 @@ e2e/            Playwright specs and API mocks
 - **Design rules are tested.** `scripts/design-rules.test.ts` fails on off
   scale spacing, loose font sizes, gradients, one sided borders, color
   literals, other icon sets and default motion curves.
+- **Team Mode, certificates and Brand Watch.** Public pages add `/teams`
+  (`TeamsPricingPage.tsx`, listed) and `/verify` plus `/verify/:certificateId`
+  (`VerifyCertificatePage.tsx`, unlisted, zero-PII certificate check). Signed-in
+  routes add `/app/teams` (`TeamsDashboardPage.tsx`: create or join an org via
+  copyable shareable invite codes or `?invite=`, seat meter, member proficiency
+  table, formula-safe CSV export, Stripe Checkout/Portal buttons when enabled, and
+  Business-tier Brand Watch domain alerts framed as suspicion, not proof) and
+  `/app/certificates` (`CertificatesPage.tsx`: module eligibility and 12 month
+  completion certificates, never "certification").

@@ -21,9 +21,12 @@ from phishai.adapters.bedrock import (
 )
 from phishai.adapters.dynamodb import DynamoRepository
 from phishai.api.app import create_app
+from phishai.b2b_service import B2BService
+from phishai.domain.b2b import PaidPlanTier
 from phishai.domain.demo import DemoPool, load_demo_pool
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy
 from phishai.domain.waitlist import SignupMode
+from phishai.ports import StripeCheckoutResult, StripePortalResult
 from phishai.progression_service import ProgressionService
 from phishai.quota_gate import QuotaGate
 from phishai.service import TrainingService
@@ -94,6 +97,7 @@ def http_event(
     query: dict[str, str] | None = None,
     user_id: str | None = None,
     source_ip: str = SOURCE_IP,
+    headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """An HTTP API v2 event. With base64_encoded, body is already the base64 text."""
     context: dict[str, Any] = {
@@ -117,12 +121,15 @@ def http_event(
     if user_id is not None:
         context["authorizer"] = {"jwt": {"claims": {"sub": user_id}, "scopes": None}}
     query_string = "&".join(f"{k}={v}" for k, v in (query or {}).items())
+    req_headers = {"content-type": "application/json", "host": "api.phishai.example"}
+    if headers:
+        req_headers.update({k.lower(): v for k, v in headers.items()})
     return {
         "version": "2.0",
         "routeKey": f"{method} {path}",
         "rawPath": path,
         "rawQueryString": query_string,
-        "headers": {"content-type": "application/json", "host": "api.phishai.example"},
+        "headers": req_headers,
         "queryStringParameters": query,
         "requestContext": context,
         "body": body,
@@ -136,7 +143,9 @@ HARNESS_SEED = 20261126
 def invoke(app: APIGatewayHttpResolver, event: dict[str, Any]) -> ApiResponse:
     raw = app.resolve(event, FakeLambdaContext())  # type: ignore[arg-type]
     headers = raw.get("headers") or {}
-    body = json.loads(raw["body"]) if raw.get("body") else None
+    content_type = headers.get("Content-Type", "")
+    raw_body = raw.get("body")
+    body = json.loads(raw_body) if raw_body and "json" in content_type else raw_body
     return ApiResponse(status=raw["statusCode"], headers=headers, body=body)
 
 
@@ -156,6 +165,34 @@ class AlwaysPhishing(Random):
         return seq[0]
 
 
+class FakeStripeClient:
+    def create_checkout_session(
+        self,
+        *,
+        plan: PaidPlanTier,
+        price_id: str,
+        user_id: str,
+        org_id: str | None,
+        success_url: str,
+        cancel_url: str,
+    ) -> StripeCheckoutResult:
+        return StripeCheckoutResult(
+            session_id=f"cs_test_{plan.value}",
+            url=f"https://checkout.stripe.example/pay/cs_test_{plan.value}",
+        )
+
+    def create_portal_session(self, *, customer_id: str, return_url: str) -> StripePortalResult:
+        return StripePortalResult(url=f"https://billing.stripe.example/session/{customer_id}")
+
+
+class FakeCtLogClient:
+    def __init__(self) -> None:
+        self.hosts: tuple[str, ...] = ()
+
+    def find_candidate_hosts(self, domain: str) -> tuple[str, ...]:
+        return self.hosts
+
+
 @dataclass
 class Api:
     app: APIGatewayHttpResolver
@@ -165,6 +202,8 @@ class Api:
     bedrock_calls: list[dict[str, Any]]
     clock: list[datetime]
     progression: ProgressionService  # for the scheduled filler, which is not an HTTP route
+    b2b: B2BService
+    ct_logs: FakeCtLogClient
 
     def call(
         self,
@@ -176,6 +215,7 @@ class Api:
         binary_body: bytes | None = None,
         query: dict[str, str] | None = None,
         source_ip: str = SOURCE_IP,
+        headers: dict[str, str] | None = None,
         **path_params: str,
     ) -> ApiResponse:
         """Invoke an operation by its contract id and check the response against the contract.
@@ -200,6 +240,7 @@ class Api:
             query=query,
             user_id=user,
             source_ip=source_ip,
+            headers=headers,
         )
         response = invoke(self.app, event)
         validate_response(
@@ -211,7 +252,18 @@ class Api:
         return response
 
 
-def build_api(dynamodb: DynamoDBClient, signup_mode: SignupMode = SignupMode.WAITLIST) -> Api:
+DEFAULT_TEST_STRIPE_KEY = "sk_test_example"
+DEFAULT_TEST_WEBHOOK_SECRET = "whsec_test_example"
+
+
+def build_api(
+    dynamodb: DynamoDBClient,
+    signup_mode: SignupMode = SignupMode.WAITLIST,
+    *,
+    stripe_secret_key: str = DEFAULT_TEST_STRIPE_KEY,
+    stripe_webhook_secret: str = DEFAULT_TEST_WEBHOOK_SECRET,
+    stripe_prices: dict[PaidPlanTier, str] | None = None,
+) -> Api:
     """The app with real adapters: moto DynamoDB and S3, stubbed Bedrock and Polly. The
     waitlist is open unless signup_mode says sign up is open.
 
@@ -270,12 +322,32 @@ def build_api(dynamodb: DynamoDBClient, signup_mode: SignupMode = SignupMode.WAI
         max_entries=WAITLIST_MAX_ENTRIES,
         network_key=NETWORK_KEY,
     )
+    ct_logs = FakeCtLogClient()
+    b2b = B2BService(
+        store=repo,
+        stripe=FakeStripeClient(),
+        ct_logs=ct_logs,
+        clock=lambda: clock[0],
+        rng=AlwaysPhishing(),
+        new_id=lambda: next(ids),
+        sleep=lambda _: None,
+        stripe_secret_key=stripe_secret_key,
+        stripe_webhook_secret=stripe_webhook_secret,
+        stripe_prices=stripe_prices
+        or {
+            PaidPlanTier.PRO: "price_pro_test",
+            PaidPlanTier.TEAM: "price_team_test",
+            PaidPlanTier.BUSINESS: "price_business_test",
+        },
+    )
     return Api(
-        create_app(service, progression, waitlist),
+        create_app(service, progression, waitlist, b2b),
         bedrock_stub,
         polly_stub,
         dynamodb,
         calls,
         clock,
         progression,
+        b2b,
+        ct_logs,
     )

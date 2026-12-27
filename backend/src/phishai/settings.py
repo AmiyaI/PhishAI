@@ -14,11 +14,13 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretBytes,
+    SecretStr,
     StringConstraints,
     ValidationError,
     model_validator,
 )
 
+from phishai.domain.b2b import PaidPlanTier
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy
 from phishai.domain.waitlist import MIN_NETWORK_KEY_BYTES, SignupMode
@@ -98,6 +100,16 @@ class Settings(BaseModel):
     # SecretBytes, so neither repr nor a validation error ever shows it.
     waitlist_network_key: NetworkKey = Field(alias="WAITLIST_NETWORK_KEY", repr=False)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(alias="LOG_LEVEL")
+    # Optional Stripe billing settings: empty string disables billing safely (fail closed).
+    stripe_secret_key: SecretStr = Field(
+        default=SecretStr(""), alias="STRIPE_SECRET_KEY", repr=False
+    )
+    stripe_webhook_secret: SecretStr = Field(
+        default=SecretStr(""), alias="STRIPE_WEBHOOK_SECRET", repr=False
+    )
+    stripe_price_pro: str = Field(default="", alias="STRIPE_PRICE_PRO")
+    stripe_price_team: str = Field(default="", alias="STRIPE_PRICE_TEAM")
+    stripe_price_business: str = Field(default="", alias="STRIPE_PRICE_BUSINESS")
 
     @model_validator(mode="after")
     def _pool_room(self) -> Self:
@@ -141,12 +153,23 @@ class Settings(BaseModel):
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> Self:
-        names = [field.alias for field in cls.model_fields.values() if field.alias]
-        missing = sorted(n for n in names if not environ.get(n, "").strip())
+        fields = [
+            (field.alias, field) for field in cls.model_fields.values() if field.alias is not None
+        ]
+        missing = sorted(
+            alias
+            for alias, field in fields
+            if field.is_required() and not environ.get(alias, "").strip()
+        )
         if missing:
             raise ConfigurationError(f"missing environment variables: {', '.join(missing)}")
+        values = {
+            alias: environ[alias]
+            for alias, field in fields
+            if field.is_required() or alias in environ
+        }
         try:
-            return cls.model_validate({n: environ[n] for n in names})
+            return cls.model_validate(values)
         except ValidationError as error:
             errors = error.errors()
             invalid = sorted({str(e["loc"][0]) for e in errors if e["loc"]})
@@ -157,6 +180,13 @@ class Settings(BaseModel):
             # A rule across variables (_pool_room): its message names them, never a value.
             rules = "; ".join(sorted({str(e["ctx"]["error"]) for e in errors}))
             raise ConfigurationError(f"invalid environment variables: {rules}") from None
+
+    def stripe_prices(self) -> dict[PaidPlanTier, str]:
+        return {
+            PaidPlanTier.PRO: self.stripe_price_pro.strip(),
+            PaidPlanTier.TEAM: self.stripe_price_team.strip(),
+            PaidPlanTier.BUSINESS: self.stripe_price_business.strip(),
+        }
 
     def network_key(self) -> bytes:
         return self.waitlist_network_key.get_secret_value()

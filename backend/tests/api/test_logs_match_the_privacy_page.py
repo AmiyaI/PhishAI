@@ -42,13 +42,17 @@ import pytest
 
 from phishai.adapters.dynamodb import DynamoRepository
 from phishai.domain.demo import load_demo_pool
-from phishai.domain.models import Scenario, Verdict
+from phishai.domain.models import Scenario, ScenarioType, Verdict
+from phishai.domain.progression import modules as md
 from phishai.domain.progression.items import ItemUse
+from phishai.domain.progression.learner import LearnerState
 from phishai.domain.progression.pool import pool_item
 from phishai.observability import logger
+from phishai.ports import LearnerWrite
 from phishai.progression_service import ProgressionService
 from phishai.service import TrainingService
-from tests.api.harness import USER, Api, build_api
+from tests.api.harness import NOW, OTHER_USER, USER, Api, build_api
+from tests.api.test_b2b_routes import _stripe_sig
 from tests.api.test_routes import EMAIL_OUTPUT, VOICE_OUTPUT, _expect_polly
 from tests.bedrock_stubs import text_response
 from tests.conftest import REGION, TABLE
@@ -86,6 +90,9 @@ ANALYSIS = {
 DEMO = {s.id: s for s in load_demo_pool()}
 SEEDED = "<seeded>"  # a path id the case's prepare step supplies from the state it made
 SEEDED_FIX_IT = "zq7fixit-seeded"  # replaced by the id of the learner's ready fix-it
+SEEDED_ORG = "zq7org-seeded"
+SEEDED_INVITE = "zq7invite-seeded"
+WEBHOOK_SECRET = "whsec_test_example"
 
 Sent = dict[str, Any]
 Prepare = Callable[[Api, Sent | None], dict[str, str]]
@@ -290,6 +297,104 @@ def _voice_round(api: Api, body: Sent | None) -> dict[str, str]:
     return {"itemId": item_id}
 
 
+def _b2b_org(api: Api, body: Sent | None) -> dict[str, str]:
+    org_id: str = api.call("createOrg", json_body={"name": "Seeded Privacy Org"}).body["id"]
+    return {"orgId": org_id}
+
+
+def _b2b_invite(api: Api, body: Sent | None) -> dict[str, str]:
+    org_id: str = api.call("createOrg", json_body={"name": "Seeded Invite Org"}).body["id"]
+    code: str = api.call("createOrgInvite", orgId=org_id).body["code"]
+    return {"orgId": org_id, "inviteCode": code}
+
+
+def _b2b_org_with_member(api: Api, body: Sent | None) -> dict[str, str]:
+    seeded = _b2b_invite(api, body)
+    resp = api.call("joinOrg", user=OTHER_USER, json_body={"code": seeded["inviteCode"]})
+    assert resp.status == 200
+    return {"orgId": seeded["orgId"], "userId": OTHER_USER}
+
+
+def _b2b_business_org(api: Api, body: Sent | None) -> dict[str, str]:
+    org_id: str = api.call("createOrg", json_body={"name": "Seeded Watch Org"}).body["id"]
+    payload = json.dumps(
+        {
+            "id": "evt_privacy_upgrade",
+            "type": "checkout.session.completed",
+            "data": {
+                "object": {
+                    "customer": "cus_privacy_001",
+                    "subscription": "sub_privacy_001",
+                    "metadata": {"org_id": org_id, "plan": "business"},
+                }
+            },
+        }
+    )
+    ts = int(NOW.timestamp())
+    api.call(
+        "handleBillingWebhook",
+        user=None,
+        raw_body=payload,
+        headers={"Stripe-Signature": _stripe_sig(payload, WEBHOOK_SECRET, ts)},
+    )
+    return {"orgId": org_id}
+
+
+def _b2b_watch_ready(api: Api, body: Sent | None) -> dict[str, str]:
+    seeded = _b2b_business_org(api, body)
+    added = api.call(
+        "addBrandWatchDomain", orgId=seeded["orgId"], json_body={"domain": "acme.example"}
+    )
+    assert added.status == 201
+    api.ct_logs.hosts = ("acme-login.example",)
+    return seeded
+
+
+def _b2b_proficient(api: Api, body: Sent | None) -> dict[str, str]:
+    records = {
+        channel: md.ModuleRecord(
+            status=md.ModuleStatus.PROFICIENT,
+            first_proficient_at=NOW - timedelta(days=1),
+            phishing=tuple(
+                md.RecordAnswer(item_id=f"p-{n}", tier=2, correct=True, at=NOW) for n in range(8)
+            ),
+            genuine=tuple(
+                md.RecordAnswer(item_id=f"g-{n}", tier=2, correct=True, at=NOW) for n in range(8)
+            ),
+            phishing_history=md.History(answered=8, correct=8, harder_correct=4),
+            genuine_history=md.History(answered=8, correct=8, harder_correct=4),
+        )
+        for channel in ScenarioType
+    }
+    state = LearnerState(version=1, modules=records, modules_migrated=True)
+    assert isinstance(api.b2b._store, DynamoRepository)
+    api.b2b._store.save_learner(USER, LearnerWrite(state=state, expected_version=0))
+    return {}
+
+
+def _b2b_certificate(api: Api, body: Sent | None) -> dict[str, str]:
+    _b2b_proficient(api, body)
+    cert_id: str = api.call(
+        "issueCertificate", json_body={"recipientLabel": "Private Zq7 Label"}
+    ).body["certificateId"]
+    return {"certificateId": cert_id}
+
+
+def _b2b_webhook(api: Api, body: Sent | None) -> dict[str, str]:
+    payload = json.dumps(
+        {
+            "id": "evt_zq7privacy_001",
+            "type": "checkout.session.completed",
+            "data": {"object": {}},
+        }
+    )
+    ts = int(NOW.timestamp())
+    return {
+        "__raw_body__": payload,
+        "__sig__": _stripe_sig(payload, WEBHOOK_SECRET, ts),
+    }
+
+
 @dataclass(frozen=True)
 class Case:
     operation: str
@@ -303,6 +408,7 @@ class Case:
     prepare: Prepare = _nothing
     # A record the request must produce, so the test is known to reach that logging path.
     expects: str | None = None
+    raw_webhook: bool = False
 
     @property
     def succeeds(self) -> bool:
@@ -472,6 +578,94 @@ CASES = [
         choices={**VERDICT, "body:attempt": (1, 2)},
         prepare=_numbered_review,
     ),
+    Case("listOrgs", 200, prepare=_b2b_org),
+    Case(
+        "createOrg",
+        201,
+        body={"name": "Zq7 Organization", "displayLabel": "Zq7 Owner Label"},
+    ),
+    Case("getOrg", 200, params={"orgId": SEEDED}, prepare=_b2b_org),
+    Case(
+        "createOrgInvite",
+        201,
+        params={"orgId": SEEDED},
+        body={"maxUses": 1, "expiresInDays": 1},
+        choices={"body:maxUses": (1, 10), "body:expiresInDays": (1, 7)},
+        prepare=_b2b_org,
+    ),
+    Case(
+        "joinOrg",
+        200,
+        user=OTHER_USER,
+        body={"code": SEEDED_INVITE, "displayLabel": "Zq7 Member Label"},
+        prepare=_b2b_invite,
+    ),
+    Case("listOrgMembers", 200, params={"orgId": SEEDED}, prepare=_b2b_org),
+    Case(
+        "removeOrgMember",
+        200,
+        params={"orgId": SEEDED, "userId": SEEDED},
+        prepare=_b2b_org_with_member,
+    ),
+    Case(
+        "getOrgComplianceReport",
+        200,
+        params={"orgId": SEEDED},
+        query={"format": "json"},
+        choices={"query:format": ("json", "csv")},
+        prepare=_b2b_org,
+    ),
+    Case("listBrandWatchAlerts", 200, params={"orgId": SEEDED}, prepare=_b2b_business_org),
+    Case(
+        "addBrandWatchDomain",
+        201,
+        params={"orgId": SEEDED},
+        body={"domain": "zq7brand.example"},
+        prepare=_b2b_business_org,
+    ),
+    Case("scanBrandWatch", 200, params={"orgId": SEEDED}, prepare=_b2b_watch_ready),
+    Case("listCertificates", 200, prepare=_b2b_certificate),
+    Case(
+        "issueCertificate",
+        201,
+        body={"recipientLabel": "Zq7 Learner Name"},
+        prepare=_b2b_proficient,
+    ),
+    Case(
+        "verifyCertificate",
+        200,
+        user=None,
+        params={"certificateId": SEEDED},
+        prepare=_b2b_certificate,
+    ),
+    Case(
+        "createCheckoutSession",
+        200,
+        body={
+            "plan": "pro",
+            "orgId": SEEDED_ORG,
+            "successUrl": "https://zq7host.example/success",
+            "cancelUrl": "https://zq7host.example/cancel",
+        },
+        choices={"body:plan": ("pro", "team", "business")},
+        prepare=_b2b_business_org,
+    ),
+    Case(
+        "createPortalSession",
+        200,
+        body={
+            "orgId": SEEDED_ORG,
+            "returnUrl": "https://zq7host.example/billing",
+        },
+        prepare=_b2b_business_org,
+    ),
+    Case(
+        "handleBillingWebhook",
+        200,
+        user=None,
+        prepare=_b2b_webhook,
+        raw_webhook=True,
+    ),
 ]
 
 
@@ -585,15 +779,27 @@ def _run(case: Case, body: Sent | None, query: dict[str, str] | None) -> Run:
         params = {k: prepared[k] if v == SEEDED else v for k, v in case.params.items()}
         if body and body.get("fixItId") == SEEDED_FIX_IT:
             body = {**body, "fixItId": api.call("getFixIts").body["items"][0]["id"]}
+        if body and body.get("orgId") == SEEDED_ORG:
+            body = {**body, "orgId": prepared["orgId"]}
+        if body and body.get("code") == SEEDED_INVITE:
+            body = {**body, "code": prepared["inviteCode"]}
         underlying.addHandler(handler)
         try:
-            response = api.call(
-                case.operation,
-                user=case.user,
-                json_body=body,
-                query=query,
-                **params,  # type: ignore[arg-type]
-            )
+            if case.raw_webhook:
+                response = api.call(
+                    case.operation,
+                    user=case.user,
+                    raw_body=prepared["__raw_body__"],
+                    headers={"Stripe-Signature": prepared["__sig__"]},
+                )
+            else:
+                response = api.call(
+                    case.operation,
+                    user=case.user,
+                    json_body=body,
+                    query=query,
+                    **params,  # type: ignore[arg-type]
+                )
         finally:
             underlying.removeHandler(handler)
     assert response.status == case.status, (str(case), response.body)

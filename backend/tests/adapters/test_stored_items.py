@@ -70,7 +70,7 @@ def test_the_journey_touches_every_persisted_model() -> None:
     seen = {type(m) for d in si.documents(items) for m in si.models_in(si.read(d))}
     missing = sorted(m.__qualname__ for m in persisted.persisted_models() - seen)
     assert not missing, f"the journey stores no {', '.join(missing)}: add a step that does"
-    assert len(persisted.persisted_models()) == 46
+    assert len(persisted.persisted_models()) == 56
 
 
 def test_the_journey_runs_every_adapter_method_that_writes() -> None:
@@ -80,7 +80,7 @@ def test_the_journey_runs_every_adapter_method_that_writes() -> None:
     assert {"save_learner", "add_pool_item", "admit_waitlist_join", "revalidate_pool"} <= expected
     assert not any(m.startswith("_") for m in expected)
     assert expected - _played().writes == set(), "add the method to the journey"
-    assert len(expected) == 14
+    assert len(expected) == 21
 
 
 def test_every_limit_of_the_snapshot_is_written_at_its_bound() -> None:

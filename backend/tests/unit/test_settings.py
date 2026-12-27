@@ -2,6 +2,7 @@ import base64
 
 import pytest
 
+from phishai.domain.b2b import PaidPlanTier
 from phishai.domain.quota import QuotaKind, QuotaLimits
 from phishai.domain.waitlist import SignupMode
 from phishai.settings import ConfigurationError, Settings
@@ -29,6 +30,11 @@ VALID = {
     "WAITLIST_MAX_ENTRIES": "10000",
     "WAITLIST_NETWORK_KEY": base64.b64encode(NETWORK_KEY).decode(),
     "LOG_LEVEL": "INFO",
+    "STRIPE_SECRET_KEY": "",
+    "STRIPE_WEBHOOK_SECRET": "",
+    "STRIPE_PRICE_PRO": "",
+    "STRIPE_PRICE_TEAM": "",
+    "STRIPE_PRICE_BUSINESS": "",
 }
 
 
@@ -158,3 +164,29 @@ def test_a_bad_network_key_refuses_to_start_without_showing_it(value: str) -> No
     with pytest.raises(ConfigurationError, match="WAITLIST_NETWORK_KEY") as refused:
         Settings.from_env({**VALID, "WAITLIST_NETWORK_KEY": value})
     assert value not in str(refused.value)
+
+
+def test_stripe_settings_are_optional_and_secrets_never_appear_in_repr() -> None:
+    omitted = {k: v for k, v in VALID.items() if not k.startswith("STRIPE_")}
+    settings = Settings.from_env(omitted)
+    assert settings.stripe_secret_key.get_secret_value() == ""
+    assert settings.stripe_webhook_secret.get_secret_value() == ""
+    assert all(v == "" for v in settings.stripe_prices().values())
+
+    configured = Settings.from_env(
+        {
+            **VALID,
+            "STRIPE_SECRET_KEY": "sk_test_supersecret",
+            "STRIPE_WEBHOOK_SECRET": "whsec_supersecret",
+            "STRIPE_PRICE_PRO": "price_pro",
+            "STRIPE_PRICE_TEAM": "price_team",
+            "STRIPE_PRICE_BUSINESS": "price_biz",
+        }
+    )
+    assert "sk_test_supersecret" not in repr(configured)
+    assert "whsec_supersecret" not in repr(configured)
+    assert configured.stripe_prices() == {
+        PaidPlanTier.PRO: "price_pro",
+        PaidPlanTier.TEAM: "price_team",
+        PaidPlanTier.BUSINESS: "price_biz",
+    }

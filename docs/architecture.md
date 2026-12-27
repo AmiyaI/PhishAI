@@ -1788,3 +1788,39 @@ account's other alarms count too) and
 point in time recovery on an almost empty table. The full
 ownership table and the first deploy are in
 [infra/README.md](../infra/README.md#environments).
+
+## B2B: Team Mode, certificates, billing and Brand Watch
+
+Contract version `1.12.0` adds optional organization, certificate, Stripe billing
+and Brand Watch capabilities on the same single Lambda and DynamoDB table, with
+zero new Python dependencies and zero new DynamoDB IAM permissions:
+
+- **Single-item DynamoDB records** (`GetItem`, `PutItem`, `UpdateItem`, and
+  `TransactWriteItems` over those actions only; no `Query` or `DeleteItem`):
+  - `ORG#<orgId>` / `META` (`OrganizationRecord`): plan tier (`free`, `pro`,
+    `team`, `business`), seat limit, billing metadata, members map and Brand Watch
+    domains and alerts.
+  - `USER#<userId>` / `B2B` (`UserB2BRecord`): the user's organization ids and
+    issued certificate ids.
+  - `INVITE#<codeHash>` / `META` (`OrgInviteRecord`): shareable in-app invite
+    metadata. Only the SHA-256 hash of each invite code is stored, never the raw
+    code, and PhishAI never sends invite emails.
+  - `CERT#<certId>` / `META` (`CertificateRecord`): 12 month completion
+    certificate issued only when the learner reaches Proficient (score 80 or
+    above) across Email, Phone calls and Sign in pages. Public verification
+    (`GET /v1/certificates/verify/{certificateId}`) returns status, dates and
+    module scores with zero personal information. PhishAI issues a completion
+    certificate, never a certification.
+  - `BILLING_EVENT#<eventId>` / `META` (`BillingEventRecord`): idempotent Stripe
+    webhook deduplication via conditional `PutItem`.
+- **Stripe billing** uses Python stdlib HTTPS requests (no redirects) and
+  HMAC-SHA256 `Stripe-Signature` verification with a 300 second tolerance. All
+  five `STRIPE_*` environment variables default to empty strings so billing
+  fails closed when unconfigured.
+- **CORS stays `GET` and `POST`.** Member removal uses
+  `POST /v1/orgs/{orgId}/members/{userId}/remove`.
+- **Brand Watch** (Business tier) queries public certificate transparency logs
+  (`crt.sh`) behind an injectable port with strict HTTPS, no redirects and a
+  256 KB response cap. Alerts always frame matches as suspicion, not proof.
+- **Product framing.** Team reports and pricing pages track recognition scores
+  on practice items only and never claim to reduce real-world click rates.

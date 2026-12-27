@@ -175,6 +175,8 @@ class _Generator:
         if kind is float:
             return _number(bounds, integral=False)
         if kind is str:
+            if bounds.pattern == "^[0-9a-f]{64}$":
+                return "a" * 64
             if bounds.pattern is not None:
                 raise NotImplementedError(f"no stored text for pattern {bounds.pattern!r}")
             text = TEXT

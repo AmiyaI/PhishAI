@@ -50,6 +50,9 @@ export const routes: RouteObject[] = [
           { path: 'waitlist', caseSensitive: true, element: <WaitlistPage /> },
           { path: 'confirm', caseSensitive: true, element: <ConfirmPage /> },
           { path: 'forgot-password', caseSensitive: true, element: <ForgotPasswordPage /> },
+          { path: 'teams', caseSensitive: true, lazy: async () => ({ Component: (await import('../features/teams/TeamsPricingPage.tsx')).TeamsPricingPage }) },
+          { path: 'verify', caseSensitive: true, lazy: async () => ({ Component: (await import('../features/certificates/VerifyCertificatePage.tsx')).VerifyCertificatePage }) },
+          { path: 'verify/:certificateId', caseSensitive: true, lazy: async () => ({ Component: (await import('../features/certificates/VerifyCertificatePage.tsx')).VerifyCertificatePage }) },
           { path: 'privacy', caseSensitive: true, element: <LegalPage document={privacy} /> },
           { path: 'terms', caseSensitive: true, element: <LegalPage document={terms} /> },
           { path: '*', element: <NotFoundPage /> },
@@ -88,6 +91,14 @@ export const routes: RouteObject[] = [
               {
                 path: 'progress',
                 lazy: async () => ({ Component: (await import('../features/progress/ProgressPage.tsx')).ProgressPage }),
+              },
+              {
+                path: 'teams',
+                lazy: async () => ({ Component: (await import('../features/teams/TeamsDashboardPage.tsx')).TeamsDashboardPage }),
+              },
+              {
+                path: 'certificates',
+                lazy: async () => ({ Component: (await import('../features/certificates/CertificatesPage.tsx')).CertificatesPage }),
               },
             ],
           },

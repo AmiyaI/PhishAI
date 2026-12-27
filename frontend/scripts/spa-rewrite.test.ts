@@ -71,7 +71,10 @@ describe('hosting rewrites in infra/hosting.tf', () => {
       { source: '/waitlist.html', target: '/waitlist', status: '301' },
       { source: '/confirm.html', target: '/confirm', status: '301' },
       { source: '/forgot-password.html', target: '/forgot-password', status: '301' },
+      { source: '/teams.html', target: '/teams', status: '301' },
+      { source: '/verify.html', target: '/verify', status: '301' },
       { source: '/app.html', target: '/app', status: '301' },
+      { source: '</^\\/verify(\\/[^.]*)?$/>', target: '/verify.html', status: '200' },
       { source: '</^\\/app(\\/[^.]*)?$/>', target: '/app.html', status: '200' },
       { source: '/<*>', target: '/404.html', status: '404' },
     ])

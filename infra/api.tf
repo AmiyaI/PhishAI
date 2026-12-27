@@ -60,7 +60,7 @@ resource "aws_apigatewayv2_route" "operation" {
   lifecycle {
     precondition {
       condition     = local.contract_public_route_keys == local.public_route_keys
-      error_message = "api/openapi.yaml marks a different set of operations public (security: []) than the demo routes under ${local.public_path_prefix} and ${join(", ", local.waitlist_route_keys)}. Refusing to plan: public routes must be exactly the demo routes and the waitlist."
+      error_message = "api/openapi.yaml marks a different set of operations public (security: []) than the demo routes under ${local.public_path_prefix}, ${join(", ", local.waitlist_route_keys)}, ${join(", ", local.webhook_route_keys)}, and ${join(", ", local.verify_route_keys)}. Refusing to plan: public routes must match exactly."
     }
   }
 }
@@ -91,10 +91,14 @@ resource "aws_apigatewayv2_stage" "default" {
       route_key = route_settings.key
       throttling_burst_limit = (
         contains(local.waitlist_route_keys, route_settings.key) ? var.waitlist_throttling_burst_limit :
+        contains(local.webhook_route_keys, route_settings.key) ? var.webhook_throttling_burst_limit :
+        contains(local.verify_route_keys, route_settings.key) ? var.verify_throttling_burst_limit :
         contains(local.demo_route_keys, route_settings.key) ? var.demo_throttling_burst_limit : var.api_throttling_burst_limit
       )
       throttling_rate_limit = (
         contains(local.waitlist_route_keys, route_settings.key) ? var.waitlist_throttling_rate_limit :
+        contains(local.webhook_route_keys, route_settings.key) ? var.webhook_throttling_rate_limit :
+        contains(local.verify_route_keys, route_settings.key) ? var.verify_throttling_rate_limit :
         contains(local.demo_route_keys, route_settings.key) ? var.demo_throttling_rate_limit : var.api_throttling_rate_limit
       )
     }

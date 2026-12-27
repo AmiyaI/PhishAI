@@ -29,6 +29,13 @@ from typing import Any
 from pydantic import BaseModel, TypeAdapter
 from pydantic_core import PydanticSerializationError
 
+from phishai.domain.b2b import (
+    BillingEventRecord,
+    CertificateRecord,
+    OrganizationRecord,
+    OrgInviteRecord,
+    UserB2BRecord,
+)
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario
 from phishai.domain.profile import LearnerProfile
@@ -52,6 +59,11 @@ TOLERANT: tuple[type[StoredModel], ...] = (
     PoolItem,
     Reservation,
     Attempt,
+    OrganizationRecord,
+    UserB2BRecord,
+    OrgInviteRecord,
+    CertificateRecord,
+    BillingEventRecord,
 )
 
 # Stored roots that still forbid fields they do not know, and why. Each is a follow-up:

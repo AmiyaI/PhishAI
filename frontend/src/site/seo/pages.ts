@@ -36,6 +36,20 @@ export const SIGN_IN_PATH = '/sign-in'
 export const PUBLIC_PAGES: readonly PublicPage[] = [
   { path: '/', title: LANDING_TITLE, description: LANDING_DESCRIPTION, kind: 'landing', listed: true },
   {
+    path: '/teams',
+    title: documentTitle('Teams and plans'),
+    description: 'Team Mode for phishing awareness recognition training, shareable invite codes, CSV exports and Brand Watch.',
+    kind: 'legal',
+    listed: true,
+  },
+  {
+    path: '/verify',
+    title: documentTitle('Verify certificate'),
+    description: 'Public read only verification of a PhishAI 12 month completion certificate with zero personal data shown.',
+    kind: 'legal',
+    listed: false,
+  },
+  {
     path: '/sign-up',
     title: documentTitle('Create your account'),
     description: 'Create a free PhishAI account to get adaptive phishing practice, the message analyzer and a record of your progress.',

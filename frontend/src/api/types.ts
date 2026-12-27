@@ -75,6 +75,21 @@ export type AnalysisKind = AnalysisRequest['kind']
 export type WaitlistRequest = Schemas['WaitlistRequest']
 export type WaitlistSource = Schemas['WaitlistSource']
 export type WaitlistConsentVersion = Schemas['WaitlistConsentVersion']
+export type PlanTier = Schemas['PlanTier']
+export type PaidPlanTier = Schemas['PaidPlanTier']
+export type OrgRole = Schemas['OrgRole']
+export type SubscriptionStatus = Schemas['SubscriptionStatus']
+export type OrgSummary = Schemas['OrgSummary']
+export type OrgDetail = Schemas['OrgDetail']
+export type OrgInvite = Schemas['OrgInvite']
+export type OrgMemberView = Schemas['OrgMemberView']
+export type OrgMemberList = Schemas['OrgMemberList']
+export type ComplianceReport = Schemas['ComplianceReport']
+export type CertificateStatus = Schemas['CertificateStatus']
+export type Certificate = Schemas['Certificate']
+export type CertificateVerification = Schemas['CertificateVerification']
+export type BrandWatchAlert = Schemas['BrandWatchAlert']
+export type BrandWatchOverview = Schemas['BrandWatchOverview']
 
 export const SCENARIO_TYPES = ['email', 'voice', 'web'] as const satisfies readonly ScenarioType[]
 
@@ -97,6 +112,7 @@ const PROBLEM_CODE_SET: Record<KnownProblemCode, true> = {
   open_round_mismatch: true,
   signup_open: true,
   waitlist_full: true,
+  forbidden: true,
 }
 
 // Records keyed by the generated unions, as for PROBLEM_CODE_SET.

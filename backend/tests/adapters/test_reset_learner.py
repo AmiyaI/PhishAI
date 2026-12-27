@@ -167,6 +167,12 @@ _OTHER_KEYS = {
     "WAITLIST_COUNT_SK": adapter.WAITLIST_COUNT_SK,
     "WAITLIST_DISCARDED_SK": adapter.WAITLIST_DISCARDED_SK,
     "waitlist_entry_sort_key": adapter.waitlist_entry_sort_key("ada@example.com"),
+    # B2B records (orgs, user B2B index, invites, certificates, billing events): never progression.
+    "ORG_META_SK": adapter.ORG_META_SK,
+    "USER_B2B_SK": adapter.USER_B2B_SK,
+    "INVITE_META_SK": adapter.INVITE_META_SK,
+    "CERT_META_SK": adapter.CERT_META_SK,
+    "BILLING_EVENT_META_SK": adapter.BILLING_EVENT_META_SK,
 }
 
 

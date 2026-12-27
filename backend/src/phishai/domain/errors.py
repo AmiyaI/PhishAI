@@ -13,6 +13,7 @@ __all__ = [
     "BUSY_RETRY_AFTER_SECONDS",
     "ContentBlockedError",
     "CountedNotSavedError",
+    "ForbiddenError",
     "InvalidModelOutputError",
     "ModelOutputError",
     "NotAVoiceScenarioError",
@@ -39,6 +40,14 @@ class PhishAIError(Exception):
 
 class ScenarioNotFoundError(PhishAIError):
     """The scenario does not exist for this caller, or it has expired."""
+
+
+class ForbiddenError(PhishAIError):
+    """The caller lacks permission or the required plan tier for this action."""
+
+    def __init__(self, detail: str = "You do not have permission for this action.") -> None:
+        super().__init__(detail)
+        self.detail = detail
 
 
 class NotAVoiceScenarioError(PhishAIError):

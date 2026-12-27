@@ -155,9 +155,27 @@ resource "aws_amplify_app" "site" {
   }
 
   custom_rule {
+    source = "/teams.html"
+    target = "/teams"
+    status = "301"
+  }
+
+  custom_rule {
+    source = "/verify.html"
+    target = "/verify"
+    status = "301"
+  }
+
+  custom_rule {
     source = "/app.html"
     target = "/app"
     status = "301"
+  }
+
+  custom_rule {
+    source = "</^\\/verify(\\/[^.]*)?$/>"
+    target = "/verify.html"
+    status = "200"
   }
 
   custom_rule {

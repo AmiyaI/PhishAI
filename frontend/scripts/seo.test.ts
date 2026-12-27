@@ -83,9 +83,9 @@ describe('environments', () => {
     expect(robotsTxt({ ...PREVIEW, siteUrl: SITE })).not.toMatch(/Sitemap|Allow/)
   })
 
-  it('make production indexable: the landing page, the legal pages and one sign up page', () => {
-    expect(indexablePages(PROD).map((page) => page.path)).toEqual(['/', '/sign-up', '/privacy', '/terms'])
-    expect(indexablePages(PROD_WAITLIST).map((page) => page.path)).toEqual(['/', '/waitlist', '/privacy', '/terms'])
+  it('make production indexable: the landing page, teams, the legal pages and one sign up page', () => {
+    expect(indexablePages(PROD).map((page) => page.path)).toEqual(['/', '/teams', '/sign-up', '/privacy', '/terms'])
+    expect(indexablePages(PROD_WAITLIST).map((page) => page.path)).toEqual(['/', '/teams', '/waitlist', '/privacy', '/terms'])
   })
 
   it('never list a page for signing in, confirming or resetting', () => {
@@ -269,13 +269,13 @@ describe('the build variants', () => {
   const listed = (site: SiteMode) => indexablePages(site).map((page) => page.path)
 
   it('list the sign up page only where it is offered: accounts configured, open mode', () => {
-    expect(listed(PROD)).toEqual(['/', '/sign-up', '/privacy', '/terms'])
-    expect(listed(PROD_NO_ACCOUNTS)).toEqual(['/', '/privacy', '/terms'])
+    expect(listed(PROD)).toEqual(['/', '/teams', '/sign-up', '/privacy', '/terms'])
+    expect(listed(PROD_NO_ACCOUNTS)).toEqual(['/', '/teams', '/privacy', '/terms'])
   })
 
   it('list the waitlist page, which needs no accounts, in waitlist mode and nothing else for sign up', () => {
-    expect(listed(PROD_WAITLIST)).toEqual(['/', '/waitlist', '/privacy', '/terms'])
-    expect(listed(PROD_WAITLIST_NO_ACCOUNTS)).toEqual(['/', '/waitlist', '/privacy', '/terms'])
+    expect(listed(PROD_WAITLIST)).toEqual(['/', '/teams', '/waitlist', '/privacy', '/terms'])
+    expect(listed(PROD_WAITLIST_NO_ACCOUNTS)).toEqual(['/', '/teams', '/waitlist', '/privacy', '/terms'])
   })
 
   it('never list an account page that renders "Sign in is not available", and say so in its title', () => {

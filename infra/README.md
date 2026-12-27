@@ -183,9 +183,14 @@ the configured model.
 ## How it fits together
 
 - **Routes.** One route per operation in `api/openapi.yaml`. Every route uses
-  the Cognito JWT authorizer except the routes under `/v1/demo/`. The plan
+  the Cognito JWT authorizer except the routes under `/v1/demo/`,
+  `POST /v1/waitlist`, `POST /v1/billing/webhook` (HMAC-SHA256 verified, fails
+  closed when `STRIPE_WEBHOOK_SECRET` is empty) and
+  `GET /v1/certificates/verify/{certificateId}` (read-only, zero PII).
+  `local.public_route_keys` in `main.tf` lists these explicitly and the plan
   fails if the contract marks any other operation public (`security: []`), so
-  a contract edit can never silently open a route.
+  a contract edit can never silently open a route. CORS `allow_methods` stays
+  `["GET", "POST"]`; member removal uses `POST`.
 - **Tokens.** The web app sends the Cognito **access** token. Access tokens
   have no `aud` claim; they carry the app client id in `client_id`. The HTTP
   API JWT authorizer
@@ -2570,3 +2575,14 @@ live and the web app no longer calls the old one.
 | DynamoDB table | `phishai-dev-interactions` | `aws dynamodb delete-table --table-name phishai-dev-interactions` |
 | S3 bucket | `phishai-dev-audio-files` | `aws s3 rb s3://phishai-dev-audio-files --force` |
 | S3 bucket | `phishai-audio-files` | `aws s3 rb s3://phishai-audio-files --force` |
+
+## Optional billing variables
+
+The stack exposes five optional Stripe variables (`stripe_secret_key`,
+`stripe_webhook_secret`, `stripe_price_pro`, `stripe_price_team`,
+`stripe_price_business`), all defaulting to `""` so billing stays safely
+disabled until the owner configures them. Pass secrets via `TF_VAR_*` at apply
+time; never commit real keys or price IDs. `webhook_throttling_*` and
+`verify_throttling_*` bound the two public B2B endpoints independently of the
+signed-in routes. No changes to `infra/bootstrap/iam.tf` are needed: B2B records
+use only `dynamodb:GetItem`, `dynamodb:PutItem` and `dynamodb:UpdateItem`.

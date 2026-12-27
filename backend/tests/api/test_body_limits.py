@@ -21,16 +21,28 @@ from phishai.api.requests import (
     MAX_ANALYSIS_CHARS,
     MAX_ROUND_ID_CHARS,
     MAX_TIME_ZONE_CHARS,
+    AddBrandWatchDomainRequest,
     AnalyzeRequest,
     AttemptRequest,
+    CheckoutSessionRequest,
     CompleteRoundRequest,
     CorrectionRequest,
+    CreateInviteRequest,
+    CreateOrgRequest,
     GenerateRequest,
+    IssueCertificateRequest,
+    JoinOrgRequest,
+    PortalSessionRequest,
     RequestBody,
     ReviewAnswerRequest,
     StartRoundRequest,
     WaitlistJoinRequest,
     parse_body,
+)
+from phishai.domain.b2b import (
+    MAX_DISPLAY_LABEL_CHARS,
+    MAX_ORG_NAME_CHARS,
+    MAX_RECIPIENT_LABEL_CHARS,
 )
 from phishai.domain.waitlist import MAX_HONEYPOT_CHARS, MAX_LOCAL_PART_CHARS
 from tests.api.harness import Api, build_api
@@ -94,6 +106,50 @@ LARGEST: list[tuple[type[RequestBody], str]] = [
             }
         ),
     ),
+    (
+        CreateOrgRequest,
+        _largest(
+            {
+                "name": WIDE * MAX_ORG_NAME_CHARS,
+                "displayLabel": WIDE * MAX_DISPLAY_LABEL_CHARS,
+            }
+        ),
+    ),
+    (CreateInviteRequest, '{"maxUses":100,"expiresInDays":30}'),
+    (
+        JoinOrgRequest,
+        _largest(
+            {
+                "code": "a" * 128,
+                "displayLabel": WIDE * MAX_DISPLAY_LABEL_CHARS,
+            }
+        ),
+    ),
+    (
+        IssueCertificateRequest,
+        _largest({"recipientLabel": WIDE * MAX_RECIPIENT_LABEL_CHARS}),
+    ),
+    (
+        CheckoutSessionRequest,
+        _largest(
+            {
+                "plan": "business",
+                "orgId": "r" * MAX_ROUND_ID_CHARS,
+                "successUrl": WIDE * 500,
+                "cancelUrl": WIDE * 500,
+            }
+        ),
+    ),
+    (
+        PortalSessionRequest,
+        _largest(
+            {
+                "orgId": "r" * MAX_ROUND_ID_CHARS,
+                "returnUrl": WIDE * 500,
+            }
+        ),
+    ),
+    (AddBrandWatchDomainRequest, _largest({"domain": "a" * 253})),
 ]
 
 

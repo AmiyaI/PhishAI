@@ -121,14 +121,21 @@ locals {
     }
   ]...)
 
-  # Public routes are decided here, not by the contract: only the demo routes
-  # and the one waitlist route skip the authorizer. A plan fails if the
-  # contract disagrees. The waitlist route is public in both sign up modes;
-  # in open mode the function answers it 409 signup_open.
+  # Public routes are decided here, not by the contract: only the demo routes,
+  # the waitlist route, the public certificate verification route, and the
+  # HMAC-verified Stripe webhook route skip the authorizer. A plan fails if the
+  # contract disagrees.
   public_path_prefix  = "/v1/demo/"
   waitlist_route_keys = toset(["POST /v1/waitlist"])
+  webhook_route_keys  = toset(["POST /v1/billing/webhook"])
+  verify_route_keys   = toset(["GET /v1/certificates/verify/{certificateId}"])
   demo_route_keys     = toset([for key, op in local.operations : key if startswith(op.path, local.public_path_prefix)])
-  public_route_keys   = setunion(local.demo_route_keys, setintersection(local.waitlist_route_keys, toset(keys(local.operations))))
+  public_route_keys = setunion(
+    local.demo_route_keys,
+    setintersection(local.waitlist_route_keys, toset(keys(local.operations))),
+    setintersection(local.webhook_route_keys, toset(keys(local.operations))),
+    setintersection(local.verify_route_keys, toset(keys(local.operations))),
+  )
   contract_public_route_keys = toset([
     for key, op in local.operations : key if op.contract_public
   ])

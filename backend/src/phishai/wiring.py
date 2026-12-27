@@ -18,8 +18,11 @@ from phishai.adapters.bedrock import (
     BedrockScenarioGenerator,
     Regeneration,
 )
+from phishai.adapters.ct_logs import CrtShCtLogClient
 from phishai.adapters.dynamodb import DynamoRepository
+from phishai.adapters.stripe_client import StripeHttpClient
 from phishai.api.app import create_app
+from phishai.b2b_service import B2BService
 from phishai.domain.demo import DemoPool, load_demo_pool
 from phishai.progression_service import ProgressionService
 from phishai.quota_gate import QuotaGate
@@ -117,6 +120,7 @@ class Services(NamedTuple):
     training: TrainingService
     progression: ProgressionService
     waitlist: WaitlistService
+    b2b: B2BService
 
 
 def build_services(settings: Settings) -> Services:
@@ -166,7 +170,19 @@ def build_services(settings: Settings) -> Services:
         max_entries=settings.waitlist_max_entries,
         network_key=settings.network_key(),
     )
-    return Services(training, progression, waitlist)
+    b2b = B2BService(
+        store=repository,
+        stripe=StripeHttpClient(settings.stripe_secret_key.get_secret_value()),
+        ct_logs=CrtShCtLogClient(),
+        clock=clock,
+        rng=rng,
+        new_id=lambda: str(uuid.uuid4()),
+        sleep=time.sleep,
+        stripe_secret_key=settings.stripe_secret_key.get_secret_value(),
+        stripe_webhook_secret=settings.stripe_webhook_secret.get_secret_value(),
+        stripe_prices=settings.stripe_prices(),
+    )
+    return Services(training, progression, waitlist, b2b)
 
 
 def build_app(settings: Settings) -> APIGatewayHttpResolver:

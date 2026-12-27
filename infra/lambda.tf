@@ -44,6 +44,12 @@ resource "aws_lambda_function" "api" {
       # The waitlist's network hashing key (below). Sensitive: the plan shows it as
       # (sensitive value), and nothing outputs or logs it.
       WAITLIST_NETWORK_KEY = random_bytes.waitlist_network_key.base64
+      # Optional Stripe billing settings (empty strings keep billing disabled safely).
+      STRIPE_SECRET_KEY     = var.stripe_secret_key
+      STRIPE_WEBHOOK_SECRET = var.stripe_webhook_secret
+      STRIPE_PRICE_PRO      = var.stripe_price_pro
+      STRIPE_PRICE_TEAM     = var.stripe_price_team
+      STRIPE_PRICE_BUSINESS = var.stripe_price_business
     })
   }
 

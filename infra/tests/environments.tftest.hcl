@@ -302,6 +302,11 @@ run "dev" {
       WAITLIST_MAX_ENTRIES        = "1000"
       WAITLIST_NETWORK_KEY        = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
       LOG_LEVEL                   = "INFO"
+      STRIPE_SECRET_KEY           = ""
+      STRIPE_WEBHOOK_SECRET       = ""
+      STRIPE_PRICE_PRO            = ""
+      STRIPE_PRICE_TEAM           = ""
+      STRIPE_PRICE_BUSINESS       = ""
     }) && aws_lambda_function.api.reserved_concurrent_executions == 50 && aws_lambda_function.api.function_name == "phishai-dev-api"
     error_message = "dev's function must use dev's table, bucket and lower quotas."
   }
@@ -312,17 +317,19 @@ run "dev" {
     condition = alltrue([
       for key, route in aws_apigatewayv2_route.operation :
       route.authorization_type == "JWT" && route.authorization_scopes == toset(["aws.cognito.signin.user.admin"])
-      if !startswith(split(" ", key)[1], "/v1/demo/") && key != "POST /v1/waitlist"
-    ]) && length([for key, route in aws_apigatewayv2_route.operation : key if route.authorization_type == "NONE"]) == 3
-    error_message = "dev's signed in routes must require a Cognito access token, as prod's do; only the demo and the waitlist are public."
+      if !startswith(split(" ", key)[1], "/v1/demo/") && !contains(["POST /v1/waitlist", "POST /v1/billing/webhook", "GET /v1/certificates/verify/{certificateId}"], key)
+    ]) && length([for key, route in aws_apigatewayv2_route.operation : key if route.authorization_type == "NONE"]) == 5
+    error_message = "dev's signed in routes must require a Cognito access token, as prod's do; only demo, waitlist, billing webhook and certificate verification are public."
   }
 
   assert {
     condition = alltrue([
       for s in aws_apigatewayv2_stage.default.route_settings :
-      s.route_key == "POST /v1/waitlist" ? s.throttling_burst_limit == 5 && s.throttling_rate_limit == 1 : s.throttling_burst_limit == 5 && s.throttling_rate_limit == 2
+      s.route_key == "POST /v1/waitlist" ? s.throttling_burst_limit == 5 && s.throttling_rate_limit == 1 :
+      contains(["POST /v1/billing/webhook", "GET /v1/certificates/verify/{certificateId}"], s.route_key) ? s.throttling_burst_limit == 10 && s.throttling_rate_limit == 5 :
+      s.throttling_burst_limit == 5 && s.throttling_rate_limit == 2
     ]) && length(aws_apigatewayv2_stage.default.route_settings) == length(aws_apigatewayv2_route.operation)
-    error_message = "Every dev route must be throttled with dev's limits, the waitlist with its own."
+    error_message = "Every dev route must be throttled with dev's limits, and public routes with their own buckets."
   }
 
   assert {

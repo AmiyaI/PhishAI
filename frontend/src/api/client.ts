@@ -3,7 +3,18 @@
 // checked against that contract at run time (./contract.ts) before anything reads them.
 import { responseViolation, violation } from './contract.ts'
 import type { paths } from './schema.d.ts'
-import type { AnalysisRequest, GatewayError, Practice, Problem, ProblemCode, ProblemQuota, ScenarioType, Verdict, WaitlistRequest } from './types.ts'
+import type {
+  AnalysisRequest,
+  GatewayError,
+  PaidPlanTier,
+  Practice,
+  Problem,
+  ProblemCode,
+  ProblemQuota,
+  ScenarioType,
+  Verdict,
+  WaitlistRequest,
+} from './types.ts'
 import { isProblemCode, isQuotaKind, isQuotaScope, problemType } from './types.ts'
 import { AuthError, SESSION_ENDED_MESSAGE, isSessionEnded } from '../auth/errors.ts'
 
@@ -15,13 +26,27 @@ type JsonOf<R> = R extends { content: { 'application/json': infer B } } ? B : ne
 type SuccessBody<O> = O extends { responses: infer R }
   ? { [S in keyof R]: S extends 200 | 201 | 202 ? JsonOf<R[S]> : never }[keyof R]
   : never
-type RequestBody<O> = O extends { requestBody: { content: { 'application/json': infer B } } } ? B : never
+type OptValue<O, K extends string> = K extends keyof O ? O[K] : never
+type RawRequestBody<O> = OptValue<O, 'requestBody'>
+type RequestBody<O> = [Exclude<RawRequestBody<O>, undefined>] extends [{ content: { 'application/json': infer B } }] ? B : never
 type PathParams<O> = O extends { parameters: { path: infer P } } ? P : never
-type QueryParams<O> = O extends { parameters: { query: infer Q } } ? Q : never
+type RawQueryParams<O> = OptValue<O, 'parameters'> extends infer P ? ([P] extends [never] ? never : OptValue<P, 'query'>) : never
+type QueryParams<O> = Exclude<RawQueryParams<O>, undefined>
+
+type QueryPart<O> = [QueryParams<O>] extends [never]
+  ? unknown
+  : Partial<QueryParams<O>> extends QueryParams<O>
+    ? { query?: QueryParams<O> }
+    : { query: QueryParams<O> }
+type BodyPart<O> = [RequestBody<O>] extends [never]
+  ? unknown
+  : Partial<Pick<O, 'requestBody' & keyof O>> extends Pick<O, 'requestBody' & keyof O>
+    ? { body?: RequestBody<O> }
+    : { body: RequestBody<O> }
 
 type RequestOptions<O> = { auth: boolean } & ([PathParams<O>] extends [never] ? unknown : { path: PathParams<O> }) &
-  ([QueryParams<O>] extends [never] ? unknown : { query: QueryParams<O> }) &
-  ([RequestBody<O>] extends [never] ? unknown : { body: RequestBody<O> })
+  QueryPart<O> &
+  BodyPart<O>
 
 const SCENARIO_ID = /^[a-z0-9-]{8,64}$/
 const ROUND_ID = SCENARIO_ID
@@ -387,7 +412,7 @@ export function createApiClient(options: ApiClientOptions) {
   }
 
   /** The calls, each sent through `request`. */
-  function calls(request: ReturnType<typeof requester>) {
+  function calls(request: ReturnType<typeof requester>, bound: { session: SessionRef | null } | null) {
     return {
       async listDemoScenarios(type: ScenarioType) {
         const result = await request('get', '/v1/demo/scenarios', { auth: false, query: { type } })
@@ -440,16 +465,80 @@ export function createApiClient(options: ApiClientOptions) {
       async joinWaitlist(body: WaitlistRequest) {
         return request('post', '/v1/waitlist', { auth: false, body })
       },
+      async listOrgs() {
+        const result = await request('get', '/v1/orgs', { auth: true })
+        return result.orgs
+      },
+      async createOrg(name: string, displayLabel?: string) {
+        return request('post', '/v1/orgs', { auth: true, body: displayLabel ? { name, displayLabel } : { name } })
+      },
+      async getOrg(orgId: string) {
+        return request('get', '/v1/orgs/{orgId}', { auth: true, path: { orgId } })
+      },
+      async createOrgInvite(orgId: string, opts?: { maxUses?: number; expiresInDays?: number }) {
+        return request('post', '/v1/orgs/{orgId}/invites', { auth: true, path: { orgId }, body: opts ?? {} })
+      },
+      async joinOrg(code: string, displayLabel?: string) {
+        return request('post', '/v1/orgs/join', { auth: true, body: displayLabel ? { code, displayLabel } : { code } })
+      },
+      async listOrgMembers(orgId: string) {
+        return request('get', '/v1/orgs/{orgId}/members', { auth: true, path: { orgId } })
+      },
+      async removeOrgMember(orgId: string, userId: string) {
+        return request('post', '/v1/orgs/{orgId}/members/{userId}/remove', { auth: true, path: { orgId, userId } })
+      },
+      async getOrgComplianceReport(orgId: string) {
+        return request('get', '/v1/orgs/{orgId}/compliance-report', { auth: true, path: { orgId }, query: { format: 'json' } })
+      },
+      async downloadOrgComplianceCsv(orgId: string): Promise<string> {
+        const sentUnder = bound ? bound.session : options.currentSession()
+        if (sentUnder === null) throw new AuthError('signed-out', SESSION_ENDED_MESSAGE)
+        const token = await accessToken(sentUnder)
+        const headers = new Headers({ Accept: 'text/csv', Authorization: authorize(sentUnder, token) })
+        const url = buildUrl('/v1/orgs/{orgId}/compliance-report', { orgId }, { format: 'csv' })
+        const response = await send(url, { method: 'GET', headers })
+        if (!response.ok) {
+          const error = await toApiError(response)
+          if (response.status === 401 && options.currentSession() === sentUnder) options.onUnauthorized()
+          throw error
+        }
+        return response.text()
+      },
+      async listBrandWatchAlerts(orgId: string) {
+        return request('get', '/v1/orgs/{orgId}/brand-watch/alerts', { auth: true, path: { orgId } })
+      },
+      async addBrandWatchDomain(orgId: string, domain: string) {
+        return request('post', '/v1/orgs/{orgId}/brand-watch/domains', { auth: true, path: { orgId }, body: { domain } })
+      },
+      async scanBrandWatch(orgId: string) {
+        return request('post', '/v1/orgs/{orgId}/brand-watch/scan', { auth: true, path: { orgId } })
+      },
+      async listCertificates() {
+        const result = await request('get', '/v1/certificates', { auth: true })
+        return result.certificates
+      },
+      async issueCertificate(recipientLabel?: string) {
+        return request('post', '/v1/certificates', { auth: true, body: recipientLabel ? { recipientLabel } : {} })
+      },
+      async verifyCertificate(certificateId: string) {
+        return request('get', '/v1/certificates/verify/{certificateId}', { auth: false, path: { certificateId } })
+      },
+      async createCheckoutSession(input: { plan: PaidPlanTier; orgId?: string; successUrl: string; cancelUrl: string }) {
+        return request('post', '/v1/billing/checkout-session', { auth: true, body: input })
+      },
+      async createPortalSession(input: { orgId: string; returnUrl: string }) {
+        return request('post', '/v1/billing/portal-session', { auth: true, body: input })
+      },
     }
   }
 
   return {
-    ...calls(requester(null)),
+    ...calls(requester(null), null),
     /**
      * The same calls, sent only while `session` is the current one and with a token of its user
      * (SessionChangedError otherwise, with nothing sent). Bound to null, only public calls go.
      */
-    bindTo: (session: SessionRef | null) => calls(requester({ session })),
+    bindTo: (session: SessionRef | null) => calls(requester({ session }), { session }),
   }
 }
 

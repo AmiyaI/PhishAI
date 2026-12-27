@@ -90,6 +90,23 @@ LAMBDA_STATUSES = {
     "acknowledgeFixIt": {200, 400, 401, 404, 503},
     "getLearnerRecords": {200, 400, 401},
     "joinWaitlist": {202, 400, 409, 429, 503},
+    "listOrgs": {200, 401},
+    "createOrg": {201, 400, 401, 409, 503},
+    "joinOrg": {200, 400, 401, 404, 409, 503},
+    "getOrg": {200, 400, 401, 403, 404},
+    "createOrgInvite": {201, 400, 401, 403, 404, 409, 503},
+    "listOrgMembers": {200, 400, 401, 403, 404},
+    "removeOrgMember": {200, 400, 401, 403, 404, 409, 503},
+    "getOrgComplianceReport": {200, 400, 401, 403, 404},
+    "addBrandWatchDomain": {201, 400, 401, 403, 404, 409, 503},
+    "listBrandWatchAlerts": {200, 400, 401, 403, 404},
+    "scanBrandWatch": {200, 400, 401, 403, 404, 409, 502, 503},
+    "listCertificates": {200, 401},
+    "issueCertificate": {200, 201, 400, 401, 409, 503},
+    "verifyCertificate": {200, 400, 404},
+    "createCheckoutSession": {200, 400, 401, 403, 404, 409, 502},
+    "createPortalSession": {200, 400, 401, 403, 404, 409, 502},
+    "handleBillingWebhook": {200, 400, 401, 409, 503},
 }
 # The operations that write to the table. Contention that outlasts the retries is a 503
 # service_unavailable with Retry-After on each of them.
@@ -107,10 +124,24 @@ WRITING_OPERATIONS = {
     "answerReviewItem",
     "acknowledgeFixIt",
     "joinWaitlist",
+    "createOrg",
+    "joinOrg",
+    "createOrgInvite",
+    "removeOrgMember",
+    "addBrandWatchDomain",
+    "scanBrandWatch",
+    "issueCertificate",
+    "handleBillingWebhook",
 }
 # Answered by API Gateway before the Lambda runs: stage throttling on every route, and
-# the JWT authorizer on every route except the public demo and the waitlist.
-PUBLIC = {"listDemoScenarios", "submitDemoAttempt", "joinWaitlist"}
+# the JWT authorizer on every route except the public demo, waitlist, verification and webhook.
+PUBLIC = {
+    "listDemoScenarios",
+    "submitDemoAttempt",
+    "joinWaitlist",
+    "verifyCertificate",
+    "handleBillingWebhook",
+}
 GATEWAY_STATUSES = {op: {429} if op in PUBLIC else {401, 429} for op in LAMBDA_STATUSES}
 
 
@@ -143,7 +174,12 @@ def test_every_operation_has_a_route(dynamodb: DynamoDBClient, operation_id: str
     api = build_api(dynamodb)
     method, template = operations()[operation_id]
     path = template.format(
-        scenarioId="contract-probe", roundId="contract-probe", itemId="contract-probe"
+        scenarioId="contract-probe",
+        roundId="contract-probe",
+        itemId="contract-probe",
+        orgId="contract-probe",
+        userId="contract-probe",
+        certificateId="contract-probe",
     )
     response = invoke(api.app, http_event(method, path, body="{}"))
     assert response.body.get("detail") != "No such route."

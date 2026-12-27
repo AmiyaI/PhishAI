@@ -523,3 +523,86 @@ variable "site_basic_auth_password" {
     error_message = "site_basic_auth_password must be at least 16 characters while site_basic_auth_enabled is true."
   }
 }
+
+# Optional Stripe billing configuration. Empty strings keep billing disabled
+# safely (checkout, portal, and webhook routes fail closed).
+variable "stripe_secret_key" {
+  description = "Stripe secret API key (optional; empty string disables billing safely). Supply via TF_VAR_stripe_secret_key and never commit."
+  type        = string
+  default     = ""
+  nullable    = false
+  sensitive   = true
+}
+
+variable "stripe_webhook_secret" {
+  description = "Stripe webhook signing secret (optional; empty string fails webhooks closed). Supply via TF_VAR_stripe_webhook_secret and never commit."
+  type        = string
+  default     = ""
+  nullable    = false
+  sensitive   = true
+}
+
+variable "stripe_price_pro" {
+  description = "Stripe price id for the Pro plan (optional; empty string keeps checkout disabled for Pro)."
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
+variable "stripe_price_team" {
+  description = "Stripe price id for the Team plan (optional; empty string keeps checkout disabled for Team)."
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
+variable "stripe_price_business" {
+  description = "Stripe price id for the Business plan (optional; empty string keeps checkout disabled for Business)."
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
+variable "webhook_throttling_burst_limit" {
+  description = "Burst limit for the public Stripe webhook route (POST /v1/billing/webhook)."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.webhook_throttling_burst_limit >= 1
+    error_message = "webhook_throttling_burst_limit must be at least 1."
+  }
+}
+
+variable "webhook_throttling_rate_limit" {
+  description = "Steady-state requests per second for the public Stripe webhook route."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.webhook_throttling_rate_limit > 0
+    error_message = "webhook_throttling_rate_limit must be greater than 0."
+  }
+}
+
+variable "verify_throttling_burst_limit" {
+  description = "Burst limit for the public certificate verification route (GET /v1/certificates/verify/{certificateId})."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.verify_throttling_burst_limit >= 1
+    error_message = "verify_throttling_burst_limit must be at least 1."
+  }
+}
+
+variable "verify_throttling_rate_limit" {
+  description = "Steady-state requests per second for the public certificate verification route."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.verify_throttling_rate_limit > 0
+    error_message = "verify_throttling_rate_limit must be greater than 0."
+  }
+}

@@ -71,7 +71,7 @@ from pydantic_core import to_jsonable_python
 
 from phishai.adapters import dynamodb as adapter
 from phishai.adapters.dynamodb import DynamoRepository
-from phishai.domain import persisted
+from phishai.domain import b2b, persisted
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario, ScenarioType, Verdict
 from phishai.domain.profile import LearnerProfile, to_progress
@@ -296,6 +296,23 @@ LAYOUT: tuple[Layout, ...] = (
         Layout(adapter.WAITLIST_PK, adapter.WAITLIST_DISCARDED_SK, name, kind)
         for name, kind in _WAITLIST_ENTRY
     ),
+    # B2B single-item documents.
+    Layout(adapter.ORG_PREFIX, adapter.ORG_META_SK, "version", "number"),
+    Layout(adapter.ORG_PREFIX, adapter.ORG_META_SK, "org", "json", b2b.OrganizationRecord),
+    Layout("USER#", adapter.USER_B2B_SK, "version", "number"),
+    Layout("USER#", adapter.USER_B2B_SK, "b2b", "json", b2b.UserB2BRecord),
+    Layout(adapter.INVITE_PREFIX, adapter.INVITE_META_SK, "invite", "json", b2b.OrgInviteRecord),
+    Layout(adapter.INVITE_PREFIX, adapter.INVITE_META_SK, "usedCount", "number"),
+    Layout(adapter.INVITE_PREFIX, adapter.INVITE_META_SK, _TTL, "number"),
+    Layout(adapter.CERT_PREFIX, adapter.CERT_META_SK, "cert", "json", b2b.CertificateRecord),
+    Layout(
+        adapter.BILLING_EVENT_PREFIX,
+        adapter.BILLING_EVENT_META_SK,
+        "event",
+        "json",
+        b2b.BillingEventRecord,
+    ),
+    Layout(adapter.BILLING_EVENT_PREFIX, adapter.BILLING_EVENT_META_SK, _TTL, "number"),
 )
 KEY_ATTRIBUTES = frozenset({adapter.PARTITION_KEY, adapter.SORT_KEY})
 

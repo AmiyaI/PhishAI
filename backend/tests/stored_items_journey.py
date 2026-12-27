@@ -52,12 +52,13 @@ from pydantic import BaseModel, ValidationError
 
 from phishai.adapters import dynamodb as adapter
 from phishai.adapters.dynamodb import DynamoRepository
-from phishai.domain import persisted
+from phishai.domain import b2b, persisted
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario, ScenarioType, Verdict
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression import learner as ln
+from phishai.domain.progression import modules as md
 from phishai.domain.progression import pool
 from phishai.domain.progression.items import ItemUse, PoolItem, Revisit, tier_for_difficulty
 from phishai.domain.progression.pool import Reservation, pool_item
@@ -577,6 +578,135 @@ def _only_parked(repo: DynamoRepository, *, judged: bool) -> Iterator[None]:
         repo._parked_listed = listed  # type: ignore[method-assign]
 
 
+def _b2b_journey(repo: DynamoRepository, now: datetime) -> None:
+    """Exercise every B2B write method and nested model for stored-items.json."""
+    org_id = "org-journey-0001"
+    owner = USER
+    member = OTHER_USER
+    org = b2b.OrganizationRecord(
+        id=org_id,
+        name="Acme Security Team",
+        plan=b2b.PlanTier.BUSINESS,
+        seat_limit=b2b.PLAN_SEAT_LIMITS[b2b.PlanTier.BUSINESS],
+        owner_id=owner,
+        created_at=now,
+        updated_at=now,
+        version=1,
+        members={
+            owner: b2b.OrgMember(
+                user_id=owner,
+                display_label="Owner",
+                role=b2b.OrgRole.OWNER,
+                joined_at=now,
+            )
+        },
+        billing=b2b.OrgBilling(
+            stripe_customer_id="cus_journey123",
+            stripe_subscription_id="sub_journey123",
+            subscription_status=b2b.SubscriptionStatus.ACTIVE,
+        ),
+        brand_watch=b2b.BrandWatchState(
+            domains=("acme.example",),
+            alerts=(
+                b2b.BrandWatchAlertRecord(
+                    id="alert-journey-0001",
+                    monitored_domain="acme.example",
+                    candidate_domain="acme-login.example",
+                    reason="Combines acme with extra words on another domain.",
+                    match_kind=b2b.LookalikeMatchKind.COMBO,
+                    detected_at=now,
+                ),
+            ),
+            last_scan_at=now,
+        ),
+    )
+    repo.create_org(org, b2b.UserB2BRecord(org_ids=(org_id,), version=1), 0)
+    updated_org = org.model_copy(update={"updated_at": now + timedelta(minutes=1), "version": 2})
+    repo.update_org(updated_org, 1)
+    code_hash = b2b.hash_invite_code("journey-invite-code-0001")
+    invite = b2b.OrgInviteRecord(
+        code_hash=code_hash,
+        org_id=org_id,
+        created_by=owner,
+        created_at=now,
+        expires_at=now + timedelta(days=7),
+        max_uses=5,
+        used_count=0,
+    )
+    repo.put_org_invite(invite)
+    joined_org = updated_org.model_copy(
+        update={
+            "members": {
+                **updated_org.members,
+                member: b2b.OrgMember(
+                    user_id=member,
+                    display_label="Member",
+                    role=b2b.OrgRole.MEMBER,
+                    joined_at=now,
+                ),
+            },
+            "version": 3,
+        }
+    )
+    repo.redeem_org_invite(
+        code_hash=code_hash,
+        expected_used_count=0,
+        org=joined_org,
+        expected_org_version=2,
+        user_id=member,
+        user_b2b=b2b.UserB2BRecord(org_ids=(org_id,), version=1),
+        expected_user_version=0,
+    )
+    removed_org = joined_org.model_copy(update={"members": updated_org.members, "version": 4})
+    repo.remove_org_member(
+        org=removed_org,
+        expected_org_version=3,
+        user_id=member,
+        user_b2b=b2b.UserB2BRecord(org_ids=(), version=2),
+        expected_user_version=1,
+    )
+    cert_id = "cert-journey-0001"
+    cert = b2b.CertificateRecord(
+        id=cert_id,
+        user_id=owner,
+        recipient_label="Example Learner",
+        issued_at=now,
+        expires_at=now + timedelta(days=365),
+        modules=(
+            b2b.CertificateModuleScore(
+                module=ScenarioType.EMAIL,
+                name="Email",
+                score=88,
+                status=md.ModuleStatus.PROFICIENT,
+            ),
+            b2b.CertificateModuleScore(
+                module=ScenarioType.VOICE,
+                name="Phone calls",
+                score=90,
+                status=md.ModuleStatus.PROFICIENT,
+            ),
+            b2b.CertificateModuleScore(
+                module=ScenarioType.WEB,
+                name="Sign-in pages",
+                score=85,
+                status=md.ModuleStatus.PROFICIENT,
+            ),
+        ),
+    )
+    repo.issue_certificate(
+        cert,
+        b2b.UserB2BRecord(org_ids=(org_id,), certificate_ids=(cert_id,), version=2),
+        1,
+    )
+    evt = b2b.BillingEventRecord(
+        id="evt_journey_0001",
+        event_type="checkout.session.completed",
+        org_id=org_id,
+        received_at=now,
+    )
+    assert repo.record_billing_event(evt)
+
+
 def _waitlist(api: Api, dynamodb: Any) -> None:
     def join(email: str, ip: str, **extra: object) -> None:
         body = {"email": email, "consentVersion": "2026-11-25", **extra}
@@ -718,8 +848,24 @@ ROOTS: tuple[type[BaseModel], ...] = (
     Reservation,
     LearnerProfile,
     Scenario,
+    b2b.OrganizationRecord,
+    b2b.UserB2BRecord,
+    b2b.OrgInviteRecord,
+    b2b.CertificateRecord,
+    b2b.BillingEventRecord,
 )
-_JSON_ROOTS = (ln.LearnerState, ln.ClosedRecord, AnswerEntry, ModuleEvent, Reservation)
+_JSON_ROOTS = (
+    ln.LearnerState,
+    ln.ClosedRecord,
+    AnswerEntry,
+    ModuleEvent,
+    Reservation,
+    b2b.OrganizationRecord,
+    b2b.UserB2BRecord,
+    b2b.OrgInviteRecord,
+    b2b.CertificateRecord,
+    b2b.BillingEventRecord,
+)
 
 
 @dataclass(frozen=True)
@@ -1046,7 +1192,7 @@ def _from_defaults(occurrence: Occurrence, limit: Limit, bound: Any) -> Json | N
         return None
 
 
-def write_boundary(
+def write_boundary(  # noqa: PLR0912
     repo: DynamoRepository, packs: Sequence[_Pack], now: datetime, report: Boundary
 ) -> None:
     """Each boundary record written through the adapter's own write path for its root,
@@ -1118,6 +1264,50 @@ def write_boundary(
                 assert repo.reserve_fill(
                     BOUNDARY_POOL, live, repo.get_pool(BOUNDARY_POOL).revision, now
                 ), pack.holds
+            case b2b.OrganizationRecord():
+                org_id = f"b2b-org-{n:04d}"
+                org = model.model_copy(update={"id": org_id, "owner_id": user, "version": 1})
+                b2b_user = b2b.UserB2BRecord(org_ids=(org_id,), version=1)
+                repo.create_org(org, b2b_user, 0)
+            case b2b.UserB2BRecord():
+                org_id = f"b2b-uorg-{n:04d}"
+                org = b2b.OrganizationRecord(
+                    id=org_id,
+                    name="Boundary Team",
+                    owner_id=user,
+                    created_at=now,
+                    updated_at=now,
+                    version=1,
+                    members={
+                        user: b2b.OrgMember(
+                            user_id=user,
+                            display_label="Boundary",
+                            role=b2b.OrgRole.OWNER,
+                            joined_at=now,
+                        )
+                    },
+                )
+                repo.create_org(
+                    org,
+                    model.model_copy(update={"version": 1}),
+                    0,
+                )
+            case b2b.OrgInviteRecord():
+                code_hash = b2b.hash_invite_code(f"boundary-invite-{n:04d}-0000")
+                repo.put_org_invite(
+                    model.model_copy(update={"code_hash": code_hash, "expires_at": expires})
+                )
+            case b2b.CertificateRecord():
+                cert_id = f"b2b-cert-{n:04d}"
+                cert = model.model_copy(update={"id": cert_id, "user_id": user})
+                repo.issue_certificate(
+                    cert,
+                    b2b.UserB2BRecord(certificate_ids=(cert_id,), version=1),
+                    0,
+                )
+            case b2b.BillingEventRecord():
+                evt_id = f"evt_boundary_{n:04d}"
+                repo.record_billing_event(model.model_copy(update={"id": evt_id}))
             case _:
                 raise AssertionError(f"no boundary writer for {pack.root.__name__}")
         for name in pack.holds:
@@ -1164,6 +1354,7 @@ def journey(dynamodb: Any) -> Journey:
         _claims(api, repo)
         _pool_writes(api, repo)
         _waitlist(api, dynamodb)
+        _b2b_journey(repo, api.clock[0])
         packs, report = boundary_records(scan(dynamodb))
         write_boundary(repo, packs, api.clock[0], report)
     fixture: dict[str, Json] = {

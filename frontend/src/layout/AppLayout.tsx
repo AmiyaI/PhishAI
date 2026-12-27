@@ -23,6 +23,8 @@ const ITEMS: readonly NavItem[] = [
   { label: 'Review', to: '/app/review' },
   { label: 'Analyze', to: '/app/analyze' },
   { label: 'Progress', to: '/app/progress' },
+  { label: 'Teams', to: '/app/teams' },
+  { label: 'Certificates', to: '/app/certificates' },
 ]
 
 /** Signed in pages. ProtectedRoute guarantees a session before this renders. */

@@ -119,6 +119,60 @@ export const RESPONSES: Readonly<Record<string, Schema>> = {
   },
   "get /v1/me/records 200": {
     "$ref": "LearnerRecords"
+  },
+  "get /v1/orgs 200": {
+    "$ref": "OrgList"
+  },
+  "post /v1/orgs 201": {
+    "$ref": "OrgDetail"
+  },
+  "post /v1/orgs/join 200": {
+    "$ref": "OrgSummary"
+  },
+  "get /v1/orgs/{orgId} 200": {
+    "$ref": "OrgDetail"
+  },
+  "post /v1/orgs/{orgId}/invites 201": {
+    "$ref": "OrgInvite"
+  },
+  "get /v1/orgs/{orgId}/members 200": {
+    "$ref": "OrgMemberList"
+  },
+  "post /v1/orgs/{orgId}/members/{userId}/remove 200": {
+    "$ref": "OrgDetail"
+  },
+  "get /v1/orgs/{orgId}/compliance-report 200": {
+    "$ref": "ComplianceReport"
+  },
+  "post /v1/orgs/{orgId}/brand-watch/domains 201": {
+    "$ref": "BrandWatchOverview"
+  },
+  "get /v1/orgs/{orgId}/brand-watch/alerts 200": {
+    "$ref": "BrandWatchOverview"
+  },
+  "post /v1/orgs/{orgId}/brand-watch/scan 200": {
+    "$ref": "BrandWatchOverview"
+  },
+  "get /v1/certificates 200": {
+    "$ref": "CertificateList"
+  },
+  "post /v1/certificates 200": {
+    "$ref": "Certificate"
+  },
+  "post /v1/certificates 201": {
+    "$ref": "Certificate"
+  },
+  "get /v1/certificates/verify/{certificateId} 200": {
+    "$ref": "CertificateVerification"
+  },
+  "post /v1/billing/checkout-session 200": {
+    "$ref": "CheckoutSession"
+  },
+  "post /v1/billing/portal-session 200": {
+    "$ref": "PortalSession"
+  },
+  "post /v1/billing/webhook 200": {
+    "$ref": "WebhookReceipt"
   }
 }
 
@@ -378,6 +432,90 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       }
     }
   },
+  "BrandWatchAlert": {
+    "type": "object",
+    "required": [
+      "id",
+      "monitoredDomain",
+      "candidateDomain",
+      "reason",
+      "matchKind",
+      "detectedAt",
+      "note"
+    ],
+    "properties": {
+      "id": {
+        "$ref": "ScenarioId"
+      },
+      "monitoredDomain": {
+        "type": "string"
+      },
+      "candidateDomain": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "matchKind": {
+        "type": "string",
+        "enum": [
+          "combo",
+          "subdomain",
+          "homoglyph",
+          "digits",
+          "other_suffix"
+        ]
+      },
+      "detectedAt": {
+        "type": "string"
+      },
+      "note": {
+        "type": "string"
+      }
+    }
+  },
+  "BrandWatchOverview": {
+    "type": "object",
+    "required": [
+      "orgId",
+      "plan",
+      "enabled",
+      "domains",
+      "alerts",
+      "statement"
+    ],
+    "properties": {
+      "orgId": {
+        "$ref": "ScenarioId"
+      },
+      "plan": {
+        "$ref": "PlanTier"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "domains": {
+        "type": "array",
+        "maxItems": 5,
+        "items": {
+          "type": "string"
+        }
+      },
+      "alerts": {
+        "type": "array",
+        "maxItems": 50,
+        "items": {
+          "$ref": "BrandWatchAlert"
+        }
+      },
+      "lastScanAt": {
+        "type": "string"
+      },
+      "statement": {
+        "type": "string"
+      }
+    }
+  },
   "Calibration": {
     "type": "object",
     "required": [
@@ -437,6 +575,154 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
     ],
     "pattern": "^[a-z][a-z0-9_]{0,63}$"
   },
+  "Certificate": {
+    "type": "object",
+    "required": [
+      "certificateId",
+      "issuedAt",
+      "expiresAt",
+      "status",
+      "passMark",
+      "rulesVersion",
+      "modules",
+      "statement"
+    ],
+    "properties": {
+      "certificateId": {
+        "$ref": "ScenarioId"
+      },
+      "recipientLabel": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80
+      },
+      "issuedAt": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "CertificateStatus"
+      },
+      "passMark": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "rulesVersion": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "modules": {
+        "type": "array",
+        "maxItems": 3,
+        "items": {
+          "$ref": "CertificateModuleScore"
+        }
+      },
+      "statement": {
+        "type": "string"
+      }
+    }
+  },
+  "CertificateList": {
+    "type": "object",
+    "required": [
+      "certificates"
+    ],
+    "properties": {
+      "certificates": {
+        "type": "array",
+        "maxItems": 50,
+        "items": {
+          "$ref": "Certificate"
+        }
+      }
+    }
+  },
+  "CertificateModuleScore": {
+    "type": "object",
+    "required": [
+      "module",
+      "name",
+      "score",
+      "status"
+    ],
+    "properties": {
+      "module": {
+        "$ref": "ScenarioType"
+      },
+      "name": {
+        "type": "string"
+      },
+      "score": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "status": {
+        "$ref": "ModuleStatus"
+      }
+    }
+  },
+  "CertificateStatus": {
+    "type": "string",
+    "enum": [
+      "active",
+      "expired"
+    ]
+  },
+  "CertificateVerification": {
+    "type": "object",
+    "required": [
+      "certificateId",
+      "valid",
+      "status",
+      "issuedAt",
+      "expiresAt",
+      "passMark",
+      "rulesVersion",
+      "modules",
+      "statement"
+    ],
+    "properties": {
+      "certificateId": {
+        "$ref": "ScenarioId"
+      },
+      "valid": {
+        "type": "boolean"
+      },
+      "status": {
+        "$ref": "CertificateStatus"
+      },
+      "issuedAt": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "passMark": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "rulesVersion": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "modules": {
+        "type": "array",
+        "maxItems": 3,
+        "items": {
+          "$ref": "CertificateModuleScore"
+        }
+      },
+      "statement": {
+        "type": "string"
+      }
+    }
+  },
   "ChannelAccuracy": {
     "type": "object",
     "required": [
@@ -451,6 +737,80 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "correct": {
         "type": "integer",
         "minimum": 0
+      }
+    }
+  },
+  "CheckoutSession": {
+    "type": "object",
+    "required": [
+      "sessionId",
+      "url"
+    ],
+    "properties": {
+      "sessionId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "url": {
+        "type": "string"
+      }
+    }
+  },
+  "ComplianceReport": {
+    "type": "object",
+    "required": [
+      "orgId",
+      "orgName",
+      "generatedAt",
+      "statement",
+      "seatLimit",
+      "memberCount",
+      "certificateCount",
+      "passMark",
+      "members"
+    ],
+    "properties": {
+      "orgId": {
+        "$ref": "ScenarioId"
+      },
+      "orgName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80
+      },
+      "generatedAt": {
+        "type": "string"
+      },
+      "statement": {
+        "type": "string"
+      },
+      "seatLimit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "memberCount": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "certificateCount": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10000
+      },
+      "passMark": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "members": {
+        "type": "array",
+        "maxItems": 10000,
+        "items": {
+          "$ref": "OrgMemberView"
+        }
       }
     }
   },
@@ -816,6 +1176,32 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "type": "integer",
       "minimum": 2,
       "maximum": 20
+    }
+  },
+  "MemberModuleScore": {
+    "type": "object",
+    "required": [
+      "module",
+      "status",
+      "passMark"
+    ],
+    "properties": {
+      "module": {
+        "$ref": "ScenarioType"
+      },
+      "score": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "status": {
+        "$ref": "ModuleStatus"
+      },
+      "passMark": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      }
     }
   },
   "ModuleChange": {
@@ -1290,6 +1676,262 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       }
     }
   },
+  "OrgDetail": {
+    "type": "object",
+    "required": [
+      "id",
+      "name",
+      "plan",
+      "seatLimit",
+      "memberCount",
+      "role",
+      "ownerId",
+      "subscriptionStatus",
+      "billingEnabled",
+      "brandWatchEnabled",
+      "brandWatchDomainsCount",
+      "createdAt"
+    ],
+    "properties": {
+      "id": {
+        "$ref": "ScenarioId"
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80
+      },
+      "plan": {
+        "$ref": "PlanTier"
+      },
+      "seatLimit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "memberCount": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "role": {
+        "$ref": "OrgRole"
+      },
+      "ownerId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,128}$"
+      },
+      "subscriptionStatus": {
+        "$ref": "SubscriptionStatus"
+      },
+      "billingEnabled": {
+        "type": "boolean"
+      },
+      "brandWatchEnabled": {
+        "type": "boolean"
+      },
+      "brandWatchDomainsCount": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 5
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    }
+  },
+  "OrgInvite": {
+    "type": "object",
+    "required": [
+      "code",
+      "invitePath",
+      "expiresAt",
+      "maxUses",
+      "usedCount"
+    ],
+    "properties": {
+      "code": {
+        "type": "string",
+        "minLength": 16,
+        "maxLength": 128
+      },
+      "invitePath": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "maxUses": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "usedCount": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      }
+    }
+  },
+  "OrgList": {
+    "type": "object",
+    "required": [
+      "orgs"
+    ],
+    "properties": {
+      "orgs": {
+        "type": "array",
+        "maxItems": 20,
+        "items": {
+          "$ref": "OrgSummary"
+        }
+      }
+    }
+  },
+  "OrgMemberList": {
+    "type": "object",
+    "required": [
+      "orgId",
+      "seatLimit",
+      "memberCount",
+      "members"
+    ],
+    "properties": {
+      "orgId": {
+        "$ref": "ScenarioId"
+      },
+      "seatLimit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "memberCount": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "members": {
+        "type": "array",
+        "maxItems": 10000,
+        "items": {
+          "$ref": "OrgMemberView"
+        }
+      }
+    }
+  },
+  "OrgMemberView": {
+    "type": "object",
+    "required": [
+      "userId",
+      "displayLabel",
+      "role",
+      "joinedAt",
+      "proficientModules",
+      "requiredModules",
+      "certificateActive",
+      "modules"
+    ],
+    "properties": {
+      "userId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,128}$"
+      },
+      "displayLabel": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "role": {
+        "$ref": "OrgRole"
+      },
+      "joinedAt": {
+        "type": "string"
+      },
+      "proficientModules": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3
+      },
+      "requiredModules": {
+        "type": "integer",
+        "minimum": 3,
+        "maximum": 3
+      },
+      "certificateActive": {
+        "type": "boolean"
+      },
+      "certificateExpiresAt": {
+        "type": "string"
+      },
+      "modules": {
+        "type": "array",
+        "maxItems": 3,
+        "items": {
+          "$ref": "MemberModuleScore"
+        }
+      }
+    }
+  },
+  "OrgRole": {
+    "type": "string",
+    "enum": [
+      "owner",
+      "admin",
+      "member"
+    ]
+  },
+  "OrgSummary": {
+    "type": "object",
+    "required": [
+      "id",
+      "name",
+      "plan",
+      "seatLimit",
+      "memberCount",
+      "role",
+      "createdAt"
+    ],
+    "properties": {
+      "id": {
+        "$ref": "ScenarioId"
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80
+      },
+      "plan": {
+        "$ref": "PlanTier"
+      },
+      "seatLimit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "memberCount": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "role": {
+        "$ref": "OrgRole"
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    }
+  },
+  "PlanTier": {
+    "type": "string",
+    "enum": [
+      "free",
+      "pro",
+      "team",
+      "business"
+    ]
+  },
   "PoolFillResult": {
     "type": "object",
     "required": [
@@ -1299,6 +1941,17 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "itemsNeeded": {
         "type": "integer",
         "minimum": 0
+      }
+    }
+  },
+  "PortalSession": {
+    "type": "object",
+    "required": [
+      "url"
+    ],
+    "properties": {
+      "url": {
+        "type": "string"
       }
     }
   },
@@ -2050,6 +2703,15 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "web"
     ]
   },
+  "SubscriptionStatus": {
+    "type": "string",
+    "enum": [
+      "none",
+      "active",
+      "past_due",
+      "canceled"
+    ]
+  },
   "TimeZone": {
     "type": "string",
     "minLength": 1,
@@ -2177,6 +2839,21 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "notice": {
         "type": "string"
+      }
+    }
+  },
+  "WebhookReceipt": {
+    "type": "object",
+    "required": [
+      "received",
+      "duplicate"
+    ],
+    "properties": {
+      "received": {
+        "type": "boolean"
+      },
+      "duplicate": {
+        "type": "boolean"
       }
     }
   },

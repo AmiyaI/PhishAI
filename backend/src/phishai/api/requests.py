@@ -21,6 +21,14 @@ from pydantic_core import ErrorDetails
 
 from phishai.api.problems import ProblemCode, ProblemError
 from phishai.domain.analysis import MessageKind
+from phishai.domain.b2b import (
+    MAX_DISPLAY_LABEL_CHARS,
+    MAX_INVITE_DAYS,
+    MAX_INVITE_USES,
+    MAX_ORG_NAME_CHARS,
+    MAX_RECIPIENT_LABEL_CHARS,
+    PaidPlanTier,
+)
 from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.waitlist import (
     MAX_EMAIL_CHARS,
@@ -256,3 +264,101 @@ def parse_item_id(value: str) -> str:
     if not SCENARIO_ID.fullmatch(value):
         raise ProblemError(ProblemCode.VALIDATION_ERROR, "itemId is not a valid item id.")
     return value
+
+
+_SUBJECT_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_INVITE_CODE_PATTERN = r"^[A-Za-z0-9_-]+$"
+_DOMAIN_PATTERN = r"^[A-Za-z0-9.-]+$"
+
+
+def parse_org_id(value: str) -> str:
+    if not SCENARIO_ID.fullmatch(value):
+        raise ProblemError(ProblemCode.VALIDATION_ERROR, "orgId is not a valid organization id.")
+    return value
+
+
+def parse_user_id_param(value: str) -> str:
+    if not _SUBJECT_ID.fullmatch(value):
+        raise ProblemError(ProblemCode.VALIDATION_ERROR, "userId is not a valid user id.")
+    return value
+
+
+def parse_certificate_id(value: str) -> str:
+    if not SCENARIO_ID.fullmatch(value):
+        raise ProblemError(
+            ProblemCode.VALIDATION_ERROR, "certificateId is not a valid certificate id."
+        )
+    return value
+
+
+class CreateOrgRequest(RequestBody):
+    max_body_bytes: ClassVar[int] = body_limit(MAX_ORG_NAME_CHARS, MAX_DISPLAY_LABEL_CHARS)
+    name: Annotated[
+        str, StringConstraints(min_length=1, max_length=MAX_ORG_NAME_CHARS, pattern=r"\S")
+    ]
+    display_label: (
+        Annotated[
+            str, StringConstraints(min_length=1, max_length=MAX_DISPLAY_LABEL_CHARS, pattern=r"\S")
+        ]
+        | None
+    ) = Field(default=None, alias="displayLabel")
+
+
+class CreateInviteRequest(RequestBody):
+    max_uses: Annotated[StrictInt, Field(ge=1, le=MAX_INVITE_USES)] = Field(
+        default=10, alias="maxUses"
+    )
+    expires_in_days: Annotated[StrictInt, Field(ge=1, le=MAX_INVITE_DAYS)] = Field(
+        default=7, alias="expiresInDays"
+    )
+
+
+class JoinOrgRequest(RequestBody):
+    max_body_bytes: ClassVar[int] = body_limit(128, MAX_DISPLAY_LABEL_CHARS)
+    code: Annotated[
+        str, StringConstraints(min_length=16, max_length=128, pattern=_INVITE_CODE_PATTERN)
+    ]
+    display_label: (
+        Annotated[
+            str, StringConstraints(min_length=1, max_length=MAX_DISPLAY_LABEL_CHARS, pattern=r"\S")
+        ]
+        | None
+    ) = Field(default=None, alias="displayLabel")
+
+
+class IssueCertificateRequest(RequestBody):
+    max_body_bytes: ClassVar[int] = body_limit(MAX_RECIPIENT_LABEL_CHARS)
+    recipient_label: (
+        Annotated[
+            str,
+            StringConstraints(min_length=1, max_length=MAX_RECIPIENT_LABEL_CHARS, pattern=r"\S"),
+        ]
+        | None
+    ) = Field(default=None, alias="recipientLabel")
+
+
+class CheckoutSessionRequest(RequestBody):
+    max_body_bytes: ClassVar[int] = body_limit(64, 500, 500)
+    plan: PaidPlanTier
+    org_id: Annotated[str, StringConstraints(pattern=ROUND_ID_PATTERN)] | None = Field(
+        default=None, alias="orgId"
+    )
+    success_url: Annotated[str, StringConstraints(min_length=1, max_length=500)] = Field(
+        alias="successUrl"
+    )
+    cancel_url: Annotated[str, StringConstraints(min_length=1, max_length=500)] = Field(
+        alias="cancelUrl"
+    )
+
+
+class PortalSessionRequest(RequestBody):
+    max_body_bytes: ClassVar[int] = body_limit(64, 500)
+    org_id: Annotated[str, StringConstraints(pattern=ROUND_ID_PATTERN)] = Field(alias="orgId")
+    return_url: Annotated[str, StringConstraints(min_length=1, max_length=500)] = Field(
+        alias="returnUrl"
+    )
+
+
+class AddBrandWatchDomainRequest(RequestBody):
+    max_body_bytes: ClassVar[int] = body_limit(253)
+    domain: Annotated[str, StringConstraints(min_length=4, max_length=253, pattern=_DOMAIN_PATTERN)]

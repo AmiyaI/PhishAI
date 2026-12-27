@@ -1,10 +1,12 @@
 """HTTP routes for API Gateway HTTP API (payload v2). CORS is configured on the API, not here."""
 
+import base64
+import binascii
 import json
 from collections.abc import Callable, Mapping
 from http import HTTPStatus
 from types import MappingProxyType
-from typing import Protocol
+from typing import Any, Protocol
 
 from aws_lambda_powertools.event_handler import APIGatewayHttpResolver, Response
 from aws_lambda_powertools.event_handler.exceptions import NotFoundError
@@ -14,25 +16,43 @@ from phishai.api.auth import user_id
 from phishai.api.problems import ProblemCode, ProblemError, problem
 from phishai.api.requests import (
     NO_OPEN_ROUND,
+    AddBrandWatchDomainRequest,
     AnalyzeRequest,
     AttemptRequest,
+    CheckoutSessionRequest,
     CompleteRoundRequest,
     CorrectionRequest,
+    CreateInviteRequest,
+    CreateOrgRequest,
     GenerateRequest,
+    IssueCertificateRequest,
+    JoinOrgRequest,
+    PortalSessionRequest,
     RequestBody,
     ReviewAnswerRequest,
     StartRoundRequest,
     WaitlistJoinRequest,
     parse_body,
+    parse_certificate_id,
     parse_item_id,
+    parse_org_id,
     parse_records_cursor,
     parse_round_id,
     parse_scenario_id,
     parse_scenario_type,
+    parse_user_id_param,
+)
+from phishai.b2b_service import (
+    B2BConflictProblemError,
+    B2BNotFoundError,
+    B2BService,
+    B2BValidationError,
+    WebhookSignatureError,
 )
 from phishai.domain.errors import (
     ContentBlockedError,
     CountedNotSavedError,
+    ForbiddenError,
     NotAVoiceScenarioError,
     PhishAIError,
     QuotaExceededError,
@@ -250,10 +270,25 @@ def _progression_problem(error: PhishAIError) -> Documented | None:
     return (*found, None, None)
 
 
+def _b2b_problem(error: PhishAIError) -> Documented | None:
+    if isinstance(error, B2BNotFoundError):
+        return ProblemCode.NOT_FOUND, error.detail, None, None
+    if isinstance(error, B2BConflictProblemError):
+        return ProblemCode.CONFLICT, error.detail, None, None
+    if isinstance(error, B2BValidationError):
+        return ProblemCode.VALIDATION_ERROR, error.detail, None, None
+    if isinstance(error, ForbiddenError):
+        return ProblemCode.FORBIDDEN, error.detail, None, None
+    if isinstance(error, WebhookSignatureError):
+        return ProblemCode.UNAUTHENTICATED, error.detail, None, None
+    return None
+
+
 def _domain_problem(error: PhishAIError) -> Documented | None:
     """The documented problem for an expected failure, or None if it is not one."""
-    if (progression := _progression_problem(error)) is not None:
-        return progression
+    result = _progression_problem(error) or _b2b_problem(error)
+    if result is not None:
+        return result
     match error:
         case ScenarioNotFoundError():
             return ProblemCode.NOT_FOUND, "Scenario not found.", None, None
@@ -405,8 +440,199 @@ def _waitlist_routes(
         return _json(HTTPStatus.ACCEPTED, {"status": "received"})
 
 
+def _header(event: Any, name: str) -> str:
+    raw = event.headers or {}
+    lowered = name.lower()
+    for key, value in raw.items():
+        if key.lower() == lowered:
+            return str(value)
+    return ""
+
+
+def _raw_body_bytes(body: str | None, *, base64_encoded: bool) -> bytes:
+    if not body:
+        raise ProblemError(ProblemCode.VALIDATION_ERROR, "A JSON request body is required.")
+    if len(body) > 512 * 1024:
+        raise ProblemError(ProblemCode.VALIDATION_ERROR, "The request body is too large.")
+    if base64_encoded:
+        try:
+            raw = base64.b64decode(body, validate=True)
+        except binascii.Error:
+            raise ProblemError(
+                ProblemCode.VALIDATION_ERROR, "The request body is not valid base64."
+            ) from None
+        return raw
+    return body.encode("utf-8")
+
+
+def _b2b_routes(  # noqa: PLR0915
+    app: APIGatewayHttpResolver,
+    b2b: B2BService,
+    caller: Callable[[], str],
+    request_body: BodyReader,
+) -> None:
+    """Organizations, Team Mode, 12 month certificates, Stripe billing, and Brand Watch."""
+
+    @app.get("/v1/orgs")
+    def list_orgs() -> Response[str]:
+        orgs = b2b.list_orgs(caller())
+        return _json(HTTPStatus.OK, {"orgs": [_dump(o) for o in orgs]})
+
+    @app.post("/v1/orgs")
+    def create_org() -> Response[str]:
+        user = caller()
+        body = request_body(CreateOrgRequest)
+        return _json(
+            HTTPStatus.CREATED,
+            _dump(b2b.create_org(user, body.name, display_label=body.display_label)),
+        )
+
+    @app.post("/v1/orgs/join")
+    def join_org() -> Response[str]:
+        user = caller()
+        body = request_body(JoinOrgRequest)
+        return _json(
+            HTTPStatus.OK,
+            _dump(b2b.join_org(user, body.code, display_label=body.display_label)),
+        )
+
+    @app.get("/v1/orgs/<org_id>")
+    def get_org(org_id: str) -> Response[str]:
+        return _json(HTTPStatus.OK, _dump(b2b.get_org(caller(), parse_org_id(org_id))))
+
+    @app.post("/v1/orgs/<org_id>/invites")
+    def create_org_invite(org_id: str) -> Response[str]:
+        user = caller()
+        parsed_org_id = parse_org_id(org_id)
+        body = (
+            request_body(CreateInviteRequest) if app.current_event.body else CreateInviteRequest()
+        )
+        return _json(
+            HTTPStatus.CREATED,
+            _dump(
+                b2b.create_invite(
+                    user,
+                    parsed_org_id,
+                    max_uses=body.max_uses,
+                    expires_in_days=body.expires_in_days,
+                )
+            ),
+        )
+
+    @app.get("/v1/orgs/<org_id>/members")
+    def list_org_members(org_id: str) -> Response[str]:
+        return _json(HTTPStatus.OK, _dump(b2b.list_members(caller(), parse_org_id(org_id))))
+
+    @app.post("/v1/orgs/<org_id>/members/<target_user_id>/remove")
+    def remove_org_member(org_id: str, target_user_id: str) -> Response[str]:
+        user = caller()
+        return _json(
+            HTTPStatus.OK,
+            _dump(
+                b2b.remove_member(user, parse_org_id(org_id), parse_user_id_param(target_user_id))
+            ),
+        )
+
+    @app.get("/v1/orgs/<org_id>/compliance-report")
+    def get_org_compliance_report(org_id: str) -> Response[str]:
+        user = caller()
+        parsed_org_id = parse_org_id(org_id)
+        fmt = app.current_event.get_query_string_value("format")
+        if fmt is not None and fmt not in {"json", "csv"}:
+            raise ProblemError(
+                ProblemCode.VALIDATION_ERROR, "Query parameter format must be json or csv."
+            )
+        accept = _header(app.current_event, "accept").lower()
+        as_csv = fmt == "csv" or (fmt is None and "text/csv" in accept)
+        result = b2b.compliance_report(user, parsed_org_id, as_csv=as_csv)
+        if as_csv and result.csv_text is not None:
+            return Response(
+                status_code=HTTPStatus.OK.value,
+                content_type="text/csv",
+                body=result.csv_text,
+                headers={
+                    "Content-Disposition": (
+                        f'attachment; filename="phishai-compliance-{parsed_org_id}.csv"'
+                    )
+                },
+            )
+        return _json(HTTPStatus.OK, _dump(result.report))
+
+    @app.post("/v1/orgs/<org_id>/brand-watch/domains")
+    def add_brand_watch_domain(org_id: str) -> Response[str]:
+        user = caller()
+        parsed_org_id = parse_org_id(org_id)
+        body = request_body(AddBrandWatchDomainRequest)
+        return _json(
+            HTTPStatus.CREATED,
+            _dump(b2b.add_brand_watch_domain(user, parsed_org_id, body.domain)),
+        )
+
+    @app.get("/v1/orgs/<org_id>/brand-watch/alerts")
+    def list_brand_watch_alerts(org_id: str) -> Response[str]:
+        return _json(HTTPStatus.OK, _dump(b2b.list_brand_watch(caller(), parse_org_id(org_id))))
+
+    @app.post("/v1/orgs/<org_id>/brand-watch/scan")
+    def scan_brand_watch(org_id: str) -> Response[str]:
+        return _json(HTTPStatus.OK, _dump(b2b.scan_brand_watch(caller(), parse_org_id(org_id))))
+
+    @app.get("/v1/certificates")
+    def list_certificates() -> Response[str]:
+        certs = b2b.list_certificates(caller())
+        return _json(HTTPStatus.OK, {"certificates": [_dump(c) for c in certs]})
+
+    @app.post("/v1/certificates")
+    def issue_certificate() -> Response[str]:
+        user = caller()
+        body = (
+            request_body(IssueCertificateRequest)
+            if app.current_event.body
+            else IssueCertificateRequest()
+        )
+        outcome = b2b.issue_certificate(user, recipient_label=body.recipient_label)
+        status = HTTPStatus.CREATED if outcome.created else HTTPStatus.OK
+        return _json(status, _dump(outcome.certificate))
+
+    @app.get("/v1/certificates/verify/<certificate_id>")
+    def verify_certificate(certificate_id: str) -> Response[str]:
+        return _json(
+            HTTPStatus.OK, _dump(b2b.verify_certificate(parse_certificate_id(certificate_id)))
+        )
+
+    @app.post("/v1/billing/checkout-session")
+    def create_checkout_session() -> Response[str]:
+        user = caller()
+        body = request_body(CheckoutSessionRequest)
+        session = b2b.create_checkout_session(
+            user,
+            plan=body.plan,
+            org_id=body.org_id,
+            success_url=body.success_url,
+            cancel_url=body.cancel_url,
+        )
+        return _json(HTTPStatus.OK, {"sessionId": session.session_id, "url": session.url})
+
+    @app.post("/v1/billing/portal-session")
+    def create_portal_session() -> Response[str]:
+        user = caller()
+        body = request_body(PortalSessionRequest)
+        session = b2b.create_portal_session(user, org_id=body.org_id, return_url=body.return_url)
+        return _json(HTTPStatus.OK, {"url": session.url})
+
+    @app.post("/v1/billing/webhook")
+    def handle_billing_webhook() -> Response[str]:
+        event = app.current_event
+        raw = _raw_body_bytes(event.body, base64_encoded=event.is_base64_encoded is True)
+        sig = _header(event, "stripe-signature") or None
+        outcome = b2b.handle_webhook(raw, sig)
+        return _json(HTTPStatus.OK, {"received": outcome.received, "duplicate": outcome.duplicate})
+
+
 def create_app(
-    service: TrainingService, progression: ProgressionService, waitlist: WaitlistService
+    service: TrainingService,
+    progression: ProgressionService,
+    waitlist: WaitlistService,
+    b2b: B2BService | None = None,
 ) -> APIGatewayHttpResolver:
     app = APIGatewayHttpResolver()
 
@@ -471,6 +697,8 @@ def create_app(
 
     _progression_routes(app, progression, caller, request_body)
     _waitlist_routes(app, waitlist, request_body)
+    if b2b is not None:
+        _b2b_routes(app, b2b, caller, request_body)
 
     def handle_problem(error: ProblemError) -> Response[str]:
         return problem(error.code, error.detail, request_id())

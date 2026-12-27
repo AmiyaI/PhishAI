@@ -77,7 +77,7 @@ def _receipt(sort: str) -> list[Edit]:
             "from phishai.domain.progression.records import AnswerEntry, ExportReceipt,"
             " ModuleEvent\n",
         ),
-        (PERSISTED, "    Attempt,\n)", "    Attempt,\n    ExportReceipt,\n)"),
+        (PERSISTED, "    BillingEventRecord,\n)", "    BillingEventRecord,\n    ExportReceipt,\n)"),
         (
             READER,
             "from phishai.domain.progression.records import AnswerEntry, ModuleEvent\n",

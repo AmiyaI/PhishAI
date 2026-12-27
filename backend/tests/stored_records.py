@@ -11,11 +11,12 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from phishai.domain import persisted
+from phishai.domain import b2b, persisted
 from phishai.domain.grading import Attempt
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.persisted import read_document, storage_document
 from phishai.domain.progression import learner as ln
+from phishai.domain.progression import modules as md
 from phishai.domain.progression.items import PoolItem, Revisit
 from phishai.domain.progression.pool import Reservation
 from phishai.domain.stored import StoredModel
@@ -258,6 +259,72 @@ def sample_records() -> list[BaseModel]:
             verdict=Verdict.PHISHING,
             correct=True,
             attempted_at=T0,
+        ),
+        b2b.OrganizationRecord(
+            id="org-sample-1",
+            name="Acme Security Team",
+            plan=b2b.PlanTier.BUSINESS,
+            seat_limit=b2b.PLAN_SEAT_LIMITS[b2b.PlanTier.BUSINESS],
+            owner_id="owner-1",
+            created_at=T0,
+            updated_at=T0,
+            version=1,
+            members={
+                "owner-1": b2b.OrgMember(
+                    user_id="owner-1",
+                    display_label="Owner 1",
+                    role=b2b.OrgRole.OWNER,
+                    joined_at=T0,
+                )
+            },
+            billing=b2b.OrgBilling(
+                stripe_customer_id="cus_sample",
+                stripe_subscription_id="sub_sample",
+                subscription_status=b2b.SubscriptionStatus.ACTIVE,
+            ),
+            brand_watch=b2b.BrandWatchState(
+                domains=("acme.example",),
+                alerts=(
+                    b2b.BrandWatchAlertRecord(
+                        id="alert-1",
+                        monitored_domain="acme.example",
+                        candidate_domain="acme-login.example",
+                        reason="Combines acme with extra words on another domain.",
+                        match_kind=b2b.LookalikeMatchKind.COMBO,
+                        detected_at=T0,
+                    ),
+                ),
+                last_scan_at=T0,
+            ),
+        ),
+        b2b.UserB2BRecord(org_ids=("org-sample-1",), certificate_ids=("cert-1",), version=1),
+        b2b.OrgInviteRecord(
+            code_hash=b2b.hash_invite_code("sample-invite-code-123456"),
+            org_id="org-sample-1",
+            created_by="owner-1",
+            created_at=T0,
+            expires_at=T0 + timedelta(days=7),
+        ),
+        b2b.CertificateRecord(
+            id="cert-1",
+            user_id="owner-1",
+            recipient_label="Example Learner",
+            issued_at=T0,
+            expires_at=T0 + timedelta(days=365),
+            modules=(
+                b2b.CertificateModuleScore(
+                    module=ScenarioType.EMAIL,
+                    name="Email",
+                    score=90,
+                    status=md.ModuleStatus.PROFICIENT,
+                ),
+            ),
+        ),
+        b2b.BillingEventRecord(
+            id="evt_sample_1",
+            event_type="checkout.session.completed",
+            org_id="org-sample-1",
+            received_at=T0,
         ),
     ]
     return records
