@@ -1,7 +1,7 @@
 // A first visit whose signed in layout chunk cannot be downloaded (offline, or gone after a deploy):
 // the app route's own boundary shows the standalone recovery page, and its reload tries again. The
 // reload itself, in a real browser with the chunk back, is in e2e/resilience.spec.ts.
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { createFakeAuth } from '../test/fakeAuth.ts'
@@ -30,7 +30,10 @@ describe('a signed in layout that cannot be downloaded', () => {
     expect(screen.queryByText(/Unexpected Application Error/)).toBeNull()
     expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull()
     expect(layout.attempts).toBeGreaterThan(0)
-    expect(logged).toHaveBeenCalled()
+    // RouteError logs from a passive effect, which may flush after the recovery landmark appears.
+    await waitFor(() => {
+      expect(logged).toHaveBeenCalled()
+    })
     expect(within(main).getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/')
     await userEvent.click(within(main).getByRole('button', { name: 'Reload the page' }))
     expect(reload).toHaveBeenCalledTimes(1)
