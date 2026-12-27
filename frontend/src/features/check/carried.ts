@@ -19,6 +19,9 @@ function endpointOf(address: Address): (typeof rules.redirects)[number] | null {
   )
 }
 
+/** The address exists to pass a visitor on. (instagram.com/ is one only with a target, and Instagram's front page without.) */
+export const isRedirect = (address: Address) => endpointOf(address) !== null && address.path !== '/'
+
 function asUrl(written: string, destination: boolean): string | null {
   const value = written.trim()
   if (/^https?:\/\//i.test(value)) return value

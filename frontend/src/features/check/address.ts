@@ -3,6 +3,7 @@
 // phishai.domain.analyzer.urls: the same splitting, the same flags. The host itself is
 // resolved by the browser's own URL parser, which is the thing being modelled there.
 // parity.test.ts holds the two to the same answers.
+import { areWrittenTogether } from './ahead.ts'
 import rules from './data/rules.json' with { type: 'json' }
 import { unicodeHost } from './punycode.ts'
 import { publicSuffix, registrableDomain } from './suffixes.ts'
@@ -59,15 +60,18 @@ const ABUSED = new Set(rules.abusedEndings)
 
 /** Letters by the alphabet they belong to, as far as a host name's mix of them matters. */
 const SCRIPTS = [
-  /\p{Script=Latin}/u, /\p{Script=Cyrillic}/u, /\p{Script=Greek}/u, /\p{Script=Armenian}/u, /\p{Script=Hebrew}/u, /\p{Script=Arabic}/u,
-  /\p{Script=Han}/u, /\p{Script=Hiragana}/u, /\p{Script=Katakana}/u, /\p{Script=Hangul}/u, /\p{Script=Thai}/u, /\p{Script=Devanagari}/u,
-  /\p{Script=Georgian}/u, /\p{Script=Cherokee}/u,
-]
+  ['Latin', /\p{Script=Latin}/u], ['Cyrillic', /\p{Script=Cyrillic}/u], ['Greek', /\p{Script=Greek}/u], ['Armenian', /\p{Script=Armenian}/u],
+  ['Hebrew', /\p{Script=Hebrew}/u], ['Arabic', /\p{Script=Arabic}/u], ['Han', /\p{Script=Han}/u], ['Hiragana', /\p{Script=Hiragana}/u],
+  // The long vowel mark belongs to both kana, so Unicode gives it no script of its own.
+  ['Katakana', /[\p{Script=Katakana}\u30fc]/u], ['Hangul', /\p{Script=Hangul}/u], ['Bopomofo', /\p{Script=Bopomofo}/u], ['Thai', /\p{Script=Thai}/u],
+  ['Devanagari', /\p{Script=Devanagari}/u], ['Georgian', /\p{Script=Georgian}/u], ['Cherokee', /\p{Script=Cherokee}/u],
+] as const
 const LETTER = /\p{L}/u
 
 function mixesScripts(label: string): boolean {
-  const found = new Set(Array.from(label).filter((character) => LETTER.test(character)).map((letter) => SCRIPTS.findIndex((script) => script.test(letter))))
-  return found.size > 1
+  const letters = Array.from(label).filter((character) => LETTER.test(character))
+  const found = [...new Set(letters.map((letter) => SCRIPTS.find(([, script]) => script.test(letter))?.[0] ?? 'other'))]
+  return found.length > 1 && !areWrittenTogether(label, found)
 }
 
 /** Percent escapes read as UTF-8. With `strict`, null when they are not valid UTF-8. */

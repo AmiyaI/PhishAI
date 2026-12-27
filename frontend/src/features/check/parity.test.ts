@@ -3,6 +3,7 @@
 // backend/tests/unit/test_link_checker_parity.py; every case runs through the site's code here.
 import { describe, expect, it } from 'vitest'
 import cases from '../../../../backend/tests/fixtures/link_checks.json' with { type: 'json' }
+import { AHEAD } from '../../test/checkerAhead.ts'
 import { FLAGS, readLink, readMailDomain, type Address } from './address.ts'
 import { carriedLinks } from './carried.ts'
 import { findingsOf, whose } from './findings.ts'
@@ -50,12 +51,19 @@ describe('the link checker agrees with the analyzer', () => {
     if (!address && REFUSED_BY_OLDER_BROWSERS.includes(input)) return
     expect(address !== null).toBe(readable)
     if (!address) return
+    const ahead = AHEAD[input]
+    if (ahead) expect({ ...wanted, ...ahead }, 'the backend reads it this way too: take it out of ahead.ts').not.toEqual(wanted)
     expect({
       ...facts(address),
       flags: FLAGS.filter((flag) => address.flags.has(flag)),
       findings: findingsOf(address),
       carries: carriedLinks(address).map(({ url, destination }) => [url, destination]),
-    }).toEqual(wanted)
+    }).toEqual({ ...wanted, ...ahead })
+  })
+
+  it('lists only addresses that are cases', () => {
+    const inputs = new Set(cases.links.map(({ input }) => input))
+    expect(Object.keys(AHEAD).filter((input) => !inputs.has(input))).toEqual([])
   })
 
   it.each(cases.addresses.map((expected) => [JSON.stringify(expected.input), expected] as const))('%s', (_, expected) => {

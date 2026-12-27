@@ -3,9 +3,12 @@
 // that something is safe, and never an accusation.
 import { describe, expect, it } from 'vitest'
 import cases from '../../../../backend/tests/fixtures/link_checks.json' with { type: 'json' }
-import { check, type Checked, type Result } from './check.ts'
+import { AHEAD } from '../../test/checkerAhead.ts'
+import { check, MAX_LENGTH, type Checked, type Result } from './check.ts'
 import { SAMPLES, howItWorks } from './content.ts'
 import { COMPANIES } from './imitation.ts'
+import { mayBeHonest } from './names.ts'
+import { chosenWords } from './signs.ts'
 
 function result(input: string): Result {
   const checked = check(input)
@@ -34,6 +37,26 @@ describe('what was pasted', () => {
     const checked = check('javascript:alert(1)')
     expect(checked).toMatchObject({ kind: 'unreadable', title: 'This does not open a web page' })
     expect(check('ftp://example.com/file').kind).toBe('unreadable')
+  })
+
+  it('reads a long message, and says so when a text is too long instead of calling it no address', () => {
+    expect(result(`${'Dear customer, your account is limited. '.repeat(150)} https://paypa1.com`)).toMatchObject({ domain: 'paypa1.com', outcome: 'warning' })
+    expect(check('word '.repeat(MAX_LENGTH))).toMatchObject({ kind: 'unreadable', title: 'This is too long to read here' })
+  })
+
+  it('reads a very long link, says that its length is odd, and does not fill the screen with it', () => {
+    const long = result(`https://example.com/?data=${'a'.repeat(9000)}`)
+    expect(long.outcome).toBe('careful')
+    expect(long.signs.map((sign) => sign.id)).toEqual(['very-long'])
+    expect(long.shown.after.length).toBeLessThan(1000)
+  })
+
+  it('stays quick on a text made to be slow', () => {
+    for (const unit of ['a', '@', 'a@', '[', '<a ', 'https://', 'a.com ', 'a@b.com ', '<a href=', '-', 'x <https://a.com> ', ' ']) {
+      const started = performance.now()
+      check(`see ${unit.repeat(MAX_LENGTH)}`.slice(0, MAX_LENGTH))
+      expect(performance.now() - started, unit).toBeLessThan(2000)
+    }
   })
 
   it('finds the link in a whole message, and says that it read only that', () => {
@@ -68,6 +91,74 @@ describe('what was pasted', () => {
 
   it('joins a link that was broken over two lines, as a browser does', () => {
     expect(result('https://chase.com\n.evil.test/').domain).toBe('evil.test')
+  })
+})
+
+describe('more than one address', () => {
+  const PASTES: [string, string][] = [
+    ['Your account is limited. Help: https://www.paypal.com/help Restore it now at https://paypa1-secure.com/login', 'paypa1-secure.com'],
+    ['https://www.paypal.com <https://paypa1.com/login>', 'paypa1.com'],
+    ['[https://www.paypal.com](https://paypa1.com/login)', 'paypa1.com'],
+    ['<a href="https://paypa1.com/login">https://www.paypal.com</a>', 'paypa1.com'],
+    ['https://www.paypal.com\nhttps://paypa1.com', 'paypa1.com'],
+    ['https://www.paypal.com\npaypa1.com', 'paypa1.com'],
+    ['https://www.paypal.com\thttps://paypa1.com', 'paypa1.com'],
+    ['https://www.paypal.com,https://paypa1.com', 'paypa1.com'],
+    ['See https://www.paypal.com/help or paypa1.com', 'paypa1.com'],
+    ['See https://www.paypal.com/help or paypa1.Com', 'paypa1.com'],
+    ['Questions? help@paypal.com or help@paypa1.com', 'paypa1.com'],
+    ['From: PayPal <help@paypa1.com>\nTo: me@example.com\n\nSee https://www.paypal.com/help', 'paypa1.com'],
+    ['Go to https://www.paypal.com then https://paypal-help.com@192.0.2.7/x', '192.0.2.7'],
+  ]
+  it.each(PASTES)('leads with the worst, not the first: %s', (input, domain) => {
+    expect(result(input)).toMatchObject({ outcome: 'warning', domain })
+    expect(result(input).heading).not.toContain('true domain')
+  })
+
+  it('lists the others with what each one is', () => {
+    const { others, partOfMore } = result(PASTES[0]?.[0] ?? '')
+    expect(partOfMore).toBe(true)
+    expect(others).toMatchObject([{ domain: 'paypal.com', outcome: 'known', heading: 'This is PayPal’s true domain' }])
+  })
+
+  it('never lets a true domain speak for another address', () => {
+    for (const [input] of PASTES) expect(result(input).outcome).not.toBe('known')
+    for (const other of ['https://unknown-shop.example/', 'someone@unknown-shop.example', 'https://www.chase.com/', 'ftp://unknown-shop.example/x', 'https://broken..example/']) {
+      for (const input of [`https://www.paypal.com/ and ${other}`, `${other} and https://www.paypal.com/`]) expect(result(input).outcome, input).not.toBe('known')
+    }
+    expect(result('https://www.paypal.com/ and https://www.chase.com/').heading).toBe('No address here gives itself away')
+    expect(result('https://www.paypal.com/ and ftp://unknown-shop.example/x').unread).toBe(1)
+  })
+
+  it('still names a true domain when every address is on it', () => {
+    for (const input of ['Sign in at https://www.paypal.com/signin or write to help@paypal.com.', 'https://www.paypal.com\nhelp@paypal.com']) {
+      expect(result(input)).toMatchObject({ outcome: 'known', domain: 'paypal.com' })
+    }
+  })
+
+  it('does not take the words of a message for addresses', () => {
+    const found = result('Pay at https://www.paypal.com/x today.To see it, open invoice.zip')
+    expect(found).toMatchObject({ outcome: 'known', others: [], unread: 0 })
+  })
+
+  it('says when the words of a link show another address than it opens', () => {
+    const ids = (input: string) => result(input).signs.map((sign) => `${sign.id} ${sign.tone}`)
+    expect(ids('https://www.paypal.com <https://unknown-shop.example/a>')).toContain('shows-another-link danger')
+    expect(ids('[unknown-shop.example](https://click.mailer.example/a)')).toContain('shows-another-link caution')
+    expect(ids('https://www.paypal.com <https://www.paypal.com/signin>').join()).not.toContain('shows-another-link')
+    expect(ids('https://youtube.com/watch <https://youtu.be/x>').join()).not.toContain('shows-another-link')
+    // A scanner at work that passes on to the address shown.
+    expect(ids('https://www.paypal.com/ <https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fwww.paypal.com%2F>').join()).not.toContain('shows-another-link')
+    expect(ids('[Click here](https://unknown-shop.example/a)')).toEqual([])
+  })
+})
+
+describe('an address that is a whole ending', () => {
+  it.each(['https://gov.uk/vehicle-tax', 'https://nhs.uk/x', 'gov.uk'])('is read when a site is there: %s', (input) => {
+    expect(result(input)).toMatchObject({ outcome: 'nothing', signs: [] })
+  })
+  it.each(['https://s3.amazonaws.com/b/login.html', 'https://s3.us-east-1.amazonaws.com/b/login.html'])('is a page anyone can put there when it stores files: %s', (input) => {
+    expect(result(input)).toMatchObject({ outcome: 'careful', othersPublish: true, shown: { domain: new URL(input).hostname } })
   })
 })
 
@@ -121,6 +212,28 @@ describe('each trick has its own words', () => {
     ['https://www.bank.com.evil.test/', 'address-in-front', 'warning'],
     ['https://paypa1.com/', 'digits', 'warning'],
     ['https://\u0430pple.com/', 'other-alphabet', 'warning'],
+    ['https://xn--80ak6aa92e.com/', 'other-alphabet', 'warning'],
+    ['https://\u0441\u04bb\u0430\u0455\u0435.com/', 'other-alphabet', 'warning'],
+    ['https://\u304a\u540d\u524d.com/', 'accents', 'careful'],
+    ['https://bank-of-america-alert.com/login', 'joined-name', 'warning'],
+    ['https://wells-fargo-verify.com', 'joined-name', 'warning'],
+    ['https://american-express-secure.com', 'joined-name', 'warning'],
+    ['https://cash-app-support.com', 'joined-name', 'warning'],
+    ['https://bank-of-america.com/', 'written-apart', 'careful'],
+    ['https://pay-pal.com/', 'written-apart', 'careful'],
+    ['https://face-book-login.com/', 'written-apart', 'careful'],
+    ['bank-of-america-alerts@gmail.com', 'name-not-domain', 'warning'],
+    ['paypa1.support@gmail.com', 'name-not-domain', 'warning'],
+    ['https://amazonprimerenewal.com/', 'name-inside', 'careful'],
+    ['https://amazonrefunds.com', 'name-inside', 'careful'],
+    ['https://steamcommunlty.com/', 'one-letter-off', 'careful'],
+    ['https://steamcommunity-trade.com', 'name-inside', 'careful'],
+    ['https://micros0ftonline.com/', 'digits', 'warning'],
+    ['https://chasebanking.com', 'name-inside', 'careful'],
+    ['https://upsredelivery.com', 'name-inside', 'careful'],
+    ['https://securepaypal.evil-site.com/', 'name-inside', 'careful'],
+    ['https://paypallogin.evil-site.com/', 'name-inside', 'careful'],
+    ['https://paypa1.secure-login.com/', 'digits', 'warning'],
     ['https://b\u00fccher.example/', 'accents', 'careful'],
     ['https://americanexpre\u00df.com/', 'two-readings', 'warning'],
     ['http://192.0.2.7/login', 'number', 'warning'],
@@ -133,6 +246,12 @@ describe('each trick has its own words', () => {
     ['https://parcel-update.top/', 'ending', 'careful'],
     ['https://project.vercel.app/', 'hosting', 'careful'],
     ['https://bit.ly/3abcd', 'shortener', 'careful'],
+    ['https://lnkd.in/eX4mPl3', 'shortener', 'careful'],
+    ['https://www.linkedin.com/slink?code=abc', 'shortener', 'careful'],
+    ['https://aka.ms/abc', 'shortener', 'careful'],
+    ['https://amzn.to/abc', 'shortener', 'careful'],
+    ['https://fb.me/abc', 'shortener', 'careful'],
+    ['https://www.google.com/url?sa=t', 'shortener', 'careful'],
     ['https://example.com/paypal/signin', 'name-after-slash', 'careful'],
     ['https://www.paypall.com/', 'one-letter-off', 'careful'],
     ['https://rnicrosoft.com/', 'one-letter-off', 'careful'],
@@ -154,6 +273,22 @@ describe('each trick has its own words', () => {
     ['https://sites.google.com/view/anything', 'published', 'careful'],
     ['https://docs.google.com/forms/d/e/1/viewform', 'published', 'careful'],
     ['https://www.dropbox.com/scl/fi/abc/invoice.pdf', 'published', 'careful'],
+    ['https://dropbox.com/scl/fi/abc/invoice.pdf?dl=0', 'published', 'careful'],
+    ['https://dl.dropboxusercontent.com/s/abc/login.html', 'published', 'careful'],
+    ['https://forms.office.com/r/abc', 'published', 'careful'],
+    ['https://forms.microsoft.com/r/abc', 'published', 'careful'],
+    ['https://customervoice.microsoft.com/x', 'published', 'careful'],
+    ['https://sway.office.com/x', 'published', 'careful'],
+    ['https://app.box.com/s/abc', 'published', 'careful'],
+    ['https://acme.box.com/s/abc', 'published', 'careful'],
+    ['https://evil.sharepoint.com/x', 'published', 'careful'],
+    ['https://mybank.weebly.com/', 'published', 'careful'],
+    ['https://a.glitch.me', 'published', 'careful'],
+    ['https://a.godaddysites.com', 'published', 'careful'],
+    ['https://x.wordpress.com', 'published', 'careful'],
+    ['https://ipfs.io/ipfs/x', 'published', 'careful'],
+    ['https://forms.gle/abc', 'published', 'careful'],
+    ['https://1drv.ms/x', 'published', 'careful'],
     ['http://notice.example/', 'not-protected', 'nothing'],
     ['paypal-support@gmail.com', 'name-not-domain', 'warning'],
     ['PayPal Service <billing@example.com>', 'name-not-domain', 'careful'],
@@ -165,10 +300,60 @@ describe('each trick has its own words', () => {
     expect(result(input).outcome).toBe(outcome)
   })
 
+  it.each([
+    'https://apple.stackexchange.com/questions/1', 'https://steam.fandom.com/wiki', 'https://apple.slashdot.org/', 'https://zoom.harvard.edu/', 'https://github.mit.edu/',
+    'https://www.box-office.com/', 'https://discover-ireland.com', 'https://chevy-chase.com', 'https://a77.com/',
+  ])('asks for a second look, no more, where the name is as likely the thing: %s', (input) => {
+    expect(result(input)).toMatchObject({ outcome: 'careful' })
+    expect(result(input).steps.join(' ')).not.toContain('delete')
+  })
+
+  it.each(['https://chase-login.com', 'https://apple.com.unknown-shop.example', 'https://chase-club.xyz', 'https://zoom.account-help.com', 'https://b0x-login.com', 'https://apple-id.example'])(
+    'keeps the strong warning when something else is there too: %s',
+    (input) => {
+      expect(result(input).outcome).toBe('warning')
+    },
+  )
+
+  it.each(['https://www.youtube-nocookie.com/embed/x', 'https://www.google-analytics.com/', 'https://acme.okta-emea.com/'])('knows a company’s other domains: %s', (input) => {
+    expect(result(input).outcome).toBe('known')
+  })
+
+  it.each(['Chase Smith <chase.smith@gmail.com>', 'Ed Norton <ed.norton@gmail.com>', 'Norton, Mary <mary@yahoo.com>', 'Apple Martin <apple@gmail.com>', 'Steam Cleaning Service <hello@gmail.com>', 'Discover Ireland <hello@gmail.com>'])(
+    'does not take a person or a thing for a company: %s',
+    (input) => {
+      expect(result(input).outcome).toBe('nothing')
+      expect(signs(input)).toEqual(['free-mailbox'])
+    },
+  )
+
+  it.each(['Chase <a@gmail.com>', 'Chase Bank <a@gmail.com>', 'Apple Support <a@gmail.com>', 'Norton 360 <a@gmail.com>', 'DHL Paket <a@gmail.com>', 'AT&T <a@gmail.com>', 'My Bank of America <a@gmail.com>'])(
+    'knows a company in a sender’s name: %s',
+    (input) => {
+      expect(signs(input)).toContain('name-not-domain')
+      expect(result(input).outcome).toBe('warning')
+    },
+  )
+
+  it('does not hold it against an article that it names a company', () => {
+    for (const input of ['https://news.example/2024/google-antitrust', 'https://en.wikipedia.org/wiki/PayPal']) {
+      expect(result(input).outcome, input).toBe('nothing')
+      expect(signs(input), input).toEqual(['name-after-slash'])
+    }
+  })
+
+  it('does not send anyone to the company behind a short link', () => {
+    const link = result('https://lnkd.in/eX4mPl3')
+    expect(link.passesOn).toBe(true)
+    expect(link.steps.join(' ')).not.toContain('LinkedIn')
+    expect(result('https://www.linkedin.com/in/someone')).toMatchObject({ outcome: 'known', passesOn: false })
+  })
+
   it('names whose page a borrowed address is dressed up as', () => {
     expect(signs('https://sites.google.com/view/paypal-login')).toEqual(['published', 'name-after-slash'])
     expect(signs('https://sites.google.com/view/anything')).toEqual(['published'])
-    expect(result('https://www.dropbox.com/login').outcome).toBe('known')
+    for (const own of ['https://www.dropbox.com/login', 'https://www.box.com/', 'https://www.instagram.com/']) expect(result(own).outcome, own).toBe('known')
+    expect(result('https://www.weebly.com/').outcome).toBe('nothing')
   })
 
   it('does not say that the company controls, or can explain, a page that somebody else made on its domain', () => {
@@ -195,7 +380,7 @@ describe('each trick has its own words', () => {
     expect(`${String(sign?.title)} ${String(sign?.detail)}`).toMatch(/PayPal.*paypal-security-verify\.com.*paypal\.com/)
   })
 
-  it.each(['https://purchase.com/', 'https://discovery.com/', 'https://applebees.com/', 'https://www.targets.example/', 'https://boxes.com/', 'https://example.com/apple-pie-recipe', 'https://www.discoverlosangeles.com/', 'https://www.switch.com/', 'https://morton.com/', 'https://groupsonline.com/', 'https://amazonas.example/', 'https://example.com/list?target=login', 'https://irish.example/', 'chase.miller@example.com'])(
+  it.each(['https://purchase.com/', 'https://discovery.com/', 'https://applebees.com/', 'https://www.targets.example/', 'https://boxes.com/', 'https://example.com/apple-pie-recipe', 'https://www.discoverlosangeles.com/', 'https://www.switch.com/', 'https://morton.com/', 'https://groupsonline.com/', 'https://amazonas.example/', 'https://example.com/list?target=login', 'https://irish.example/', 'chase.miller@example.com', 'https://sevenmobile.com/', 'https://papal-visit.example/', 'https://s-team.example/', 'https://look-at-t-shirts.example/', 'https://up5.example.com/', 'https://boxing.example.com/'])(
     'leaves ordinary words alone: %s',
     (input) => {
       expect(result(input)).toMatchObject({ outcome: 'nothing', signs: [] })
@@ -246,8 +431,10 @@ describe('a link that passes you on', () => {
 })
 
 describe('the words', () => {
+  /** What the site reads in each case: the backend's answer, but for the few where it reads more (ahead.ts). */
+  const read = cases.links.map((expected) => ({ ...expected, ...AHEAD[expected.input] }))
   const all = [...cases.links, ...cases.addresses].map(({ input }) => check(input))
-  const extra = ['https://bit.ly/x', 'paypal@gmail.com', 'https://www.paypall.com/', 'javascript:x', 'hello', 'https://example.com/paypal', 'https://uspspackage.com/', 'https://irs-refund.com/', 'https://www.irs.gov/', 'https://sites.google.com/view/x', 'irs@gmail.com', 'https://xn--a.com/'].map(check)
+  const extra = ['https://bit.ly/x', 'paypal@gmail.com', 'https://www.paypall.com/', 'javascript:x', 'hello', 'https://example.com/paypal', 'https://uspspackage.com/', 'https://irs-refund.com/', 'https://www.irs.gov/', 'https://sites.google.com/view/x', 'irs@gmail.com', 'https://xn--a.com/', 'https://lnkd.in/x', 'https://a-shop.example and https://www.chase.com', 'https://www.chase.com <https://a-shop.example/x>', 'https://apple.stackexchange.com/', 'https://discover-ireland.com', 'https://pay-pal.com', 'https://a77.com', 'https://s3.amazonaws.com/b/x', 'x '.repeat(MAX_LENGTH)].map(check)
 
   it('never call anything safe, real or legitimate, and never accuse', () => {
     for (const checked of [...all, ...extra]) {
@@ -256,17 +443,22 @@ describe('the words', () => {
   })
 
   it('never miss a sign the analyzer calls high', () => {
-    for (const expected of cases.links) {
+    for (const expected of read) {
       if (!expected.findings?.some(([, severity]) => severity === 'high')) continue
       // Text with a space in it is read as a message with a link inside, not as one link.
       if (expected.input.includes(' ')) continue
       const checked = check(expected.input)
-      if (checked.kind === 'result') expect(checked.result.outcome, expected.input).toBe('warning')
+      if (checked.kind !== 'result') continue
+      // For an everyday word with nothing else around it the page asks for a second look (README.md).
+      const company = COMPANIES.find(({ id }) => id === expected.imitates)
+      const mild = company !== undefined && mayBeHonest(company, chosenWords({ host: expected.host ?? '' }))
+      if (mild) expect(checked.result.outcome, expected.input).toMatch(/warning|careful/)
+      else expect(checked.result.outcome, expected.input).toBe('warning')
     }
   })
 
   it('never give a true domain to an address the analyzer does not', () => {
-    for (const expected of cases.links) {
+    for (const expected of read) {
       const checked = check(expected.input)
       if (checked.kind === 'result' && checked.result.outcome === 'known') expect(expected.owner, expected.input).toBeTruthy()
     }

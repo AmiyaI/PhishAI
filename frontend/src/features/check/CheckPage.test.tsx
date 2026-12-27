@@ -44,6 +44,20 @@ describe('the link checker', () => {
     expect(screen.getAllByRole('status').some((status) => status.textContent.includes(heading))).toBe(true)
   })
 
+  it('leads with the worst address of a message and lists the others', async () => {
+    const { container } = renderApp('/check')
+    await userEvent.click(await field())
+    await userEvent.paste('Your account is limited. Help: https://www.paypal.com/help Restore it at https://paypa1-secure.com/login')
+    await waitFor(() => {
+      expect(answer(container)).toHaveAttribute('data-outcome', 'warning')
+    })
+    expect(container.querySelector('[data-outcome] mark')).toHaveTextContent('paypa1-secure.com')
+    expect(answer(container)).toHaveTextContent(checkPage.ofSeveral(2))
+    const others = within(answer(container) ?? container).getByRole('heading', { name: checkPage.othersTitle }).parentElement
+    expect(others?.querySelectorAll('li')).toHaveLength(1)
+    expect(others).toHaveTextContent('paypal.com')
+  })
+
   it('takes the answer away as soon as the address changes', async () => {
     const { container } = renderApp('/check')
     await userEvent.type(await field(), 'https://www.chase.com/{Enter}')

@@ -5,8 +5,9 @@ import { readLink, readMailDomain, startsWithHost, type Address } from './addres
 import { carriedLinks } from './carried.ts'
 import { findingsOf, whose } from './findings.ts'
 import { addressSigns, byWeight, linkSigns, ownerSigns, senderSigns, type Sign } from './signs.ts'
-import type { Company } from './imitation.ts'
-import { registrableDomain } from './suffixes.ts'
+import { companyOf, type Company } from './imitation.ts'
+import { readPasted, type Subject } from './pasted.ts'
+import { publicSuffix, registrableDomain } from './suffixes.ts'
 
 /**
  * What the address alone allows us to say. There is no outcome for "safe": an address
@@ -32,14 +33,27 @@ export type Result = {
   onward: Result | null
   /** The domain is a company's, and the page on it is somebody else's. */
   othersPublish: boolean
+  /** The domain only passes a visitor on, so its owner says nothing about the page at the end. */
+  passesOn: boolean
   /** There was more text around the address that was read. */
   partOfMore: boolean
+  /** The other addresses in what was pasted, the worst first. None is worse than this one. */
+  others: Other[]
+  /** Further addresses that could not be read here: too many, broken, or not a web page's. */
+  unread: number
 }
+
+/** One more address of the same paste, in short. */
+export type Other = { id: string; before: string; domain: string; outcome: Outcome; heading: string; reason: string | null }
 
 export type Checked = { kind: 'empty' } | { kind: 'unreadable'; title: string; detail: string } | { kind: 'result'; result: Result }
 
-/** Longer than any address a person would be asked to open; a browser's own limit is near 2,000. */
-export const MAX_LENGTH = 4000
+/** More than any message a person would ask about. */
+export const MAX_LENGTH = 50_000
+/** Longer than honest links get, those of mailings and sign in pages included. */
+const LONG_ADDRESS = 4000
+/** What is shown of the part behind the domain, which can be as long as its writer likes. */
+const MAX_SHOWN = 600
 /** Followed this far, then said to go on: a link that passes through more addresses than this has something to hide. */
 const MAX_ONWARD = 5
 
@@ -48,54 +62,25 @@ const NOT_AN_ADDRESS: Checked = {
   title: 'This does not read as an address',
   detail: 'Paste the whole link, such as https://example.com/page, or an email address, such as name@example.com. To get a link from a message, copy it without opening it.',
 }
+const TOO_LONG: Checked = {
+  kind: 'unreadable',
+  title: 'This is too long to read here',
+  detail: 'Paste up to 50,000 characters of the message, or only the link or the sender. If this is one single link, its length alone is a reason not to open it.',
+}
 const NOT_THE_WEB: Checked = {
   kind: 'unreadable',
   title: 'This does not open a web page',
   detail: 'It starts something else on your device, so this page cannot check it. A message that asks you to use such a link needs a second look.',
 }
 
-type Subject = { kind: 'link'; text: string; more: boolean } | { kind: 'sender'; name: string; mailbox: string; domain: string; more: boolean }
-
-/** A link made harmless for sharing ("hxxps://bank[.]example"), as people paste it from a warning. */
-const refanged = (text: string) => text.replace(/\bhxxp(s?):/gi, 'http$1:').replace(/\[\.\]|\(\.\)|\[dot\]/gi, '.')
-
-const TRAILING = /[.,;:!?)\]}'"]+$/
-
-function asSender(text: string, name = '', more = false): Subject | null {
-  // A colon ends no mailbox: "https://bank.example@evil.example" is a link that hides where it leads.
-  const found = /^([^\s@<>:]+)@([^\s@<>/?#\\]+)$/.exec(text)
-  return found ? { kind: 'sender', name, mailbox: found[1] ?? '', domain: found[2] ?? '', more } : null
-}
-
-/** The one address in the text: a sender, a link on its own, or the first one inside a message. */
-function subjectOf(text: string): Subject | null {
-  const mailto = /^mailto:([^?]+)/i.exec(text) ?? /^from:([^\s<>]+@[^\s<>]+)$/i.exec(text)
-  if (mailto) return asSender(mailto[1] ?? '')
-  const named = /^(?:from:\s*)?([^<>]*)<\s*([^\s<>]+@[^\s<>]+)\s*>$/i.exec(text)
-  if (named) return asSender(named[2] ?? '', (named[1] ?? '').trim().replace(/^["']|["']$/g, ''))
-  // Broken over lines or with tabs inside, a link is still one link to a browser.
-  if (!/[^\S\t\r\n]/.test(text) && !/\n\s*\n/.test(text)) {
-    if (/^https?:/i.test(text) || !/\s/.test(text)) return asSender(text) ?? { kind: 'link', text: text.replace(/^<|>$/g, ''), more: false }
-  }
-  const link = /(?:\bhttps?:\/\/|(?<![\w.-])www\.)[^\s<>"'`]+/i.exec(text)
-  if (link) return { kind: 'link', text: link[0].replace(TRAILING, ''), more: true }
-  const words = text.split(/[\s<>"'`]+/).map((word) => word.replace(TRAILING, ''))
-  for (const word of words) {
-    const sender = asSender(word, '', true)
-    if (sender) return sender
-    if (startsWithHost(word)) return { kind: 'link', text: word, more: true }
-  }
-  return null
-}
-
 function shownParts(address: Address): Result['shown'] {
   const domain = address.registrable ?? address.host
   const front = address.host.slice(0, address.host.length - domain.length)
-  const after = address.path + (address.query === null ? '' : `?${address.query}`) + (address.fragment === null ? '' : `#${address.fragment}`)
+  const behind = address.path + (address.query === null ? '' : `?${address.query}`) + (address.fragment === null ? '' : `#${address.fragment}`)
   return {
     before: (address.scheme ? `${address.scheme}://` : '') + front,
     domain,
-    after: after === '/' && !address.text.endsWith('/') ? '' : after,
+    after: behind === '/' && !address.text.endsWith('/') ? '' : behind.length > MAX_SHOWN ? `${behind.slice(0, MAX_SHOWN)}…` : behind,
   }
 }
 
@@ -132,18 +117,18 @@ function stepsFor(outcome: Outcome, company: Company | null, office: Sign['reach
       : ['Ask yourself whether you expected this message, and from this address.', reach, asks]
 }
 
-function judge(kind: Result['kind'], address: Address, own: Sign[], onward: Result | null, partOfMore: boolean): Result {
+function judge(kind: Result['kind'], address: Address, own: Sign[], onward: Result | null): Result {
   const { owner, imitation } = whose(address)
   const signs = [...own].sort(byWeight)
-  const passesOn = onward !== null
-  let outcome: Outcome = signs.some((sign) => sign.tone === 'danger') ? 'warning' : signs.some((sign) => sign.tone === 'caution') ? 'careful' : owner && !passesOn ? 'known' : 'nothing'
+  let outcome: Outcome = signs.some((sign) => sign.tone === 'danger') ? 'warning' : signs.some((sign) => sign.tone === 'caution') ? 'careful' : owner && !onward ? 'known' : 'nothing'
   // A link that sends you on is judged by where it lands, and is never vouched for itself.
   if (onward?.outcome === 'warning') outcome = 'warning'
-  else if (passesOn && outcome === 'nothing') outcome = 'careful'
+  else if (onward && outcome === 'nothing') outcome = 'careful'
   const company = owner ?? imitation?.company ?? null
   const regional = imitation?.structure === 'other_suffix' && outcome === 'nothing'
   const domain = address.registrable ?? address.host
   const othersPublish = signs.some((sign) => sign.id === 'published')
+  const passesOn = signs.some((sign) => sign.id === 'shortener')
   return {
     kind,
     outcome,
@@ -155,18 +140,21 @@ function judge(kind: Result['kind'], address: Address, own: Sign[], onward: Resu
     shown: shownParts(address),
     domain,
     signs,
-    // The company that keeps somebody else's page is not the one to ask about it.
-    steps: stepsFor(outcome, othersPublish ? null : company, signs.find((sign) => sign.reach)?.reach),
+    // The company that keeps somebody else's page, or its short link, is not the one to ask about it.
+    steps: stepsFor(outcome, othersPublish || passesOn ? null : company, signs.find((sign) => sign.reach)?.reach),
     onward,
     othersPublish,
-    partOfMore,
+    passesOn,
+    partOfMore: false,
+    others: [],
+    unread: 0,
   }
 }
 
 /** Mail scanners at work rewrite links to pass through themselves; the address they carry is where they lead. */
 const isScanner = (address: Address) => address.host.endsWith('.safelinks.protection.outlook.com')
 
-function checkLink(address: Address, partOfMore: boolean, depth = 0): Result {
+function checkLink(address: Address, extra: readonly Sign[] = [], depth = 0): Result {
   const { owner, imitation } = whose(address)
   const carried = carriedLinks(address).flatMap(({ url, destination }) => {
     const inner = readLink(url)
@@ -174,10 +162,10 @@ function checkLink(address: Address, partOfMore: boolean, depth = 0): Result {
   })
   const next = carried.find(({ destination }) => destination)
   const domain = address.registrable ?? address.host
-  const signs = [...addressSigns(address), ...(owner ? ownerSigns(owner, address) : []), ...linkSigns(address, owner, imitation !== null, next !== undefined)]
+  const signs = [...extra, ...addressSigns(address), ...(owner ? ownerSigns(owner, address) : []), ...linkSigns(address, owner, imitation !== null, next !== undefined)]
   let onward: Result | null = null
   if (next && depth < MAX_ONWARD) {
-    onward = checkLink(next.inner, false, depth + 1)
+    onward = checkLink(next.inner, [], depth + 1)
     signs.push({
       id: 'sends-on',
       tone: 'note',
@@ -196,33 +184,100 @@ function checkLink(address: Address, partOfMore: boolean, depth = 0): Result {
       detail: `It carries an address on ${doubtful.inner.registrable ?? doubtful.inner.host}, which has warning signs of its own. The page may send you there.`,
     })
   }
-  return judge('link', address, signs, onward, partOfMore)
+  if (address.text.length > LONG_ADDRESS) {
+    signs.push({ id: 'very-long', tone: 'caution', title: 'An unusually long link', detail: `It has more than ${LONG_ADDRESS.toLocaleString('en-US')} characters. Honest links are rarely that long, and what matters gets lost in it.` })
+  }
+  return judge('link', address, signs, onward)
 }
 
-export function check(input: string): Checked {
-  const text = refanged(input.trim())
-  if (!text) return { kind: 'empty' }
-  if (text.length > MAX_LENGTH) return NOT_AN_ADDRESS
-  const subject = subjectOf(text)
-  if (!subject) return NOT_AN_ADDRESS
+/** The words of the link showed an address, and it opens another one. */
+function shownSign(shown: string, result: Result): Sign | null {
+  const written = readLink(shown)
+  const domain = written && (written.registrable ?? written.host)
+  if (!domain) return null
+  const company = companyOf(domain)
+  const landings: string[] = []
+  for (let at: Result | null = result; at; at = at.onward) landings.push(at.domain)
+  if (landings.some((landing) => landing === domain || (company !== null && companyOf(landing) === company))) return null
+  return {
+    id: 'shows-another-link',
+    // Mailings count clicks through another domain, so for a name we do not know it is common.
+    tone: company ? 'danger' : 'caution',
+    title: 'It shows one address and opens another',
+    detail: `The words of the link say ${domain}. It opens ${result.domain}. What a link says and where it goes are two things, and anyone can write the first.`,
+  }
+}
 
+/** Endings that nobody has a site of their own at, so that alone they are no address ("co.uk"; there is a site at gov.uk). */
+const ONLY_AN_ENDING = /^(?:ac|co|com|edu|go|gob|gouv|id|ltd|me|mil|ne|net|nom|or|org|sch)\./
+
+/** Somebody registered the host, or it is a longer ending with a site of its own (gov.uk, s3.amazonaws.com). */
+function isSomebodys(address: Address, asLink: boolean): boolean {
+  if (address.registrable) return true
+  return address.host.includes('.') && publicSuffix(address.host)?.suffix === address.host && (asLink || !ONLY_AN_ENDING.test(address.host))
+}
+
+function checkSubject(subject: Subject): Checked {
   if (subject.kind === 'sender') {
     const address = readMailDomain(subject.domain)
-    if (!address?.registrable) return NOT_AN_ADDRESS
+    if (!address || !isSomebodys(address, false)) return NOT_AN_ADDRESS
     const { owner, imitation } = whose(address)
     const shown = (host: string) => readMailDomain(host)?.registrable ?? registrableDomain(host)
     const signs = [...addressSigns(address), ...senderSigns(subject.name, subject.mailbox, address, owner, imitation !== null, shown)]
-    const result = judge('sender', address, signs, null, subject.more)
+    const result = judge('sender', address, signs, null)
     return { kind: 'result', result: { ...result, shown: { before: `${subject.mailbox}@${result.shown.before}`, domain: result.shown.domain, after: '' } } }
   }
-
-  const scheme = /^([a-z][a-z0-9+.-]*):(?!\d)/i.exec(subject.text)?.[1]?.toLowerCase()
-  if (scheme && !['http', 'https'].includes(scheme) && !startsWithHost(subject.text)) return NOT_THE_WEB
-  const address = readLink(subject.text)
+  const { text } = subject
+  const scheme = /^([a-z][a-z0-9+.-]*):(?!\d)/i.exec(text)?.[1]?.toLowerCase()
+  if (scheme && !['http', 'https'].includes(scheme) && !startsWithHost(text)) return NOT_THE_WEB
+  const address = readLink(text)
   if (!address) return NOT_AN_ADDRESS
   const number = address.flags.has('is_ip_literal')
   // A word on its own, a file name or a bare ending is nobody's address.
-  if (!number && !address.registrable) return NOT_AN_ADDRESS
+  if (!number && !isSomebodys(address, scheme !== undefined || address.path !== '/')) return NOT_AN_ADDRESS
   if (!scheme && !number && !startsWithHost(address.host)) return NOT_AN_ADDRESS
-  return { kind: 'result', result: checkLink(address, subject.more) }
+  const result = checkLink(address)
+  const differs = subject.shown === null ? null : shownSign(subject.shown, result)
+  return { kind: 'result', result: differs ? checkLink(address, [differs]) : result }
+}
+
+/** The worst answer leads, and a name we know comes last: it must not speak for the address beside it. */
+const WEIGHT: Record<Outcome, number> = { warning: 0, careful: 1, nothing: 2, known: 3 }
+
+const inShort = ({ shown, domain, outcome, heading, signs }: Result, index: number): Other => ({
+  id: String(index),
+  before: shown.before,
+  domain,
+  outcome,
+  heading,
+  reason: outcome === 'warning' || outcome === 'careful' ? (signs[0]?.title ?? null) : null,
+})
+
+export function check(input: string): Checked {
+  if (!input.trim()) return { kind: 'empty' }
+  if (input.trim().length > MAX_LENGTH) return TOO_LONG
+  const { subjects, unread: pastLimit, inText } = readPasted(input)
+  const answers = subjects.map((subject) => ({ checked: checkSubject(subject), unsure: subject.kind === 'link' && subject.unsure === true }))
+  const alone = answers.every(({ unsure }) => unsure)
+  // A word that may be no address at all is only worth a mention when it would be a bad one.
+  const results = answers
+    .flatMap(({ checked, unsure }) => (checked.kind === 'result' && (alone || !unsure || checked.result.outcome === 'warning') ? [checked.result] : []))
+    .sort((a, b) => WEIGHT[a.outcome] - WEIGHT[b.outcome])
+  const [worst, ...rest] = results
+  if (!worst) return answers[0]?.checked ?? NOT_AN_ADDRESS
+  const unread = pastLimit + answers.filter(({ checked, unsure }) => !unsure && checked.kind === 'unreadable').length
+  const result: Result = { ...worst, partOfMore: inText, others: rest.map(inShort), unread }
+  // Every address is a company's true one. With more than one of them, or some left unread, none speaks for the paste.
+  if (worst.outcome === 'known' && (unread > 0 || rest.some(({ domain }) => domain !== worst.domain))) {
+    return {
+      kind: 'result',
+      result: {
+        ...result,
+        outcome: 'nothing',
+        heading: 'No address here gives itself away',
+        summary: `${unread > 0 ? 'Those that were read' : 'They all'} are on true domains of companies on our list. That does not make the message around them honest, so mind what it asks of you.`,
+      },
+    }
+  }
+  return { kind: 'result', result }
 }

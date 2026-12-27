@@ -239,6 +239,123 @@
    "carries": []
   },
   {
+   "input": "https://bank-of-america-alert.com/login",
+   "readable": true,
+   "host": "bank-of-america-alert.com",
+   "shown": "bank-of-america-alert.com",
+   "registrable": "bank-of-america-alert.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://bank-of-america.com/",
+   "readable": true,
+   "host": "bank-of-america.com",
+   "shown": "bank-of-america.com",
+   "registrable": "bank-of-america.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://pay-pal.com/",
+   "readable": true,
+   "host": "pay-pal.com",
+   "shown": "pay-pal.com",
+   "registrable": "pay-pal.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://wells-fargo-verify.com/",
+   "readable": true,
+   "host": "wells-fargo-verify.com",
+   "shown": "wells-fargo-verify.com",
+   "registrable": "wells-fargo-verify.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://cash-app-support.com/",
+   "readable": true,
+   "host": "cash-app-support.com",
+   "shown": "cash-app-support.com",
+   "registrable": "cash-app-support.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://pay-pa1-help.com/",
+   "readable": true,
+   "host": "pay-pa1-help.com",
+   "shown": "pay-pa1-help.com",
+   "registrable": "pay-pa1-help.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://bank-of-america.login-help.example/",
+   "readable": true,
+   "host": "bank-of-america.login-help.example",
+   "shown": "bank-of-america.login-help.example",
+   "registrable": "login-help.example",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://look-at-t-shirts.example/",
+   "readable": true,
+   "host": "look-at-t-shirts.example",
+   "shown": "look-at-t-shirts.example",
+   "registrable": "look-at-t-shirts.example",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://s-team.example/",
+   "readable": true,
+   "host": "s-team.example",
+   "shown": "s-team.example",
+   "registrable": "s-team.example",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
    "input": "https://paypal.com.secure-login.net/",
    "readable": true,
    "host": "paypal.com.secure-login.net",
@@ -481,6 +598,68 @@
    "carries": []
   },
   {
+   "input": "https://paypa1.secure-login.com/",
+   "readable": true,
+   "host": "paypa1.secure-login.com",
+   "shown": "paypa1.secure-login.com",
+   "registrable": "secure-login.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://up5.example.com/",
+   "readable": true,
+   "host": "up5.example.com",
+   "shown": "up5.example.com",
+   "registrable": "example.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.youtube-nocookie.com/embed/x",
+   "readable": true,
+   "host": "www.youtube-nocookie.com",
+   "shown": "www.youtube-nocookie.com",
+   "registrable": "youtube-nocookie.com",
+   "owner": null,
+   "imitates": "youtube",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://www.google-analytics.com/",
+   "readable": true,
+   "host": "www.google-analytics.com",
+   "shown": "www.google-analytics.com",
+   "registrable": "google-analytics.com",
+   "owner": null,
+   "imitates": "google",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
    "input": "https://pаypal-help.com/",
    "readable": true,
    "host": "xn--pypal-help-zqi.com",
@@ -685,6 +864,276 @@
     [
      "lookalike_domain",
      "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://お名前.com/",
+   "readable": true,
+   "host": "xn--t8jx73hngb.com",
+   "shown": "お名前.com",
+   "registrable": "xn--t8jx73hngb.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://tシャツ.jp/",
+   "readable": true,
+   "host": "xn--t-mfutbzh.jp",
+   "shown": "tシャツ.jp",
+   "registrable": "xn--t-mfutbzh.jp",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://iノート.jp/",
+   "readable": true,
+   "host": "xn--i-lgura8p.jp",
+   "shown": "iノート.jp",
+   "registrable": "xn--i-lgura8p.jp",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://한글漢字.kr/",
+   "readable": true,
+   "host": "xn--p8s937bq39bs56a.kr",
+   "shown": "한글漢字.kr",
+   "registrable": "xn--p8s937bq39bs56a.kr",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ㄅ中.tw/",
+   "readable": true,
+   "host": "xn--5ekt19f.tw",
+   "shown": "ㄅ中.tw",
+   "registrable": "xn--5ekt19f.tw",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://中к.com/",
+   "readable": true,
+   "host": "xn--j1a5798a.com",
+   "shown": "中к.com",
+   "registrable": "xn--j1a5798a.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://あ한.com/",
+   "readable": true,
+   "host": "xn--l8jz580c.com",
+   "shown": "あ한.com",
+   "registrable": "xn--l8jz580c.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://bank.comノlogin.example/",
+   "readable": true,
+   "host": "bank.xn--comlogin-634g.example",
+   "shown": "bank.comノlogin.example",
+   "registrable": "xn--comlogin-634g.example",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://bankーlogin.example/",
+   "readable": true,
+   "host": "xn--banklogin-ol5h.example",
+   "shown": "bankーlogin.example",
+   "registrable": "xn--banklogin-ol5h.example",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://сһаѕе.com/",
+   "readable": true,
+   "host": "xn--80ak8a3e2y.com",
+   "shown": "сһаѕе.com",
+   "registrable": "xn--80ak8a3e2y.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://pɑypal.com/",
+   "readable": true,
+   "host": "xn--pypal-0jc.com",
+   "shown": "pɑypal.com",
+   "registrable": "xn--pypal-0jc.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://pαypαl-help.com/",
+   "readable": true,
+   "host": "xn--pypl-help-qxgc.com",
+   "shown": "pαypαl-help.com",
+   "registrable": "xn--pypl-help-qxgc.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://окта.example/",
+   "readable": true,
+   "host": "xn--80atlr.example",
+   "shown": "окта.example",
+   "registrable": "xn--80atlr.example",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
     ]
    ],
    "carries": []

@@ -7,7 +7,8 @@ implementations agree only as long as something checks that they do. This is tha
 
 - tests/fixtures/link_checks.json holds, for every case below, what the backend reads. This
   test keeps it equal to the backend; src/features/check/parity.test.ts runs the same cases
-  through the site's code and expects the same answers.
+  through the site's code and expects the same answers, but for the ones that
+  frontend/src/test/checkerAhead.ts lists by name, where the site reads more.
 - frontend/src/features/check/data/ holds the facts both need: the companies and word lists
   (rules.json, from organizations.py and the analyzer) and the Public Suffix List
   (publicSuffixes.json, from the version uv.lock pins). They are written here and nowhere
@@ -65,6 +66,16 @@ LINKS: tuple[str, ...] = (
     "https://www.chase-online-help.com/",
     "https://secure-wellsfargo.net/signin",
     "https://signin-ebay.com.example/",
+    # A name of several words, written with its own word breaks.
+    "https://bank-of-america-alert.com/login",
+    "https://bank-of-america.com/",
+    "https://pay-pal.com/",
+    "https://wells-fargo-verify.com/",
+    "https://cash-app-support.com/",
+    "https://pay-pa1-help.com/",
+    "https://bank-of-america.login-help.example/",
+    "https://look-at-t-shirts.example/",
+    "https://s-team.example/",
     # A brand, or a whole true domain, in front of somebody else's.
     "https://paypal.com.secure-login.net/",
     "https://www.dropbox.com.dropbox-shared-files.net/s/8f3k2",
@@ -80,6 +91,11 @@ LINKS: tuple[str, ...] = (
     "https://micros0ft-login.com/",
     "https://faceb00k.help/",
     "https://b0x.com/",
+    "https://paypa1.secure-login.com/",
+    "https://up5.example.com/",
+    # A company's own domains that organizations.py does not list (the site knows them).
+    "https://www.youtube-nocookie.com/embed/x",
+    "https://www.google-analytics.com/",
     # Letters of another script, written out and as the browser's ASCII form.
     "https://p\u0430ypal-help.com/",
     "https://\u0440\u0430\u0443\u0440\u0430l.com/",
@@ -91,6 +107,20 @@ LINKS: tuple[str, ...] = (
     "https://xn--bcher-kva.example/",
     "https://m\u00fcnchen.de/",
     "https://\u4f8b\u3048.jp/",
+    "https://\u304a\u540d\u524d.com/",
+    "https://t\u30b7\u30e3\u30c4.jp/",
+    "https://i\u30ce\u30fc\u30c8.jp/",
+    "https://\ud55c\uae00\u6f22\u5b57.kr/",
+    "https://\u3105\u4e2d.tw/",
+    "https://\u4e2d\u043a.com/",
+    "https://\u3042\ud55c.com/",
+    "https://bank.com\u30celogin.example/",
+    "https://bank\u30fclogin.example/",
+    # A whole name in letters that pass for Latin ones.
+    "https://\u0441\u04bb\u0430\u0455\u0435.com/",
+    "https://p\u0251ypal.com/",
+    "https://p\u03b1yp\u03b1l-help.com/",
+    "https://\u043e\u043a\u0442\u0430.example/",
     # The bare brand under another ending: possibly regional, never a finding.
     "https://www.amazon.co.uk/",
     "https://amazon.de/",

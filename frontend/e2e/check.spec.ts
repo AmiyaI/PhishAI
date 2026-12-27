@@ -55,6 +55,22 @@ test('a pasted address is answered at once, and can be cleared', async ({ page }
   await expect(field).toBeFocused()
 })
 
+test('a message with one true link and one false one is answered about the false one', async ({ page }) => {
+  await mockApi(page)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/check')
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', '')
+  await page.getByLabel(checkPage.field).fill('Your account is limited. Help: https://www.paypal.com/help Restore it now at https://paypa1-secure.com/login')
+  await page.getByRole('button', { name: checkPage.submit }).click()
+  const answer = page.locator('[data-outcome]')
+  await expect(answer).toHaveAttribute('data-outcome', 'warning')
+  await expect(answer.locator('mark')).toHaveText('paypa1-secure.com')
+  await expect(answer.locator('[data-other]')).toHaveAttribute('data-other', 'known')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+  const { violations } = await new AxeBuilder({ page }).analyze()
+  expect(violations.map((violation) => violation.id)).toEqual([])
+})
+
 for (const { path, kind } of PUBLIC_PAGES) {
   if (kind !== 'tool' && kind !== 'guides' && kind !== 'guide' && kind !== 'business') continue
   test(`${path} fits the screen and has no accessibility problem axe can find`, async ({ page }) => {

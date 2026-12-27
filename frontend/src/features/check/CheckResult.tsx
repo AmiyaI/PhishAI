@@ -18,6 +18,9 @@ const TONE = {
   note: { Icon: InfoIcon, colour: 'text-ink-muted', name: 'Good to know' },
 } as const satisfies Record<Tone, unknown>
 
+/** A long message is mostly links to one place; the worst are first. */
+const MAX_LISTED = 10
+
 /** The address with the one part that counts marked. It is text: nothing here can open it. */
 function MarkedAddress({ shown }: { shown: Result['shown'] }) {
   return (
@@ -50,8 +53,9 @@ export function CheckResult({ result, level = 2, headingRef }: { result: Result;
       <div className="flex flex-col gap-2">
         <Part className="title-4">{checkPage.domainLabel}</Part>
         <MarkedAddress shown={result.shown} />
-        <p className="caption-2 text-ink-muted">{result.othersPublish ? checkPage.publishedNote : checkPage.domainNote}</p>
-        {result.partOfMore && <p className="caption-2 text-ink-muted">{checkPage.partOfMore}</p>}
+        <p className="caption-2 text-ink-muted">{result.othersPublish ? checkPage.publishedNote : result.passesOn ? checkPage.passesOnNote : checkPage.domainNote}</p>
+        {result.partOfMore && <p className="caption-2 text-ink-muted">{result.others.length > 0 ? checkPage.ofSeveral(result.others.length + 1) : checkPage.partOfMore}</p>}
+        {result.unread > 0 && <p className="caption-2 text-ink-muted">{checkPage.unread(result.unread)}</p>}
       </div>
 
       {result.signs.length > 0 && (
@@ -84,6 +88,33 @@ export function CheckResult({ result, level = 2, headingRef }: { result: Result;
             {checkPage.onwardTitle}
           </Part>
           <CheckResult result={result.onward} level={3} />
+        </div>
+      )}
+
+      {result.others.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <Part className="title-4">{checkPage.othersTitle}</Part>
+          <ul className="flex flex-col gap-2">
+            {result.others.slice(0, MAX_LISTED).map((other) => {
+              const look = OUTCOME[other.outcome]
+              return (
+                <li key={other.id} data-other={other.outcome} className="flex gap-3 rounded-xl bg-surface-2 p-4">
+                  <look.Icon aria-hidden size={20} weight="fill" className={`mt-0.5 shrink-0 ${look.colour}`} />
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <p className="title-3 break-all" translate="no">
+                      <span className="text-ink-muted">{other.before}</span>
+                      {other.domain}
+                    </p>
+                    <p className="body-6 break-words text-ink-muted">
+                      {other.heading}
+                      {other.reason && `. ${other.reason}`}
+                    </p>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+          {result.others.length > MAX_LISTED && <p className="caption-2 text-ink-muted">{checkPage.othersMore(result.others.length - MAX_LISTED)}</p>}
         </div>
       )}
 
