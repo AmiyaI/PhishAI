@@ -1124,7 +1124,13 @@ environment: the plan, the API and the site are what they are without it.
 - whether the terms need a part about teams: the privacy page gains its part by
   itself with the switch, the terms do not change;
 - in waitlist mode, how invited people get an account, since the link does not
-  give one.
+  give one;
+- what the public page `/teams` says. It tells firms that teams are not
+  available yet and takes the addresses of those who want to hear about them,
+  whatever the switch says. Turning teams on in prod makes that untrue, so the
+  same change rewords the page (`frontend/src/features/business/content.ts`,
+  its line in `list.ts` and the caption in `previews.ts`), and the people on the
+  `teams` list are then written to ([Waitlist](#waitlist)).
 
 **Turning it on**, on dev first: set `team_mode_enabled = true` in
 `environments/<env>.tfvars` and deploy as usual. It needs no bootstrap change:
