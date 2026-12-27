@@ -2,6 +2,7 @@
 // SCREENSHOTS=1, so the regular suite never rewrites the committed images.
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Scenario } from '../src/api/types.ts'
+import { checkPage } from '../src/features/check/content.ts'
 import { stakes } from '../src/features/landing/stakes.ts'
 import { outOfPractice } from '../src/test/progression.ts'
 import { served } from '../src/test/served.ts'
@@ -105,6 +106,7 @@ test('checker, guides and pages for firms', async ({ page }, testInfo) => {
     ['/guides/fake-payment-emails', 'guide'],
     ['/guides/bank-phone-scams', 'guide-call'],
     ['/guides/clicked-a-phishing-link', 'guide-clicked'],
+    ['/guides/text-message-scams', 'guide-texts'],
     ['/teams', 'teams'],
     ['/brand-watch', 'brand-watch'],
   ] as const) {
@@ -117,6 +119,11 @@ test('checker, guides and pages for firms', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: /^A name in the wrong place/ }).click()
   await expect(page.locator('[data-outcome]')).toBeVisible()
   await capture(page, 'check-result', project)
+  await page.getByRole('button', { name: checkPage.clear }).click()
+  await page.getByLabel(checkPage.field).fill('Your account is limited. Help: https://www.paypal.com/help Restore it now at https://paypa1-secure.com/login')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('[data-other]')).toBeVisible()
+  await capture(page, 'check-several', project)
 })
 
 test('landing moments', async ({ page }, testInfo) => {
