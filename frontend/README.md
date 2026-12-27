@@ -353,7 +353,12 @@ e2e/            Playwright specs and API mocks
   laid out as the public ones are, within the app's flat style: sections kept
   apart by lines (`Section`), one surface on a page for the thing it is about
   (`Panel`, or the report's sheet), and one part of a bar for each person
-  (`Segments`, `parts.tsx`). The record on `/teams` shows the same. Tests share
+  (`Segments`, `src/components/TrainingProgress.tsx`), green once they are done.
+  The record on `/teams` is drawn with the same bar and marks, and
+  `previews.test.ts` holds its words to the report's. A button that works for a
+  while is a `BusyButton`, which keeps the keyboard where it is. Somebody who is
+  removed or loses a role while on a team page is brought to the team's own page
+  and told (`useMeanwhile` in `TeamLayout.tsx`, `arrival.ts`). Tests share
   one stateful stand in for the API (`src/test/teamApi.ts`); the end to end
   ones run on a fourth build, in the `-team` projects.
 - **Text stays text.** Scenario and model output is never rendered as HTML.

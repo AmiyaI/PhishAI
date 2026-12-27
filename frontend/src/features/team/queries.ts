@@ -49,11 +49,12 @@ type Answer = { kind: 'team'; data: MyTeam } | { kind: 'report'; data: TeamRepor
  * A change to the team. The API answers with the state after it, which is shown at once; the other
  * team pages are read again when they open next. Refused because the caller's place in the team is not what
  * the page thought (removed, or no longer a manager): the team is read again, so the page follows.
- * moveFirst is for a change that takes the current page away from its reader (handing over, deleting): it goes to
- * the next page, and the answer is shown once this one has left the screen, or its own redirect would drop what the
- * move carries.
+ * moveFirst is for a change that takes the current page away from its reader (handing over, deleting, leaving): it
+ * goes to the next page, and the answer is shown once this one has left the screen, or its own redirect would drop
+ * what the move carries. When the next page is this one (`stays`),
+ * the move is made at once (`flushSync`) and there is nothing more to wait for.
  */
-export function useTeamChange<V, D>({ change, answer, moveFirst, onDone }: { change: (api: ApiCalls, input: V) => Promise<D>; answer: (data: D) => Answer; moveFirst?: () => Promise<void> | void; onDone?: (data: D, input: V) => void }) {
+export function useTeamChange<V, D>({ change, answer, moveFirst, stays = false, onDone }: { change: (api: ApiCalls, input: V) => Promise<D>; answer: (data: D) => Answer; moveFirst?: () => Promise<void> | void; stays?: boolean; onDone?: (data: D, input: V) => void }) {
   const queryClient = useQueryClient()
   const { userId } = useSignedInUser()
   const left = useRef<Promise<void>>(undefined)
@@ -70,8 +71,8 @@ export function useTeamChange<V, D>({ change, answer, moveFirst, onDone }: { cha
     mutationFn: (input, { api }) => change(api, input),
     onSuccess: async (data, input) => {
       if (moveFirst) {
-        void moveFirst()
-        await left.current
+        const moved = moveFirst()
+        await (stays ? moved : left.current)
       }
       const result = answer(data)
       const written = { team: queryKeys.team(userId), report: queryKeys.teamReport(userId), invitations: queryKeys.teamInvitations(userId), other: null }[result.kind]

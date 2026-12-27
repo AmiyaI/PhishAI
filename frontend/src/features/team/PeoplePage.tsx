@@ -1,16 +1,18 @@
 import { CaretDownIcon, CaretUpIcon, UserPlusIcon } from '@phosphor-icons/react'
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { describeError } from '../../api/errorMessage.ts'
-import type { TeamMemberRecord, TeamReport } from '../../api/types.ts'
+import type { TeamMemberRecord, TeamReport, TeamTrainingPeriod } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { Field } from '../../components/Field.tsx'
+import { Segments } from '../../components/TrainingProgress.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
 import { changeErrors, readErrors } from './errors.ts'
-import { ROLE_LABELS, formatDay, people, rounds, trainingTitle } from './format.ts'
+import { ROLE_LABELS, formatDay, nameInTeam, people, trainingTitle } from './format.ts'
 import { isOwner, useMembership } from './membership.ts'
-import { ConfirmAction, Empty, LoadError, Status, TeamSkeleton } from './parts.tsx'
+import { BusyButton, ConfirmAction, Empty, LoadError, Status, TeamSkeleton } from './parts.tsx'
 import { asReport, useTeamChange, useTeamReport } from './queries.ts'
+import { runningPeriods } from './training.ts'
 
 const ERRORS = readErrors('The people in your team did not load. Try again in a moment.')
 const REMOVE_ERRORS = changeErrors('We could not tell if they were removed. Reload the page to check.')
@@ -19,42 +21,45 @@ const ROLE_ERRORS = changeErrors('We could not tell if the role was changed. Rel
 /** Shown to search in once a list is too long to take in at a glance. */
 const SEARCH_FROM = 9
 
-/** The newest training that applies to the person, which is what a manager asks about first. */
-function latestTraining(member: TeamMemberRecord, report: TeamReport) {
-  const record = member.training.find((candidate) => candidate.status !== 'not_expected')
-  const period = record && report.training.find((candidate) => candidate.id === record.periodId)
-  return record && period ? { record, period } : null
-}
-
-function Manage({ member, owner, onRemoved }: { member: TeamMemberRecord; owner: boolean; onRemoved: () => void }) {
+function Manage({ member, label, owner, onRemoved }: { member: TeamMemberRecord; label: string; owner: boolean; onRemoved: () => void }) {
   const remove = useTeamChange({ change: (api, id: string) => api.removeTeamMember(id), answer: asReport, onDone: onRemoved })
   const role = useTeamChange({ change: (api, next: 'manager' | 'member') => api.setTeamMemberRole(member.id, next), answer: asReport })
   const next = member.role === 'manager' ? 'member' : 'manager'
+  const roleButton = useRef<HTMLButtonElement>(null)
+  // The list is ordered by role, so the person moves in it and the browser drops focus from the button that was pressed.
+  const changed = role.isSuccess
+  useEffect(() => {
+    if (changed) roleButton.current?.focus()
+  }, [changed, member.role])
   return (
     <div className="flex flex-col gap-3">
       {owner && (
         <div className="flex flex-col items-start gap-2">
-          <button
-            type="button"
+          <BusyButton
+            ref={roleButton}
             className="btn btn-secondary btn-sm"
-            disabled={role.isPending}
-            aria-busy={role.isPending}
+            busy={role.isPending}
+            busyLabel="Saving"
             onClick={() => {
               role.mutate(next)
             }}
           >
-            {role.isPending ? 'Saving' : next === 'manager' ? 'Make a manager' : 'Make a member'}
-          </button>
+            {next === 'manager' ? 'Make a manager' : 'Make a member'}
+          </BusyButton>
           <p className="caption-2 text-ink-muted">
             {next === 'manager' ? 'Managers see everyone’s record, invite people, assign training and remove members.' : 'They keep their place in the team and stop seeing other people’s records.'}
+          </p>
+          {/* Stays in the page, so what it says next is read out. */}
+          <p role="status" className={changed ? 'body-6' : 'sr-only'}>
+            {changed ? `${label} is a ${member.role} now.` : ''}
           </p>
           {role.isError && <ErrorMessage error={describeError(role.error, ROLE_ERRORS)} />}
         </div>
       )}
       <ConfirmAction
         action="Remove from the team"
-        actionLabel={`Remove ${member.name} from the team`}
-        question={`Remove ${member.name}?`}
+        actionLabel={`Remove ${label} from the team`}
+        question={`Remove ${label}?`}
         confirm="Remove them"
         pendingLabel="Removing"
         keep="Keep them"
@@ -73,37 +78,62 @@ function Manage({ member, owner, onRemoved }: { member: TeamMemberRecord; owner:
   )
 }
 
-function Person({ member, report, me, owner, onRemoved }: { member: TeamMemberRecord; report: TeamReport; me: string; owner: boolean; onRemoved: () => void }) {
+/** What everybody on the list is asked for, once above it: the training that is due first. */
+function Asked({ period, more }: { period: TeamTrainingPeriod; more: number }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <p className="title-1">
+          {trainingTitle(period)}, due {formatDay(period.dueOn)}
+        </p>
+        <p className="body-3 tabular-nums">
+          {period.done} of {period.expected} done
+        </p>
+      </div>
+      <Segments done={period.done} of={period.expected} />
+      {more > 0 && (
+        <p className="caption-2 text-ink-muted">
+          {more === 1 ? '1 more training is' : `${String(more)} more trainings are`} running.{' '}
+          <Link to="/app/team/training" className="text-link">
+            See the training
+          </Link>
+        </p>
+      )}
+    </div>
+  )
+}
+
+function Person({ member, report, asked, me, owner, onRemoved }: { member: TeamMemberRecord; report: TeamReport; asked: TeamTrainingPeriod | undefined; me: string; owner: boolean; onRemoved: () => void }) {
   const [open, setOpen] = useState(false)
   const panelId = useId()
   const nameId = useId()
-  const latest = latestTraining(member, report)
+  const label = nameInTeam(member, report.members)
+  const record = asked && member.training.find((candidate) => candidate.periodId === asked.id)
   // As the API decides it: a manager removes members, the owner managers too, and nobody the owner or themselves.
   const manageable = member.id !== me && member.role !== 'owner' && (owner || member.role === 'member')
   const Caret = open ? CaretUpIcon : CaretDownIcon
   return (
-    <li aria-labelledby={nameId} className="flex flex-col gap-4 py-6">
-      <div className="grid grid-cols-[1fr_auto] items-start gap-x-4 gap-y-3 md:grid-cols-[4fr_5fr_3fr]">
-        <div className="flex min-w-0 flex-col gap-1">
-          <p id={nameId} className="title-1 wrap-anywhere">
-            {member.name}
-            {member.id === me && <span className="text-ink-muted"> (you)</span>}
+    <li aria-labelledby={nameId} className="flex flex-col gap-4 py-3">
+      <div className="flex min-h-10 items-center gap-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-1 md:flex-row md:items-center md:justify-between md:gap-4">
+          <p className="body-6 text-ink-muted">
+            <Link id={nameId} to={`/app/team/report/${member.id}`} className="title-2 text-link">
+              {label}
+            </Link>
+            {member.id === me ? ' (you)' : ''}
+            <span className="whitespace-nowrap">, {ROLE_LABELS[member.role].toLowerCase()}</span>
           </p>
-          <p className="caption-2 text-ink-muted">
-            {ROLE_LABELS[member.role]}, <span className="whitespace-nowrap">joined {formatDay(member.joinedOn)}</span>
-          </p>
+          <p className="flex shrink-0">{record ? <Status status={record.status} completedOn={record.completedOn} /> : <span className="caption-1 text-ink-muted">{member.lastActiveOn ? `Last active ${formatDay(member.lastActiveOn)}` : 'No round finished yet'}</span>}</p>
         </div>
-        <div className="flex flex-wrap justify-end gap-2 md:order-last">
-          <Link to={`/app/team/report/${member.id}`} className="btn btn-secondary btn-sm" aria-label={`Record of ${member.name}`}>
-            Record
-          </Link>
+        {/* Holds its place where there is nothing to manage, so the outcomes stand under each other. */}
+        <div className="flex w-24 shrink-0 justify-end">
           {manageable && (
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               aria-expanded={open}
               aria-controls={panelId}
-              aria-label={`Manage ${member.name}`}
+              aria-label={`Manage ${label}`}
               onClick={() => {
                 setOpen((value) => !value)
               }}
@@ -113,22 +143,9 @@ function Person({ member, report, me, owner, onRemoved }: { member: TeamMemberRe
             </button>
           )}
         </div>
-        <div className="col-span-2 flex flex-col gap-1 md:col-span-1">
-          {latest && (
-            <p className="flex flex-col gap-1">
-              <Status status={latest.record.status} completedOn={latest.record.completedOn} />
-              <span className="body-6 text-ink-muted">
-                {trainingTitle(latest.period)}, due {formatDay(latest.period.dueOn)}
-              </span>
-            </p>
-          )}
-          <p className="body-6 text-ink-muted tabular-nums">
-            {member.lastActiveOn ? `${rounds(member.rounds)} finished, the last on ${formatDay(member.lastActiveOn)}` : 'No round finished yet'}
-          </p>
-        </div>
       </div>
       <div id={panelId} hidden={!open}>
-        {open && <Manage member={member} owner={owner} onRemoved={onRemoved} />}
+        {open && <Manage member={member} label={label} owner={owner} onRemoved={onRemoved} />}
       </div>
     </li>
   )
@@ -141,11 +158,12 @@ export function PeoplePage() {
   const count = useRef<HTMLParagraphElement>(null)
   if (!report.data && !report.isError) return <TeamSkeleton label="Loading the people in your team" />
   const members = report.data?.members ?? []
+  const [asked, ...others] = report.data ? runningPeriods(report.data) : []
   const wanted = search.trim().toLocaleLowerCase()
   const shown = members.filter((member) => member.name.toLocaleLowerCase().includes(wanted))
   return (
     <>
-      <PageHeader title="People" description="Who is in the team and what they have done since joining.">
+      <PageHeader title="People" description="Who is in the team and who has done the training. A name opens that person’s record.">
         <Link to="/app/team/invitations" className="btn btn-primary btn-sm self-start">
           <UserPlusIcon aria-hidden size={18} weight="bold" />
           Invite people
@@ -155,6 +173,7 @@ export function PeoplePage() {
         <LoadError error={report.error} copy={ERRORS} onRetry={() => void report.refetch()} />
       ) : (
         <>
+          {asked && <Asked period={asked} more={others.length} />}
           {members.length >= SEARCH_FROM && (
             <div className="max-w-md">
               <Field
@@ -188,7 +207,7 @@ export function PeoplePage() {
           ) : (
             <ul className="flex flex-col divide-y divide-line line-around">
               {shown.map((member) => (
-                <Person key={member.id} member={member} report={report.data} me={membership.me.id} owner={isOwner(membership)} onRemoved={() => count.current?.focus()} />
+                <Person key={member.id} member={member} report={report.data} asked={asked} me={membership.me.id} owner={isOwner(membership)} onRemoved={() => count.current?.focus()} />
               ))}
             </ul>
           )}

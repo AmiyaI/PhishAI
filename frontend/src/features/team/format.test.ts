@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TeamActivityEntry } from '../../api/types.ts'
-import { activityLine, addDays, formatDay, formatInstant, formatMonth, statusWithDay, todayIn, trainingTitle } from './format.ts'
+import { activityLine, addDays, formatDay, formatInstant, formatMonth, nameInTeam, sameName, statusWithDay, timeLeft, todayIn, trainingTitle } from './format.ts'
 
 const entry = (fields: Partial<TeamActivityEntry>): TeamActivityEntry => ({ number: 1, kind: 'team_created', at: '2026-12-01T10:00:00Z', ...fields })
 
@@ -40,6 +40,30 @@ describe('training', () => {
   })
 })
 
+describe('what is left until a due day', () => {
+  it('counts the day itself as still in time', () => {
+    expect(timeLeft('2026-12-27', '2027-01-15')).toBe('19 days left')
+    expect(timeLeft('2026-12-27', '2026-12-28')).toBe('1 day left')
+    expect(timeLeft('2026-12-27', '2026-12-27')).toBe('due today')
+    expect(timeLeft('2026-12-27', '2026-12-26')).toBe('past due')
+  })
+})
+
+describe('two people with one name', () => {
+  const dana = { id: '1', name: 'Dana O’Neil', joinedOn: '2026-11-02' }
+  const other = { id: '2', name: ' dana o’neil', joinedOn: '2026-12-18' }
+
+  it('are told apart by the day they joined, and nobody else is given one', () => {
+    expect(nameInTeam(dana, [dana, other])).toBe('Dana O’Neil (joined Nov\u00a02,\u00a02026)')
+    expect(nameInTeam(dana, [dana, { ...other, name: 'Dan O’Neil' }])).toBe('Dana O’Neil')
+  })
+
+  it('are the same name whatever the case and the spaces around it', () => {
+    expect(sameName('Ana ', 'ana')).toBe(true)
+    expect(sameName('Ana', 'Anna')).toBe(false)
+  })
+})
+
 describe('the activity log', () => {
   it('names who did what, and to whom', () => {
     expect(activityLine(entry({ kind: 'role_changed', actor: 'Ana', subject: 'Ben', role: 'manager' }))).toBe('Ana made Ben a manager')
@@ -52,7 +76,11 @@ describe('the activity log', () => {
   it('never invents a name for someone who has left', () => {
     expect(activityLine(entry({ kind: 'member_left' }))).toBe('Someone left the team')
     expect(activityLine(entry({ kind: 'member_removed', actor: 'Ana' }))).toBe('Ana removed someone from the team')
-    expect(activityLine(entry({ kind: 'member_joined' }))).toBe('Someone who has left joined')
+    expect(activityLine(entry({ kind: 'member_joined' }))).toBe('Someone joined, and has since left')
+    expect(activityLine(entry({ kind: 'member_renamed' }))).toBe('Someone changed their name, and has since left')
+    // Only managers do the rest, so that much is known.
+    expect(activityLine(entry({ kind: 'member_removed' }))).toBe('A former manager removed someone from the team')
+    expect(activityLine(entry({ kind: 'assignment_created', rounds: 3 }))).toBe('A former manager assigned 3 rounds')
   })
 
   it('reads a kind it does not know as a change to the team', () => {

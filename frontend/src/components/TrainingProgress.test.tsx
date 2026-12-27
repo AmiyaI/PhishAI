@@ -1,10 +1,10 @@
 import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { Segments } from './parts.tsx'
+import { Segments } from './TrainingProgress.tsx'
 
 const parts = (done: number, of: number) => {
   const { container } = render(<Segments done={done} of={of} />)
-  return [...(container.firstElementChild?.children ?? [])].map((part) => part.classList.contains('bg-accent'))
+  return [...(container.firstElementChild?.children ?? [])].map((part) => part.classList.contains('bg-success'))
 }
 
 describe('Segments', () => {

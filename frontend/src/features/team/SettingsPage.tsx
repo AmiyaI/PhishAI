@@ -1,69 +1,26 @@
-import { useRef, useState, type SubmitEvent } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { describeError } from '../../api/errorMessage.ts'
 import type { TeamMemberRecord } from '../../api/types.ts'
-import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { Field } from '../../components/Field.tsx'
-import { Message } from '../../components/Message.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
 import { changeErrors, readErrors } from './errors.ts'
-import { NAME_REFUSED, nameError, useMembership } from './membership.ts'
+import type { Arrival } from './arrival.ts'
+import { NAME_REFUSED, useMembership } from './membership.ts'
 import { ConfirmAction, Empty, LoadError, Section } from './parts.tsx'
 import { asTeam, useTeamChange, useTeamReport } from './queries.ts'
+import { SaveNameForm } from './SaveNameForm.tsx'
 
 const RENAME_ERRORS = changeErrors('We could not tell if the name was saved. Reload the page to check.', { validation_error: NAME_REFUSED })
 const TRANSFER_ERRORS = changeErrors('We could not tell if the team was handed over. Reload the page to check.', { conflict: 'They are not a manager any more. Make them one first.' })
 const DELETE_ERRORS = changeErrors('We could not tell if the team was deleted. Reload the page to check.', { validation_error: 'That is not the team’s name. Type it as it is written above.' })
 const MANAGERS_ERRORS = readErrors('The managers of your team did not load. Try again in a moment.')
 
-function RenameForm({ name }: { name: string }) {
-  const [value, setValue] = useState(name)
-  const [invalid, setInvalid] = useState<string | null>(null)
-  const input = useRef<HTMLInputElement>(null)
-  const save = useTeamChange({ change: (api, next: string) => api.renameTeam(next), answer: asTeam, onDone: (data) => { setValue(data.team?.name ?? name) } })
-
-  function onSubmit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (save.isPending) return
-    const problem = nameError(value, 'a name for the team')
-    setInvalid(problem)
-    if (problem) {
-      input.current?.focus()
-      return
-    }
-    save.mutate(value.trim())
-  }
-
-  return (
-    <form noValidate onSubmit={onSubmit} aria-busy={save.isPending} className="flex max-w-md flex-col gap-3">
-      <Field
-        ref={input}
-        label="Team name"
-        name="team-name"
-        autoComplete="organization"
-        maxLength={60}
-        value={value}
-        error={invalid}
-        hint="Everyone in the team sees it, and it is on every report from now on."
-        onChange={(event) => {
-          setValue(event.target.value)
-        }}
-      />
-      {save.isError && <ErrorMessage error={describeError(save.error, RENAME_ERRORS)} />}
-      {save.isSuccess && <Message tone="success">The team’s name is saved.</Message>}
-      <button type="submit" className="btn btn-secondary btn-sm self-start" disabled={save.isPending || value.trim() === name} aria-busy={save.isPending}>
-        {save.isPending ? 'Saving' : 'Save name'}
-      </button>
-    </form>
-  )
-}
-
 function HandOver({ manager, team }: { manager: TeamMemberRecord; team: string }) {
   const navigate = useNavigate()
   const transfer = useTeamChange({
     change: (api, id: string) => api.transferTeam(id),
     answer: asTeam,
-    moveFirst: () => navigate('/app/team', { state: { notice: `${manager.name} owns ${team} now. You are a manager of it.` } }),
+    moveFirst: () => navigate('/app/team', { state: { notice: `${manager.name} owns ${team} now. You are a manager of it.`, place: 'manager' } satisfies Arrival }),
   })
   return (
     <li className="flex flex-col gap-3 py-6 first:pt-0 last:pb-0">
@@ -124,16 +81,17 @@ function DeleteSection({ team }: { team: string }) {
   const erase = useTeamChange({
     change: (api, name: string) => api.deleteTeam(name),
     answer: asTeam,
-    moveFirst: () => navigate('/app/team', { state: { notice: `${team} is deleted.` } }),
+    moveFirst: () => navigate('/app/team', { state: { notice: `${team} is deleted.`, place: 'none' } satisfies Arrival }),
   })
   return (
-    <Section title="Delete the team">
+    <Section title="Delete the team" intro="Everyone is out of it at once, and its records, training and activity log are gone for good.">
       <ConfirmAction
         action="Delete this team"
         question={`Delete ${team} for everyone?`}
         confirm="Delete it for good"
         pendingLabel="Deleting"
         keep="Keep it"
+        danger
         pending={erase.isPending}
         error={erase.error}
         copy={DELETE_ERRORS}
@@ -169,7 +127,17 @@ export function SettingsPage() {
     <>
       <PageHeader title="Settings" description="Only the owner sees this page." />
       <Section title="Name">
-        <RenameForm key={name} name={name} />
+        <SaveNameForm
+          name={name}
+          label="Team name"
+          field="team-name"
+          autoComplete="organization"
+          hint="Everyone in the team sees it, and it is on every report from now on."
+          what="a name for the team"
+          saved="The team’s name is saved."
+          copy={RENAME_ERRORS}
+          change={(api, next) => api.renameTeam(next)}
+        />
         <p className="caption-2 text-ink-muted">Due dates and days follow the time zone of {timeZone.replaceAll('_', ' ')}, where the team was created.</p>
       </Section>
       <HandOverSection team={name} />

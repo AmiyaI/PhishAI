@@ -1,20 +1,21 @@
-import { ArrowRightIcon, CheckCircleIcon, CircleIcon, PlayIcon } from '@phosphor-icons/react'
-import { useRef, useState, type ReactNode, type SubmitEvent } from 'react'
+import { ArrowRightIcon, CheckCircleIcon, CircleIcon, PlayIcon, UserPlusIcon } from '@phosphor-icons/react'
+import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { describeError } from '../../api/errorMessage.ts'
-import type { MyTraining, TeamMembership, TeamReport } from '../../api/types.ts'
-import { ErrorMessage } from '../../components/ErrorMessage.tsx'
-import { Field } from '../../components/Field.tsx'
+import type { MyTraining, TeamMembership, TeamReport, TeamTrainingPeriod } from '../../api/types.ts'
 import { Message } from '../../components/Message.tsx'
+import { Segments } from '../../components/TrainingProgress.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
+import type { Arrival } from './arrival.ts'
 import { DisclosureLists } from './DisclosureLists.tsx'
 import { changeErrors, readErrors } from './errors.ts'
-import { ROLE_LABELS, formatDay, formatLongDay, people, trainingTitle } from './format.ts'
-import { NAME_REFUSED, isManager, isOwner, nameError, useMembership } from './membership.ts'
+import { ROLE_LABELS, formatDay, formatLongDay, nameInTeam, people, sameName, timeLeft, trainingTitle } from './format.ts'
+import { NAME_REFUSED, isManager, isOwner, useMembership } from './membership.ts'
 import { Notice } from './Notice.tsx'
-import { ConfirmAction, Empty, Facts, LoadError, Panel, Section, Segments, Status } from './parts.tsx'
+import { ConfirmAction, Empty, Facts, Fold, LoadError, Panel, Section, Status } from './parts.tsx'
 import { asTeam, useTeamChange, useTeamReport } from './queries.ts'
-import { openTraining } from './training.ts'
+import { SaveNameForm } from './SaveNameForm.tsx'
+import { openTraining, runningPeriods, waitingFor } from './training.ts'
+import { UNSEEN_ROUND, useUnseenRound } from './unseenRound.ts'
 
 const REPORT_ERRORS = readErrors('The team’s numbers did not load. Try again in a moment.')
 const NAME_ERRORS = changeErrors('We could not tell if your name was saved. Reload the page to check.', {
@@ -45,8 +46,10 @@ function MyTrainingSection({ training, first }: { training: readonly MyTraining[
   const Part = first ? Panel : Section
   const open = openTraining(training)
   const past = training.filter((period) => period.status !== 'to_do')
+  const unseen = useUnseenRound()
   return (
     <Part title="Your training">
+      {unseen && <Message tone="note">{UNSEEN_ROUND}</Message>}
       {training.length === 0 ? (
         <Empty title="No training is assigned to you yet">
           <p className="body-6 text-ink-muted">When a manager assigns some, it shows here and on Home. Rounds you finish now count toward your total.</p>
@@ -65,10 +68,17 @@ function MyTrainingSection({ training, first }: { training: readonly MyTraining[
                   <DueTraining key={period.periodId} period={period} />
                 ))}
               </ul>
-              <Link to="/app/round" state={{ start: true }} className="btn btn-primary self-start">
-                <PlayIcon aria-hidden size={18} weight="fill" />
-                Start a round
-              </Link>
+              {unseen ? (
+                <Link to="/app/round" className="btn btn-primary self-start">
+                  See your results
+                  <ArrowRightIcon aria-hidden size={18} weight="bold" />
+                </Link>
+              ) : (
+                <Link to="/app/round" state={{ start: true }} className="btn btn-primary self-start">
+                  <PlayIcon aria-hidden size={18} weight="fill" />
+                  Start a round
+                </Link>
+              )}
             </>
           )}
           {past.length > 0 && (
@@ -88,58 +98,25 @@ function MyTrainingSection({ training, first }: { training: readonly MyTraining[
           )}
         </>
       )}
-      <p className="caption-2 text-ink-muted">Every full round you finish counts, on the day you finish it.</p>
+      <p className="caption-2 text-ink-muted">Every full round you finish counts, on the day you finish it. It shows here once you have opened its results.</p>
     </Part>
   )
 }
 
-/** The name the managers see, which only the person can change. */
-function NameForm({ name }: { name: string }) {
-  const [value, setValue] = useState(name)
-  const [invalid, setInvalid] = useState<string | null>(null)
-  const input = useRef<HTMLInputElement>(null)
-  const save = useTeamChange({ change: (api, displayName: string) => api.setTeamDisplayName(displayName), answer: asTeam, onDone: (data) => { setValue(data.team?.me.name ?? name) } })
-
-  function onSubmit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (save.isPending) return
-    const problem = nameError(value, 'your name')
-    setInvalid(problem)
-    if (problem) {
-      input.current?.focus()
-      return
-    }
-    save.mutate(value.trim())
+/** Another manager's name typed as one's own: people can share a name, so it is said and not refused. */
+function managerNote(managers: TeamMembership['managers'], me: TeamMembership['me']) {
+  // The reader is one of the managers under the name they have now.
+  const others = managers.filter((manager) => manager.name !== me.name)
+  return (typed: string) => {
+    const same = others.find((manager) => sameName(manager.name, typed))
+    return same ? `${same.name} is in this team already. Add something that tells you apart, such as an initial.` : null
   }
-
-  return (
-    <form noValidate onSubmit={onSubmit} aria-busy={save.isPending} className="flex max-w-md flex-col gap-3">
-      <Field
-        ref={input}
-        label="Your name in this team"
-        name="display-name"
-        autoComplete="name"
-        maxLength={60}
-        value={value}
-        error={invalid}
-        hint="It is on your record. Use the name your team knows you by."
-        onChange={(event) => {
-          setValue(event.target.value)
-        }}
-      />
-      {save.isError && <ErrorMessage error={describeError(save.error, NAME_ERRORS)} />}
-      {save.isSuccess && <Message tone="success">Your name is saved.</Message>}
-      <button type="submit" className="btn btn-secondary btn-sm self-start" disabled={save.isPending || value.trim() === name} aria-busy={save.isPending}>
-        {save.isPending ? 'Saving' : 'Save name'}
-      </button>
-    </form>
-  )
 }
 
 function AboutMeSection({ membership }: { membership: TeamMembership }) {
   const { me, managers } = membership
   return (
-    <Section title="What your managers see" wide intro={`The people who can see this: ${managers.map((manager) => `${manager.name} (${ROLE_LABELS[manager.role].toLowerCase()})`).join(', ')}.`}>
+    <Section title={isManager(membership) ? 'What managers see about you' : 'What your managers see'} wide intro={`The people who can see this: ${managers.map((manager) => `${manager.name} (${ROLE_LABELS[manager.role].toLowerCase()})`).join(', ')}.`}>
       <Facts
         facts={[
           ['Name', me.name],
@@ -152,8 +129,22 @@ function AboutMeSection({ membership }: { membership: TeamMembership }) {
         See your record
         <ArrowRightIcon aria-hidden size={16} weight="bold" />
       </Link>
-      <NameForm key={me.name} name={me.name} />
-      <DisclosureLists />
+      <SaveNameForm
+        name={me.name}
+        label="Your name in this team"
+        field="display-name"
+        autoComplete="name"
+        hint="It is on your record. Use the name your team knows you by."
+        what="your name"
+        saved="Your name is saved."
+        copy={NAME_ERRORS}
+        change={(api, displayName) => api.setTeamDisplayName(displayName)}
+        noteOn={managerNote(managers, me)}
+      />
+      {/* Read in full before joining (JoinPage.tsx) or starting a team; here it is for looking up. */}
+      <Fold label="Everything managers see and never see, and what leaving does">
+        <DisclosureLists />
+      </Fold>
     </Section>
   )
 }
@@ -163,9 +154,8 @@ function LeaveSection({ team }: { team: string }) {
   const leave = useTeamChange({
     change: (api) => api.leaveTeam(),
     answer: asTeam,
-    onDone: () => {
-      void navigate('/app/team', { replace: true, state: { notice: `You left ${team}.` } })
-    },
+    moveFirst: () => navigate('/app/team', { replace: true, flushSync: true, state: { notice: `You left ${team}.`, place: 'none' } satisfies Arrival }),
+    stays: true,
   })
   return (
     <Section title="Leave the team">
@@ -227,6 +217,49 @@ function GettingStarted({ report }: { report: TeamReport }) {
   )
 }
 
+/** More names than this are a list to work through, which the Training page has. */
+const NAMES_SHOWN = 8
+
+/** One training that is running: how far the team is, and who still has to do it. */
+function CurrentTraining({ period, report }: { period: TeamTrainingPeriod; report: TeamReport }) {
+  const waiting = waitingFor(period, report.members)
+  const more = waiting.length - NAMES_SHOWN
+  return (
+    <li className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <p className="title-1">
+          {trainingTitle(period)}, due {formatDay(period.dueOn)}
+        </p>
+        <p className="body-3 tabular-nums">
+          {period.done} of {period.expected} done
+        </p>
+      </div>
+      <Segments done={period.done} of={period.expected} />
+      {waiting.length > 0 && (
+        <div className="flex flex-col gap-1 body-6">
+          <p className="title-4">
+            Still to do it, <span className="whitespace-nowrap">{timeLeft(report.today, period.dueOn)}</span>
+          </p>
+          <p>
+            {waiting
+              .slice(0, NAMES_SHOWN)
+              .map((member) => nameInTeam(member, report.members))
+              .join(', ')}
+            {more > 0 && (
+              <>
+                {' and '}
+                <Link to="/app/team/training" className="text-link">
+                  {more} more
+                </Link>
+              </>
+            )}
+          </p>
+        </div>
+      )}
+    </li>
+  )
+}
+
 function TeamNow() {
   const report = useTeamReport()
   if (!report.data) {
@@ -238,17 +271,23 @@ function TeamNow() {
       </div>
     )
   }
-  const { members, training, today } = report.data
+  const { members, training } = report.data
   if (members.length === 1 || training.length === 0) return <GettingStarted report={report.data} />
-  const current = training.filter((period) => period.dueOn >= today).sort((a, b) => a.dueOn.localeCompare(b.dueOn))
+  const current = runningPeriods(report.data)
   return (
     <Panel
       title="The team now"
       aside={
-        <Link to="/app/team/report" className="btn btn-secondary btn-sm">
-          Open the report
-          <ArrowRightIcon aria-hidden size={16} weight="bold" />
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/app/team/invitations" className="btn btn-secondary btn-sm">
+            <UserPlusIcon aria-hidden size={16} weight="bold" />
+            Invite people
+          </Link>
+          <Link to="/app/team/report" className="btn btn-secondary btn-sm">
+            Open the report
+            <ArrowRightIcon aria-hidden size={16} weight="bold" />
+          </Link>
+        </div>
       }
     >
       <p className="body-3 text-ink-muted">
@@ -263,17 +302,7 @@ function TeamNow() {
       ) : (
         <ul className="flex flex-col gap-8">
           {current.map((period) => (
-            <li key={period.id} className="flex flex-col gap-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <p className="title-1">
-                  {trainingTitle(period)}, due {formatDay(period.dueOn)}
-                </p>
-                <p className="body-3 tabular-nums">
-                  {period.done} of {period.expected} done
-                </p>
-              </div>
-              <Segments done={period.done} of={period.expected} />
-            </li>
+            <CurrentTraining key={period.id} period={period} report={report.data} />
           ))}
         </ul>
       )}

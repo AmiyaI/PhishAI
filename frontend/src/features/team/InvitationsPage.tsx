@@ -5,12 +5,13 @@ import type { CreateTeamInvitationRequest, TeamInvitation } from '../../api/type
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { Field } from '../../components/Field.tsx'
 import { SegmentedRadio } from '../../components/SegmentedRadio.tsx'
+import { Segments } from '../../components/TrainingProgress.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
 import { changeErrors, readErrors } from './errors.ts'
 import { formatInstant, people } from './format.ts'
 import { invitationUrl } from './invitationLink.ts'
 import { useMembership } from './membership.ts'
-import { ConfirmAction, Empty, LoadError, Section, Segments, TeamSkeleton } from './parts.tsx'
+import { BusyButton, ConfirmAction, Empty, LoadError, Section, TeamSkeleton } from './parts.tsx'
 import { asInvitations, asOther, useTeamChange, useTeamInvitations } from './queries.ts'
 
 const ERRORS = readErrors('The invitation links did not load. Try again in a moment.')
@@ -29,8 +30,14 @@ const EXPIRY: readonly { value: Days; label: string }[] = [
 ]
 const MAX_USES = 250
 
+/** The seats in words, and what they mean for a link that lets in more people than there is room for. */
+function seatsLine(left: number, uses: number): string {
+  const seats = left === 1 ? 'The team has 1 seat left' : `The team has ${String(left)} seats left`
+  return uses > left ? `${seats}, so only ${String(left)} can join now.` : `${seats}.`
+}
+
 /** The new link, once: the server keeps only a hash of it, so nobody can show it again. */
-function NewLink({ url, invitation, timeZone }: { url: string; invitation: TeamInvitation; timeZone: string }) {
+function NewLink({ url, invitation, seatsLeft, timeZone }: { url: string; invitation: TeamInvitation; seatsLeft: number; timeZone: string }) {
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no')
   const heading = useRef<HTMLHeadingElement>(null)
   const box = useRef<HTMLInputElement>(null)
@@ -55,7 +62,7 @@ function NewLink({ url, invitation, timeZone }: { url: string; invitation: TeamI
         Your link is ready. Copy it now
       </h3>
       <p className="body-6 text-ink-muted">
-        It is shown once. {invitation.maxUses === 1 ? '1 person' : `Up to ${people(invitation.maxUses)}`} can join with it until {formatInstant(invitation.expiresAt, timeZone)}. Send it only to the people you want in the team: whoever opens it can join.
+        It is shown once. {invitation.maxUses === 1 ? '1 person' : `Up to ${people(invitation.maxUses)}`} can join with it until {formatInstant(invitation.expiresAt, timeZone)}. {invitation.maxUses > seatsLeft ? `${seatsLine(seatsLeft, invitation.maxUses)} ` : ''}Send it only to the people you want in the team: whoever opens it can join.
       </p>
       <div className="flex flex-wrap items-end gap-2">
         <div className="flex min-w-0 flex-1 basis-64 flex-col gap-2">
@@ -126,7 +133,7 @@ function InviteForm({ seatsLeft, timeZone }: { seatsLeft: number; timeZone: stri
             max={MAX_USES}
             value={uses}
             error={invalid}
-            hint={seatsLeft === 1 ? 'The team has 1 seat left.' : `The team has ${String(seatsLeft)} seats left.`}
+            hint={seatsLine(seatsLeft, Number(uses) || 0)}
             onChange={(event) => {
               setUses(event.target.value)
             }}
@@ -145,11 +152,11 @@ function InviteForm({ seatsLeft, timeZone }: { seatsLeft: number; timeZone: stri
         </div>
         <SegmentedRadio legend="Works for" name="expires-in" options={EXPIRY} value={days} onChange={setDays} wrap />
         {create.isError && <ErrorMessage error={describeError(create.error, CREATE_ERRORS)} />}
-        <button type="submit" className="btn btn-primary self-start" disabled={create.isPending} aria-busy={create.isPending}>
-          {create.isPending ? 'Making the link' : 'Make a link'}
-        </button>
+        <BusyButton type="submit" className="btn btn-primary self-start" busy={create.isPending} busyLabel="Making the link">
+          Make a link
+        </BusyButton>
       </form>
-      {create.data && <NewLink key={create.data.invitation.id} url={invitationUrl(window.location.origin, create.data.token)} invitation={create.data.invitation} timeZone={timeZone} />}
+      {create.data && <NewLink key={create.data.invitation.id} url={invitationUrl(window.location.origin, create.data.token)} invitation={create.data.invitation} seatsLeft={seatsLeft} timeZone={timeZone} />}
     </>
   )
 }
@@ -205,7 +212,7 @@ export function InvitationsPage() {
             <p className="title-1 tabular-nums">
               {seats.used} of {seats.limit} in use
             </p>
-            <Segments done={Math.min(seats.used, seats.limit)} of={seats.limit} />
+            <Segments done={Math.min(seats.used, seats.limit)} of={seats.limit} tone="use" />
           </Section>
           <Section title="Make an invitation link">
             {seatsLeft === 0 ? (

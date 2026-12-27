@@ -5,13 +5,14 @@ import { formatDay, todayIn, trainingTitle } from './format.ts'
 import { JOIN_PATH, pendingInvitation } from './invitationLink.ts'
 import { useTeam } from './queries.ts'
 import { openTraining } from './training.ts'
+import { UNSEEN_ROUND, useUnseenRound } from './unseenRound.ts'
 
 function Card({ title, children, to, link }: { title: string; children: ReactNode; to: string; link: string }) {
   const id = useId()
   return (
     <section aria-labelledby={id} className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-surface p-4 sm:p-6">
       <div className="flex min-w-0 flex-col gap-1">
-        <h2 id={id} className="title-2">
+        <h2 id={id} className="title-2 wrap-anywhere">
           {title}
         </h2>
         {children}
@@ -27,6 +28,7 @@ function Card({ title, children, to, link }: { title: string; children: ReactNod
 /** What a team asks of the learner now, above the rest of Home. Nothing for anyone with nothing due. */
 export function DueCard() {
   const team = useTeam()
+  const unseen = useUnseenRound()
   if (pendingInvitation() !== null && team.data && !team.data.team) {
     return (
       <Card title="You have an invitation to a team" to={JOIN_PATH} link="See the invitation">
@@ -51,6 +53,7 @@ export function DueCard() {
       <p className="body-6 text-ink-muted tabular-nums">
         {trainingTitle(next)}, {next.roundsDone} done. Due {today ? 'today' : `by ${formatDay(next.dueOn)}`}.{more.length > 0 ? ` ${more.length === 1 ? '1 more training' : `${String(more.length)} more trainings`} after it.` : ''}
       </p>
+      {unseen && <p className="body-6 text-ink-muted">{UNSEEN_ROUND}</p>}
     </Card>
   )
 }

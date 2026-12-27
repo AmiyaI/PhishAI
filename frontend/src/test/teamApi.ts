@@ -53,9 +53,10 @@ export class FakeTeam {
     this.activity = [{ number: (this.activity[0]?.number ?? 0) + 1, at: '2026-12-27T15:00:00Z', ...(actor ? { actor } : {}), ...entry }, ...this.activity]
   }
 
-  /** A role changed by someone else, meanwhile. */
+  /** A role changed by someone else, meanwhile. The list is ordered by role, as the API's is. */
   setRole(id: string, role: TeamRole): void {
-    this.setMembers(this.report.members.map((member) => (member.id === id ? { ...member, role } : member)))
+    const order: readonly TeamRole[] = ['owner', 'manager', 'member']
+    this.setMembers(this.report.members.map((member) => (member.id === id ? { ...member, role } : member)).sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role)))
   }
 
   private setMembers(members: TeamReport['members']): void {

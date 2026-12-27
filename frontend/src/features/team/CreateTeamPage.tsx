@@ -1,18 +1,19 @@
 import { useState, useRef, type SubmitEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { describeError } from '../../api/errorMessage.ts'
 import type { CreateTeamRequest } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { Field } from '../../components/Field.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
 import { browserTimeZone } from '../round/roundState.ts'
+import type { Arrival } from './arrival.ts'
 import { DISCLOSURE } from './disclosure.ts'
 import { DisclosureLists } from './DisclosureLists.tsx'
 import { changeErrors } from './errors.ts'
 import { JOIN_PATH, pendingInvitation } from './invitationLink.ts'
 import { NAME_REFUSED, nameError } from './membership.ts'
 import { Notice } from './Notice.tsx'
-import { Section } from './parts.tsx'
+import { BusyButton, Section } from './parts.tsx'
 import { asTeam, useTeamChange } from './queries.ts'
 
 const ERRORS = changeErrors('We could not tell if your team was created. Reload the page before trying again.', {
@@ -28,7 +29,15 @@ export function CreateTeamPage() {
   const nameRef = useRef<HTMLInputElement>(null)
   const displayNameRef = useRef<HTMLInputElement>(null)
   const timeZone = browserTimeZone()
-  const create = useTeamChange({ change: (api, body: CreateTeamRequest) => api.createTeam(body), answer: asTeam })
+  const navigate = useNavigate()
+  const create = useTeamChange({
+    change: (api, body: CreateTeamRequest) => api.createTeam(body),
+    answer: asTeam,
+    // The whole page changes under the button that was pressed, so the new one says what happened and takes focus.
+    onDone: (_, { name: team }) => {
+      void navigate('/app/team', { replace: true, state: { notice: `${team} is ready. Two steps are left: invite your people, and assign the first training.` } satisfies Arrival })
+    },
+  })
 
   function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -85,9 +94,9 @@ export function CreateTeamPage() {
             }}
           />
           {timeZone !== 'Etc/Unknown' && <p className="caption-2 text-ink-muted">Due dates will follow this device’s time zone, {timeZone.replaceAll('_', ' ')}.</p>}
-          <button type="submit" className="btn btn-primary self-start" disabled={create.isPending} aria-busy={create.isPending}>
-            {create.isPending ? 'Creating your team' : 'Create team'}
-          </button>
+          <BusyButton type="submit" className="btn btn-primary self-start" busy={create.isPending} busyLabel="Creating your team">
+            Create team
+          </BusyButton>
         </form>
       </Section>
       <Section title="What managers see about each person" intro="Everyone reads this before they join. It is true for you as well." wide>

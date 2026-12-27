@@ -5,19 +5,20 @@ import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { Field } from '../../components/Field.tsx'
 import { Message } from '../../components/Message.tsx'
 import { SegmentedRadio } from '../../components/SegmentedRadio.tsx'
+import { Segments } from '../../components/TrainingProgress.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
 import { ROUND_ABOUT_MINUTES, ROUND_ITEMS } from '../../progression/rules.ts'
 import { changeErrors, readErrors } from './errors.ts'
-import { REPEAT_LABELS, addDays, formatDay, people, rounds, todayIn, trainingTitle } from './format.ts'
+import { REPEAT_LABELS, addDays, formatDay, nameInTeam, people, rounds, todayIn, trainingTitle } from './format.ts'
 import { useMembership } from './membership.ts'
-import { ConfirmAction, Empty, Fold, LoadError, Section, Segments, TeamSkeleton } from './parts.tsx'
+import { BusyButton, ConfirmAction, Empty, Fold, LoadError, Section, TeamSkeleton } from './parts.tsx'
 import { asReport, useTeamChange, useTeamReport } from './queries.ts'
-import { byAssignment } from './training.ts'
+import { byAssignment, waitingFor } from './training.ts'
 
 const ERRORS = readErrors('The team’s training did not load. Try again in a moment.')
 const ASSIGN_ERRORS = changeErrors('We could not tell if that training was assigned. Reload the page and look for it below before trying again.', {
   validation_error: 'Pick a due date from today to a year ahead, and 1 to 20 rounds.',
-  conflict: 'This team has as much training running as it can have. End one that is over first.',
+  conflict: 'This team has as much training running as it can have. End one that is still running, or wait until one is over.',
 })
 const END_ERRORS = changeErrors('We could not tell if that training was ended. Reload the page to check.')
 
@@ -32,18 +33,23 @@ const THEN: Record<Exclude<TeamRepeat, 'once'>, string> = {
   yearly: 'Then the same again every year, by that day.',
 }
 
-function AssignForm({ today }: { today: string }) {
+function AssignForm({ today, training }: { today: string; training: readonly TeamTrainingPeriod[] }) {
   const [count, setCount] = useState('3')
   const [dueOn, setDueOn] = useState(() => addDays(today, 30))
   const [repeat, setRepeat] = useState<TeamRepeat>('once')
   const [errors, setErrors] = useState<{ count?: string | null; dueOn?: string | null }>({})
   const countRef = useRef<HTMLInputElement>(null)
   const dueRef = useRef<HTMLInputElement>(null)
+  /** What was asked about because the same is running already: the next press means it. */
+  const [again, setAgain] = useState<string | null>(null)
   const last = addDays(today, MAX_DUE_DAYS)
   const assign = useTeamChange({ change: (api, body: CreateTeamAssignmentRequest) => api.createTeamAssignment(body), answer: asReport })
   const wanted = /^\d{1,2}$/.test(count.trim()) ? Number(count) : 0
   const validCount = wanted >= 1 && wanted <= MAX_ROUNDS
   const validDue = /^\d{4}-\d{2}-\d{2}$/.test(dueOn) && dueOn >= today && dueOn <= last
+
+  const asked = `${String(wanted)} ${dueOn} ${repeat}`
+  const twice = training.some((period) => !period.ended && period.rounds === wanted && period.dueOn === dueOn && period.repeat === repeat)
 
   function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -57,6 +63,12 @@ function AssignForm({ today }: { today: string }) {
       invalid.focus()
       return
     }
+    if (twice && again !== asked) {
+      assign.reset()
+      setAgain(asked)
+      return
+    }
+    setAgain(null)
     assign.mutate({ rounds: wanted, dueOn, repeat })
   }
 
@@ -100,15 +112,16 @@ function AssignForm({ today }: { today: string }) {
       )}
       {assign.isError && <ErrorMessage error={describeError(assign.error, ASSIGN_ERRORS)} />}
       {assign.isSuccess && <Message tone="success">Assigned. Your team sees it on Home and on their team page. PhishAI does not email them, so tell them it is there.</Message>}
-      <button type="submit" className="btn btn-primary self-start" disabled={assign.isPending} aria-busy={assign.isPending}>
-        {assign.isPending ? 'Assigning' : 'Assign training'}
-      </button>
+      {twice && again === asked && <Message tone="note">The same training is running already: {rounds(wanted)}, due {formatDay(dueOn)}. If you assign it again, everyone sees it twice, and the same rounds count for both.</Message>}
+      <BusyButton type="submit" className="btn btn-primary self-start" busy={assign.isPending} busyLabel="Assigning">
+        {twice && again === asked ? 'Assign it again' : 'Assign training'}
+      </BusyButton>
     </form>
   )
 }
 
 function Progress({ period, report }: { period: TeamTrainingPeriod; report: TeamReport }) {
-  const waiting = report.members.filter((member) => member.training.some((record) => record.periodId === period.id && (record.status === 'to_do' || record.status === 'not_done')))
+  const waiting = waitingFor(period, report.members)
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -122,9 +135,7 @@ function Progress({ period, report }: { period: TeamTrainingPeriod; report: Team
         <Fold label={`${waiting.length === 1 ? '1 person has' : `${String(waiting.length)} people have`} not done it`}>
           <ul className="flex flex-col gap-1 ps-6 body-6">
             {waiting.map((member) => (
-              <li key={member.id} className="wrap-anywhere">
-                {member.name}
-              </li>
+              <li key={member.id}>{nameInTeam(member, report.members)}</li>
             ))}
           </ul>
         </Fold>
@@ -185,7 +196,7 @@ export function TrainingPage() {
     <>
       <PageHeader title="Training" description="Ask everyone to finish some practice rounds by a date, once or again and again." />
       <Section title="Assign training" intro="Everyone in the team gets the same, you included.">
-        <AssignForm today={today} />
+        <AssignForm today={today} training={report.data?.training ?? []} />
       </Section>
       {!report.data ? (
         <LoadError error={report.error} copy={ERRORS} onRetry={() => void report.refetch()} />

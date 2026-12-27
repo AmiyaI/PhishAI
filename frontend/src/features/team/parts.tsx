@@ -1,8 +1,9 @@
-import { CaretDownIcon, CheckCircleIcon, CircleDashedIcon, ClockIcon, MinusCircleIcon, WarningCircleIcon, type Icon } from '@phosphor-icons/react'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { CaretDownIcon, CircleDashedIcon } from '@phosphor-icons/react'
+import { useEffect, useId, useRef, useState, type ComponentPropsWithRef, type ReactNode } from 'react'
 import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
 import type { TeamTrainingStatus } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
+import { TrainingMark } from '../../components/TrainingProgress.tsx'
 import { statusWithDay } from './format.ts'
 
 type SectionProps = { title: string; intro?: ReactNode; children: ReactNode }
@@ -69,46 +70,37 @@ export function Fold({ label, children }: { label: string; children: ReactNode }
   )
 }
 
-const STATUS: Record<TeamTrainingStatus, { icon: Icon; colour: string }> = {
-  done: { icon: CheckCircleIcon, colour: 'text-success' },
-  done_late: { icon: CheckCircleIcon, colour: 'text-success' },
-  to_do: { icon: ClockIcon, colour: 'text-accent-ink' },
-  not_done: { icon: WarningCircleIcon, colour: 'text-warning' },
-  not_expected: { icon: MinusCircleIcon, colour: 'text-ink-muted' },
-}
-
 /** Whether a training was done, in words; the icon and its colour only repeat them. */
 export function Status({ status, completedOn }: { status: TeamTrainingStatus; completedOn?: string | undefined }) {
-  const { icon: Mark, colour } = STATUS[status]
   return (
-    <span className="inline-flex items-baseline gap-1 caption-1">
-      <Mark aria-hidden size={16} weight="fill" className={`shrink-0 self-center ${colour}`} />
+    <span className="inline-flex items-center gap-1 caption-1">
+      <TrainingMark status={status} />
       {statusWithDay(status, completedOn)}
     </span>
   )
 }
 
-/** More parts than this would be thinner than a phone shows clearly. */
-const MAX_SEGMENTS = 25
+type BusyProps = Omit<ComponentPropsWithRef<'button'>, 'disabled'> & { busy: boolean; busyLabel: string; locked?: boolean }
 
-/** How many of a few are done, one part for each of them, the way a round's bar shows its messages. A larger team gets the plain bar. */
-export function Segments({ done, of }: { done: number; of: number }) {
-  if (of > MAX_SEGMENTS || of < 1) return <Bar done={done} of={of} />
+/**
+ * A button that works for a while. It is never `disabled`, which would drop the keyboard to the top of the page the
+ * moment it is pressed: it says it is unavailable and does nothing instead. `locked`: there is nothing for it to do yet.
+ */
+export function BusyButton({ busy, busyLabel, locked = false, onClick, children, type = 'button', ...button }: BusyProps) {
+  const unavailable = busy || locked
   return (
-    <div aria-hidden className="flex w-full gap-1">
-      {Array.from({ length: of }, (_, index) => (
-        <span key={index} className={`h-2 flex-1 rounded-full ${index < done ? 'bg-accent' : 'bg-surface-3'}`} />
-      ))}
-    </div>
-  )
-}
-
-/** How much of something is done; the words beside it carry the numbers. */
-export function Bar({ done, of }: { done: number; of: number }) {
-  return (
-    <div aria-hidden className="h-2 w-full overflow-hidden rounded-full bg-surface-3">
-      <div className="bar-fill h-full w-full origin-left rounded-full bg-accent" style={{ transform: `scaleX(${String(of > 0 ? done / of : 0)})` }} />
-    </div>
+    <button
+      {...button}
+      type={type}
+      aria-disabled={unavailable || undefined}
+      aria-busy={busy}
+      onClick={(event) => {
+        if (unavailable) event.preventDefault()
+        else onClick?.(event)
+      }}
+    >
+      {busy ? busyLabel : children}
+    </button>
   )
 }
 
@@ -171,6 +163,8 @@ type ConfirmProps = {
   copy: ErrorCopy
   /** Refuses to go on, for example until a name is typed. */
   ready?: boolean
+  /** What it does cannot be undone for anybody: the first button is outlined in the danger colour and the last one filled with it. */
+  danger?: boolean
   onConfirm: () => void
   onOpen?: () => void
 }
@@ -179,7 +173,7 @@ type ConfirmProps = {
  * A change that cannot be taken back asks first, in place. Opening it moves focus to the question
  * and closing it back to the button, so a keyboard or a screen reader is never left where nothing is.
  */
-export function ConfirmAction({ action, actionLabel, question, children, confirm, pendingLabel, keep = 'Cancel', pending, error, copy, ready = true, onConfirm, onOpen }: ConfirmProps) {
+export function ConfirmAction({ action, actionLabel, question, children, confirm, pendingLabel, keep = 'Cancel', pending, error, copy, ready = true, danger = false, onConfirm, onOpen }: ConfirmProps) {
   const [open, setOpen] = useState(false)
   const questionId = useId()
   const questionRef = useRef<HTMLParagraphElement>(null)
@@ -196,7 +190,7 @@ export function ConfirmAction({ action, actionLabel, question, children, confirm
       <button
         ref={triggerRef}
         type="button"
-        className="btn btn-secondary btn-sm self-start"
+        className={`btn btn-sm self-start ${danger ? 'border-danger text-danger' : 'btn-secondary'}`}
         aria-label={actionLabel}
         onClick={() => {
           onOpen?.()
@@ -215,9 +209,9 @@ export function ConfirmAction({ action, actionLabel, question, children, confirm
       <div className="flex flex-col gap-3 body-6 text-ink-muted">{children}</div>
       {error !== null && error !== undefined && <ErrorMessage error={describeError(error, copy)} />}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn btn-primary btn-sm" disabled={pending || !ready} aria-busy={pending} onClick={onConfirm}>
-          {pending ? pendingLabel : confirm}
-        </button>
+        <BusyButton className={`btn btn-sm ${danger ? 'bg-danger text-canvas' : 'btn-primary'}`} busy={pending} busyLabel={pendingLabel} locked={!ready} onClick={onConfirm}>
+          {confirm}
+        </BusyButton>
         <button
           type="button"
           className="btn btn-ghost btn-sm"

@@ -9,13 +9,16 @@ import { useApi } from '../../api/useApi.ts'
 import { useSignedInUser } from '../../auth/useAuth.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { Field } from '../../components/Field.tsx'
+import { Message } from '../../components/Message.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
+import type { Arrival } from './arrival.ts'
 import { DISCLOSURE } from './disclosure.ts'
 import { DisclosureLists } from './DisclosureLists.tsx'
 import { changeErrors, readErrors } from './errors.ts'
+import { sameName } from './format.ts'
 import { INVITATION_SECRET, forgetInvitation, pendingInvitation, rememberInvitation } from './invitationLink.ts'
 import { NAME_REFUSED, nameError } from './membership.ts'
-import { LoadError, Section, TeamSkeleton } from './parts.tsx'
+import { BusyButton, LoadError, Section, TeamSkeleton } from './parts.tsx'
 import { asTeam, useTeamChange } from './queries.ts'
 
 const PREVIEW_ERRORS = readErrors('The invitation did not load. Try again in a moment.')
@@ -52,7 +55,7 @@ function JoinForm({ token, preview }: { token: string; preview: TeamInvitationPr
     answer: asTeam,
     onDone: () => {
       forgetInvitation()
-      void navigate('/app/team', { replace: true, state: { notice: `You are in ${preview.name}.` } })
+      void navigate('/app/team', { replace: true, state: { notice: `You are in ${preview.name}.` } satisfies Arrival })
     },
   })
 
@@ -90,11 +93,13 @@ function JoinForm({ token, preview }: { token: string; preview: TeamInvitationPr
               setName(event.target.value)
             }}
           />
+          {/* The one name a person who is not in the team may know. Two people can share it, so it is said and not refused. */}
+          {sameName(name, preview.owner) && <Message tone="note">{preview.owner} runs this team. If you share the name, add something that tells you apart, such as an initial.</Message>}
           <p className="caption-2 text-ink-muted">Joining is your choice. If you do not recognize this team or {preview.owner}, do not join.</p>
           <div className="flex flex-wrap gap-2">
-            <button type="submit" className="btn btn-primary" disabled={join.isPending} aria-busy={join.isPending}>
-              {join.isPending ? 'Joining' : 'Join the team'}
-            </button>
+            <BusyButton type="submit" className="btn btn-primary" busy={join.isPending} busyLabel="Joining">
+              Join the team
+            </BusyButton>
             <button
               type="button"
               className="btn btn-ghost"
@@ -116,7 +121,7 @@ function JoinForm({ token, preview }: { token: string; preview: TeamInvitationPr
 /** Where an invitation link leads once the person is signed in. */
 export function JoinPage() {
   return (
-    <div className="team-pages flex flex-col gap-10">
+    <div className="team-pages flex flex-col gap-10 wrap-anywhere">
       <Invitation />
     </div>
   )

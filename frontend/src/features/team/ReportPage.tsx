@@ -2,11 +2,12 @@ import { DownloadSimpleIcon, PrinterIcon } from '@phosphor-icons/react'
 import { useId, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { TeamReport, TeamTrainingPeriod } from '../../api/types.ts'
+import { Segments } from '../../components/TrainingProgress.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
 import { ROUND_ITEMS } from '../../progression/rules.ts'
 import { readErrors } from './errors.ts'
-import { ROLE_LABELS, formatDay, formatInstant, formatLongDay, formatMonth, trainingTitle } from './format.ts'
-import { Empty, Facts, LoadError, Segments, Status, TeamSkeleton } from './parts.tsx'
+import { ROLE_LABELS, formatDay, formatInstant, formatLongDay, formatMonth, nameInTeam, trainingTitle } from './format.ts'
+import { Empty, Facts, LoadError, Status, TeamSkeleton } from './parts.tsx'
 import { useTeamReport } from './queries.ts'
 import { downloadCsv, reportCsv, reportFileName } from './reportFile.ts'
 
@@ -34,7 +35,7 @@ function PeopleTable({ report }: { report: TeamReport }) {
       {/* The table scrolls on its own on a narrow screen; the region can take focus, so the keyboard scrolls it too. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
       <div role="region" aria-label="People, as a table" tabIndex={0} className="overflow-x-auto">
-        <table className="w-full min-w-xl border-collapse body-6">
+        <table className="w-full min-w-xl border-collapse body-6 wrap-normal">
           <thead>
             <tr className="caption-1 text-ink-muted">
               <th scope="col" className={CELL}>Person</th>
@@ -84,7 +85,7 @@ function Period({ period, report }: { period: TeamTrainingPeriod; report: TeamRe
       <ul className="grid gap-x-8 sm:grid-cols-2">
         {records.map(({ member, record }) => (
           <li key={member.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 line-above py-2">
-            <span className="body-3 min-w-0 wrap-anywhere">{member.name}</span>
+            <span className="body-3 min-w-0">{nameInTeam(member, report.members)}</span>
             <Status status={record.status} completedOn={record.completedOn} />
           </li>
         ))}

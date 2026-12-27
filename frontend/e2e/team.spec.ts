@@ -3,7 +3,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { DISCLOSURE } from '../src/features/team/disclosure.ts'
-import { INVITATION_TOKEN } from '../src/test/team.ts'
+import { INVITATION_TOKEN, REPORT } from '../src/test/team.ts'
 import { enforcePolicy, violations } from './policy.ts'
 import { expectAccessible, expectNoHorizontalOverflow, mockApi } from './support.ts'
 import { openTeam } from './team.ts'
@@ -58,7 +58,8 @@ test('an invited person reads what is shared, joins, and is told what is due', a
   await expect(page.getByText('You are in Harbor Dental.')).toBeFocused()
   await settled(page)
   expect(asked.filter((url) => url.includes(INVITATION_TOKEN))).toEqual([])
-  expect(team.calls.at(-1)?.path ?? '').not.toBe('')
+  // Asked once, with the name typed and the version of the text that was read: the record this rests on.
+  expect(team.calls.filter((call) => call.path === '/v1/team/join')).toEqual([{ method: 'POST', path: '/v1/team/join', body: { token: INVITATION_TOKEN, displayName: 'Noor', disclosureVersion: '2026-12-27' } }])
   await page.goto('/app')
   await expect(page.getByRole('region', { name: /^Harbor Dental asks for 3 more rounds/ })).toBeVisible()
   await settled(page)
@@ -101,6 +102,52 @@ test('every page of the team is accessible and fits the screen, under the deploy
     await settled(page)
   }
   expect(await violations(page)).toEqual([])
+})
+
+test('the longest names a form takes fit the narrowest phone, on every page that shows one', async ({ page }) => {
+  test.slow()
+  const long = 'M'.repeat(60)
+  const team = await openTeam(page, { report: { ...REPORT, name: long, members: REPORT.members.map((member) => (member.role === 'manager' ? member : { ...member, name: long })) } })
+  await page.setViewportSize({ width: 320, height: 800 })
+  // Home shows the team's name to somebody it is waiting for.
+  team.me = 'member-grace'
+  await page.goto('/app')
+  await expect(page.getByRole('region', { name: `${long} asks for 2 more rounds` })).toBeVisible()
+  await expectNoHorizontalOverflow(page)
+  team.me = 'member-dana'
+  for (const path of ['/app/team', '/app/team/people', '/app/team/training', '/app/team/invitations', '/app/team/report', '/app/team/report/member-grace', '/app/team/activity', '/app/team/settings']) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(page.getByRole('main').getByRole('status', { name: /^Loading/ })).toHaveCount(0)
+    await expectNoHorizontalOverflow(page)
+  }
+  team.me = null
+  await page.goto('about:blank')
+  await page.goto(`/app/join#${INVITATION_TOKEN}`)
+  await expect(title(page, `Join ${long}`)).toBeVisible()
+  await expectNoHorizontalOverflow(page)
+})
+
+test('a change says it was made, and the keyboard stays where it was', async ({ page }) => {
+  await openTeam(page)
+  await page.goto('/app/team/settings')
+  await page.getByLabel('Team name').fill('Harbor Dental Group')
+  const save = page.getByRole('button', { name: 'Save name' })
+  await save.click()
+  await expect(page.getByText('The team’s name is saved.')).toBeVisible()
+  await expect(save).toBeFocused()
+  await page.goto('/app/team/training')
+  const assign = page.getByRole('button', { name: 'Assign training' })
+  await assign.click()
+  await expect(page.getByText(/^Assigned\./)).toBeVisible()
+  await expect(assign).toBeFocused()
+  await page.goto('/app/team/people')
+  await page.getByRole('button', { name: 'Manage Priya Raman' }).click()
+  await page.getByRole('button', { name: 'Make a manager' }).click()
+  // She moves up the list, past the members, and the button goes with her.
+  await expect(page.getByRole('button', { name: 'Make a member' })).toBeFocused()
+  await expect(page.getByText('Priya Raman is a manager now.')).toBeVisible()
+  await settled(page)
 })
 
 test('the bar holds its fifth link on a tablet, and on a phone the page the reader is on is in view in the team’s row', async ({ page }, testInfo) => {

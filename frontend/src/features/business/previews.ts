@@ -1,6 +1,6 @@
 // The pictures on the first screens of the pages for firms. Each is made up and says so beside itself.
-// The record follows the report screen of the team feature in the making, word for word where the two
-// say the same, with that feature's own made up firm; it is a plan and the caption says that too.
+// The record follows the report screen of the team feature, word for word where the two
+// say the same (features/team/previews.test.ts holds them together), with that feature's own made up firm; it is a plan and the caption says that too.
 
 export const recordPreview = {
   label: 'Preview',

@@ -5,9 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { KnownProblemCode } from '../../api/types.ts'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { API_URL } from '../../test/fixtures.ts'
+import { openRound, regularLearner } from '../../test/progression.ts'
 import { renderApp } from '../../test/render.tsx'
 import { problem, server } from '../../test/server.ts'
-import { INVITATION_TOKEN } from '../../test/team.ts'
+import { INVITATION_TOKEN, REPORT } from '../../test/team.ts'
 import { FakeTeam } from '../../test/teamApi.ts'
 import { DISCLOSURE } from './disclosure.ts'
 import { teamFeature } from './feature.ts'
@@ -33,6 +34,11 @@ function open(path: string, setup: ConstructorParameters<typeof FakeTeam>[0] = {
   const team = serve(new FakeTeam(setup))
   const view = renderApp(path, { auth: createFakeAuth({ signedIn: true }), team: teamFeature })
   return { team, user: userEvent.setup(), ...view }
+}
+
+/** The learner answered a whole round and has not opened its results. */
+function finishRound() {
+  server.use(http.get(`${API_URL}/v1/me/progression`, () => HttpResponse.json({ ...regularLearner, openRound: { ...openRound, answered: 8 } })))
 }
 
 const heading = (name: string | RegExp) => screen.findByRole('heading', { level: 1, name })
@@ -80,6 +86,10 @@ describe('starting a team', () => {
       displayName: 'Dana',
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       disclosureVersion: DISCLOSURE.version,
+    })
+    // The page changed under the button that was pressed, so what happened is said and has the focus.
+    await waitFor(() => {
+      expect(screen.getByText(/^Harbor Dental is ready\./)).toHaveFocus()
     })
     // A new team is told its first two steps.
     expect(await screen.findByRole('link', { name: 'Make an invitation link' })).toHaveAttribute('href', '/app/team/invitations')
@@ -145,6 +155,17 @@ describe('an invitation', () => {
     await waitFor(() => {
       expect(pendingInvitation()).toBeNull()
     })
+  })
+
+  it('says that the owner has the name typed, and still lets the person join with it', async () => {
+    remember()
+    const { user, team } = open('/app/join', { me: null })
+    await heading('Join Harbor Dental')
+    await user.type(screen.getByLabelText('Your name'), 'dana whitfield')
+    expect(screen.getByText(/^Dana Whitfield runs this team\. If you share the name/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Join the team' }))
+    await heading('Harbor Dental')
+    expect(team.calls.filter((call) => call.path === '/v1/team/join')).toHaveLength(1)
   })
 
   it('says a full team is full, and keeps the link', async () => {
@@ -218,8 +239,43 @@ describe('a member', () => {
     await user.clear(field)
     await user.type(field, 'Grace L.')
     await user.click(screen.getByRole('button', { name: 'Save name' }))
-    expect(await screen.findByDisplayValue('Grace L.')).toBeInTheDocument()
+    expect(await screen.findByText('Your name is saved.')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('Grace L.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save name' })).toHaveFocus()
     expect(await within(region('What your managers see')).findByText('Grace L.')).toBeInTheDocument()
+  })
+
+  it('is told when the name they type is a manager’s, before saving it', async () => {
+    const { user } = open('/app/team', { me: 'member-grace' })
+    await heading('Harbor Dental')
+    const field = screen.getByLabelText('Your name in this team')
+    expect(screen.queryByText(/is in this team already/)).not.toBeInTheDocument()
+    await user.clear(field)
+    await user.type(field, 'omar haddad')
+    expect(screen.getByText(/^Omar Haddad is in this team already\./)).toBeInTheDocument()
+  })
+
+  it('is told that a round they finished shows once they have opened its results, with the way there', async () => {
+    finishRound()
+    open('/app/team', { me: 'member-grace' })
+    await heading('Harbor Dental')
+    const training = region('Your training')
+    expect(await within(training).findByText(/^You finished a round and have not opened its results yet\./)).toBeInTheDocument()
+    expect(within(training).getByRole('link', { name: 'See your results' })).toHaveAttribute('href', '/app/round')
+    expect(within(training).queryByRole('link', { name: 'Start a round' })).not.toBeInTheDocument()
+  })
+
+  it('who was removed meanwhile is told so, not shown a form as if they had never been in a team', async () => {
+    const { user, team } = open('/app/team', { me: 'member-grace' })
+    await heading('Harbor Dental')
+    team.me = null
+    const field = screen.getByLabelText('Your name in this team')
+    await user.type(field, ' L.')
+    await user.click(screen.getByRole('button', { name: 'Save name' }))
+    await heading('Team')
+    await waitFor(() => {
+      expect(screen.getByText('You are no longer in Harbor Dental. Anything you were still changing was not saved.')).toHaveFocus()
+    })
   })
 
   it('is told when they have changed their name too often today', async () => {
@@ -270,6 +326,13 @@ describe('Home', () => {
     expect(within(card).getByRole('link', { name: 'See your training' })).toHaveAttribute('href', '/app/team')
   })
 
+  it('says why a round that is finished is not counted yet', async () => {
+    finishRound()
+    open('/app', { me: 'member-grace' })
+    const card = await screen.findByRole('region', { name: 'Harbor Dental asks for 2 more rounds' })
+    expect(await within(card).findByText(/Your team sees it once you do, on the day you finished it\./)).toBeInTheDocument()
+  })
+
   it('says nothing to someone with nothing due', async () => {
     const { team } = open('/app', { me: 'member-omar' })
     await screen.findByRole('heading', { level: 1, name: /Level/ })
@@ -287,6 +350,10 @@ describe('a manager', () => {
     const now = await screen.findByRole('region', { name: 'The team now' })
     expect(now).toHaveTextContent('5 people in the team, 4 with at least one round finished.')
     expect(now).toHaveTextContent('2 of 5 done')
+    // Who is behind, and how long they have.
+    expect(now).toHaveTextContent('Still to do it, 19 days left')
+    expect(now).toHaveTextContent('Grace Lindqvist, Luis Ferreira, Priya Raman')
+    expect(within(now).getByRole('link', { name: 'Invite people' })).toHaveAttribute('href', '/app/team/invitations')
     // Settings are the owner's.
     expect(within(screen.getByRole('navigation', { name: 'Team' })).getAllByRole('link').map((link) => link.textContent)).toEqual(['Overview', 'People', 'Training', 'Invitations', 'Report', 'Activity'])
   })
@@ -322,6 +389,54 @@ describe('a manager', () => {
     // The team is read again: a member now, so back on the member's page.
     await heading('Harbor Dental')
     expect(screen.getByText(/You are in this team/)).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByText('You are not a manager of Harbor Dental any more. Anything you were still changing was not saved.')).toHaveFocus()
+    })
+    expect(team.report.members.some((member) => member.id === 'member-luis')).toBe(true)
+  })
+
+  it('is told once: the notice is gone from the next page', async () => {
+    const { user, team } = open('/app/team/people', { me: 'member-omar' })
+    await heading('People')
+    team.setRole('member-omar', 'member')
+    await user.click(screen.getByRole('button', { name: 'Manage Luis Ferreira' }))
+    await user.click(screen.getByRole('button', { name: 'Remove Luis Ferreira from the team' }))
+    await user.click(screen.getByRole('button', { name: 'Remove them' }))
+    await screen.findByText(/^You are not a manager/)
+    await user.click(screen.getByRole('link', { name: 'See your record' }))
+    await heading('Omar Haddad')
+    await user.click(screen.getByRole('link', { name: 'Back to the team' }))
+    await heading('Harbor Dental')
+    expect(screen.queryByText(/^You are not a manager/)).not.toBeInTheDocument()
+  })
+
+  it('reads the list with the training said once, and each person’s outcome beside their name', async () => {
+    open('/app/team/people')
+    await heading('People')
+    const main = screen.getByRole('main')
+    expect(within(main).getAllByText(/3 rounds every month/)).toHaveLength(1)
+    expect(main).toHaveTextContent('2 of 5 done')
+    // After the team's own row of pages.
+    const people = within(main).getAllByRole('listitem').slice(-5)
+    expect(people.map((item) => item.textContent)).toEqual([
+      'Dana Whitfield (you), ownerDone on Dec\u00a022,\u00a02026',
+      'Omar Haddad, managerDone on Dec\u00a026,\u00a02026Manage',
+      'Grace Lindqvist, memberTo doManage',
+      'Luis Ferreira, memberTo doManage',
+      'Priya Raman, memberTo doManage',
+    ])
+    expect(within(main).getByRole('link', { name: 'Grace Lindqvist' })).toHaveAttribute('href', '/app/team/report/member-grace')
+  })
+
+  it('tells two people with one name apart, in the list and before removing one', async () => {
+    const [dana, omar, grace, luis, ...others] = REPORT.members
+    if (!dana || !omar || !grace || !luis) throw new Error('The test team is too small')
+    const { user } = open('/app/team/people', { report: { ...REPORT, members: [dana, omar, grace, { ...luis, name: 'Dana Whitfield' }, ...others] } })
+    await heading('People')
+    const name = 'Dana Whitfield (joined Nov\u00a020,\u00a02026)'
+    await user.click(screen.getByRole('button', { name: `Manage ${name}` }))
+    await user.click(screen.getByRole('button', { name: `Remove ${name} from the team` }))
+    expect(screen.getByRole('group', { name: `Remove ${name}?` })).toBeInTheDocument()
   })
 
   it('assigns training that repeats, and says in words what it asks', async () => {
@@ -336,6 +451,32 @@ describe('a manager', () => {
     expect(await screen.findByText(/^Assigned\./)).toBeInTheDocument()
     expect(team.calls.find((call) => call.path === '/v1/team/assignments')?.body).toEqual({ rounds: 2, dueOn: '2027-01-26', repeat: 'quarterly' })
     expect(within(region('Running now')).getByRole('heading', { name: '2 rounds every 3 months' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Assign training' })).toHaveFocus()
+  })
+
+  it('asks before the same training is assigned a second time', async () => {
+    const { user, team } = open('/app/team/training')
+    await heading('Training')
+    const assigned = () => team.calls.filter((call) => call.path === '/v1/team/assignments').length
+    await user.click(screen.getByRole('button', { name: 'Assign training' }))
+    await screen.findByText(/^Assigned\./)
+    await user.click(screen.getByRole('button', { name: 'Assign training' }))
+    expect(await screen.findByText(/^The same training is running already: 3 rounds, due Jan/)).toBeInTheDocument()
+    expect(screen.queryByText(/^Assigned\./)).not.toBeInTheDocument()
+    expect(assigned()).toBe(1)
+    await user.click(screen.getByRole('button', { name: 'Assign it again' }))
+    await screen.findByText(/^Assigned\./)
+    expect(assigned()).toBe(2)
+  })
+
+  it('at the limit is told to do something the page has a button for', async () => {
+    const { user, team } = open('/app/team/training')
+    await heading('Training')
+    team.next.set('/v1/team/assignments', { status: 409, body: { code: 'conflict' } })
+    await user.click(screen.getByRole('button', { name: 'Assign training' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('End one that is still running, or wait until one is over.')
+    expect(within(region('Running now')).getByRole('button', { name: /^End this training/ })).toBeInTheDocument()
+    expect(within(region('Over')).queryByRole('button', { name: /^End this training/ })).not.toBeInTheDocument()
   })
 
   it('refuses a number or a day the API would, before asking it', async () => {
@@ -375,6 +516,19 @@ describe('a manager', () => {
     await user.click(screen.getByRole('button', { name: 'Copy link' }))
     expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
     expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/app/join#${INVITATION_TOKEN}`)
+  })
+
+  it('says how many can join when a link lets in more people than there are seats', async () => {
+    const { user } = open('/app/team/invitations', { seatLimit: 11 })
+    await heading('Invitations')
+    const uses = screen.getByLabelText('How many people can use it')
+    expect(uses).toHaveAccessibleDescription('The team has 6 seats left.')
+    await user.clear(uses)
+    await user.type(uses, '100')
+    expect(uses).toHaveAccessibleDescription('The team has 6 seats left, so only 6 can join now.')
+    await user.click(screen.getByRole('button', { name: 'Make a link' }))
+    await screen.findByRole('heading', { name: 'Your link is ready. Copy it now' })
+    expect(screen.getByText(/^It is shown once\. Up to 100 people/)).toHaveTextContent('The team has 6 seats left, so only 6 can join now.')
   })
 
   it('selects the link when the browser does not let the page copy it', async () => {
@@ -465,6 +619,8 @@ describe('the report', () => {
     const { router } = open('/app/team/report/member-luis')
     await heading('Luis Ferreira')
     expect(screen.getByRole('main')).toHaveTextContent('Not done')
+    // A record is part of the report, so the team's row still says where the reader is.
+    expect(within(screen.getByRole('navigation', { name: 'Team' })).getByRole('link', { current: 'page' })).toHaveTextContent('Report')
     await router.navigate('/app/team/report/member-of-another-team')
     await heading('Record')
     expect(screen.getByRole('main')).toHaveTextContent('That is not there any more, or your role in the team has changed.')
@@ -472,6 +628,20 @@ describe('the report', () => {
 })
 
 describe('the owner', () => {
+  it('renames the team, is told so, and keeps the keyboard where it was', async () => {
+    const { user } = open('/app/team/settings')
+    await heading('Settings')
+    const field = screen.getByLabelText('Team name')
+    await user.clear(field)
+    await user.type(field, 'Harbor Dental Group{Enter}')
+    expect(await screen.findByText('The team’s name is saved.')).toBeInTheDocument()
+    expect(field).toHaveFocus()
+    expect(field).toHaveValue('Harbor Dental Group')
+    // Typing again is a new change, which is not saved yet.
+    await user.type(field, 's')
+    expect(screen.queryByText('The team’s name is saved.')).not.toBeInTheDocument()
+  })
+
   it('hands the team to a manager and becomes one', async () => {
     const { user, team } = open('/app/team/settings')
     await heading('Settings')
@@ -487,7 +657,9 @@ describe('the owner', () => {
     await heading('Settings')
     await user.click(screen.getByRole('button', { name: 'Delete this team' }))
     const button = screen.getByRole('button', { name: 'Delete it for good' })
-    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    await user.click(button)
+    expect(team.calls.some((call) => call.path === '/v1/team/deletion')).toBe(false)
     await user.type(screen.getByLabelText('Type Harbor Dental to confirm'), 'Harbor Dental')
     await user.click(button)
     await screen.findByLabelText('Team name')
@@ -502,7 +674,8 @@ describe('the owner', () => {
     await heading('People')
     await user.click(screen.getByRole('button', { name: 'Manage Grace Lindqvist' }))
     await user.click(screen.getByRole('button', { name: 'Make a manager' }))
-    expect(await screen.findByRole('button', { name: 'Make a member' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Make a member' })).toHaveFocus()
+    expect(screen.getByText('Grace Lindqvist is a manager now.')).toHaveAttribute('role', 'status')
     expect(team.calls.find((call) => call.path === '/v1/team/members/member-grace/role')?.body).toEqual({ role: 'manager' })
   })
 })

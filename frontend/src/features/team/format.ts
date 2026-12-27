@@ -1,4 +1,6 @@
-import type { MyTraining, TeamActivityEntry, TeamRepeat, TeamRole, TeamTrainingPeriod, TeamTrainingStatus } from '../../api/types.ts'
+import type { MyTraining, TeamActivityEntry, TeamMemberRecord, TeamRepeat, TeamRole, TeamTrainingPeriod, TeamTrainingStatus } from '../../api/types.ts'
+
+type Person = Pick<TeamMemberRecord, 'id' | 'name' | 'joinedOn'>
 
 /** Days arrive as calendar days of the team's time zone, so they are written as they are, in no zone of the reader's. */
 const DAY = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -52,6 +54,26 @@ export function addDays(day: string, days: number): string {
   return date.toISOString().slice(0, 10)
 }
 
+/** How long is left until a due day, which still counts itself. */
+export function timeLeft(today: string, dueOn: string): string {
+  const days = Math.round((utcDay(dueOn).getTime() - utcDay(today).getTime()) / 86_400_000)
+  if (days < 0) return 'past due'
+  if (days === 0) return 'due today'
+  return days === 1 ? '1 day left' : `${String(days)} days left`
+}
+
+/** Whether two typed names read as the same one. */
+export function sameName(one: string, other: string): boolean {
+  const plain = (name: string) => name.trim().normalize('NFKC').toLocaleLowerCase()
+  return plain(one) === plain(other)
+}
+
+/** A person as a list names them: with the day they joined, when somebody else in the team has the same name. */
+export function nameInTeam(member: Person, members: readonly Person[]): string {
+  const taken = members.some((other) => other.id !== member.id && sameName(other.name, member.name))
+  return taken ? `${member.name} (joined ${formatDay(member.joinedOn)})` : member.name
+}
+
 export function rounds(count: number): string {
   return count === 1 ? '1 round' : `${String(count)} rounds`
 }
@@ -83,9 +105,12 @@ export function statusWithDay(status: TeamTrainingStatus, completedOn: string | 
   return completedOn ? `${STATUS_LABELS[status]} on ${formatDay(completedOn)}` : STATUS_LABELS[status]
 }
 
-/** One line of the activity log. A name is absent once the person has left (the API keeps none). */
+/**
+ * One line of the activity log. A name is absent once the person has left (the API keeps none). Whoever did anything
+ * but join or change their own name was a manager then.
+ */
 export function activityLine(entry: TeamActivityEntry): string {
-  const actor = entry.actor ?? 'Someone who has left'
+  const actor = entry.actor ?? 'A former manager'
   const subject = entry.subject ?? 'someone who has left'
   const training = entry.rounds ? rounds(entry.rounds) : 'training'
   switch (entry.kind) {
@@ -98,9 +123,9 @@ export function activityLine(entry: TeamActivityEntry): string {
     case 'invitation_revoked':
       return `${actor} withdrew an invitation link`
     case 'member_joined':
-      return `${actor} joined`
+      return entry.actor ? `${entry.actor} joined` : 'Someone joined, and has since left'
     case 'member_renamed':
-      return `${actor} changed their name`
+      return entry.actor ? `${entry.actor} changed their name` : 'Someone changed their name, and has since left'
     case 'member_left':
       return 'Someone left the team'
     case 'member_removed':
@@ -115,6 +140,6 @@ export function activityLine(entry: TeamActivityEntry): string {
       return `${actor} ended the training of ${training}${entry.repeat && entry.repeat !== 'once' ? ` ${EVERY[entry.repeat]}` : ''}`
     default:
       // A kind added after this build (the contract's enum is open).
-      return `${actor} changed the team`
+      return entry.actor ? `${entry.actor} changed the team` : 'Someone who has since left changed the team'
   }
 }
