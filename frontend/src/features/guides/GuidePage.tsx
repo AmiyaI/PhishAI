@@ -27,7 +27,7 @@ export function GuidePage({ guide }: { guide: Guide }) {
   return (
     <div className="mx-auto mt-8 flex w-full max-w-3xl flex-col gap-16 px-4 pt-24 sm:px-6">
       <article className="flex flex-col gap-16">
-        <script type="application/ld+json">{jsonLdText(article(siteUrl, { path: guidePath(guide.slug), ...entry }))}</script>
+        <script type="application/ld+json">{jsonLdText(article(siteUrl, { ...entry, path: guidePath(guide.slug), description: guide.lead }))}</script>
         <header className="flex flex-col gap-4">
           <Breadcrumbs up={[{ label: 'Guides', to: GUIDES_PATH }]} current={entry.name} />
           <h1 className="heading-3 sm:heading-2">{entry.title}</h1>

@@ -30,7 +30,7 @@ export function Footer({ preferences }: { preferences?: ReactNode } = {}) {
   return (
     <footer className="mx-auto w-full max-w-6xl px-4 pb-12 pt-24 sm:px-6">
       <div className="flex flex-col gap-8 rounded-3xl bg-surface p-6 sm:p-8">
-        <nav aria-label="Explore" className="flex flex-col gap-6 sm:flex-row sm:gap-8">
+        <nav aria-label="Explore" className="-ms-3 flex flex-col gap-6 sm:flex-row sm:gap-8">
           {EXPLORE.map((group) => (
             <div key={group.label} className={`flex flex-col gap-2 ${group.label === 'Guides' ? 'sm:grow' : ''}`}>
               <p id={`explore-${group.label.toLowerCase().replaceAll(' ', '-')}`} className="caption-1 px-3 text-ink">

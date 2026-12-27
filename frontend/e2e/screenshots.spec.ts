@@ -96,6 +96,29 @@ test('public pages', async ({ page }, testInfo) => {
  * desktop), why this matters, the key features, how it works, the tagline's envelope once its
  * scroll sequence has played, the prism, and the final call to action.
  */
+test('checker, guides and pages for firms', async ({ page }, testInfo) => {
+  await mockApi(page)
+  const project = testInfo.project.name
+  for (const [path, name] of [
+    ['/check', 'check'],
+    ['/guides', 'guides'],
+    ['/guides/fake-payment-emails', 'guide'],
+    ['/guides/bank-phone-scams', 'guide-call'],
+    ['/guides/clicked-a-phishing-link', 'guide-clicked'],
+    ['/teams', 'teams'],
+    ['/brand-watch', 'brand-watch'],
+  ] as const) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await logosDrawn(page.getByRole('main'))
+    await capture(page, name, project)
+  }
+  await page.goto('/check')
+  await page.getByRole('button', { name: /^A name in the wrong place/ }).click()
+  await expect(page.locator('[data-outcome]')).toBeVisible()
+  await capture(page, 'check-result', project)
+})
+
 test('landing moments', async ({ page }, testInfo) => {
   await mockApi(page, { demo: 'shipped' })
   const project = testInfo.project.name

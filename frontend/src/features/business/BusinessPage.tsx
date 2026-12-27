@@ -20,6 +20,9 @@ export function BusinessPage({ slug }: { slug: BusinessSlug }) {
           <InfoIcon aria-hidden size={20} weight="fill" className="mt-0.5 shrink-0 text-accent-ink" />
           {page.status}
         </p>
+        <Link to="#ask" className="btn btn-primary btn-lg self-start">
+          {page.formTitle}
+        </Link>
       </header>
 
       {page.parts.map((part) => (
@@ -32,7 +35,7 @@ export function BusinessPage({ slug }: { slug: BusinessSlug }) {
           </div>
           <dl className="grid gap-2 sm:grid-cols-2">
             {part.items.map((item) => (
-              <div key={item.title} className="flex flex-col gap-2 rounded-2xl bg-surface p-6">
+              <div key={item.title} className="flex flex-col gap-2 rounded-2xl bg-surface p-6 last:odd:sm:col-span-2">
                 <dt className="title-3">{item.title}</dt>
                 <dd className="body-6 text-ink-muted">{item.body}</dd>
               </div>

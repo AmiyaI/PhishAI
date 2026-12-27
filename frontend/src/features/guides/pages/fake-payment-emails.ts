@@ -59,7 +59,7 @@ export const guide: Guide = {
       id: 'true-sender',
       heading: 'When the sender is real and it is still a scam',
       blocks: [
-        { kind: 'text', text: 'This is the part most advice leaves out. A scammer can send you an invoice or a money request through PayPal itself. The email then really comes from PayPal, and the lie is in the note: a payment you never made, and a number to call.' },
+        { kind: 'text', text: 'The address is not enough on its own. A scammer can send you an invoice or a money request through PayPal itself. The email then really comes from PayPal, and the lie is in the note: a payment you never made, and a number to call.' },
         {
           kind: 'list',
           items: [
