@@ -1,7 +1,9 @@
 // Generates, from the OpenAPI contract at ../api/openapi.yaml:
 // - src/api/schema.d.ts, the TypeScript types of every path, body and schema;
 // - src/api/responseSchemas.ts, the schemas of every success response, which the client
-//   checks each response against at run time (src/api/contract.ts).
+//   checks each response against at run time (src/api/contract.ts);
+// - src/api/teamResponseSchemas.ts, the same for team mode's operations (x-feature: team),
+//   apart so a build without teams can leave them out.
 // A unit test renders both again and fails when a committed file is stale.
 import { readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +14,7 @@ import { parse } from 'yaml'
 export const CONTRACT_URL = new URL('../../api/openapi.yaml', import.meta.url)
 export const API_TYPES_PATH = fileURLToPath(new URL('../src/api/schema.d.ts', import.meta.url))
 export const RESPONSE_SCHEMAS_PATH = fileURLToPath(new URL('../src/api/responseSchemas.ts', import.meta.url))
+export const TEAM_RESPONSE_SCHEMAS_PATH = fileURLToPath(new URL('../src/api/teamResponseSchemas.ts', import.meta.url))
 
 const HEADER = `/**
  * Generated from api/openapi.yaml by \`pnpm generate:api\`.
@@ -113,18 +116,45 @@ export function reduce(schema: Json | undefined, refs: Set<string>, at: string):
 
 const SUCCESS = ['200', '201', '202']
 
-export async function renderResponseSchemas(): Promise<string> {
+/** The schemas a set of responses refers to, and those they refer to, by name. */
+function reached(refs: Set<string>, components: JsonObject): JsonObject {
+  const schemas: JsonObject = {}
+  const pending = [...refs]
+  for (let name = pending.shift(); name !== undefined; name = pending.shift()) {
+    if (Object.hasOwn(schemas, name)) continue
+    const before = new Set(refs)
+    schemas[name] = reduce(components[name], refs, name)
+    for (const found of refs) if (!before.has(found)) pending.push(found)
+  }
+  return schemas
+}
+
+function schemaFile(responses: JsonObject, schemas: JsonObject): string {
+  const sorted = Object.fromEntries(Object.entries(schemas).sort(([a], [b]) => a.localeCompare(b)))
+  return `${HEADER}import type { Schema } from './contract.ts'
+
+/** The schema of each success response, by "method path status". */
+export const RESPONSES: Readonly<Record<string, Schema>> = ${JSON.stringify(responses, null, 2)}
+
+/** The component schemas those responses refer to, by name. */
+export const SCHEMAS: Readonly<Record<string, Schema>> = ${JSON.stringify(sorted, null, 2)}
+`
+}
+
+/** The two files of response schemas: `site`, and `team` for team mode's operations with the schemas only they reach. */
+export async function renderResponseSchemas(): Promise<{ site: string; team: string }> {
   const contract = parse(await readFile(CONTRACT_URL, 'utf8')) as JsonObject
   const paths = contract.paths
   const components = isObject(contract.components) ? contract.components.schemas : undefined
   if (!isObject(paths) || !isObject(components)) throw new Error('The contract has no paths or schemas.')
 
-  const refs = new Set<string>()
-  const responses: JsonObject = {}
+  const site = { refs: new Set<string>(), responses: {} as JsonObject }
+  const team = { refs: new Set<string>(), responses: {} as JsonObject }
   for (const [path, item] of Object.entries(paths)) {
     if (!isObject(item)) continue
     for (const [method, operation] of Object.entries(item)) {
       if (!isObject(operation) || !isObject(operation.responses)) continue
+      const { refs, responses } = operation['x-feature'] === 'team' ? team : site
       for (const status of SUCCESS) {
         const response = operation.responses[status]
         if (response === undefined) continue
@@ -136,30 +166,17 @@ export async function renderResponseSchemas(): Promise<string> {
     }
   }
 
-  // Every schema a success response reaches, and only those.
-  const schemas: JsonObject = {}
-  const pending = [...refs]
-  for (let name = pending.shift(); name !== undefined; name = pending.shift()) {
-    if (Object.hasOwn(schemas, name)) continue
-    const before = new Set(refs)
-    schemas[name] = reduce(components[name], refs, name)
-    for (const found of refs) if (!before.has(found)) pending.push(found)
-  }
-  const sorted = Object.fromEntries(Object.entries(schemas).sort(([a], [b]) => a.localeCompare(b)))
-
-  return `${HEADER}import type { Schema } from './contract.ts'
-
-/** The schema of each success response, by "method path status". */
-export const RESPONSES: Readonly<Record<string, Schema>> = ${JSON.stringify(responses, null, 2)}
-
-/** The component schemas those responses refer to, by name. */
-export const SCHEMAS: Readonly<Record<string, Schema>> = ${JSON.stringify(sorted, null, 2)}
-`
+  const shared = reached(site.refs, components)
+  const teams = Object.fromEntries(Object.entries(reached(team.refs, components)).filter(([name]) => !Object.hasOwn(shared, name)))
+  return { site: schemaFile(site.responses, shared), team: schemaFile(team.responses, teams) }
 }
 
 if (import.meta.main) {
   await writeFile(API_TYPES_PATH, await renderApiTypes(), 'utf8')
   console.log(`Wrote ${API_TYPES_PATH}`)
-  await writeFile(RESPONSE_SCHEMAS_PATH, await renderResponseSchemas(), 'utf8')
+  const { site, team } = await renderResponseSchemas()
+  await writeFile(RESPONSE_SCHEMAS_PATH, site, 'utf8')
   console.log(`Wrote ${RESPONSE_SCHEMAS_PATH}`)
+  await writeFile(TEAM_RESPONSE_SCHEMAS_PATH, team, 'utf8')
+  console.log(`Wrote ${TEAM_RESPONSE_SCHEMAS_PATH}`)
 }

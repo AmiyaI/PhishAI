@@ -264,9 +264,9 @@ public/         static files, including the theme bootstrap
 e2e/            Playwright specs and API mocks
 ```
 
-- **Contract first.** `src/api/schema.d.ts` and `src/api/responseSchemas.ts`
-  are generated (`pnpm generate:api`), and a test fails when either no longer
-  matches `../api/openapi.yaml`. The client takes its paths, parameters,
+- **Contract first.** `src/api/schema.d.ts`, `src/api/responseSchemas.ts` and
+  `src/api/teamResponseSchemas.ts` (team mode's, apart) are generated
+  (`pnpm generate:api`), and a test fails when one no longer matches `../api/openapi.yaml`. The client takes its paths, parameters,
   bodies and responses from those types, and checks every success response
   against those schemas at run time (`src/api/contract.ts`) before anything
   reads it: a body that breaks the contract, such as a scenario from an older
@@ -315,8 +315,10 @@ e2e/            Playwright specs and API mocks
   `src/features/team/`, and the site reaches it through one object
   (`TeamFeature`, `src/site/teamFeature.ts`): its routes, the "Team" link, the
   card on Home, a line on the sign in page and a part of the privacy page.
-  `main.tsx` and the prerendering import it only with `VITE_TEAM_MODE=on`, so
-  a build without it holds none of it (`e2e/team-off.spec.ts`). An invitation's
+  Its API calls (`src/api/teamCalls.ts`) and the checks of their answers are
+  files of their own. A build without `VITE_TEAM_MODE=on` reads an empty module
+  in place of each, and none of the folder's class names (`withoutTeams` in
+  `vite.config.ts`, `e2e/team-off.spec.ts`). An invitation's
   secret is taken out of the address before the router starts and kept in
   `sessionStorage` until the person joins, turns it down or closes the tab
   (`invitationLink.ts`). What managers see is written once (`disclosure.ts`),

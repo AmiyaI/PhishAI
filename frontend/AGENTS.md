@@ -6,7 +6,8 @@ site is put together are in `frontend/README.md`. Paths below are relative to
 
 ## Contract
 
-- Never edit `src/api/schema.d.ts` or `src/api/responseSchemas.ts` by hand.
+- Never edit `src/api/schema.d.ts`, `src/api/responseSchemas.ts` or
+  `src/api/teamResponseSchemas.ts` by hand.
   Change `../api/openapi.yaml`, then run `pnpm generate:api`;
   `scripts/generate-api-types.test.ts` fails when they drift.
 - The client checks every success response against the contract at run time

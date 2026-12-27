@@ -3,8 +3,9 @@
 // checked against that contract at run time (./contract.ts) before anything reads them.
 import { responseViolation, violation } from './contract.ts'
 import type { paths } from './schema.d.ts'
-import type { AnalysisRequest, CreateTeamAssignmentRequest, CreateTeamInvitationRequest, CreateTeamRequest, GatewayError, JoinTeamRequest, Practice, Problem, ProblemCode, ProblemQuota, ScenarioType, Verdict, WaitlistRequest } from './types.ts'
+import type { AnalysisRequest, GatewayError, Practice, Problem, ProblemCode, ProblemQuota, ScenarioType, Verdict, WaitlistRequest } from './types.ts'
 import { isProblemCode, isQuotaKind, isQuotaScope, problemType } from './types.ts'
+import { teamCalls } from './teamCalls.ts'
 import { AuthError, SESSION_ENDED_MESSAGE, isSessionEnded } from '../auth/errors.ts'
 
 type Method = 'get' | 'post'
@@ -22,6 +23,9 @@ type QueryParams<O> = O extends { parameters: { query?: infer Q } } ? Exclude<Q,
 type RequestOptions<O> = { auth: boolean } & ([PathParams<O>] extends [never] ? unknown : { path: PathParams<O> }) &
   ([QueryParams<O>] extends [never] ? unknown : { query: QueryParams<O> }) &
   ([RequestBody<O>] extends [never] ? unknown : { body: RequestBody<O> })
+
+/** How the calls are sent: a method and a path of the contract, with what it takes, answered by its success body. */
+export type SendRequest = <M extends Method, P extends PathsWith<M>>(method: M, template: P, opts: RequestOptions<Operation<P, M>>) => Promise<SuccessBody<Operation<P, M>>>
 
 const SCENARIO_ID = /^[a-z0-9-]{8,64}$/
 const ROUND_ID = SCENARIO_ID
@@ -250,12 +254,6 @@ function itemPath(itemId: string): { itemId: string } {
   return { itemId }
 }
 
-/** The id of a member, an invitation or an assignment of a team, checked like the others before it reaches a path. */
-function teamEntity<K extends string>(name: K, id: string): Record<K, string> {
-  if (!SCENARIO_ID.test(id)) throw new Error('Team id does not match the API contract.')
-  return { [name]: id } as Record<K, string>
-}
-
 function roundPath(roundId: string): { roundId: string } {
   if (!ROUND_ID.test(roundId)) throw new Error('Round id does not match the API contract.')
   return { roundId }
@@ -326,7 +324,7 @@ export function createApiClient(options: ApiClientOptions) {
    * read of the page that rendered for it (useApi), is never sent once that session has ended,
    * not even to fetch a token. With no session, no signed in request is sent at all.
    */
-  function requester(bound: { session: SessionRef | null } | null) {
+  function requester(bound: { session: SessionRef | null } | null): SendRequest {
     return async function request<M extends Method, P extends PathsWith<M>>(
       method: M,
       template: P,
@@ -393,7 +391,7 @@ export function createApiClient(options: ApiClientOptions) {
   }
 
   /** The calls, each sent through `request`. */
-  function calls(request: ReturnType<typeof requester>) {
+  function calls(request: SendRequest) {
     return {
       async listDemoScenarios(type: ScenarioType) {
         const result = await request('get', '/v1/demo/scenarios', { auth: false, query: { type } })
@@ -446,62 +444,7 @@ export function createApiClient(options: ApiClientOptions) {
       async joinWaitlist(body: WaitlistRequest) {
         return request('post', '/v1/waitlist', { auth: false, body })
       },
-      // Team mode: these routes exist only where it is on (docs/architecture.md, Team mode).
-      async getTeam() {
-        return request('get', '/v1/team', { auth: true })
-      },
-      async createTeam(body: CreateTeamRequest) {
-        return request('post', '/v1/team', { auth: true, body })
-      },
-      async previewTeamInvitation(token: string) {
-        return request('post', '/v1/team/invitation-preview', { auth: true, body: { token } })
-      },
-      async joinTeam(body: JoinTeamRequest) {
-        return request('post', '/v1/team/join', { auth: true, body })
-      },
-      async leaveTeam() {
-        return request('post', '/v1/team/leave', { auth: true })
-      },
-      async setTeamDisplayName(displayName: string) {
-        return request('post', '/v1/team/display-name', { auth: true, body: { displayName } })
-      },
-      async renameTeam(name: string) {
-        return request('post', '/v1/team/name', { auth: true, body: { name } })
-      },
-      async getTeamReport() {
-        return request('get', '/v1/team/report', { auth: true })
-      },
-      async listTeamInvitations() {
-        return request('get', '/v1/team/invitations', { auth: true })
-      },
-      async createTeamInvitation(body: CreateTeamInvitationRequest) {
-        return request('post', '/v1/team/invitations', { auth: true, body })
-      },
-      async revokeTeamInvitation(invitationId: string) {
-        return request('post', '/v1/team/invitations/{invitationId}/revocation', { auth: true, path: teamEntity('invitationId', invitationId) })
-      },
-      async createTeamAssignment(body: CreateTeamAssignmentRequest) {
-        return request('post', '/v1/team/assignments', { auth: true, body })
-      },
-      async endTeamAssignment(assignmentId: string) {
-        return request('post', '/v1/team/assignments/{assignmentId}/end', { auth: true, path: teamEntity('assignmentId', assignmentId) })
-      },
-      async removeTeamMember(memberId: string) {
-        return request('post', '/v1/team/members/{memberId}/removal', { auth: true, path: teamEntity('memberId', memberId) })
-      },
-      async setTeamMemberRole(memberId: string, role: 'manager' | 'member') {
-        return request('post', '/v1/team/members/{memberId}/role', { auth: true, path: teamEntity('memberId', memberId), body: { role } })
-      },
-      async transferTeam(memberId: string) {
-        return request('post', '/v1/team/transfer', { auth: true, body: { memberId } })
-      },
-      /** `name` is the team's own name, typed by the owner: the API refuses any other. */
-      async deleteTeam(name: string) {
-        return request('post', '/v1/team/deletion', { auth: true, body: { name } })
-      },
-      async getTeamActivity(before?: string) {
-        return request('get', '/v1/team/activity', { auth: true, query: before === undefined ? {} : { before } })
-      },
+      ...teamCalls(request),
     }
   }
 

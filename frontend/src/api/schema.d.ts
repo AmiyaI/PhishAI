@@ -502,7 +502,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change the name the caller's team shows for them. */
+        /**
+         * Change the name the caller's team shows for them.
+         * @description At most 3 changes a day, in the team's time zone; 409 `conflict` after that. Each one is an entry in the log the managers read, which one person must not be able to fill.
+         */
         post: operations["setTeamDisplayName"];
         delete?: never;
         options?: never;
@@ -536,7 +539,7 @@ export interface paths {
         };
         /**
          * Who did what training. Owner and managers.
-         * @description Everything a manager can see about a person is in `TeamMemberRecord`, and nothing about their answers is. Accuracy exists only for the team as a whole, for months that are over, and only with at least `minimumPeople` people in it.
+         * @description Everything a manager can see about a person is in `TeamMemberRecord`, and nothing about their answers is. Accuracy exists only for the team as a whole, for months that are over, and only with at least `minimumPeople` people in it. It is of one moment: 503 when people kept leaving while it was read.
          */
         get: operations["getTeamReport"];
         put?: never;
@@ -1494,7 +1497,7 @@ export interface components {
          * @description A calendar day in the team's time zone.
          */
         TeamDate: string;
-        /** @description A name a person typed, for a team or for themselves. Leading, trailing and repeated spaces are removed; control characters, and invisible ones that hide or reorder text, are refused. Untrusted text, like scenario content: show it as text. */
+        /** @description A name a person typed, for a team or for themselves. Leading, trailing and repeated spaces are removed; control characters, and invisible ones that hide or reorder text or would leave the name blank, are refused. Untrusted text, like scenario content: show it as text. */
         TeamName: string;
         /** @description What makes an invitation link work. Opaque. */
         TeamInvitationSecret: string;
@@ -1593,7 +1596,7 @@ export interface components {
             /** @description How many of them have done it, late or not. */
             done: number;
         };
-        /** @description The share of right first answers of the team as a whole, one figure a month. A month appears once it is over and its figure can no longer change, so no two looks at the report, and nobody's leaving, can be compared to work out one person's answers. */
+        /** @description The team's accuracy, one figure a month: the average of each person's own share of right first answers, everyone counting the same however much they practised, so it is never mostly one person's. A month appears once it is over and its figure can no longer change, so no two looks at the report, and nobody's leaving, can be compared to work out one person's answers. */
         TeamAccuracy: {
             /** @description A month with fewer people practising has no `percent`. */
             minimumPeople: number;
@@ -1621,6 +1624,7 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
             maxUses: number;
+            /** @description How many times someone joined with it. A person who leaves and joins again uses it twice, so this is not a count of people. */
             uses: number;
         };
         TeamInvitationCreated: {
@@ -2678,6 +2682,7 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             429: components["responses"]["TooManyRequests"];
             503: components["responses"]["ServiceUnavailable"];
             default: components["responses"]["Problem"];
@@ -2734,6 +2739,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["Problem"];
             429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
             default: components["responses"]["Problem"];
         };
     };

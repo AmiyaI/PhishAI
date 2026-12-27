@@ -31,7 +31,8 @@ import {
 } from '../test/progression.ts'
 import { graded, organizationsById, served, type StoredScenario } from '../test/served.ts'
 import { responseViolation, violation } from './contract.ts'
-import { SCHEMAS } from './responseSchemas.ts'
+import { SCHEMAS as SITE_SCHEMAS } from './responseSchemas.ts'
+import { SCHEMAS as TEAM_SCHEMAS } from './teamResponseSchemas.ts'
 import { SCENARIO_TYPES } from './types.ts'
 import { ACTIVITY, INVITATIONS, INVITATION_TOKEN, MEMBERS, NO_TEAM, REPORT, myTeam } from '../test/team.ts'
 
@@ -148,7 +149,7 @@ describe('the response contract', () => {
   })
 
   it('opens only the enums meant to grow: red flag categories, the progression ones from 1.7.0 and what a team’s log names', () => {
-    const open = Object.entries(SCHEMAS).filter(([, schema]) => schema.open === true).map(([name]) => name)
+    const open = Object.entries({ ...SITE_SCHEMAS, ...TEAM_SCHEMAS }).filter(([, schema]) => schema.open === true).map(([name]) => name)
     expect(open.sort()).toEqual(
       ['AnswerPhase', 'CapReason', 'FixItCause', 'FixItState', 'IndicatorCategory', 'ModuleEventKind', 'ModuleStatus', 'RoundKind', 'TeamActivityKind'],
     )
@@ -156,6 +157,6 @@ describe('the response contract', () => {
 
   it('has a schema for every success response and every schema they refer to', () => {
     expect(responseViolation('get', '/v1/unknown', 200, {})).toBe('the contract defines no get /v1/unknown 200 response')
-    expect(Object.keys(SCHEMAS)).toEqual(expect.arrayContaining(['Scenario', 'EmailScenario', 'VoiceScenario', 'WebScenario', 'Organization', 'AttemptResult', 'Analysis', 'Round', 'RoundSummary', 'Progression', 'Practice']))
+    expect(Object.keys(SITE_SCHEMAS)).toEqual(expect.arrayContaining(['Scenario', 'EmailScenario', 'VoiceScenario', 'WebScenario', 'Organization', 'AttemptResult', 'Analysis', 'Round', 'RoundSummary', 'Progression', 'Practice']))
   })
 })
