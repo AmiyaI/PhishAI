@@ -442,6 +442,12 @@ describe('the words', () => {
     }
   })
 
+  it('show the letters of a name that a browser writes in code', () => {
+    for (const input of ['https://お名前.com/', 'https://xn--t8jx73hngb.com/']) {
+      expect(result(input).signs[0]).toMatchObject({ id: 'accents', detail: expect.stringContaining('お名前.com') as string })
+    }
+  })
+
   it('never miss a sign the analyzer calls high', () => {
     for (const expected of read) {
       if (!expected.findings?.some(([, severity]) => severity === 'high')) continue

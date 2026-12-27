@@ -115,7 +115,7 @@ export function addressSigns(address: Address): Sign[] {
   } else if (flags.has('invalid_punycode')) {
     add('broken-code', 'danger', 'A name in code that does not add up', `Names in other alphabets are written in a code that starts with xn. The one in ${host} does not stand for any proper name, and honest ones do.`)
   } else if (flags.has('punycode') || flags.has('non_ascii')) {
-    add('accents', 'caution', 'Letters outside plain a to z', `Many languages need them, and they can also make a name look like another one. Compare it letter by letter. To your browser it is ${host}.`)
+    add('accents', 'caution', 'Letters outside plain a to z', `Many languages need them, and they can also make a name look like another one. Written out it is ${shownHost}, so compare it letter by letter. To your browser it is ${host}.`)
   }
 
   if (flags.has('excessive_subdomains')) {
