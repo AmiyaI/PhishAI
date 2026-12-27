@@ -24,7 +24,8 @@ export function useReviews() {
 /**
  * Marks what an award changed as stale: progression (XP, level, streak, achievements) and,
  * after round answers and reviews, the review list. Every screen that earns XP calls it, so
- * Home and Progress never show a total from before the award.
+ * Home and Progress never show a total from before the award. A finished round can also be one
+ * a team assigned, so what the site knows of the learner's team is stale too.
  */
 export function useProgressionChanged() {
   const queryClient = useQueryClient()
@@ -32,6 +33,7 @@ export function useProgressionChanged() {
   return useCallback(
     ({ reviews = false }: { reviews?: boolean } = {}) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.progression(userId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.allTeam(userId) })
       if (reviews) void queryClient.invalidateQueries({ queryKey: queryKeys.reviews(userId) })
     },
     [queryClient, userId],

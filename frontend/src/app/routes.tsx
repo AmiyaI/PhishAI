@@ -4,8 +4,9 @@ import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage.tsx'
 import { SignInPage } from '../features/auth/SignInPage.tsx'
 import { SignUpPage } from '../features/auth/SignUpPage.tsx'
 import { WaitlistPage } from '../features/waitlist/WaitlistPage.tsx'
-import { privacy, terms } from '../features/legal/content.ts'
+import { terms } from '../features/legal/content.ts'
 import { LegalPage } from '../features/legal/LegalPage.tsx'
+import { PrivacyPage } from '../features/legal/PrivacyPage.tsx'
 import { NotFoundPage } from '../features/notfound/NotFoundPage.tsx'
 import { SiteLayout } from '../layout/SiteLayout.tsx'
 import { NoIndex } from '../site/seo/NoIndex.tsx'
@@ -13,6 +14,9 @@ import { Seo } from '../site/seo/Seo.tsx'
 import { PageLoading } from '../routing/PageLoading.tsx'
 import { ProtectedRoute } from '../routing/ProtectedRoute.tsx'
 import { RouteError } from './RouteError.tsx'
+
+/** The route whose children are the signed in pages; routesWith adds a feature's pages there. */
+const SIGNED_IN_PAGES = 'signed-in-pages'
 
 /*
  * Every page renders below an error element, so a page that throws (or a lazily loaded
@@ -50,7 +54,7 @@ export const routes: RouteObject[] = [
           { path: 'waitlist', caseSensitive: true, element: <WaitlistPage /> },
           { path: 'confirm', caseSensitive: true, element: <ConfirmPage /> },
           { path: 'forgot-password', caseSensitive: true, element: <ForgotPasswordPage /> },
-          { path: 'privacy', caseSensitive: true, element: <LegalPage document={privacy} /> },
+          { path: 'privacy', caseSensitive: true, element: <PrivacyPage /> },
           { path: 'terms', caseSensitive: true, element: <LegalPage document={terms} /> },
           { path: '*', element: <NotFoundPage /> },
         ],
@@ -73,6 +77,7 @@ export const routes: RouteObject[] = [
         lazy: async () => ({ Component: (await import('../layout/AppLayout.tsx')).AppLayout }),
         children: [
           {
+            id: SIGNED_IN_PAGES,
             errorElement: <RouteError />,
             children: [
               // Signed in pages load on demand, each its own chunk, so the landing page stays small.
@@ -96,3 +101,14 @@ export const routes: RouteObject[] = [
     ],
   },
 ]
+
+/** The site's routes with a feature's signed in pages added, or as they are without one. */
+export function routesWith(pages: RouteObject[] | undefined): RouteObject[] {
+  if (!pages) return routes
+  const added = (list: RouteObject[]): RouteObject[] =>
+    list.map((route) => {
+      if (!route.children) return route
+      return { ...route, children: route.id === SIGNED_IN_PAGES ? [...route.children, ...pages] : added(route.children) }
+    })
+  return added(routes)
+}

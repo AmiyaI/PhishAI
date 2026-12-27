@@ -7,6 +7,7 @@ import { AppProviders } from '../app/AppProviders.tsx'
 import { AppReady } from '../app/AppReady.tsx'
 import { createQueryClient } from '../app/queryClient.ts'
 import { routes } from '../app/routes.tsx'
+import { teamFeature } from '../features/team/feature.ts'
 import type { AppConfig } from '../config/env.ts'
 import type { AuthService } from '../auth/service.ts'
 import { knownStyles } from '../site/styleClass.ts'
@@ -61,6 +62,7 @@ export async function renderPage(path: string, config: AppConfig): Promise<strin
         siteUrl={config.siteUrl}
         environment={config.environment}
         signupMode={config.signupMode}
+        team={config.teamMode ? teamFeature : null}
         auth={config.auth ? pendingAuth() : null}
         queryClient={createQueryClient({ retry: false })}
       >

@@ -7,6 +7,7 @@ import { EnvironmentContext } from '../config/environmentContext.ts'
 import type { EnvironmentConfig, SignupMode } from '../config/env.ts'
 import { SignupModeProvider } from '../site/signupMode.ts'
 import { SiteUrlContext } from '../site/siteUrl.ts'
+import { TeamFeatureContext, type TeamFeature } from '../site/teamFeature.ts'
 import { MotionProvider } from '../motion/MotionProvider.tsx'
 import { ThemeProvider } from '../theme/theme.tsx'
 
@@ -17,16 +18,19 @@ type Props = {
   environment: EnvironmentConfig
   /** The environment's sign up mode as built (VITE_SIGNUP_MODE); the servers' answers update it. */
   signupMode: SignupMode
+  /** Team mode's parts of the site, or null (the default) where it is off. */
+  team?: TeamFeature | null
   /** Null when Cognito is not configured. */
   auth: AuthService | null
   queryClient: QueryClient
   children: ReactNode
 }
 
-export function AppProviders({ apiUrl, siteUrl, environment, signupMode, auth, queryClient, children }: Props) {
+export function AppProviders({ apiUrl, siteUrl, environment, signupMode, team = null, auth, queryClient, children }: Props) {
   return (
     <EnvironmentContext value={environment}>
     <SiteUrlContext value={siteUrl}>
+    <TeamFeatureContext value={team}>
     <SignupModeProvider build={signupMode}>
     <ThemeProvider>
       <MotionProvider>
@@ -38,6 +42,7 @@ export function AppProviders({ apiUrl, siteUrl, environment, signupMode, auth, q
       </MotionProvider>
     </ThemeProvider>
     </SignupModeProvider>
+    </TeamFeatureContext>
     </SiteUrlContext>
     </EnvironmentContext>
   )

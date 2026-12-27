@@ -4,6 +4,7 @@ import { useAuth } from '../../auth/useAuth.ts'
 import { Field } from '../../components/Field.tsx'
 import { Message } from '../../components/Message.tsx'
 import { SIGN_UP_PATH, WAITLIST_PATH, useSignupMode } from '../../site/signupMode.ts'
+import { useTeamFeature } from '../../site/teamFeature.ts'
 import { waitlistEntry } from '../waitlist/content.ts'
 import { AuthCard } from './AuthCard.tsx'
 import { AuthLoadFailed } from './AuthLoadFailed.tsx'
@@ -15,6 +16,7 @@ import { emailError, requiredError } from './validation.ts'
 export function SignInPage() {
   const { state, service, refresh } = useAuth()
   const mode = useSignupMode()
+  const team = useTeamFeature()
   const location = useLocation()
   const navigate = useNavigate()
   const routeState = readAuthRouteState(location.state)
@@ -53,7 +55,7 @@ export function SignInPage() {
   return (
     <AuthCard
       title="Sign in"
-      description="Pick up your training where you left off."
+      description={team?.signInDescription(routeState.from) ?? 'Pick up your training where you left off.'}
       footer={
         mode === 'waitlist' ? (
           <>
