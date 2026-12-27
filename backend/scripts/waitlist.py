@@ -43,6 +43,11 @@ run while joins arrive: the only deletes are a removal request's (delete) and an
 own entries at their exported revisions (purge). Capacity comes back only by raising
 waitlist_max_entries; to stop joins, set signup_mode to open (infra/README.md, Waitlist).
 
+Which list. count, export and purge work on the waitlist unless --list names an interest
+list (teams, brand_watch: domain/waitlist.py, Interest), whose entries are read one by one
+and written to personally, never with the launch email. delete always covers every list,
+because a removal request is about the address, whichever list it is on.
+
 Addresses are written only to the export's output. Nothing is logged.
 
 Usage:
@@ -53,6 +58,8 @@ Usage:
         --environment prod --account <ACCOUNT_ID> --confirm-production delete
     uv run python scripts/waitlist.py --environment prod --account <ACCOUNT_ID> \\
         --confirm-production purge --export waitlist-prod.csv --confirm-delete-exported
+    uv run python scripts/waitlist.py --environment prod --account <ACCOUNT_ID> \\
+        --confirm-production export --list teams --out teams-prod.csv
 """
 
 import argparse
@@ -82,10 +89,12 @@ from phishai.adapters.dynamodb import (
     WAITLIST_REVISION_ATTRIBUTE,
     WAITLIST_SOURCE_ATTRIBUTE,
     waitlist_entry_sort_key,
+    waitlist_partition,
 )
 from phishai.domain.waitlist import (
     REMOVAL_REQUEST_RETENTION,
     SENT_MAIL_RETENTION,
+    Interest,
     InvalidEmailError,
     normalise_email,
 )
@@ -157,17 +166,19 @@ def resolve_target(
     return Target(environment=environment, region=region, table=f"{PROJECT}-{environment}")
 
 
-def _key(sk: str) -> dict[str, Any]:
-    return {PARTITION_KEY: {"S": WAITLIST_PK}, SORT_KEY: {"S": sk}}
+def _key(sk: str, partition: str = WAITLIST_PK) -> dict[str, Any]:
+    return {PARTITION_KEY: {"S": partition}, SORT_KEY: {"S": sk}}
 
 
-def _partition_items(client: DynamoDBClient, table: str) -> Iterator[dict[str, Any]]:
-    """Every entry of the WAITLIST partition, page by page."""
+def _partition_items(
+    client: DynamoDBClient, table: str, partition: str = WAITLIST_PK
+) -> Iterator[dict[str, Any]]:
+    """Every entry of a list's partition, page by page."""
     params: dict[str, Any] = {
         "TableName": table,
         "KeyConditionExpression": "#pk = :pk AND begins_with(#sk, :prefix)",
         "ExpressionAttributeNames": {"#pk": PARTITION_KEY, "#sk": SORT_KEY},
-        "ExpressionAttributeValues": {":pk": {"S": WAITLIST_PK}, ":prefix": {"S": ENTRY_PREFIX}},
+        "ExpressionAttributeValues": {":pk": {"S": partition}, ":prefix": {"S": ENTRY_PREFIX}},
         "ConsistentRead": True,
     }
     while True:
@@ -184,9 +195,11 @@ def _kept(item: Mapping[str, Any], now: datetime) -> bool:
     return int(item[TTL_ATTRIBUTE]["N"]) > now.timestamp()
 
 
-def entries(client: DynamoDBClient, table: str, now: datetime) -> Iterator[Entry]:
+def entries(
+    client: DynamoDBClient, table: str, now: datetime, partition: str = WAITLIST_PK
+) -> Iterator[Entry]:
     """Every entry kept now, in address order."""
-    for item in _partition_items(client, table):
+    for item in _partition_items(client, table, partition):
         if _kept(item, now):
             yield Entry(
                 email=item[SORT_KEY]["S"].removeprefix(ENTRY_PREFIX),
@@ -197,9 +210,10 @@ def entries(client: DynamoDBClient, table: str, now: datetime) -> Iterator[Entry
             )
 
 
-def stored_count(client: DynamoDBClient, table: str) -> int:
+def stored_count(client: DynamoDBClient, table: str, partition: str = WAITLIST_PK) -> int:
     """The capping count of admitted joins. Read only: nothing in this script writes it."""
-    item = client.get_item(TableName=table, Key=_key(WAITLIST_COUNT_SK), ConsistentRead=True)
+    key = _key(WAITLIST_COUNT_SK, partition)
+    item = client.get_item(TableName=table, Key=key, ConsistentRead=True)
     return int(item.get("Item", {}).get(WAITLIST_COUNT_ATTRIBUTE, {}).get("N", "0"))
 
 
@@ -236,8 +250,14 @@ def read_export(source: IO[str]) -> list[Exported]:
     return rows
 
 
-def _delete_entry(client: DynamoDBClient, table: str, sort_key: str, revision: str | None) -> bool:
-    """Delete one item of the partition; with revision, only as it was at that revision.
+def _delete_entry(
+    client: DynamoDBClient,
+    table: str,
+    sort_key: str,
+    revision: str | None,
+    partition: str = WAITLIST_PK,
+) -> bool:
+    """Delete one item of a list's partition; with revision, only as it was at that revision.
     False if there was no such item. The count is never touched."""
     condition = "attribute_exists(#pk)"
     names = {"#pk": PARTITION_KEY}
@@ -248,7 +268,7 @@ def _delete_entry(client: DynamoDBClient, table: str, sort_key: str, revision: s
         values[":revision"] = {"S": revision}
     params: dict[str, Any] = {
         "TableName": table,
-        "Key": _key(sort_key),
+        "Key": _key(sort_key, partition),
         "ConditionExpression": condition,
         "ExpressionAttributeNames": names,
     }
@@ -264,9 +284,14 @@ def _delete_entry(client: DynamoDBClient, table: str, sort_key: str, revision: s
 
 
 def delete(client: DynamoDBClient, table: str, raw: str) -> bool:
-    """Delete one address, whatever its revision. False if it was not on the list. Raises
-    InvalidEmailError for something that is not an address."""
-    return _delete_entry(client, table, waitlist_entry_sort_key(normalise_email(raw)), None)
+    """Delete one address from every list, whatever its revision. False if it was on none.
+    Raises InvalidEmailError for something that is not an address."""
+    sort_key = waitlist_entry_sort_key(normalise_email(raw))
+    found = [
+        _delete_entry(client, table, sort_key, None, waitlist_partition(on))
+        for on in (None, *Interest)
+    ]
+    return any(found)
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,11 +300,14 @@ class PurgeResult:
     rewritten_or_gone: int
 
 
-def purge(client: DynamoDBClient, table: str, exported: Sequence[Exported]) -> PurgeResult:
+def purge(
+    client: DynamoDBClient, table: str, exported: Sequence[Exported], partition: str = WAITLIST_PK
+) -> PurgeResult:
     """Delete exactly the entries an export listed, each only at its exported revision."""
     deleted = 0
     for row in exported:
-        deleted += _delete_entry(client, table, waitlist_entry_sort_key(row.email), row.revision)
+        sort_key = waitlist_entry_sort_key(row.email)
+        deleted += _delete_entry(client, table, sort_key, row.revision, partition)
     return PurgeResult(deleted=deleted, rewritten_or_gone=len(exported) - deleted)
 
 
@@ -297,20 +325,31 @@ class Context:
     now: datetime
     stdin: IO[str]
 
+    @property
+    def interest(self) -> Interest | None:
+        """The list --list names, or the waitlist."""
+        named: str | None = getattr(self.args, "list", None)
+        return None if named is None else Interest(named)
+
+    @property
+    def partition(self) -> str:
+        return waitlist_partition(self.interest)
+
 
 def _count(ctx: Context) -> int:
-    kept = sum(1 for _ in entries(ctx.client, ctx.target.table, ctx.now))
-    stored = sum(1 for _ in _partition_items(ctx.client, ctx.target.table))
-    capping = stored_count(ctx.client, ctx.target.table)
+    kept = sum(1 for _ in entries(ctx.client, ctx.target.table, ctx.now, ctx.partition))
+    stored = sum(1 for _ in _partition_items(ctx.client, ctx.target.table, ctx.partition))
+    capping = stored_count(ctx.client, ctx.target.table, ctx.partition)
+    named = "" if ctx.interest is None else f", {ctx.interest.value} list"
     sys.stdout.write(
-        f"{ctx.target.environment}: {kept} entries kept, {stored} stored,"
+        f"{ctx.target.environment}{named}: {kept} entries kept, {stored} stored,"
         f" capping count {capping}.\n"
     )
     return 0
 
 
 def _export(ctx: Context) -> int:
-    rows = list(entries(ctx.client, ctx.target.table, ctx.now))
+    rows = list(entries(ctx.client, ctx.target.table, ctx.now, ctx.partition))
     if ctx.args.out == "-":
         export_csv(rows, sys.stdout)
         return 0
@@ -349,7 +388,7 @@ def _purge(ctx: Context) -> int:
     except ValueError as error:
         sys.stderr.write(f"Refusing: {error}.\n")
         return _REFUSED
-    result = purge(ctx.client, ctx.target.table, exported)
+    result = purge(ctx.client, ctx.target.table, exported, ctx.partition)
     sys.stdout.write(
         f"Deleted {result.deleted} of the export's {len(exported)} entries;"
         f" {result.rewritten_or_gone} were joined again since or already gone and were kept.\n"
@@ -387,12 +426,15 @@ def parser(environment_names: Sequence[str]) -> argparse.ArgumentParser:
     parsed.add_argument("--account", required=True, help="the environment's AWS account id")
     parsed.add_argument("--confirm-production", action="store_true")
     commands = parsed.add_subparsers(dest="command", required=True)
-    commands.add_parser("count")
-    commands.add_parser("export").add_argument(
-        "--out", required=True, help='a new file, or "-" for standard output'
-    )
+    counting = commands.add_parser("count")
+    exporting = commands.add_parser("export")
+    exporting.add_argument("--out", required=True, help='a new file, or "-" for standard output')
     commands.add_parser("delete")
     purging = commands.add_parser("purge")
+    for command in (counting, exporting, purging):
+        command.add_argument(
+            "--list", choices=[i.value for i in Interest], help="an interest list, not the waitlist"
+        )
     purging.add_argument("--export", required=True, help="the export file whose entries to delete")
     purging.add_argument("--confirm-delete-exported", action="store_true")
     return parsed

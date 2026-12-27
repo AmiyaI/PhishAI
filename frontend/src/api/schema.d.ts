@@ -48,8 +48,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Join the waitlist while account sign up is closed. Public, and never calls a model.
+         * Join the waitlist while account sign up is closed, or ask to hear about one offer. Public, and never calls a model.
          * @description Open only while the environment's sign up mode is `waitlist` (account sign up is then closed at the user pool, and existing accounts still sign in). In `open` mode the answer is 409 `signup_open`: create an account instead.
+         *
+         *     A request that names an `interest` (1.12.0) is for that interest's own list instead, which is open in both modes: the visitor asks to be written to about that offer, not when accounts open. Each list is separate: its own entries, its own count of admitted joins under the same maximum, and its own consent text (`consentVersion` must be a text shown for the list named, or 400). Everything below holds for each list alike, and the daily limits count requests to any of them together.
          *
          *     No answer, and no sequence of answers, says whether an address is on the list: joining again gets the same 202 and changes nothing the entry records (it keeps the first join's day, consent version and source, and its expiry). The address is stored with the UTC day of its first join, the consent version, the optional coarse source and a random revision, and nothing else; an entry stops being used 365 days after the day of its first join, a repeat does not extend that, and it is then deleted automatically, usually within a few days. Requests are counted per network (an IPv4 address or an IPv6 /48) and across everyone per UTC day (quota kind `waitlist`; 429 `quota_exceeded` with `Retry-After`), and the list admits a fixed number of joins, repeats included: once it is full, every request the daily limits let through (they are checked first) is 409 `waitlist_full`. The 202 is a receipt, the same for every accepted request: it never says the address is on the list. A request whose hidden field is filled is answered exactly like any other and stores no address. The refusals (400, 409, 429 with their codes) come before anything is stored for the request. Any other answer, or none (the network, a timeout, a gateway's own 5xx), says nothing definite: the join may have been stored, and sending the same request again is safe (one entry per address).
          */
@@ -1144,12 +1146,18 @@ export interface components {
             source?: components["schemas"]["WaitlistSource"];
             /** @description Leave out or send empty. A form field people never see; a request that fills it is answered and counted like any other and stores no address. */
             website?: string;
+            interest?: components["schemas"]["WaitlistInterest"];
         };
         /**
-         * @description Which consent text the visitor agreed to, recorded with the entry. The text of each version is kept with the site (frontend/src/features/waitlist/consent.ts). A new text is a new value, added to the contract before the site shows it.
+         * @description Since 1.12.0. The offer the visitor asks to hear about, on a list of its own: `teams` (PhishAI for teams) or `brand_watch` (the impersonation check). Omitted for the waitlist. An API before 1.12.0 refuses it with 400.
          * @enum {string}
          */
-        WaitlistConsentVersion: "2026-11-25";
+        WaitlistInterest: "teams" | "brand_watch";
+        /**
+         * @description Which consent text the visitor agreed to, recorded with the entry. The text of each version is kept with the site (frontend/src/features/waitlist/consent.ts). A new text is a new value, added to the contract before the site shows it. `2026-11-25` is the waitlist's, `2026-12-27` (1.12.0) the interest lists'.
+         * @enum {string}
+         */
+        WaitlistConsentVersion: "2026-11-25" | "2026-12-27";
         /**
          * @description Where the visitor came from, coarsely, as the site maps the `utm_medium` of the address the visitor arrived with onto these values (an unrecognised medium is `other`): never a campaign or source name, a referrer or anything else. Omitted when the address has no `utm_medium`.
          * @enum {string}
