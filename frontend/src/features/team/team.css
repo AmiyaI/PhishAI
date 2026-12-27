@@ -1,6 +1,16 @@
 /*
+ * What the team pages need beyond the shared styles, loaded with them only (TeamLayout.tsx).
+ */
+@layer components {
+  /* The row of pages scrolls on a phone. Its cut off last word says so, not a bar under it. */
+  .team-tabs {
+    scrollbar-width: none;
+  }
+}
+
+/*
  * Printing a team's pages, mostly the report and a person's record: the page's own content on
- * white paper, without the site around it. Loaded with the team pages only (TeamLayout.tsx).
+ * white paper, without the site around it.
  */
 @media print {
   :root:has(.team-pages) {
@@ -24,6 +34,10 @@
   body:has(.team-pages) main {
     max-width: none;
     margin: 0;
+    padding: 0;
+  }
+  /* The sheet on screen is the paper itself here, and its parts sit closer. */
+  .team-pages .team-sheet {
     padding: 0;
   }
   .team-pages :is(tr, li, dl, .print-together) {

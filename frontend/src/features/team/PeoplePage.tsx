@@ -82,18 +82,18 @@ function Person({ member, report, me, owner, onRemoved }: { member: TeamMemberRe
   const manageable = member.id !== me && member.role !== 'owner' && (owner || member.role === 'member')
   const Caret = open ? CaretUpIcon : CaretDownIcon
   return (
-    <li aria-labelledby={nameId} className="flex flex-col gap-3 rounded-2xl bg-surface p-4 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+    <li aria-labelledby={nameId} className="flex flex-col gap-4 py-6">
+      <div className="grid grid-cols-[1fr_auto] items-start gap-x-4 gap-y-3 md:grid-cols-[4fr_5fr_3fr]">
         <div className="flex min-w-0 flex-col gap-1">
-          <p id={nameId} className="title-2 wrap-anywhere">
+          <p id={nameId} className="title-1 wrap-anywhere">
             {member.name}
             {member.id === me && <span className="text-ink-muted"> (you)</span>}
           </p>
           <p className="caption-2 text-ink-muted">
-            {ROLE_LABELS[member.role]} · Joined {formatDay(member.joinedOn)}
+            {ROLE_LABELS[member.role]}, <span className="whitespace-nowrap">joined {formatDay(member.joinedOn)}</span>
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap justify-end gap-2 md:order-last">
           <Link to={`/app/team/report/${member.id}`} className="btn btn-secondary btn-sm" aria-label={`Record of ${member.name}`}>
             Record
           </Link>
@@ -113,16 +113,20 @@ function Person({ member, report, me, owner, onRemoved }: { member: TeamMemberRe
             </button>
           )}
         </div>
+        <div className="col-span-2 flex flex-col gap-1 md:col-span-1">
+          {latest && (
+            <p className="flex flex-col gap-1">
+              <Status status={latest.record.status} completedOn={latest.record.completedOn} />
+              <span className="body-6 text-ink-muted">
+                {trainingTitle(latest.period)}, due {formatDay(latest.period.dueOn)}
+              </span>
+            </p>
+          )}
+          <p className="body-6 text-ink-muted tabular-nums">
+            {member.lastActiveOn ? `${rounds(member.rounds)} finished, the last on ${formatDay(member.lastActiveOn)}` : 'No round finished yet'}
+          </p>
+        </div>
       </div>
-      <p className="body-6 tabular-nums">
-        {member.lastActiveOn ? `${rounds(member.rounds)} finished, the last on ${formatDay(member.lastActiveOn)}` : 'No round finished yet'}
-      </p>
-      {latest && (
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 body-6 text-ink-muted">
-          {trainingTitle(latest.period)}, due {formatDay(latest.period.dueOn)}
-          <Status status={latest.record.status} completedOn={latest.record.completedOn} />
-        </p>
-      )}
       <div id={panelId} hidden={!open}>
         {open && <Manage member={member} owner={owner} onRemoved={onRemoved} />}
       </div>
@@ -166,7 +170,7 @@ export function PeoplePage() {
             </div>
           )}
           {/* Says the size of the list when a search or a removal changes it. A removal also leaves focus here: its button is gone. */}
-          <p ref={count} role="status" tabIndex={-1} className="caption-2 text-ink-muted tabular-nums focus:outline-none">
+          <p ref={count} role="status" tabIndex={-1} className="-mb-4 title-2 tabular-nums focus:outline-none">
             {shown.length === members.length ? people(members.length) : `${String(shown.length)} of ${people(members.length)}`}
           </p>
           {shown.length === 0 ? (
@@ -182,7 +186,7 @@ export function PeoplePage() {
               </button>
             </Empty>
           ) : (
-            <ul className="flex flex-col gap-3">
+            <ul className="flex flex-col divide-y divide-line line-around">
               {shown.map((member) => (
                 <Person key={member.id} member={member} report={report.data} me={membership.me.id} owner={isOwner(membership)} onRemoved={() => count.current?.focus()} />
               ))}

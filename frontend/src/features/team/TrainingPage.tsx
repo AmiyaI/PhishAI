@@ -10,7 +10,7 @@ import { ROUND_ABOUT_MINUTES, ROUND_ITEMS } from '../../progression/rules.ts'
 import { changeErrors, readErrors } from './errors.ts'
 import { REPEAT_LABELS, addDays, formatDay, people, rounds, todayIn, trainingTitle } from './format.ts'
 import { useMembership } from './membership.ts'
-import { Bar, ConfirmAction, Empty, LoadError, Section, TeamSkeleton } from './parts.tsx'
+import { ConfirmAction, Empty, Fold, LoadError, Section, Segments, TeamSkeleton } from './parts.tsx'
 import { asReport, useTeamChange, useTeamReport } from './queries.ts'
 import { byAssignment } from './training.ts'
 
@@ -112,23 +112,22 @@ function Progress({ period, report }: { period: TeamTrainingPeriod; report: Team
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <p className="body-6">Due {formatDay(period.dueOn)}</p>
-        <p className="body-6 text-ink-muted tabular-nums">
+        <p className="body-3">Due {formatDay(period.dueOn)}</p>
+        <p className="body-3 tabular-nums">
           {period.done} of {period.expected} done
         </p>
       </div>
-      <Bar done={period.done} of={period.expected} />
+      <Segments done={period.done} of={period.expected} />
       {waiting.length > 0 && (
-        <details className="body-6">
-          <summary className="cursor-pointer text-ink-muted">{waiting.length === 1 ? '1 person has' : `${String(waiting.length)} people have`} not done it</summary>
-          <ul className="mt-2 flex flex-col gap-1">
+        <Fold label={`${waiting.length === 1 ? '1 person has' : `${String(waiting.length)} people have`} not done it`}>
+          <ul className="flex flex-col gap-1 ps-6 body-6">
             {waiting.map((member) => (
               <li key={member.id} className="wrap-anywhere">
                 {member.name}
               </li>
             ))}
           </ul>
-        </details>
+        </Fold>
       )}
     </div>
   )
@@ -139,18 +138,17 @@ function Assignment({ periods, report }: { periods: TeamTrainingPeriod[]; report
   const [first, ...before] = periods
   if (!first) return null
   return (
-    <li className="flex flex-col gap-4 rounded-xl border border-line p-4">
-      <h3 className="title-3">{trainingTitle(first)}</h3>
+    <li className="flex flex-col gap-3 py-6 first:pt-0 last:pb-0">
+      <h3 className="title-1">{trainingTitle(first)}</h3>
       <Progress period={first} report={report} />
       {before.length > 0 && (
-        <details className="body-6">
-          <summary className="cursor-pointer text-ink-muted">Earlier due dates ({before.length})</summary>
-          <div className="mt-3 flex flex-col gap-4">
+        <Fold label={`Earlier due dates (${String(before.length)})`}>
+          <div className="flex flex-col gap-6">
             {before.map((period) => (
               <Progress key={period.id} period={period} report={report} />
             ))}
           </div>
-        </details>
+        </Fold>
       )}
       {!first.ended && (
         <ConfirmAction
@@ -186,7 +184,7 @@ export function TrainingPage() {
   return (
     <>
       <PageHeader title="Training" description="Ask everyone to finish some practice rounds by a date, once or again and again." />
-      <Section title="Assign training">
+      <Section title="Assign training" intro="Everyone in the team gets the same, you included.">
         <AssignForm today={today} />
       </Section>
       {!report.data ? (
@@ -199,7 +197,7 @@ export function TrainingPage() {
                 <p className="body-6 text-ink-muted">Assign some above. {people(report.data.members.length)} will see it.</p>
               </Empty>
             ) : (
-              <ul className="flex flex-col gap-4">
+              <ul className="flex flex-col divide-y divide-line">
                 {running.map((periods) => (
                   <Assignment key={periods[0]?.assignmentId} periods={periods} report={report.data} />
                 ))}
@@ -208,7 +206,7 @@ export function TrainingPage() {
           </Section>
           {over.length > 0 && (
             <Section title="Over">
-              <ul className="flex flex-col gap-4">
+              <ul className="flex flex-col divide-y divide-line">
                 {over.map((periods) => (
                   <Assignment key={periods[0]?.assignmentId} periods={periods} report={report.data} />
                 ))}

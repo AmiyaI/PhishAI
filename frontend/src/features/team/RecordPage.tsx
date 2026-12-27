@@ -1,4 +1,5 @@
 import { ArrowLeftIcon, PrinterIcon } from '@phosphor-icons/react'
+import { useId } from 'react'
 import { Link, useParams } from 'react-router'
 import type { TeamTrainingStatus } from '../../api/types.ts'
 import { PageHeader } from '../../layout/PageHeader.tsx'
@@ -6,7 +7,7 @@ import { ROUND_ITEMS } from '../../progression/rules.ts'
 import { GONE, readErrors } from './errors.ts'
 import { formatLongDay, formatDay, todayIn, trainingTitle } from './format.ts'
 import { useMembership } from './membership.ts'
-import { Empty, LoadError, Section, Status, TeamSkeleton } from './parts.tsx'
+import { Empty, Facts, LoadError, Status, TeamSkeleton } from './parts.tsx'
 import { useTeamReport } from './queries.ts'
 
 const ERRORS = readErrors('The record did not load. Try again in a moment.')
@@ -23,20 +24,13 @@ type RecordOf = {
   training: readonly { id: string; title: string; dueOn: string; status: TeamTrainingStatus; completedOn: string | undefined }[]
 }
 
-function Fact({ term, children }: { term: string; children: string }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <dt className="caption-2 text-ink-muted">{term}</dt>
-      <dd className="body-4 wrap-anywhere tabular-nums">{children}</dd>
-    </div>
-  )
-}
-
 /** One person's dated record: what they finished and when. It carries no score and no conclusion. */
 function CompletionRecord({ record, back }: { record: RecordOf; back: { to: string; label: string } }) {
+  const practiceId = useId()
+  const trainingId = useId()
   return (
     <>
-      <Link to={back.to} className="btn btn-ghost btn-sm self-start print:hidden">
+      <Link to={back.to} className="btn btn-ghost btn-sm -mb-4 -ms-3 self-start print:hidden">
         <ArrowLeftIcon aria-hidden size={16} weight="bold" />
         {back.label}
       </Link>
@@ -52,32 +46,42 @@ function CompletionRecord({ record, back }: { record: RecordOf; back: { to: stri
           Print or save as PDF
         </button>
       </PageHeader>
-      <Section title="Practice">
-        <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <Fact term="Joined the team">{formatDay(record.joinedOn)}</Fact>
-          <Fact term="Rounds finished">{String(record.rounds)}</Fact>
-          <Fact term="Last active">{record.lastActiveOn ? formatDay(record.lastActiveOn) : 'Not yet'}</Fact>
-          <Fact term="Record reference">{record.id}</Fact>
-        </dl>
-      </Section>
-      <Section title="Assigned training">
-        {record.training.length === 0 ? (
-          <Empty title="No training has been assigned">
-            <p className="body-6 text-ink-muted">Rounds finished without an assignment are counted above.</p>
-          </Empty>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {record.training.map((period) => (
-              <li key={period.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <span className="body-5">
-                  {period.title}, due {formatDay(period.dueOn)}
-                </span>
-                <Status status={period.status} completedOn={period.completedOn} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
+      <div className="team-sheet flex flex-col gap-10 rounded-3xl bg-surface p-6 sm:p-8">
+        <section aria-labelledby={practiceId} className="flex flex-col gap-6">
+          <h2 id={practiceId} className="heading-6 sm:heading-5">
+            Practice
+          </h2>
+          <Facts
+            facts={[
+              ['Joined the team', formatDay(record.joinedOn)],
+              ['Rounds finished', record.rounds],
+              ['Last active', record.lastActiveOn ? formatDay(record.lastActiveOn) : 'Not yet'],
+              ['Record reference', record.id],
+            ]}
+          />
+        </section>
+        <section aria-labelledby={trainingId} className="flex flex-col gap-6 line-above pt-8">
+          <h2 id={trainingId} className="heading-6 sm:heading-5">
+            Assigned training
+          </h2>
+          {record.training.length === 0 ? (
+            <Empty title="No training has been assigned">
+              <p className="body-6 text-ink-muted">Rounds finished without an assignment are counted above.</p>
+            </Empty>
+          ) : (
+            <ul className="flex flex-col divide-y divide-line line-above">
+              {record.training.map((period) => (
+                <li key={period.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
+                  <span className="body-3">
+                    {period.title}, due {formatDay(period.dueOn)}
+                  </span>
+                  <Status status={period.status} completedOn={period.completedOn} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
       <p className="caption-2 max-w-[680px] text-ink-muted">
         A round is {ROUND_ITEMS} practice messages: emails, phone calls and sign in pages. The person decides whether each is phishing, then sees why. A round counts once it is finished in full. The name was typed by the person and PhishAI does not check it. Days follow the time zone of {record.timeZone.replaceAll('_', ' ')}, and PhishAI keeps two years of rounds and trainings.
       </p>

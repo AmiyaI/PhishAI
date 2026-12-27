@@ -71,7 +71,7 @@ function JoinForm({ token, preview }: { token: string; preview: TeamInvitationPr
   return (
     <>
       <PageHeader title={`Join ${preview.name}`} description={`${preview.owner} runs this team on PhishAI. Read what its managers will see before you decide.`} />
-      <Section title="What you share by joining">
+      <Section title="What you share by joining" wide>
         <DisclosureLists />
       </Section>
       <Section title="Join the team">
@@ -116,7 +116,7 @@ function JoinForm({ token, preview }: { token: string; preview: TeamInvitationPr
 /** Where an invitation link leads once the person is signed in. */
 export function JoinPage() {
   return (
-    <div className="team-pages flex flex-col gap-6">
+    <div className="team-pages flex flex-col gap-10">
       <Invitation />
     </div>
   )

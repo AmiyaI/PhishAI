@@ -346,7 +346,11 @@ e2e/            Playwright specs and API mocks
   secret is taken out of the address before the router starts and kept in
   `sessionStorage` until the person joins, turns it down or closes the tab
   (`invitationLink.ts`). What managers see is written once (`disclosure.ts`),
-  shown before joining and after, and quoted by the privacy page. Tests share
+  shown before joining and after, and quoted by the privacy page. The pages are
+  laid out as the public ones are, within the app's flat style: sections kept
+  apart by lines (`Section`), one surface on a page for the thing it is about
+  (`Panel`, or the report's sheet), and one part of a bar for each person
+  (`Segments`, `parts.tsx`). The record on `/teams` shows the same. Tests share
   one stateful stand in for the API (`src/test/teamApi.ts`); the end to end
   ones run on a fourth build, in the `-team` projects.
 - **Text stays text.** Scenario and model output is never rendered as HTML.

@@ -66,8 +66,8 @@ function HandOver({ manager, team }: { manager: TeamMemberRecord; team: string }
     moveFirst: () => navigate('/app/team', { state: { notice: `${manager.name} owns ${team} now. You are a manager of it.` } }),
   })
   return (
-    <li className="flex flex-col gap-2 rounded-xl border border-line p-4">
-      <p className="title-3 wrap-anywhere">{manager.name}</p>
+    <li className="flex flex-col gap-3 py-6 first:pt-0 last:pb-0">
+      <p className="title-1 wrap-anywhere">{manager.name}</p>
       <ConfirmAction
         action="Hand over the team"
         actionLabel={`Hand over the team to ${manager.name}`}
@@ -92,8 +92,7 @@ function HandOverSection({ team }: { team: string }) {
   const report = useTeamReport()
   const managers = report.data?.members.filter((member) => member.role === 'manager')
   return (
-    <Section title="Hand over the team">
-      <p className="body-6 text-ink-muted">A team has one owner. Hand it to a manager if someone else should run it, or before you leave.</p>
+    <Section title="Hand over the team" intro="A team has one owner. Hand it to a manager if someone else should run it, or before you leave.">
       {managers === undefined ? (
         report.isError ? (
           <LoadError error={report.error} copy={MANAGERS_ERRORS} onRetry={() => void report.refetch()} />
@@ -109,7 +108,7 @@ function HandOverSection({ team }: { team: string }) {
           </Link>
         </Empty>
       ) : (
-        <ul className="flex flex-col gap-3">
+        <ul className="flex flex-col divide-y divide-line">
           {managers.map((manager) => (
             <HandOver key={manager.id} manager={manager} team={team} />
           ))}

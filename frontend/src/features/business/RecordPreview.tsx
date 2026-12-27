@@ -19,6 +19,11 @@ export function RecordPreview() {
               <p className="title-3">{training}</p>
               <p className="shrink-0 title-4 tabular-nums">{count}</p>
             </div>
+            <div aria-hidden className="flex gap-1 pb-4">
+              {people.map(({ name, done }) => (
+                <span key={name} className={`h-2 flex-1 rounded-full ${done ? 'bg-accent' : 'bg-surface-3'}`} />
+              ))}
+            </div>
             <ul className="flex flex-col divide-y divide-line line-above">
               {people.map(({ name, done }) => (
                 <li key={name} className="flex items-center justify-between gap-4 py-3">

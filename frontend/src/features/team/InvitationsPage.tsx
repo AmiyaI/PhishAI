@@ -10,7 +10,7 @@ import { changeErrors, readErrors } from './errors.ts'
 import { formatInstant, people } from './format.ts'
 import { invitationUrl } from './invitationLink.ts'
 import { useMembership } from './membership.ts'
-import { Bar, ConfirmAction, Empty, LoadError, Section, TeamSkeleton } from './parts.tsx'
+import { ConfirmAction, Empty, LoadError, Section, Segments, TeamSkeleton } from './parts.tsx'
 import { asInvitations, asOther, useTeamChange, useTeamInvitations } from './queries.ts'
 
 const ERRORS = readErrors('The invitation links did not load. Try again in a moment.')
@@ -50,8 +50,8 @@ function NewLink({ url, invitation, timeZone }: { url: string; invitation: TeamI
     }
   }
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-success bg-canvas p-4">
-      <h3 ref={heading} tabIndex={-1} className="title-3 focus:outline-none">
+    <div className="flex flex-col gap-3 rounded-2xl border border-success bg-canvas p-4 sm:p-6">
+      <h3 ref={heading} tabIndex={-1} className="title-1 focus:outline-none">
         Your link is ready. Copy it now
       </h3>
       <p className="body-6 text-ink-muted">
@@ -159,9 +159,9 @@ function Invitation({ invitation, timeZone, onRevoked }: { invitation: TeamInvit
   const name = invitation.label ?? 'Link without a note'
   const left = invitation.maxUses - invitation.uses
   return (
-    <li className="flex flex-col gap-3 rounded-xl border border-line p-4">
+    <li className="flex flex-col gap-3 py-6 last:pb-0">
       <div className="flex flex-col gap-1">
-        <p className="title-3 wrap-anywhere">{name}</p>
+        <p className="title-1 wrap-anywhere">{name}</p>
         <p className="body-6 text-ink-muted tabular-nums">
           Used {invitation.uses} of {invitation.maxUses === 1 ? '1 time' : `${String(invitation.maxUses)} times`}. {left === 0 ? 'It is used up.' : `It stops working on ${formatInstant(invitation.expiresAt, timeZone)}.`}
         </p>
@@ -201,12 +201,11 @@ export function InvitationsPage() {
         <LoadError error={invitations.error} copy={ERRORS} onRetry={() => void invitations.refetch()} />
       ) : (
         <>
-          <Section title="Seats">
-            <p className="body-5 tabular-nums">
+          <Section title="Seats" intro="Everyone in the team takes a seat, you included. A seat is free again when someone leaves.">
+            <p className="title-1 tabular-nums">
               {seats.used} of {seats.limit} in use
             </p>
-            <Bar done={Math.min(seats.used, seats.limit)} of={seats.limit} />
-            <p className="caption-2 text-ink-muted">Everyone in the team takes a seat, you included. A seat is free again when someone leaves.</p>
+            <Segments done={Math.min(seats.used, seats.limit)} of={seats.limit} />
           </Section>
           <Section title="Make an invitation link">
             {seatsLeft === 0 ? (
@@ -217,17 +216,16 @@ export function InvitationsPage() {
               <InviteForm seatsLeft={seatsLeft} timeZone={timeZone} />
             )}
           </Section>
-          <Section title="Links you can withdraw">
-            <p ref={listHeading} role="status" tabIndex={-1} className="caption-2 text-ink-muted focus:outline-none">
+          <Section title="Links you can withdraw" intro="Someone who leaves and joins again uses a link twice.">
+            <p ref={listHeading} role="status" tabIndex={-1} className={invitations.data.invitations.length === 0 ? 'sr-only' : 'title-1 tabular-nums focus:outline-none'}>
               {invitations.data.invitations.length === 0 ? 'No links' : invitations.data.invitations.length === 1 ? '1 link' : `${String(invitations.data.invitations.length)} links`}
             </p>
-            {invitations.data.invitations.length > 0 && <p className="caption-2 text-ink-muted">Someone who leaves and joins again uses a link twice.</p>}
             {invitations.data.invitations.length === 0 ? (
               <Empty title="No link is open">
                 <p className="body-6 text-ink-muted">A link is listed here from the moment you make it until it expires.</p>
               </Empty>
             ) : (
-              <ul className="flex flex-col gap-3">
+              <ul className="flex flex-col divide-y divide-line line-above">
                 {invitations.data.invitations.map((invitation) => (
                   <Invitation key={invitation.id} invitation={invitation} timeZone={timeZone} onRevoked={() => listHeading.current?.focus()} />
                 ))}

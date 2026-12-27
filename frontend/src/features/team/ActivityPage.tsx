@@ -21,10 +21,10 @@ export function ActivityPage() {
         <LoadError error={activity.error} copy={ERRORS} onRetry={() => void activity.refetch()} />
       ) : (
         <>
-          <ol className="flex flex-col gap-2">
+          <ol className="flex flex-col divide-y divide-line line-around">
             {entries.map((entry) => (
-              <li key={entry.number} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-xl bg-surface px-4 py-3">
-                <p className="body-5 min-w-0 wrap-anywhere">{activityLine(entry)}</p>
+              <li key={entry.number} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-4">
+                <p className="body-2 min-w-0 wrap-anywhere">{activityLine(entry)}</p>
                 <time dateTime={entry.at} className="caption-2 text-ink-muted tabular-nums">
                   {formatInstant(entry.at, timeZone)}
                 </time>

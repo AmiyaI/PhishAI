@@ -12,7 +12,7 @@ import { changeErrors, readErrors } from './errors.ts'
 import { ROLE_LABELS, formatDay, formatLongDay, people, trainingTitle } from './format.ts'
 import { NAME_REFUSED, isManager, isOwner, nameError, useMembership } from './membership.ts'
 import { Notice } from './Notice.tsx'
-import { Bar, ConfirmAction, Empty, LoadError, Section, Status } from './parts.tsx'
+import { ConfirmAction, Empty, Facts, LoadError, Panel, Section, Segments, Status } from './parts.tsx'
 import { asTeam, useTeamChange, useTeamReport } from './queries.ts'
 import { openTraining } from './training.ts'
 
@@ -27,12 +27,12 @@ const LEAVE_ERRORS = changeErrors('We could not tell if you left. Reload the pag
 
 function DueTraining({ period }: { period: MyTraining }) {
   return (
-    <li className="flex flex-col gap-3 rounded-xl border border-line p-4">
+    <li className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <p className="title-3">{trainingTitle(period)}</p>
-        <p className="body-6">Due {formatDay(period.dueOn)}</p>
+        <p className="title-1">{trainingTitle(period)}</p>
+        <p className="body-3">Due {formatDay(period.dueOn)}</p>
       </div>
-      <Bar done={period.roundsDone} of={period.rounds} />
+      <Segments done={period.roundsDone} of={period.rounds} />
       <p className="caption-2 text-ink-muted tabular-nums">
         {period.roundsDone} of {period.rounds} done since {formatDay(period.startsOn)}
       </p>
@@ -40,11 +40,13 @@ function DueTraining({ period }: { period: MyTraining }) {
   )
 }
 
-function MyTrainingSection({ training }: { training: readonly MyTraining[] }) {
+/** `first`: the page opens on it, for everyone who is not a manager. */
+function MyTrainingSection({ training, first }: { training: readonly MyTraining[]; first: boolean }) {
+  const Part = first ? Panel : Section
   const open = openTraining(training)
   const past = training.filter((period) => period.status !== 'to_do')
   return (
-    <Section title="Your training">
+    <Part title="Your training">
       {training.length === 0 ? (
         <Empty title="No training is assigned to you yet">
           <p className="body-6 text-ink-muted">When a manager assigns some, it shows here and on Home. Rounds you finish now count toward your total.</p>
@@ -52,13 +54,13 @@ function MyTrainingSection({ training }: { training: readonly MyTraining[] }) {
       ) : (
         <>
           {open.length === 0 ? (
-            <p className="flex items-start gap-2 body-5">
-              <CheckCircleIcon aria-hidden size={20} weight="fill" className="mt-0.5 shrink-0 text-success" />
+            <p className="flex items-center gap-2 title-1">
+              <CheckCircleIcon aria-hidden size={24} weight="fill" className="shrink-0 text-success" />
               Nothing is due right now.
             </p>
           ) : (
             <>
-              <ul className="flex flex-col gap-3">
+              <ul className="flex flex-col gap-6">
                 {open.map((period) => (
                   <DueTraining key={period.periodId} period={period} />
                 ))}
@@ -72,9 +74,9 @@ function MyTrainingSection({ training }: { training: readonly MyTraining[] }) {
           {past.length > 0 && (
             <div className="flex flex-col gap-2">
               <h3 className="title-3">Done or past due</h3>
-              <ul className="flex flex-col gap-2">
+              <ul className="flex flex-col divide-y divide-line line-around">
                 {past.map((period) => (
-                  <li key={period.periodId} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <li key={period.periodId} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
                     <span className="body-6">
                       {trainingTitle(period)}, due {formatDay(period.dueOn)}
                     </span>
@@ -87,16 +89,7 @@ function MyTrainingSection({ training }: { training: readonly MyTraining[] }) {
         </>
       )}
       <p className="caption-2 text-ink-muted">Every full round you finish counts, on the day you finish it.</p>
-    </Section>
-  )
-}
-
-function Fact({ term, children }: { term: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <dt className="caption-2 text-ink-muted">{term}</dt>
-      <dd className="body-4 tabular-nums">{children}</dd>
-    </div>
+    </Part>
   )
 }
 
@@ -146,16 +139,15 @@ function NameForm({ name }: { name: string }) {
 function AboutMeSection({ membership }: { membership: TeamMembership }) {
   const { me, managers } = membership
   return (
-    <Section title="What your managers see">
-      <p className="body-6 text-ink-muted">
-        The people who can see this: {managers.map((manager) => `${manager.name} (${ROLE_LABELS[manager.role].toLowerCase()})`).join(', ')}.
-      </p>
-      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <Fact term="Name">{me.name}</Fact>
-        <Fact term="Joined">{formatDay(me.joinedOn)}</Fact>
-        <Fact term="Rounds finished">{me.rounds}</Fact>
-        <Fact term="Last active">{me.lastActiveOn ? formatDay(me.lastActiveOn) : 'Not yet'}</Fact>
-      </dl>
+    <Section title="What your managers see" wide intro={`The people who can see this: ${managers.map((manager) => `${manager.name} (${ROLE_LABELS[manager.role].toLowerCase()})`).join(', ')}.`}>
+      <Facts
+        facts={[
+          ['Name', me.name],
+          ['Joined', formatDay(me.joinedOn)],
+          ['Rounds finished', me.rounds],
+          ['Last active', me.lastActiveOn ? formatDay(me.lastActiveOn) : 'Not yet'],
+        ]}
+      />
       <Link to="/app/team/record" className="btn btn-secondary btn-sm self-start">
         See your record
         <ArrowRightIcon aria-hidden size={16} weight="bold" />
@@ -202,8 +194,8 @@ function Step({ done, title, children }: { done: boolean; title: string; childre
   return (
     <li className="flex items-start gap-3">
       <Mark aria-hidden size={24} weight={done ? 'fill' : 'regular'} className={`shrink-0 ${done ? 'text-success' : 'text-ink-muted'}`} />
-      <div className="flex min-w-0 flex-col items-start gap-2">
-        <p className="title-3">
+      <div className="flex min-w-0 flex-col items-start gap-3">
+        <p className="title-2">
           {title}
           {done && <span className="sr-only"> (done)</span>}
         </p>
@@ -216,8 +208,8 @@ function Step({ done, title, children }: { done: boolean; title: string; childre
 /** A new team's first two steps, until both are done. */
 function GettingStarted({ report }: { report: TeamReport }) {
   return (
-    <Section title="Get your team started">
-      <ol className="flex flex-col gap-4">
+    <Panel title="Get your team started">
+      <ol className="flex flex-col gap-6">
         <Step done={report.members.length > 1} title="Invite your people">
           <p className="body-6 text-ink-muted">Make a link and send it however you like. They see what you can see about them before they join.</p>
           <Link to="/app/team/invitations" className="btn btn-primary btn-sm">
@@ -231,7 +223,7 @@ function GettingStarted({ report }: { report: TeamReport }) {
           </Link>
         </Step>
       </ol>
-    </Section>
+    </Panel>
   )
 }
 
@@ -242,7 +234,7 @@ function TeamNow() {
       <LoadError error={report.error} copy={REPORT_ERRORS} onRetry={() => void report.refetch()} />
     ) : (
       <div role="status" aria-label="Loading the team’s numbers">
-        <div aria-hidden className="skeleton h-48 w-full rounded-2xl" />
+        <div aria-hidden className="skeleton h-48 w-full rounded-3xl" />
       </div>
     )
   }
@@ -250,7 +242,7 @@ function TeamNow() {
   if (members.length === 1 || training.length === 0) return <GettingStarted report={report.data} />
   const current = training.filter((period) => period.dueOn >= today).sort((a, b) => a.dueOn.localeCompare(b.dueOn))
   return (
-    <Section
+    <Panel
       title="The team now"
       aside={
         <Link to="/app/team/report" className="btn btn-secondary btn-sm">
@@ -259,7 +251,7 @@ function TeamNow() {
         </Link>
       }
     >
-      <p className="body-5">
+      <p className="body-3 text-ink-muted">
         {people(members.length)} in the team, {members.filter((member) => member.rounds > 0).length} with at least one round finished.
       </p>
       {current.length === 0 ? (
@@ -269,23 +261,23 @@ function TeamNow() {
           </Link>
         </Empty>
       ) : (
-        <ul className="flex flex-col gap-4">
+        <ul className="flex flex-col gap-8">
           {current.map((period) => (
-            <li key={period.id} className="flex flex-col gap-2">
+            <li key={period.id} className="flex flex-col gap-3">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <p className="body-4">
+                <p className="title-1">
                   {trainingTitle(period)}, due {formatDay(period.dueOn)}
                 </p>
-                <p className="body-6 text-ink-muted tabular-nums">
+                <p className="body-3 tabular-nums">
                   {period.done} of {period.expected} done
                 </p>
               </div>
-              <Bar done={period.done} of={period.expected} />
+              <Segments done={period.done} of={period.expected} />
             </li>
           ))}
         </ul>
       )}
-    </Section>
+    </Panel>
   )
 }
 
@@ -299,7 +291,7 @@ export function TeamHomePage() {
       <PageHeader title={membership.name} description={`${ROLE_LINE[membership.me.role]} It started on ${formatLongDay(membership.createdOn)}.`} />
       <Notice />
       {isManager(membership) && <TeamNow />}
-      <MyTrainingSection training={membership.training} />
+      <MyTrainingSection training={membership.training} first={!isManager(membership)} />
       <AboutMeSection membership={membership} />
       {!isOwner(membership) && <LeaveSection team={membership.name} />}
     </>

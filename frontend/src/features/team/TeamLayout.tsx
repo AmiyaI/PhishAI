@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { NavLink, Navigate, Outlet, useLocation } from 'react-router'
 import type { TeamMembership } from '../../api/types.ts'
 import { CreateTeamPage } from './CreateTeamPage.tsx'
@@ -19,12 +20,24 @@ const PAGES = [
   { label: 'Settings', to: '/app/team/settings', owner: true },
 ] as const
 
+/** One row on every screen: a phone scrolls it, and the page the reader is on is brought into view. */
 function TeamNav({ membership }: { membership: TeamMembership }) {
+  const { pathname } = useLocation()
+  const row = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    const list = row.current
+    const current = list?.querySelector('[aria-current="page"]')
+    if (!list || !current) return
+    const box = current.getBoundingClientRect()
+    const frame = list.getBoundingClientRect()
+    // The row alone, never the page: scrollIntoView would move both.
+    list.scrollLeft += box.left + box.width / 2 - (frame.left + frame.width / 2)
+  }, [pathname])
   return (
-    <nav aria-label="Team" className="print:hidden">
-      <ul className="flex flex-wrap gap-1">
+    <nav aria-label="Team" className="line-below pb-3 print:hidden">
+      <ul ref={row} className="team-tabs -mx-4 flex gap-1 overflow-x-auto px-4 py-1 sm:mx-0 sm:-ms-3 sm:px-0">
         {PAGES.filter((page) => !page.owner || isOwner(membership)).map((page) => (
-          <li key={page.to}>
+          <li key={page.to} className="shrink-0">
             <NavLink
               to={page.to}
               end
@@ -59,7 +72,7 @@ export function TeamLayout() {
   // The team's own address is where a person without one makes it; every other page needs a team.
   if (!membership) return pathname.replace(/\/$/, '') === '/app/team' ? <CreateTeamPage /> : <Navigate to="/app/team" replace />
   return (
-    <div className="team-pages flex flex-col gap-6">
+    <div className="team-pages flex flex-col gap-10">
       {isManager(membership) && <TeamNav membership={membership} />}
       <Outlet context={membership} />
     </div>

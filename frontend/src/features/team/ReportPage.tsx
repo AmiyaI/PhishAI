@@ -1,30 +1,31 @@
 import { DownloadSimpleIcon, PrinterIcon } from '@phosphor-icons/react'
+import { useId, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { TeamReport, TeamTrainingPeriod } from '../../api/types.ts'
 import { PageHeader } from '../../layout/PageHeader.tsx'
 import { ROUND_ITEMS } from '../../progression/rules.ts'
 import { readErrors } from './errors.ts'
 import { ROLE_LABELS, formatDay, formatInstant, formatLongDay, formatMonth, trainingTitle } from './format.ts'
-import { Empty, LoadError, Section, Status, TeamSkeleton } from './parts.tsx'
+import { Empty, Facts, LoadError, Segments, Status, TeamSkeleton } from './parts.tsx'
 import { useTeamReport } from './queries.ts'
 import { downloadCsv, reportCsv, reportFileName } from './reportFile.ts'
 
 const ERRORS = readErrors('The report did not load. Try again in a moment.')
 
-function Facts({ facts }: { facts: readonly (readonly [string, string])[] }) {
+/** A part of the sheet the report is written on. */
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId()
   return (
-    <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-      {facts.map(([term, value]) => (
-        <div key={term} className="flex flex-col gap-1">
-          <dt className="caption-2 text-ink-muted">{term}</dt>
-          <dd className="body-4 wrap-anywhere tabular-nums">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <section aria-labelledby={id} className="flex flex-col gap-6 line-above pt-8">
+      <h2 id={id} className="heading-6 sm:heading-5">
+        {title}
+      </h2>
+      {children}
+    </section>
   )
 }
 
-const CELL = 'p-2 text-start align-top'
+const CELL = 'py-3 pe-4 text-start align-top last:pe-0'
 
 function PeopleTable({ report }: { report: TeamReport }) {
   return (
@@ -43,9 +44,9 @@ function PeopleTable({ report }: { report: TeamReport }) {
               <th scope="col" className={CELL}>Last active</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="divide-y divide-line line-above">
             {report.members.map((member) => (
-              <tr key={member.id} className="odd:bg-surface-2">
+              <tr key={member.id}>
                 <th scope="row" className={`${CELL} body-5 wrap-anywhere`}>
                   <Link to={`/app/team/report/${member.id}`} className="text-link print:no-underline">
                     {member.name}
@@ -70,19 +71,20 @@ function Period({ period, report }: { period: TeamTrainingPeriod; report: TeamRe
     return record && record.status !== 'not_expected' ? [{ member, record }] : []
   })
   return (
-    <li className="print-together flex flex-col gap-3 rounded-xl border border-line p-4">
+    <li className="print-together flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="title-3">
+        <h3 className="title-1">
           {trainingTitle(period)}, due {formatDay(period.dueOn)}
         </h3>
-        <p className="body-5 tabular-nums">
+        <p className="body-3 tabular-nums">
           {period.done} of {period.expected} done
         </p>
       </div>
-      <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+      <Segments done={period.done} of={period.expected} />
+      <ul className="grid gap-x-8 sm:grid-cols-2">
         {records.map(({ member, record }) => (
-          <li key={member.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <span className="body-6 min-w-0 wrap-anywhere">{member.name}</span>
+          <li key={member.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 line-above py-2">
+            <span className="body-3 min-w-0 wrap-anywhere">{member.name}</span>
             <Status status={record.status} completedOn={record.completedOn} />
           </li>
         ))}
@@ -94,8 +96,8 @@ function Period({ period, report }: { period: TeamTrainingPeriod; report: TeamRe
 function AccuracySection({ report }: { report: TeamReport }) {
   const { months, minimumPeople } = report.accuracy
   return (
-    <Section title="The team’s accuracy">
-      <p className="body-6 text-ink-muted">
+    <Part title="The team’s accuracy">
+      <p className="max-w-prose body-6 text-ink-muted">
         How often people judged a message right the first time: the average of everyone who practised that month, each person counting the same. A month is shown once it is over, and only if at least {minimumPeople} people practised in it.
       </p>
       {months.length === 0 ? (
@@ -103,16 +105,16 @@ function AccuracySection({ report }: { report: TeamReport }) {
           <p className="body-6 text-ink-muted">The first figure comes after the team’s first full month ends.</p>
         </Empty>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-col divide-y divide-line line-above">
           {months.map((month) => (
-            <li key={month.month} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <li key={month.month} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
               <span className="body-5">{formatMonth(month.month)}</span>
               <span className="body-6 text-ink-muted tabular-nums">{month.percent === undefined ? `Fewer than ${String(minimumPeople)} people practised` : `${String(month.percent)}% right the first time`}</span>
             </li>
           ))}
         </ul>
       )}
-    </Section>
+    </Part>
   )
 }
 
@@ -155,41 +157,43 @@ export function ReportPage() {
           </button>
         </div>
       </PageHeader>
-      <Facts
-        facts={[
-          ['People in the team', String(data.members.length)],
-          ['Rounds finished', String(data.members.reduce((sum, member) => sum + member.rounds, 0))],
-          ['Trainings assigned', String(data.training.length)],
-          ['Report made', formatInstant(data.generatedAt, data.timeZone)],
-        ]}
-      />
-      <Section title="Training">
-        {data.training.length === 0 ? (
-          <Empty title="No training has been assigned">
-            <Link to="/app/team/training" className="btn btn-secondary btn-sm print:hidden">
-              Assign training
-            </Link>
-          </Empty>
-        ) : (
-          <ul className="flex flex-col gap-4">
-            {data.training.map((period) => (
-              <Period key={period.id} period={period} report={data} />
-            ))}
+      <div className="team-sheet flex flex-col gap-10 rounded-3xl bg-surface p-6 sm:p-8">
+        <Facts
+          facts={[
+            ['People in the team', String(data.members.length)],
+            ['Rounds finished', String(data.members.reduce((sum, member) => sum + member.rounds, 0))],
+            ['Trainings assigned', String(data.training.length)],
+            ['Report made', formatInstant(data.generatedAt, data.timeZone)],
+          ]}
+        />
+        <Part title="Training">
+          {data.training.length === 0 ? (
+            <Empty title="No training has been assigned">
+              <Link to="/app/team/training" className="btn btn-secondary btn-sm print:hidden">
+                Assign training
+              </Link>
+            </Empty>
+          ) : (
+            <ul className="flex flex-col gap-8">
+              {data.training.map((period) => (
+                <Period key={period.id} period={period} report={data} />
+              ))}
+            </ul>
+          )}
+        </Part>
+        <Part title="People">
+          <PeopleTable report={data} />
+        </Part>
+        <AccuracySection report={data} />
+        <Part title="About this report">
+          <ul className="flex max-w-prose list-disc flex-col gap-1 ps-4 body-6 text-ink-muted">
+            <li>A round is {ROUND_ITEMS} practice messages: emails, phone calls and sign in pages. The person decides whether each is phishing, then sees why. A round counts once it is finished in full.</li>
+            <li>It lists the people in the team on the day it was made, and what they did since they joined. People who left are not in it.</li>
+            <li>Names are typed by the people themselves. PhishAI does not check them.</li>
+            <li>Days follow the time zone of {data.timeZone.replaceAll('_', ' ')}. PhishAI keeps two years of rounds and trainings.</li>
           </ul>
-        )}
-      </Section>
-      <Section title="People">
-        <PeopleTable report={data} />
-      </Section>
-      <AccuracySection report={data} />
-      <Section title="About this report">
-        <ul className="flex list-disc flex-col gap-1 ps-4 body-6 text-ink-muted">
-          <li>A round is {ROUND_ITEMS} practice messages: emails, phone calls and sign in pages. The person decides whether each is phishing, then sees why. A round counts once it is finished in full.</li>
-          <li>It lists the people in the team on the day it was made, and what they did since they joined. People who left are not in it.</li>
-          <li>Names are typed by the people themselves. PhishAI does not check them.</li>
-          <li>Days follow the time zone of {data.timeZone.replaceAll('_', ' ')}. PhishAI keeps two years of rounds and trainings.</li>
-        </ul>
-      </Section>
+        </Part>
+      </div>
     </>
   )
 }

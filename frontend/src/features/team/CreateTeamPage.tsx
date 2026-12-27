@@ -44,7 +44,7 @@ export function CreateTeamPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-10">
       <PageHeader title="Team" description="Train together. Assign practice rounds, see who has done them, and keep a dated record you can print or download." />
       <Notice />
       {pendingInvitation() !== null && (
@@ -90,8 +90,7 @@ export function CreateTeamPage() {
           </button>
         </form>
       </Section>
-      <Section title="What managers see about each person">
-        <p className="body-6 text-ink-muted">Everyone reads this before they join. It is true for you as well.</p>
+      <Section title="What managers see about each person" intro="Everyone reads this before they join. It is true for you as well." wide>
         <DisclosureLists />
       </Section>
       <Section title="Were you invited to a team?">
