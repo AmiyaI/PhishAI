@@ -1,0 +1,73 @@
+// The checker page's own copy. What it says about one address is in signs.ts and check.ts.
+
+export const checkPage = {
+  title: 'Is this link a fake?',
+  lead: 'Paste a link or an email address. See which part of it counts, whose it is and what looks wrong.',
+  privacy: 'Your browser does the checking. The address is not sent, not stored and never opened.',
+  field: 'Link or email address',
+  hint: 'Copy the link, do not open it. On a phone, press and hold the link to copy it. On a computer, right click it.',
+  submit: 'Check it',
+  clear: 'Check another',
+  samplesTitle: 'Or try one of these made up examples',
+  loading: 'Getting the checker ready…',
+  failed: 'The checker did not load. Check your connection and try again.',
+  retry: 'Try again',
+  emptyError: 'Paste a link or an email address first.',
+  domainLabel: 'The part that counts',
+  domainNote: 'Whoever registered this part controls everything you see on the page or in the message.',
+  partOfMore: 'You pasted more than one thing. This is about the first address in it.',
+  onwardTitle: 'Where it sends you',
+  stepsTitle: 'How to be sure',
+  signsTitle: 'What stands out',
+  clickedTitle: 'Already clicked, or typed something?',
+  clickedLink: 'See what to do now',
+  practiceTitle: 'Learn to spot it without a checker',
+  practiceBody: 'PhishAI shows you realistic emails, calls and websites, and explains the red flags after every answer.',
+  practiceLink: 'Try the free demo',
+} as const
+
+/** Addresses to try: each shows another trick. The attackers’ names are made up and on nobody’s list of real ones. */
+export const SAMPLES = [
+  { label: 'A name in the wrong place', value: 'https://www.paypal.com.account-check.example/signin' },
+  { label: 'A digit for a letter', value: 'https://www.paypa1.example/' },
+  { label: 'A true domain', value: 'https://www.chase.com/' },
+  { label: 'A sender with a free mailbox', value: 'PayPal Support <paypal.support@gmail.com>' },
+] as const
+
+export const howItWorks = {
+  title: 'What it looks at',
+  items: [
+    { title: 'The domain that counts', body: 'An address is read from the right. The checker finds the part somebody registered, with the public list of endings that browsers use, and marks it.' },
+    { title: 'Company names in the wrong place', body: 'It knows the true domains of more than 50 companies that scams often copy, and sees when one is named in an address that belongs to someone else.' },
+    { title: 'Letters that are not what they seem', body: 'A digit for a letter, a letter from another alphabet, or a name that is one letter off.' },
+    { title: 'Ways to hide the real address', body: 'An @ sign, a number for a name, a shortened link, or a link that passes you on to another one.' },
+  ],
+  limitsTitle: 'What it cannot tell you',
+  limits: [
+    'It reads the address only. It does not open the page, so it cannot say what is on it.',
+    'It has no list of reported pages. A new or unknown address may still belong to a scam.',
+    'A true address can carry a false message. Accounts get taken over, and the sender’s name on an email can be forged.',
+  ],
+} as const
+
+export const checkFaq = {
+  title: 'Questions people ask',
+  items: [
+    {
+      question: 'How do I check a link without opening it?',
+      answer: 'Copy it instead of clicking it: press and hold on a phone, right click on a computer. Paste it above. The part that counts is the last name before the first single slash.',
+    },
+    {
+      question: 'Is it dangerous to paste a bad link here?',
+      answer: 'No. Text in a box does nothing until something opens it, and this page never does. The check runs in your browser and works with your connection switched off once the page has loaded.',
+    },
+    {
+      question: 'Does a padlock or https mean that a site is real?',
+      answer: 'No. It means the connection is private, not that the owner is who they say. Fake sites have a padlock too.',
+    },
+    {
+      question: 'The checker found nothing. Can I open the link?',
+      answer: 'Finding nothing is not proof. If you did not expect the message, go to the company yourself: type its address, use its app, or call a number you already have.',
+    },
+  ],
+} as const

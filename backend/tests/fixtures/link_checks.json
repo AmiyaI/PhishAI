@@ -1,0 +1,7407 @@
+{
+ "note": [
+  "What the analyzer reads in each link and address, written by",
+  "tests/unit/test_link_checker_parity.py (UPDATE_FIXTURES=1) and read by the site's",
+  "src/features/check/parity.test.ts, which must read the same. Never edited by hand."
+ ],
+ "links": [
+  {
+   "input": "https://www.chase.com/",
+   "readable": true,
+   "host": "www.chase.com",
+   "shown": "www.chase.com",
+   "registrable": "chase.com",
+   "owner": "chase",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://secure.chase.com/web/auth/dashboard",
+   "readable": true,
+   "host": "secure.chase.com",
+   "shown": "secure.chase.com",
+   "registrable": "chase.com",
+   "owner": "chase",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "chase.com",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": "chase",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "http://chase.com/",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": "chase",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [
+    [
+     "suspicious_link",
+     "low"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://www.paypal.com/signin",
+   "readable": true,
+   "host": "www.paypal.com",
+   "shown": "www.paypal.com",
+   "registrable": "paypal.com",
+   "owner": "paypal",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://paypal.me/someone",
+   "readable": true,
+   "host": "paypal.me",
+   "shown": "paypal.me",
+   "registrable": "paypal.me",
+   "owner": "paypal",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://docs.google.com/forms/d/e/1/viewform",
+   "readable": true,
+   "host": "docs.google.com",
+   "shown": "docs.google.com",
+   "registrable": "google.com",
+   "owner": "google",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://sites.google.com/view/anything",
+   "readable": true,
+   "host": "sites.google.com",
+   "shown": "sites.google.com",
+   "registrable": "google.com",
+   "owner": "google",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.netflix.com/browse",
+   "readable": true,
+   "host": "www.netflix.com",
+   "shown": "www.netflix.com",
+   "registrable": "netflix.com",
+   "owner": "netflix",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.att.com/",
+   "readable": true,
+   "host": "www.att.com",
+   "shown": "www.att.com",
+   "registrable": "att.com",
+   "owner": "atandt",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://accounts.google.com/",
+   "readable": true,
+   "host": "accounts.google.com",
+   "shown": "accounts.google.com",
+   "registrable": "google.com",
+   "owner": "google",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://github.com/someone/project",
+   "readable": true,
+   "host": "github.com",
+   "shown": "github.com",
+   "registrable": "github.com",
+   "owner": "github",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://paypal-security-verify.com/login",
+   "readable": true,
+   "host": "paypal-security-verify.com",
+   "shown": "paypal-security-verify.com",
+   "registrable": "paypal-security-verify.com",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://www.chase-online-help.com/",
+   "readable": true,
+   "host": "www.chase-online-help.com",
+   "shown": "www.chase-online-help.com",
+   "registrable": "chase-online-help.com",
+   "owner": null,
+   "imitates": "chase",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://secure-wellsfargo.net/signin",
+   "readable": true,
+   "host": "secure-wellsfargo.net",
+   "shown": "secure-wellsfargo.net",
+   "registrable": "secure-wellsfargo.net",
+   "owner": null,
+   "imitates": "wellsfargo",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://signin-ebay.com.example/",
+   "readable": true,
+   "host": "signin-ebay.com.example",
+   "shown": "signin-ebay.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "ebay",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://paypal.com.secure-login.net/",
+   "readable": true,
+   "host": "paypal.com.secure-login.net",
+   "shown": "paypal.com.secure-login.net",
+   "registrable": "secure-login.net",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "subdomain",
+   "flags": [
+    "embedded_domain"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://www.dropbox.com.dropbox-shared-files.net/s/8f3k2",
+   "readable": true,
+   "host": "www.dropbox.com.dropbox-shared-files.net",
+   "shown": "www.dropbox.com.dropbox-shared-files.net",
+   "registrable": "dropbox-shared-files.net",
+   "owner": null,
+   "imitates": "dropbox",
+   "structure": "combo",
+   "flags": [
+    "embedded_domain"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://paypal.login.example/",
+   "readable": true,
+   "host": "paypal.login.example",
+   "shown": "paypal.login.example",
+   "registrable": "login.example",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com.verify.account-help.com/",
+   "readable": true,
+   "host": "chase.com.verify.account-help.com",
+   "shown": "chase.com.verify.account-help.com",
+   "registrable": "account-help.com",
+   "owner": null,
+   "imitates": "chase",
+   "structure": "subdomain",
+   "flags": [
+    "embedded_domain"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://login-chase.account-help.com/",
+   "readable": true,
+   "host": "login-chase.account-help.com",
+   "shown": "login-chase.account-help.com",
+   "registrable": "account-help.com",
+   "owner": null,
+   "imitates": "chase",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://www.bank.com.evil.test/",
+   "readable": true,
+   "host": "www.bank.com.evil.test",
+   "shown": "www.bank.com.evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "embedded_domain"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://apple.com-id.example/",
+   "readable": true,
+   "host": "apple.com-id.example",
+   "shown": "apple.com-id.example",
+   "registrable": "com-id.example",
+   "owner": null,
+   "imitates": "apple",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://paypa1.com/",
+   "readable": true,
+   "host": "paypa1.com",
+   "shown": "paypa1.com",
+   "registrable": "paypa1.com",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "digits",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://g00gle.com/",
+   "readable": true,
+   "host": "g00gle.com",
+   "shown": "g00gle.com",
+   "registrable": "g00gle.com",
+   "owner": null,
+   "imitates": "google",
+   "structure": "digits",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://www.4mazon.com/",
+   "readable": true,
+   "host": "www.4mazon.com",
+   "shown": "www.4mazon.com",
+   "registrable": "4mazon.com",
+   "owner": null,
+   "imitates": "amazon",
+   "structure": "digits",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://micros0ft-login.com/",
+   "readable": true,
+   "host": "micros0ft-login.com",
+   "shown": "micros0ft-login.com",
+   "registrable": "micros0ft-login.com",
+   "owner": null,
+   "imitates": "microsoft",
+   "structure": "digits",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://faceb00k.help/",
+   "readable": true,
+   "host": "faceb00k.help",
+   "shown": "faceb00k.help",
+   "registrable": "faceb00k.help",
+   "owner": null,
+   "imitates": "facebook",
+   "structure": "digits",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://b0x.com/",
+   "readable": true,
+   "host": "b0x.com",
+   "shown": "b0x.com",
+   "registrable": "b0x.com",
+   "owner": null,
+   "imitates": "box",
+   "structure": "digits",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://pаypal-help.com/",
+   "readable": true,
+   "host": "xn--pypal-help-zqi.com",
+   "shown": "pаypal-help.com",
+   "registrable": "xn--pypal-help-zqi.com",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://раураl.com/",
+   "readable": true,
+   "host": "xn--l-7sba6dbr.com",
+   "shown": "раураl.com",
+   "registrable": "xn--l-7sba6dbr.com",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://xn--pypal-help-8bh.com/",
+   "readable": true,
+   "host": "xn--pypal-help-8bh.com",
+   "shown": "xn--pypal-help-8bh.com",
+   "registrable": "xn--pypal-help-8bh.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "punycode",
+    "invalid_punycode"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://аpple.com/",
+   "readable": true,
+   "host": "xn--pple-43d.com",
+   "shown": "аpple.com",
+   "registrable": "xn--pple-43d.com",
+   "owner": null,
+   "imitates": "apple",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://xn--80ak6aa92e.com/",
+   "readable": true,
+   "host": "xn--80ak6aa92e.com",
+   "shown": "аррӏе.com",
+   "registrable": "xn--80ak6aa92e.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "punycode"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://americanexpreß.com/",
+   "readable": true,
+   "host": "xn--americanexpre-ndb.com",
+   "shown": "americanexpreß.com",
+   "registrable": "xn--americanexpre-ndb.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://bücher.example/",
+   "readable": true,
+   "host": "xn--bcher-kva.example",
+   "shown": "bücher.example",
+   "registrable": "xn--bcher-kva.example",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://xn--bcher-kva.example/",
+   "readable": true,
+   "host": "xn--bcher-kva.example",
+   "shown": "bücher.example",
+   "registrable": "xn--bcher-kva.example",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "punycode"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://münchen.de/",
+   "readable": true,
+   "host": "xn--mnchen-3ya.de",
+   "shown": "münchen.de",
+   "registrable": "xn--mnchen-3ya.de",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://例え.jp/",
+   "readable": true,
+   "host": "xn--r8jz45g.jp",
+   "shown": "例え.jp",
+   "registrable": "xn--r8jz45g.jp",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://www.amazon.co.uk/",
+   "readable": true,
+   "host": "www.amazon.co.uk",
+   "shown": "www.amazon.co.uk",
+   "registrable": "amazon.co.uk",
+   "owner": null,
+   "imitates": "amazon",
+   "structure": "other_suffix",
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://amazon.de/",
+   "readable": true,
+   "host": "amazon.de",
+   "shown": "amazon.de",
+   "registrable": "amazon.de",
+   "owner": null,
+   "imitates": "amazon",
+   "structure": "other_suffix",
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://paypal.net/",
+   "readable": true,
+   "host": "paypal.net",
+   "shown": "paypal.net",
+   "registrable": "paypal.net",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "other_suffix",
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.target.com.au/",
+   "readable": true,
+   "host": "www.target.com.au",
+   "shown": "www.target.com.au",
+   "registrable": "target.com.au",
+   "owner": null,
+   "imitates": "target",
+   "structure": "other_suffix",
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://apple.com.cn/",
+   "readable": true,
+   "host": "apple.com.cn",
+   "shown": "apple.com.cn",
+   "registrable": "apple.com.cn",
+   "owner": null,
+   "imitates": "apple",
+   "structure": "other_suffix",
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://paypal-help.github.io/",
+   "readable": true,
+   "host": "paypal-help.github.io",
+   "shown": "paypal-help.github.io",
+   "registrable": "paypal-help.github.io",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://paypal.github.io/",
+   "readable": true,
+   "host": "paypal.github.io",
+   "shown": "paypal.github.io",
+   "registrable": "paypal.github.io",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "other_suffix",
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://someone.github.io/paypal",
+   "readable": true,
+   "host": "someone.github.io",
+   "shown": "someone.github.io",
+   "registrable": "someone.github.io",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://my-bank-login.web.app/",
+   "readable": true,
+   "host": "my-bank-login.web.app",
+   "shown": "my-bank-login.web.app",
+   "registrable": "my-bank-login.web.app",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://netflix-billing.pages.dev/",
+   "readable": true,
+   "host": "netflix-billing.pages.dev",
+   "shown": "netflix-billing.pages.dev",
+   "registrable": "netflix-billing.pages.dev",
+   "owner": null,
+   "imitates": "netflix",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://chase.blogspot.com/",
+   "readable": true,
+   "host": "chase.blogspot.com",
+   "shown": "chase.blogspot.com",
+   "registrable": "chase.blogspot.com",
+   "owner": null,
+   "imitates": "chase",
+   "structure": "other_suffix",
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://github.io/",
+   "readable": true,
+   "host": "github.io",
+   "shown": "github.io",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://project.vercel.app/",
+   "readable": true,
+   "host": "project.vercel.app",
+   "shown": "project.vercel.app",
+   "registrable": "project.vercel.app",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://example.com/",
+   "readable": true,
+   "host": "example.com",
+   "shown": "example.com",
+   "registrable": "example.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.wikipedia.org/wiki/Phishing",
+   "readable": true,
+   "host": "www.wikipedia.org",
+   "shown": "www.wikipedia.org",
+   "registrable": "wikipedia.org",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://purchase.com/",
+   "readable": true,
+   "host": "purchase.com",
+   "shown": "purchase.com",
+   "registrable": "purchase.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.grapes.example/",
+   "readable": true,
+   "host": "www.grapes.example",
+   "shown": "www.grapes.example",
+   "registrable": "grapes.example",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://boxes.com/",
+   "readable": true,
+   "host": "boxes.com",
+   "shown": "boxes.com",
+   "registrable": "boxes.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://sub.domain.city.kawasaki.jp/",
+   "readable": true,
+   "host": "sub.domain.city.kawasaki.jp",
+   "shown": "sub.domain.city.kawasaki.jp",
+   "registrable": "city.kawasaki.jp",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://city.kawasaki.jp/",
+   "readable": true,
+   "host": "city.kawasaki.jp",
+   "shown": "city.kawasaki.jp",
+   "registrable": "city.kawasaki.jp",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://a.b.kobe.jp/",
+   "readable": true,
+   "host": "a.b.kobe.jp",
+   "shown": "a.b.kobe.jp",
+   "registrable": "a.b.kobe.jp",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.ck/",
+   "readable": true,
+   "host": "www.ck",
+   "shown": "www.ck",
+   "registrable": "www.ck",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://shop.ck/",
+   "readable": true,
+   "host": "shop.ck",
+   "shown": "shop.ck",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://login.example.公司.cn/",
+   "readable": true,
+   "host": "login.example.xn--55qx5d.cn",
+   "shown": "login.example.公司.cn",
+   "registrable": "example.xn--55qx5d.cn",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://paypal-help.公司.cn/",
+   "readable": true,
+   "host": "paypal-help.xn--55qx5d.cn",
+   "shown": "paypal-help.公司.cn",
+   "registrable": "paypal-help.xn--55qx5d.cn",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "combo",
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://parcel-update.top/",
+   "readable": true,
+   "host": "parcel-update.top",
+   "shown": "parcel-update.top",
+   "registrable": "parcel-update.top",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://delivery.xyz/track",
+   "readable": true,
+   "host": "delivery.xyz",
+   "shown": "delivery.xyz",
+   "registrable": "delivery.xyz",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "http://notice.example/",
+   "readable": true,
+   "host": "notice.example",
+   "shown": "notice.example",
+   "registrable": "notice.example",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [
+    [
+     "suspicious_link",
+     "low"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://a.b.c.d.example.com/",
+   "readable": true,
+   "host": "a.b.c.d.example.com",
+   "shown": "a.b.c.d.example.com",
+   "registrable": "example.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "excessive_subdomains"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://a.b.c.example.com/",
+   "readable": true,
+   "host": "a.b.c.example.com",
+   "shown": "a.b.c.example.com",
+   "registrable": "example.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://invoice.zip/",
+   "readable": true,
+   "host": "invoice.zip",
+   "shown": "invoice.zip",
+   "registrable": "invoice.zip",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "http://192.0.2.7/login",
+   "readable": true,
+   "host": "192.0.2.7",
+   "shown": "192.0.2.7",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "low"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://0xC0.0x00.0x02.0x07/",
+   "readable": true,
+   "host": "192.0.2.7",
+   "shown": "192.0.2.7",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal",
+    "noncanonical_ip"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "http://3221225991/",
+   "readable": true,
+   "host": "192.0.2.7",
+   "shown": "192.0.2.7",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal",
+    "noncanonical_ip"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "low"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "http://0300.0.2.7/",
+   "readable": true,
+   "host": "192.0.2.7",
+   "shown": "192.0.2.7",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal",
+    "noncanonical_ip"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "low"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://[2001:db8::7]/",
+   "readable": true,
+   "host": "2001:db8::7",
+   "shown": "2001:db8::7",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://192.0.2.7:8443/chase.com",
+   "readable": true,
+   "host": "192.0.2.7",
+   "shown": "192.0.2.7",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://www.paypal.com@evil.test/",
+   "readable": true,
+   "host": "evil.test",
+   "shown": "evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "userinfo_present"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com:443@evil.test/",
+   "readable": true,
+   "host": "evil.test",
+   "shown": "evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "userinfo_present"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://user@chase.com/",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "userinfo_present"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://@chase.com/",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "userinfo_present"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://evil.test\\@chase.com/",
+   "readable": true,
+   "host": "evil.test",
+   "shown": "evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "backslash"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https:\\\\evil.test\\chase.com",
+   "readable": true,
+   "host": "evil.test",
+   "shown": "evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "backslash"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://p%61ypal.com/",
+   "readable": true,
+   "host": "paypal.com",
+   "shown": "paypal.com",
+   "registrable": "paypal.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "percent_encoded_host"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com%2eevil.test/",
+   "readable": true,
+   "host": "chase.com.evil.test",
+   "shown": "chase.com.evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": "chase",
+   "structure": "subdomain",
+   "flags": [
+    "embedded_domain",
+    "percent_encoded_host"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://cha​se.com/",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "hidden_characters"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://bank\t.example/",
+   "readable": true,
+   "host": "bank.example",
+   "shown": "bank.example",
+   "registrable": "bank.example",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "hidden_characters"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com\n.evil.test/",
+   "readable": true,
+   "host": "chase.com.evil.test",
+   "shown": "chase.com.evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": "chase",
+   "structure": "subdomain",
+   "flags": [
+    "embedded_domain",
+    "hidden_characters"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://evil.test/ chase.com",
+   "readable": true,
+   "host": "evil.test",
+   "shown": "evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "hidden_characters"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://www.google.com/url?q=https://evil.test/&sa=D",
+   "readable": true,
+   "host": "www.google.com",
+   "shown": "www.google.com",
+   "registrable": "google.com",
+   "owner": "google",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://evil.test/",
+     true
+    ]
+   ]
+  },
+  {
+   "input": "https://www.google.com/url?q=https%3A%2F%2Fpaypal-security-verify.com%2Flogin",
+   "readable": true,
+   "host": "www.google.com",
+   "shown": "www.google.com",
+   "registrable": "google.com",
+   "owner": "google",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://paypal-security-verify.com/login",
+     true
+    ]
+   ]
+  },
+  {
+   "input": "https://www.google.com/url?sa=t&ref=https://evil.test/",
+   "readable": true,
+   "host": "www.google.com",
+   "shown": "www.google.com",
+   "registrable": "google.com",
+   "owner": "google",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://evil.test/",
+     false
+    ]
+   ]
+  },
+  {
+   "input": "https://www.google.com/amp/s/evil.test/amp",
+   "readable": true,
+   "host": "www.google.com",
+   "shown": "www.google.com",
+   "registrable": "google.com",
+   "owner": "google",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://evil.test/amp",
+     true
+    ]
+   ]
+  },
+  {
+   "input": "https://l.facebook.com/l.php?u=https%3A%2F%2Fevil.test%2F&h=AT0",
+   "readable": true,
+   "host": "l.facebook.com",
+   "shown": "l.facebook.com",
+   "registrable": "facebook.com",
+   "owner": "facebook",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://evil.test/",
+     true
+    ]
+   ]
+  },
+  {
+   "input": "https://l.instagram.com/?u=https%3A%2F%2Fpaypa1.com%2F",
+   "readable": true,
+   "host": "l.instagram.com",
+   "shown": "l.instagram.com",
+   "registrable": "instagram.com",
+   "owner": "instagram",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://paypa1.com/",
+     true
+    ]
+   ]
+  },
+  {
+   "input": "https://www.linkedin.com/redir/redirect?url=https%3A%2F%2Fexample.com",
+   "readable": true,
+   "host": "www.linkedin.com",
+   "shown": "www.linkedin.com",
+   "registrable": "linkedin.com",
+   "owner": "linkedin",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://example.com",
+     true
+    ]
+   ]
+  },
+  {
+   "input": "https://www.youtube.com/redirect?event=video&q=www.chase.com",
+   "readable": true,
+   "host": "www.youtube.com",
+   "shown": "www.youtube.com",
+   "registrable": "youtube.com",
+   "owner": "youtube",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://www.chase.com",
+     true
+    ]
+   ]
+  },
+  {
+   "input": "https://www.youtube.com/redirect?q=evil.test",
+   "readable": true,
+   "host": "www.youtube.com",
+   "shown": "www.youtube.com",
+   "registrable": "youtube.com",
+   "owner": "youtube",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://evil.test",
+     true
+    ]
+   ]
+  },
+  {
+   "input": "https://example.com/login?next=https://www.chase.com/",
+   "readable": true,
+   "host": "example.com",
+   "shown": "example.com",
+   "registrable": "example.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://www.chase.com/",
+     false
+    ]
+   ]
+  },
+  {
+   "input": "https://example.com/login?next=/account",
+   "readable": true,
+   "host": "example.com",
+   "shown": "example.com",
+   "registrable": "example.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://example.com/?return=evil.test/path",
+   "readable": true,
+   "host": "example.com",
+   "shown": "example.com",
+   "registrable": "example.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://evil.test/path",
+     false
+    ]
+   ]
+  },
+  {
+   "input": "https://example.com/?file=report.pdf",
+   "readable": true,
+   "host": "example.com",
+   "shown": "example.com",
+   "registrable": "example.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://example.com/#https://evil.test/",
+   "readable": true,
+   "host": "example.com",
+   "shown": "example.com",
+   "registrable": "example.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://evil.test/",
+     false
+    ]
+   ]
+  },
+  {
+   "input": "https://example.com/#u=https%253A%252F%252Fevil.test%252F",
+   "readable": true,
+   "host": "example.com",
+   "shown": "example.com",
+   "registrable": "example.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://evil.test/",
+     false
+    ]
+   ]
+  },
+  {
+   "input": "https://example.com/?u=//evil.test/x",
+   "readable": true,
+   "host": "example.com",
+   "shown": "example.com",
+   "registrable": "example.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://evil.test/x",
+     false
+    ]
+   ]
+  },
+  {
+   "input": "https://www.google.com/x/../url?q=https://evil.test/",
+   "readable": true,
+   "host": "www.google.com",
+   "shown": "www.google.com",
+   "registrable": "google.com",
+   "owner": "google",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://evil.test/",
+     true
+    ]
+   ]
+  },
+  {
+   "input": "https://",
+   "readable": false
+  },
+  {
+   "input": "https:///",
+   "readable": false
+  },
+  {
+   "input": "https://exa mple.com/",
+   "readable": false
+  },
+  {
+   "input": "https://example.com:99999/",
+   "readable": false
+  },
+  {
+   "input": "https://example..com/",
+   "readable": false
+  },
+  {
+   "input": "https://-example-.com/",
+   "readable": true,
+   "host": "-example-.com",
+   "shown": "-example-.com",
+   "registrable": "-example-.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://exam_ple.com/",
+   "readable": true,
+   "host": "exam_ple.com",
+   "shown": "exam_ple.com",
+   "registrable": "exam_ple.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://999.999.999.999/",
+   "readable": false
+  },
+  {
+   "input": "https://com/",
+   "readable": true,
+   "host": "com",
+   "shown": "com",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://localhost:8080/",
+   "readable": true,
+   "host": "localhost",
+   "shown": "localhost",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://EXAMPLE.COM./PATH",
+   "readable": true,
+   "host": "example.com",
+   "shown": "example.com",
+   "registrable": "example.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://chase-review-portal.net/",
+   "readable": true,
+   "host": "chase-review-portal.net",
+   "shown": "chase-review-portal.net",
+   "registrable": "chase-review-portal.net",
+   "owner": null,
+   "imitates": "chase",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://chаse-refund-access.app/",
+   "readable": true,
+   "host": "xn--chse-refund-access-swo.app",
+   "shown": "chаse-refund-access.app",
+   "registrable": "xn--chse-refund-access-swo.app",
+   "owner": null,
+   "imitates": "chase",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://bankofamerica-review-team.net/",
+   "readable": true,
+   "host": "bankofamerica-review-team.net",
+   "shown": "bankofamerica-review-team.net",
+   "registrable": "bankofamerica-review-team.net",
+   "owner": null,
+   "imitates": "bankofamerica",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://bаnkofamerica-account-help.net/",
+   "readable": true,
+   "host": "xn--bnkofamerica-account-help-kbu.net",
+   "shown": "bаnkofamerica-account-help.net",
+   "registrable": "xn--bnkofamerica-account-help-kbu.net",
+   "owner": null,
+   "imitates": "bankofamerica",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://wellsfargo-login-confirm.com/",
+   "readable": true,
+   "host": "wellsfargo-login-confirm.com",
+   "shown": "wellsfargo-login-confirm.com",
+   "registrable": "wellsfargo-login-confirm.com",
+   "owner": null,
+   "imitates": "wellsfargo",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://wellѕfargo-portal-access.com/",
+   "readable": true,
+   "host": "xn--wellfargo-portal-access-2ht.com",
+   "shown": "wellѕfargo-portal-access.com",
+   "registrable": "xn--wellfargo-portal-access-2ht.com",
+   "owner": null,
+   "imitates": "wellsfargo",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://americanexpress-review-claim.site/",
+   "readable": true,
+   "host": "americanexpress-review-claim.site",
+   "shown": "americanexpress-review-claim.site",
+   "registrable": "americanexpress-review-claim.site",
+   "owner": null,
+   "imitates": "americanexpress",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://amerіcanexpress-service-billing.xyz/",
+   "readable": true,
+   "host": "xn--amercanexpress-service-billing-53y.xyz",
+   "shown": "amerіcanexpress-service-billing.xyz",
+   "registrable": "xn--amercanexpress-service-billing-53y.xyz",
+   "owner": null,
+   "imitates": "americanexpress",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script",
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://discover-review-pay.app/",
+   "readable": true,
+   "host": "discover-review-pay.app",
+   "shown": "discover-review-pay.app",
+   "registrable": "discover-review-pay.app",
+   "owner": null,
+   "imitates": "discover",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://discovеr-safety-team.online/",
+   "readable": true,
+   "host": "xn--discovr-safety-team-qrp.online",
+   "shown": "discovеr-safety-team.online",
+   "registrable": "xn--discovr-safety-team-qrp.online",
+   "owner": null,
+   "imitates": "discover",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://paypal-login-verify.net/",
+   "readable": true,
+   "host": "paypal-login-verify.net",
+   "shown": "paypal-login-verify.net",
+   "registrable": "paypal-login-verify.net",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://pаypal-secure-member.net/",
+   "readable": true,
+   "host": "xn--pypal-secure-member-qop.net",
+   "shown": "pаypal-secure-member.net",
+   "registrable": "xn--pypal-secure-member-qop.net",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://venmo-team-auth.online/",
+   "readable": true,
+   "host": "venmo-team-auth.online",
+   "shown": "venmo-team-auth.online",
+   "registrable": "venmo-team-auth.online",
+   "owner": null,
+   "imitates": "venmo",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://venmо-access-center.help/",
+   "readable": true,
+   "host": "xn--venm-access-center-g4o.help",
+   "shown": "venmо-access-center.help",
+   "registrable": "xn--venm-access-center-g4o.help",
+   "owner": null,
+   "imitates": "venmo",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://cashapp-refund-team.online/",
+   "readable": true,
+   "host": "cashapp-refund-team.online",
+   "shown": "cashapp-refund-team.online",
+   "registrable": "cashapp-refund-team.online",
+   "owner": null,
+   "imitates": "cashapp",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://caѕhapp-notice-update.com/",
+   "readable": true,
+   "host": "xn--cahapp-notice-update-x2q.com",
+   "shown": "caѕhapp-notice-update.com",
+   "registrable": "xn--cahapp-notice-update-x2q.com",
+   "owner": null,
+   "imitates": "cashapp",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://coinbase-billing-member.online/",
+   "readable": true,
+   "host": "coinbase-billing-member.online",
+   "shown": "coinbase-billing-member.online",
+   "registrable": "coinbase-billing-member.online",
+   "owner": null,
+   "imitates": "coinbase",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://coіnbase-confirm-billing.xyz/",
+   "readable": true,
+   "host": "xn--conbase-confirm-billing-pit.xyz",
+   "shown": "coіnbase-confirm-billing.xyz",
+   "registrable": "xn--conbase-confirm-billing-pit.xyz",
+   "owner": null,
+   "imitates": "coinbase",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script",
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://robinhood-desk-rewards.xyz/",
+   "readable": true,
+   "host": "robinhood-desk-rewards.xyz",
+   "shown": "robinhood-desk-rewards.xyz",
+   "registrable": "robinhood-desk-rewards.xyz",
+   "owner": null,
+   "imitates": "robinhood",
+   "structure": "combo",
+   "flags": [
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://robіnhood-resolve-review.com/",
+   "readable": true,
+   "host": "xn--robnhood-resolve-review-qit.com",
+   "shown": "robіnhood-resolve-review.com",
+   "registrable": "xn--robnhood-resolve-review-qit.com",
+   "owner": null,
+   "imitates": "robinhood",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ups-support-resolve.app/",
+   "readable": true,
+   "host": "ups-support-resolve.app",
+   "shown": "ups-support-resolve.app",
+   "registrable": "ups-support-resolve.app",
+   "owner": null,
+   "imitates": "ups",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://upѕ-pay-support.app/",
+   "readable": true,
+   "host": "xn--up-pay-support-r9l.app",
+   "shown": "upѕ-pay-support.app",
+   "registrable": "xn--up-pay-support-r9l.app",
+   "owner": null,
+   "imitates": "ups",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://fedex-member-rewards.online/",
+   "readable": true,
+   "host": "fedex-member-rewards.online",
+   "shown": "fedex-member-rewards.online",
+   "registrable": "fedex-member-rewards.online",
+   "owner": null,
+   "imitates": "fedex",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://fedeх-protect-resolve.app/",
+   "readable": true,
+   "host": "xn--fede-protect-resolve-etq.app",
+   "shown": "fedeх-protect-resolve.app",
+   "registrable": "xn--fede-protect-resolve-etq.app",
+   "owner": null,
+   "imitates": "fedex",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://dhl-update-portal.app/",
+   "readable": true,
+   "host": "dhl-update-portal.app",
+   "shown": "dhl-update-portal.app",
+   "registrable": "dhl-update-portal.app",
+   "owner": null,
+   "imitates": "dhl",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://usps-billing-support.com/",
+   "readable": true,
+   "host": "usps-billing-support.com",
+   "shown": "usps-billing-support.com",
+   "registrable": "usps-billing-support.com",
+   "owner": null,
+   "imitates": "usps",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://uѕps-update-rewards.online/",
+   "readable": true,
+   "host": "xn--ups-update-rewards-uhp.online",
+   "shown": "uѕps-update-rewards.online",
+   "registrable": "xn--ups-update-rewards-uhp.online",
+   "owner": null,
+   "imitates": "ups",
+   "structure": "combo",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://netflix-account-notice.com/",
+   "readable": true,
+   "host": "netflix-account-notice.com",
+   "shown": "netflix-account-notice.com",
+   "registrable": "netflix-account-notice.com",
+   "owner": null,
+   "imitates": "netflix",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://netfliх-center-service.app/",
+   "readable": true,
+   "host": "xn--netfli-center-service-0lr.app",
+   "shown": "netfliх-center-service.app",
+   "registrable": "xn--netfli-center-service-0lr.app",
+   "owner": null,
+   "imitates": "netflix",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://spotify-rewards-refund.xyz/",
+   "readable": true,
+   "host": "spotify-rewards-refund.xyz",
+   "shown": "spotify-rewards-refund.xyz",
+   "registrable": "spotify-rewards-refund.xyz",
+   "owner": null,
+   "imitates": "spotify",
+   "structure": "combo",
+   "flags": [
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://spоtify-review-help.com/",
+   "readable": true,
+   "host": "xn--sptify-review-help-e4o.com",
+   "shown": "spоtify-review-help.com",
+   "registrable": "xn--sptify-review-help-e4o.com",
+   "owner": null,
+   "imitates": "spotify",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://youtube-resolve-access.help/",
+   "readable": true,
+   "host": "youtube-resolve-access.help",
+   "shown": "youtube-resolve-access.help",
+   "registrable": "youtube-resolve-access.help",
+   "owner": null,
+   "imitates": "youtube",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://уoutube-check-team.xyz/",
+   "readable": true,
+   "host": "xn--outube-check-team-jfo.xyz",
+   "shown": "уoutube-check-team.xyz",
+   "registrable": "xn--outube-check-team-jfo.xyz",
+   "owner": null,
+   "imitates": "youtube",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script",
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://twitch-team-service.com/",
+   "readable": true,
+   "host": "twitch-team-service.com",
+   "shown": "twitch-team-service.com",
+   "registrable": "twitch-team-service.com",
+   "owner": null,
+   "imitates": "twitch",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://twitсh-auth-support.com/",
+   "readable": true,
+   "host": "xn--twith-auth-support-25o.com",
+   "shown": "twitсh-auth-support.com",
+   "registrable": "xn--twith-auth-support-25o.com",
+   "owner": null,
+   "imitates": "twitch",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://microsoft-status-portal.com/",
+   "readable": true,
+   "host": "microsoft-status-portal.com",
+   "shown": "microsoft-status-portal.com",
+   "registrable": "microsoft-status-portal.com",
+   "owner": null,
+   "imitates": "microsoft",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://micrоsoft-desk-auth.online/",
+   "readable": true,
+   "host": "xn--micrsoft-desk-auth-g4o.online",
+   "shown": "micrоsoft-desk-auth.online",
+   "registrable": "xn--micrsoft-desk-auth-g4o.online",
+   "owner": null,
+   "imitates": "microsoft",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://google-rewards-status.com/",
+   "readable": true,
+   "host": "google-rewards-status.com",
+   "shown": "google-rewards-status.com",
+   "registrable": "google-rewards-status.com",
+   "owner": null,
+   "imitates": "google",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://goоgle-service-protect.site/",
+   "readable": true,
+   "host": "xn--gogle-service-protect-ihr.site",
+   "shown": "goоgle-service-protect.site",
+   "registrable": "xn--gogle-service-protect-ihr.site",
+   "owner": null,
+   "imitates": "google",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://apple-help-rewards.net/",
+   "readable": true,
+   "host": "apple-help-rewards.net",
+   "shown": "apple-help-rewards.net",
+   "registrable": "apple-help-rewards.net",
+   "owner": null,
+   "imitates": "apple",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://aрple-check-secure.net/",
+   "readable": true,
+   "host": "xn--aple-check-secure-0do.net",
+   "shown": "aрple-check-secure.net",
+   "registrable": "xn--aple-check-secure-0do.net",
+   "owner": null,
+   "imitates": "apple",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://dropbox-confirm-safety.net/",
+   "readable": true,
+   "host": "dropbox-confirm-safety.net",
+   "shown": "dropbox-confirm-safety.net",
+   "registrable": "dropbox-confirm-safety.net",
+   "owner": null,
+   "imitates": "dropbox",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://droрbox-check-update.xyz/",
+   "readable": true,
+   "host": "xn--drobox-check-update-xxp.xyz",
+   "shown": "droрbox-check-update.xyz",
+   "registrable": "xn--drobox-check-update-xxp.xyz",
+   "owner": null,
+   "imitates": "dropbox",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script",
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://box-access-login.site/",
+   "readable": true,
+   "host": "box-access-login.site",
+   "shown": "box-access-login.site",
+   "registrable": "box-access-login.site",
+   "owner": null,
+   "imitates": "box",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://bоx-support-member.online/",
+   "readable": true,
+   "host": "xn--bx-support-member-zco.online",
+   "shown": "bоx-support-member.online",
+   "registrable": "xn--bx-support-member-zco.online",
+   "owner": null,
+   "imitates": "box",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://zoom-billing-online.com/",
+   "readable": true,
+   "host": "zoom-billing-online.com",
+   "shown": "zoom-billing-online.com",
+   "registrable": "zoom-billing-online.com",
+   "owner": null,
+   "imitates": "zoom",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://zoоm-review-confirm.xyz/",
+   "readable": true,
+   "host": "xn--zom-review-confirm-e4o.xyz",
+   "shown": "zoоm-review-confirm.xyz",
+   "registrable": "xn--zom-review-confirm-e4o.xyz",
+   "owner": null,
+   "imitates": "zoom",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script",
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://okta-access-auth.help/",
+   "readable": true,
+   "host": "okta-access-auth.help",
+   "shown": "okta-access-auth.help",
+   "registrable": "okta-access-auth.help",
+   "owner": null,
+   "imitates": "okta",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://oktа-status-account.com/",
+   "readable": true,
+   "host": "xn--okt-status-account-two.com",
+   "shown": "oktа-status-account.com",
+   "registrable": "xn--okt-status-account-two.com",
+   "owner": null,
+   "imitates": "okta",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://github-protect-portal.xyz/",
+   "readable": true,
+   "host": "github-protect-portal.xyz",
+   "shown": "github-protect-portal.xyz",
+   "registrable": "github-protect-portal.xyz",
+   "owner": null,
+   "imitates": "github",
+   "structure": "combo",
+   "flags": [
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://gіthub-secure-account.xyz/",
+   "readable": true,
+   "host": "xn--gthub-secure-account-i3q.xyz",
+   "shown": "gіthub-secure-account.xyz",
+   "registrable": "xn--gthub-secure-account-i3q.xyz",
+   "owner": null,
+   "imitates": "github",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script",
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://facebook-claim-auth.site/",
+   "readable": true,
+   "host": "facebook-claim-auth.site",
+   "shown": "facebook-claim-auth.site",
+   "registrable": "facebook-claim-auth.site",
+   "owner": null,
+   "imitates": "facebook",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://fаcebook-member-resolve.com/",
+   "readable": true,
+   "host": "xn--fcebook-member-resolve-nzr.com",
+   "shown": "fаcebook-member-resolve.com",
+   "registrable": "xn--fcebook-member-resolve-nzr.com",
+   "owner": null,
+   "imitates": "facebook",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://instagram-access-secure.app/",
+   "readable": true,
+   "host": "instagram-access-secure.app",
+   "shown": "instagram-access-secure.app",
+   "registrable": "instagram-access-secure.app",
+   "owner": null,
+   "imitates": "instagram",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://instаgram-secure-verify.net/",
+   "readable": true,
+   "host": "xn--instgram-secure-verify-qzr.net",
+   "shown": "instаgram-secure-verify.net",
+   "registrable": "xn--instgram-secure-verify-qzr.net",
+   "owner": null,
+   "imitates": "instagram",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://whatsapp-center-verify.help/",
+   "readable": true,
+   "host": "whatsapp-center-verify.help",
+   "shown": "whatsapp-center-verify.help",
+   "registrable": "whatsapp-center-verify.help",
+   "owner": null,
+   "imitates": "whatsapp",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://whatsapр-rewards-update.site/",
+   "readable": true,
+   "host": "xn--whatsap-rewards-update-cbs.site",
+   "shown": "whatsapр-rewards-update.site",
+   "registrable": "xn--whatsap-rewards-update-cbs.site",
+   "owner": null,
+   "imitates": "whatsapp",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://tiktok-billing-notice.net/",
+   "readable": true,
+   "host": "tiktok-billing-notice.net",
+   "shown": "tiktok-billing-notice.net",
+   "registrable": "tiktok-billing-notice.net",
+   "owner": null,
+   "imitates": "tiktok",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://tiktоk-update-help.help/",
+   "readable": true,
+   "host": "xn--tiktk-update-help-2co.help",
+   "shown": "tiktоk-update-help.help",
+   "registrable": "xn--tiktk-update-help-2co.help",
+   "owner": null,
+   "imitates": "tiktok",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://snapchat-auth-safety.xyz/",
+   "readable": true,
+   "host": "snapchat-auth-safety.xyz",
+   "shown": "snapchat-auth-safety.xyz",
+   "registrable": "snapchat-auth-safety.xyz",
+   "owner": null,
+   "imitates": "snapchat",
+   "structure": "combo",
+   "flags": [
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://snapchаt-refund-update.net/",
+   "readable": true,
+   "host": "xn--snapcht-refund-update-t7q.net",
+   "shown": "snapchаt-refund-update.net",
+   "registrable": "xn--snapcht-refund-update-t7q.net",
+   "owner": null,
+   "imitates": "snapchat",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://linkedin-secure-portal.online/",
+   "readable": true,
+   "host": "linkedin-secure-portal.online",
+   "shown": "linkedin-secure-portal.online",
+   "registrable": "linkedin-secure-portal.online",
+   "owner": null,
+   "imitates": "linkedin",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://linkеdin-claim-notice.com/",
+   "readable": true,
+   "host": "xn--linkdin-claim-notice-sjq.com",
+   "shown": "linkеdin-claim-notice.com",
+   "registrable": "xn--linkdin-claim-notice-sjq.com",
+   "owner": null,
+   "imitates": "linkedin",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://amazon-rewards-status.xyz/",
+   "readable": true,
+   "host": "amazon-rewards-status.xyz",
+   "shown": "amazon-rewards-status.xyz",
+   "registrable": "amazon-rewards-status.xyz",
+   "owner": null,
+   "imitates": "amazon",
+   "structure": "combo",
+   "flags": [
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://amаzon-alerts-pay.app/",
+   "readable": true,
+   "host": "xn--amzon-alerts-pay-udn.app",
+   "shown": "amаzon-alerts-pay.app",
+   "registrable": "xn--amzon-alerts-pay-udn.app",
+   "owner": null,
+   "imitates": "amazon",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://target-auth-safety.net/",
+   "readable": true,
+   "host": "target-auth-safety.net",
+   "shown": "target-auth-safety.net",
+   "registrable": "target-auth-safety.net",
+   "owner": null,
+   "imitates": "target",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://targеt-team-center.com/",
+   "readable": true,
+   "host": "xn--targt-team-center-g7n.com",
+   "shown": "targеt-team-center.com",
+   "registrable": "xn--targt-team-center-g7n.com",
+   "owner": null,
+   "imitates": "target",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ebay-safety-portal.net/",
+   "readable": true,
+   "host": "ebay-safety-portal.net",
+   "shown": "ebay-safety-portal.net",
+   "registrable": "ebay-safety-portal.net",
+   "owner": null,
+   "imitates": "ebay",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://еbay-access-auth.com/",
+   "readable": true,
+   "host": "xn--bay-access-auth-3nm.com",
+   "shown": "еbay-access-auth.com",
+   "registrable": "xn--bay-access-auth-3nm.com",
+   "owner": null,
+   "imitates": "ebay",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://etsy-secure-access.net/",
+   "readable": true,
+   "host": "etsy-secure-access.net",
+   "shown": "etsy-secure-access.net",
+   "registrable": "etsy-secure-access.net",
+   "owner": null,
+   "imitates": "etsy",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://etsу-update-verify.app/",
+   "readable": true,
+   "host": "xn--ets-update-verify-mfo.app",
+   "shown": "etsу-update-verify.app",
+   "registrable": "xn--ets-update-verify-mfo.app",
+   "owner": null,
+   "imitates": "etsy",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://verizon-status-service.net/",
+   "readable": true,
+   "host": "verizon-status-service.net",
+   "shown": "verizon-status-service.net",
+   "registrable": "verizon-status-service.net",
+   "owner": null,
+   "imitates": "verizon",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://vеrizon-refund-notice.xyz/",
+   "readable": true,
+   "host": "xn--vrizon-refund-notice-pjq.xyz",
+   "shown": "vеrizon-refund-notice.xyz",
+   "registrable": "xn--vrizon-refund-notice-pjq.xyz",
+   "owner": null,
+   "imitates": "verizon",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script",
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://att-portal-update.net/",
+   "readable": true,
+   "host": "att-portal-update.net",
+   "shown": "att-portal-update.net",
+   "registrable": "att-portal-update.net",
+   "owner": null,
+   "imitates": "atandt",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://аtt-auth-access.net/",
+   "readable": true,
+   "host": "xn--tt-auth-access-utl.net",
+   "shown": "аtt-auth-access.net",
+   "registrable": "xn--tt-auth-access-utl.net",
+   "owner": null,
+   "imitates": "atandt",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://adp-update-billing.com/",
+   "readable": true,
+   "host": "adp-update-billing.com",
+   "shown": "adp-update-billing.com",
+   "registrable": "adp-update-billing.com",
+   "owner": null,
+   "imitates": "adp",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://adр-portal-notice.app/",
+   "readable": true,
+   "host": "xn--ad-portal-notice-mln.app",
+   "shown": "adр-portal-notice.app",
+   "registrable": "xn--ad-portal-notice-mln.app",
+   "owner": null,
+   "imitates": "adp",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://gusto-login-secure.online/",
+   "readable": true,
+   "host": "gusto-login-secure.online",
+   "shown": "gusto-login-secure.online",
+   "registrable": "gusto-login-secure.online",
+   "owner": null,
+   "imitates": "gusto",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://guѕto-resolve-login.site/",
+   "readable": true,
+   "host": "xn--guto-resolve-login-vhp.site",
+   "shown": "guѕto-resolve-login.site",
+   "registrable": "xn--guto-resolve-login-vhp.site",
+   "owner": null,
+   "imitates": "gusto",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://paychex-verify-claim.site/",
+   "readable": true,
+   "host": "paychex-verify-claim.site",
+   "shown": "paychex-verify-claim.site",
+   "registrable": "paychex-verify-claim.site",
+   "owner": null,
+   "imitates": "paychex",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://paуchex-confirm-desk.site/",
+   "readable": true,
+   "host": "xn--pachex-confirm-desk-mzp.site",
+   "shown": "paуchex-confirm-desk.site",
+   "registrable": "xn--pachex-confirm-desk-mzp.site",
+   "owner": null,
+   "imitates": "paychex",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://intuit-check-protect.app/",
+   "readable": true,
+   "host": "intuit-check-protect.app",
+   "shown": "intuit-check-protect.app",
+   "registrable": "intuit-check-protect.app",
+   "owner": null,
+   "imitates": "intuit",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://intuіt-help-update.help/",
+   "readable": true,
+   "host": "xn--intut-help-update-fpo.help",
+   "shown": "intuіt-help-update.help",
+   "registrable": "xn--intut-help-update-fpo.help",
+   "owner": null,
+   "imitates": "intuit",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://steam-secure-review.com/",
+   "readable": true,
+   "host": "steam-secure-review.com",
+   "shown": "steam-secure-review.com",
+   "registrable": "steam-secure-review.com",
+   "owner": null,
+   "imitates": "steam",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ѕteam-member-resolve.app/",
+   "readable": true,
+   "host": "xn--team-member-resolve-u9p.app",
+   "shown": "ѕteam-member-resolve.app",
+   "registrable": "xn--team-member-resolve-u9p.app",
+   "owner": null,
+   "imitates": "steam",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://playstation-resolve-confirm.site/",
+   "readable": true,
+   "host": "playstation-resolve-confirm.site",
+   "shown": "playstation-resolve-confirm.site",
+   "registrable": "playstation-resolve-confirm.site",
+   "owner": null,
+   "imitates": "playstation",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://plaуstation-update-review.xyz/",
+   "readable": true,
+   "host": "xn--plastation-update-review-7wt.xyz",
+   "shown": "plaуstation-update-review.xyz",
+   "registrable": "xn--plastation-update-review-7wt.xyz",
+   "owner": null,
+   "imitates": "playstation",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script",
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://roblox-verify-secure.help/",
+   "readable": true,
+   "host": "roblox-verify-secure.help",
+   "shown": "roblox-verify-secure.help",
+   "registrable": "roblox-verify-secure.help",
+   "owner": null,
+   "imitates": "roblox",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://roblоx-support-center.online/",
+   "readable": true,
+   "host": "xn--roblx-support-center-6oq.online",
+   "shown": "roblоx-support-center.online",
+   "registrable": "xn--roblx-support-center-6oq.online",
+   "owner": null,
+   "imitates": "roblox",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://norton-team-support.net/",
+   "readable": true,
+   "host": "norton-team-support.net",
+   "shown": "norton-team-support.net",
+   "registrable": "norton-team-support.net",
+   "owner": null,
+   "imitates": "norton",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://nоrton-help-login.app/",
+   "readable": true,
+   "host": "xn--nrton-help-login-mkn.app",
+   "shown": "nоrton-help-login.app",
+   "registrable": "xn--nrton-help-login-mkn.app",
+   "owner": null,
+   "imitates": "norton",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://mcafee-check-member.help/",
+   "readable": true,
+   "host": "mcafee-check-member.help",
+   "shown": "mcafee-check-member.help",
+   "registrable": "mcafee-check-member.help",
+   "owner": null,
+   "imitates": "mcafee",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://mcafеe-desk-help.help/",
+   "readable": true,
+   "host": "xn--mcafe-desk-help-7nm.help",
+   "shown": "mcafеe-desk-help.help",
+   "registrable": "xn--mcafe-desk-help-7nm.help",
+   "owner": null,
+   "imitates": "mcafee",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://uber-refund-review.app/",
+   "readable": true,
+   "host": "uber-refund-review.app",
+   "shown": "uber-refund-review.app",
+   "registrable": "uber-refund-review.app",
+   "owner": null,
+   "imitates": "uber",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ubеr-verify-update.help/",
+   "readable": true,
+   "host": "xn--ubr-verify-update-e7n.help",
+   "shown": "ubеr-verify-update.help",
+   "registrable": "xn--ubr-verify-update-e7n.help",
+   "owner": null,
+   "imitates": "uber",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://airbnb-verify-center.site/",
+   "readable": true,
+   "host": "airbnb-verify-center.site",
+   "shown": "airbnb-verify-center.site",
+   "registrable": "airbnb-verify-center.site",
+   "owner": null,
+   "imitates": "airbnb",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://аirbnb-center-confirm.xyz/",
+   "readable": true,
+   "host": "xn--irbnb-center-confirm-ogq.xyz",
+   "shown": "аirbnb-center-confirm.xyz",
+   "registrable": "xn--irbnb-center-confirm-ogq.xyz",
+   "owner": null,
+   "imitates": "airbnb",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script",
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://doordash-claim-update.help/",
+   "readable": true,
+   "host": "doordash-claim-update.help",
+   "shown": "doordash-claim-update.help",
+   "registrable": "doordash-claim-update.help",
+   "owner": null,
+   "imitates": "doordash",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://dоordash-center-confirm.xyz/",
+   "readable": true,
+   "host": "xn--dordash-center-confirm-u8r.xyz",
+   "shown": "dоordash-center-confirm.xyz",
+   "registrable": "xn--dordash-center-confirm-u8r.xyz",
+   "owner": null,
+   "imitates": "doordash",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script",
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://instacart-auth-rewards.net/",
+   "readable": true,
+   "host": "instacart-auth-rewards.net",
+   "shown": "instacart-auth-rewards.net",
+   "registrable": "instacart-auth-rewards.net",
+   "owner": null,
+   "imitates": "instacart",
+   "structure": "combo",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://іnstacart-pay-notice.online/",
+   "readable": true,
+   "host": "xn--nstacart-pay-notice-fbq.online",
+   "shown": "іnstacart-pay-notice.online",
+   "registrable": "xn--nstacart-pay-notice-fbq.online",
+   "owner": null,
+   "imitates": "instacart",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ticketmaster-desk-center.xyz/",
+   "readable": true,
+   "host": "ticketmaster-desk-center.xyz",
+   "shown": "ticketmaster-desk-center.xyz",
+   "registrable": "ticketmaster-desk-center.xyz",
+   "owner": null,
+   "imitates": "ticketmaster",
+   "structure": "combo",
+   "flags": [
+    "suspicious_tld"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://tickеtmaster-resolve-billing.com/",
+   "readable": true,
+   "host": "xn--ticktmaster-resolve-billing-lyv.com",
+   "shown": "tickеtmaster-resolve-billing.com",
+   "registrable": "xn--ticktmaster-resolve-billing-lyv.com",
+   "owner": null,
+   "imitates": "ticketmaster",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://www.jpmorganchase.com/",
+   "readable": true,
+   "host": "www.jpmorganchase.com",
+   "shown": "www.jpmorganchase.com",
+   "registrable": "jpmorganchase.com",
+   "owner": "chase",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.bankofamerica.com/",
+   "readable": true,
+   "host": "www.bankofamerica.com",
+   "shown": "www.bankofamerica.com",
+   "registrable": "bankofamerica.com",
+   "owner": "bankofamerica",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.wellsfargo.com/",
+   "readable": true,
+   "host": "www.wellsfargo.com",
+   "shown": "www.wellsfargo.com",
+   "registrable": "wellsfargo.com",
+   "owner": "wellsfargo",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.americanexpress.com/",
+   "readable": true,
+   "host": "www.americanexpress.com",
+   "shown": "www.americanexpress.com",
+   "registrable": "americanexpress.com",
+   "owner": "americanexpress",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.aexp.com/",
+   "readable": true,
+   "host": "www.aexp.com",
+   "shown": "www.aexp.com",
+   "registrable": "aexp.com",
+   "owner": "americanexpress",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.discover.com/",
+   "readable": true,
+   "host": "www.discover.com",
+   "shown": "www.discover.com",
+   "registrable": "discover.com",
+   "owner": "discover",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.discovercard.com/",
+   "readable": true,
+   "host": "www.discovercard.com",
+   "shown": "www.discovercard.com",
+   "registrable": "discovercard.com",
+   "owner": "discover",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.paypal.com/",
+   "readable": true,
+   "host": "www.paypal.com",
+   "shown": "www.paypal.com",
+   "registrable": "paypal.com",
+   "owner": "paypal",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.paypal.me/",
+   "readable": true,
+   "host": "www.paypal.me",
+   "shown": "www.paypal.me",
+   "registrable": "paypal.me",
+   "owner": "paypal",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.venmo.com/",
+   "readable": true,
+   "host": "www.venmo.com",
+   "shown": "www.venmo.com",
+   "registrable": "venmo.com",
+   "owner": "venmo",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.cash.app/",
+   "readable": true,
+   "host": "www.cash.app",
+   "shown": "www.cash.app",
+   "registrable": "cash.app",
+   "owner": "cashapp",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.cashapp.com/",
+   "readable": true,
+   "host": "www.cashapp.com",
+   "shown": "www.cashapp.com",
+   "registrable": "cashapp.com",
+   "owner": "cashapp",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.square.com/",
+   "readable": true,
+   "host": "www.square.com",
+   "shown": "www.square.com",
+   "registrable": "square.com",
+   "owner": "cashapp",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.squareup.com/",
+   "readable": true,
+   "host": "www.squareup.com",
+   "shown": "www.squareup.com",
+   "registrable": "squareup.com",
+   "owner": "cashapp",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.coinbase.com/",
+   "readable": true,
+   "host": "www.coinbase.com",
+   "shown": "www.coinbase.com",
+   "registrable": "coinbase.com",
+   "owner": "coinbase",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.robinhood.com/",
+   "readable": true,
+   "host": "www.robinhood.com",
+   "shown": "www.robinhood.com",
+   "registrable": "robinhood.com",
+   "owner": "robinhood",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.ups.com/",
+   "readable": true,
+   "host": "www.ups.com",
+   "shown": "www.ups.com",
+   "registrable": "ups.com",
+   "owner": "ups",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.fedex.com/",
+   "readable": true,
+   "host": "www.fedex.com",
+   "shown": "www.fedex.com",
+   "registrable": "fedex.com",
+   "owner": "fedex",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.dhl.com/",
+   "readable": true,
+   "host": "www.dhl.com",
+   "shown": "www.dhl.com",
+   "registrable": "dhl.com",
+   "owner": "dhl",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.usps.com/",
+   "readable": true,
+   "host": "www.usps.com",
+   "shown": "www.usps.com",
+   "registrable": "usps.com",
+   "owner": "usps",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.netflix.com/",
+   "readable": true,
+   "host": "www.netflix.com",
+   "shown": "www.netflix.com",
+   "registrable": "netflix.com",
+   "owner": "netflix",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.spotify.com/",
+   "readable": true,
+   "host": "www.spotify.com",
+   "shown": "www.spotify.com",
+   "registrable": "spotify.com",
+   "owner": "spotify",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.youtube.com/",
+   "readable": true,
+   "host": "www.youtube.com",
+   "shown": "www.youtube.com",
+   "registrable": "youtube.com",
+   "owner": "youtube",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.youtu.be/",
+   "readable": true,
+   "host": "www.youtu.be",
+   "shown": "www.youtu.be",
+   "registrable": "youtu.be",
+   "owner": "youtube",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.twitch.tv/",
+   "readable": true,
+   "host": "www.twitch.tv",
+   "shown": "www.twitch.tv",
+   "registrable": "twitch.tv",
+   "owner": "twitch",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.microsoft.com/",
+   "readable": true,
+   "host": "www.microsoft.com",
+   "shown": "www.microsoft.com",
+   "registrable": "microsoft.com",
+   "owner": "microsoft",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.microsoftonline.com/",
+   "readable": true,
+   "host": "www.microsoftonline.com",
+   "shown": "www.microsoftonline.com",
+   "registrable": "microsoftonline.com",
+   "owner": "microsoft",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.office.com/",
+   "readable": true,
+   "host": "www.office.com",
+   "shown": "www.office.com",
+   "registrable": "office.com",
+   "owner": "microsoft",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.google.com/",
+   "readable": true,
+   "host": "www.google.com",
+   "shown": "www.google.com",
+   "registrable": "google.com",
+   "owner": "google",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.apple.com/",
+   "readable": true,
+   "host": "www.apple.com",
+   "shown": "www.apple.com",
+   "registrable": "apple.com",
+   "owner": "apple",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.dropbox.com/",
+   "readable": true,
+   "host": "www.dropbox.com",
+   "shown": "www.dropbox.com",
+   "registrable": "dropbox.com",
+   "owner": "dropbox",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.dropboxmail.com/",
+   "readable": true,
+   "host": "www.dropboxmail.com",
+   "shown": "www.dropboxmail.com",
+   "registrable": "dropboxmail.com",
+   "owner": "dropbox",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.dropboxusercontent.com/",
+   "readable": true,
+   "host": "www.dropboxusercontent.com",
+   "shown": "www.dropboxusercontent.com",
+   "registrable": "dropboxusercontent.com",
+   "owner": "dropbox",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.box.com/",
+   "readable": true,
+   "host": "www.box.com",
+   "shown": "www.box.com",
+   "registrable": "box.com",
+   "owner": "box",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.zoom.us/",
+   "readable": true,
+   "host": "www.zoom.us",
+   "shown": "www.zoom.us",
+   "registrable": "zoom.us",
+   "owner": "zoom",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.zoom.com/",
+   "readable": true,
+   "host": "www.zoom.com",
+   "shown": "www.zoom.com",
+   "registrable": "zoom.com",
+   "owner": "zoom",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.okta.com/",
+   "readable": true,
+   "host": "www.okta.com",
+   "shown": "www.okta.com",
+   "registrable": "okta.com",
+   "owner": "okta",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.github.com/",
+   "readable": true,
+   "host": "www.github.com",
+   "shown": "www.github.com",
+   "registrable": "github.com",
+   "owner": "github",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.facebook.com/",
+   "readable": true,
+   "host": "www.facebook.com",
+   "shown": "www.facebook.com",
+   "registrable": "facebook.com",
+   "owner": "facebook",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.facebookmail.com/",
+   "readable": true,
+   "host": "www.facebookmail.com",
+   "shown": "www.facebookmail.com",
+   "registrable": "facebookmail.com",
+   "owner": "facebook",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.fb.com/",
+   "readable": true,
+   "host": "www.fb.com",
+   "shown": "www.fb.com",
+   "registrable": "fb.com",
+   "owner": "facebook",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.meta.com/",
+   "readable": true,
+   "host": "www.meta.com",
+   "shown": "www.meta.com",
+   "registrable": "meta.com",
+   "owner": "facebook",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.instagram.com/",
+   "readable": true,
+   "host": "www.instagram.com",
+   "shown": "www.instagram.com",
+   "registrable": "instagram.com",
+   "owner": "instagram",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.whatsapp.com/",
+   "readable": true,
+   "host": "www.whatsapp.com",
+   "shown": "www.whatsapp.com",
+   "registrable": "whatsapp.com",
+   "owner": "whatsapp",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.wa.me/",
+   "readable": true,
+   "host": "www.wa.me",
+   "shown": "www.wa.me",
+   "registrable": "wa.me",
+   "owner": "whatsapp",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.tiktok.com/",
+   "readable": true,
+   "host": "www.tiktok.com",
+   "shown": "www.tiktok.com",
+   "registrable": "tiktok.com",
+   "owner": "tiktok",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.snapchat.com/",
+   "readable": true,
+   "host": "www.snapchat.com",
+   "shown": "www.snapchat.com",
+   "registrable": "snapchat.com",
+   "owner": "snapchat",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.snap.com/",
+   "readable": true,
+   "host": "www.snap.com",
+   "shown": "www.snap.com",
+   "registrable": "snap.com",
+   "owner": "snapchat",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.linkedin.com/",
+   "readable": true,
+   "host": "www.linkedin.com",
+   "shown": "www.linkedin.com",
+   "registrable": "linkedin.com",
+   "owner": "linkedin",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.lnkd.in/",
+   "readable": true,
+   "host": "www.lnkd.in",
+   "shown": "www.lnkd.in",
+   "registrable": "lnkd.in",
+   "owner": "linkedin",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.amazon.com/",
+   "readable": true,
+   "host": "www.amazon.com",
+   "shown": "www.amazon.com",
+   "registrable": "amazon.com",
+   "owner": "amazon",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.target.com/",
+   "readable": true,
+   "host": "www.target.com",
+   "shown": "www.target.com",
+   "registrable": "target.com",
+   "owner": "target",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.ebay.com/",
+   "readable": true,
+   "host": "www.ebay.com",
+   "shown": "www.ebay.com",
+   "registrable": "ebay.com",
+   "owner": "ebay",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.etsy.com/",
+   "readable": true,
+   "host": "www.etsy.com",
+   "shown": "www.etsy.com",
+   "registrable": "etsy.com",
+   "owner": "etsy",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.verizon.com/",
+   "readable": true,
+   "host": "www.verizon.com",
+   "shown": "www.verizon.com",
+   "registrable": "verizon.com",
+   "owner": "verizon",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.verizonwireless.com/",
+   "readable": true,
+   "host": "www.verizonwireless.com",
+   "shown": "www.verizonwireless.com",
+   "registrable": "verizonwireless.com",
+   "owner": "verizon",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.adp.com/",
+   "readable": true,
+   "host": "www.adp.com",
+   "shown": "www.adp.com",
+   "registrable": "adp.com",
+   "owner": "adp",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.gusto.com/",
+   "readable": true,
+   "host": "www.gusto.com",
+   "shown": "www.gusto.com",
+   "registrable": "gusto.com",
+   "owner": "gusto",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.paychex.com/",
+   "readable": true,
+   "host": "www.paychex.com",
+   "shown": "www.paychex.com",
+   "registrable": "paychex.com",
+   "owner": "paychex",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.intuit.com/",
+   "readable": true,
+   "host": "www.intuit.com",
+   "shown": "www.intuit.com",
+   "registrable": "intuit.com",
+   "owner": "intuit",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.turbotax.com/",
+   "readable": true,
+   "host": "www.turbotax.com",
+   "shown": "www.turbotax.com",
+   "registrable": "turbotax.com",
+   "owner": "intuit",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.quickbooks.com/",
+   "readable": true,
+   "host": "www.quickbooks.com",
+   "shown": "www.quickbooks.com",
+   "registrable": "quickbooks.com",
+   "owner": "intuit",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.steampowered.com/",
+   "readable": true,
+   "host": "www.steampowered.com",
+   "shown": "www.steampowered.com",
+   "registrable": "steampowered.com",
+   "owner": "steam",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.steamcommunity.com/",
+   "readable": true,
+   "host": "www.steamcommunity.com",
+   "shown": "www.steamcommunity.com",
+   "registrable": "steamcommunity.com",
+   "owner": "steam",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.valvesoftware.com/",
+   "readable": true,
+   "host": "www.valvesoftware.com",
+   "shown": "www.valvesoftware.com",
+   "registrable": "valvesoftware.com",
+   "owner": "steam",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.playstation.com/",
+   "readable": true,
+   "host": "www.playstation.com",
+   "shown": "www.playstation.com",
+   "registrable": "playstation.com",
+   "owner": "playstation",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.roblox.com/",
+   "readable": true,
+   "host": "www.roblox.com",
+   "shown": "www.roblox.com",
+   "registrable": "roblox.com",
+   "owner": "roblox",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.norton.com/",
+   "readable": true,
+   "host": "www.norton.com",
+   "shown": "www.norton.com",
+   "registrable": "norton.com",
+   "owner": "norton",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.nortonlifelock.com/",
+   "readable": true,
+   "host": "www.nortonlifelock.com",
+   "shown": "www.nortonlifelock.com",
+   "registrable": "nortonlifelock.com",
+   "owner": "norton",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.mcafee.com/",
+   "readable": true,
+   "host": "www.mcafee.com",
+   "shown": "www.mcafee.com",
+   "registrable": "mcafee.com",
+   "owner": "mcafee",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.uber.com/",
+   "readable": true,
+   "host": "www.uber.com",
+   "shown": "www.uber.com",
+   "registrable": "uber.com",
+   "owner": "uber",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.ubereats.com/",
+   "readable": true,
+   "host": "www.ubereats.com",
+   "shown": "www.ubereats.com",
+   "registrable": "ubereats.com",
+   "owner": "uber",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.airbnb.com/",
+   "readable": true,
+   "host": "www.airbnb.com",
+   "shown": "www.airbnb.com",
+   "registrable": "airbnb.com",
+   "owner": "airbnb",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.doordash.com/",
+   "readable": true,
+   "host": "www.doordash.com",
+   "shown": "www.doordash.com",
+   "registrable": "doordash.com",
+   "owner": "doordash",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.instacart.com/",
+   "readable": true,
+   "host": "www.instacart.com",
+   "shown": "www.instacart.com",
+   "registrable": "instacart.com",
+   "owner": "instacart",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://www.ticketmaster.com/",
+   "readable": true,
+   "host": "www.ticketmaster.com",
+   "shown": "www.ticketmaster.com",
+   "registrable": "ticketmaster.com",
+   "owner": "ticketmaster",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com.example/",
+   "readable": true,
+   "host": "chase.com.example",
+   "shown": "chase.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "chase",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://bankofamerica.com.example/",
+   "readable": true,
+   "host": "bankofamerica.com.example",
+   "shown": "bankofamerica.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "bankofamerica",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://wellsfargo.com.example/",
+   "readable": true,
+   "host": "wellsfargo.com.example",
+   "shown": "wellsfargo.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "wellsfargo",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://americanexpress.com.example/",
+   "readable": true,
+   "host": "americanexpress.com.example",
+   "shown": "americanexpress.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "americanexpress",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://discover.com.example/",
+   "readable": true,
+   "host": "discover.com.example",
+   "shown": "discover.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "discover",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://paypal.com.example/",
+   "readable": true,
+   "host": "paypal.com.example",
+   "shown": "paypal.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://venmo.com.example/",
+   "readable": true,
+   "host": "venmo.com.example",
+   "shown": "venmo.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "venmo",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://cashapp.com.example/",
+   "readable": true,
+   "host": "cashapp.com.example",
+   "shown": "cashapp.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "cashapp",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://coinbase.com.example/",
+   "readable": true,
+   "host": "coinbase.com.example",
+   "shown": "coinbase.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "coinbase",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://robinhood.com.example/",
+   "readable": true,
+   "host": "robinhood.com.example",
+   "shown": "robinhood.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "robinhood",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ups.com.example/",
+   "readable": true,
+   "host": "ups.com.example",
+   "shown": "ups.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "ups",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://fedex.com.example/",
+   "readable": true,
+   "host": "fedex.com.example",
+   "shown": "fedex.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "fedex",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://dhl.com.example/",
+   "readable": true,
+   "host": "dhl.com.example",
+   "shown": "dhl.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "dhl",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://usps.com.example/",
+   "readable": true,
+   "host": "usps.com.example",
+   "shown": "usps.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "usps",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://netflix.com.example/",
+   "readable": true,
+   "host": "netflix.com.example",
+   "shown": "netflix.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "netflix",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://spotify.com.example/",
+   "readable": true,
+   "host": "spotify.com.example",
+   "shown": "spotify.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "spotify",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://youtube.com.example/",
+   "readable": true,
+   "host": "youtube.com.example",
+   "shown": "youtube.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "youtube",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://twitch.com.example/",
+   "readable": true,
+   "host": "twitch.com.example",
+   "shown": "twitch.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "twitch",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://microsoft.com.example/",
+   "readable": true,
+   "host": "microsoft.com.example",
+   "shown": "microsoft.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "microsoft",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://google.com.example/",
+   "readable": true,
+   "host": "google.com.example",
+   "shown": "google.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "google",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://apple.com.example/",
+   "readable": true,
+   "host": "apple.com.example",
+   "shown": "apple.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "apple",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://dropbox.com.example/",
+   "readable": true,
+   "host": "dropbox.com.example",
+   "shown": "dropbox.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "dropbox",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://box.com.example/",
+   "readable": true,
+   "host": "box.com.example",
+   "shown": "box.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "box",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://zoom.com.example/",
+   "readable": true,
+   "host": "zoom.com.example",
+   "shown": "zoom.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "zoom",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://okta.com.example/",
+   "readable": true,
+   "host": "okta.com.example",
+   "shown": "okta.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "okta",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://github.com.example/",
+   "readable": true,
+   "host": "github.com.example",
+   "shown": "github.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "github",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://facebook.com.example/",
+   "readable": true,
+   "host": "facebook.com.example",
+   "shown": "facebook.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "facebook",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://instagram.com.example/",
+   "readable": true,
+   "host": "instagram.com.example",
+   "shown": "instagram.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "instagram",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://whatsapp.com.example/",
+   "readable": true,
+   "host": "whatsapp.com.example",
+   "shown": "whatsapp.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "whatsapp",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://tiktok.com.example/",
+   "readable": true,
+   "host": "tiktok.com.example",
+   "shown": "tiktok.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "tiktok",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://snapchat.com.example/",
+   "readable": true,
+   "host": "snapchat.com.example",
+   "shown": "snapchat.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "snapchat",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://linkedin.com.example/",
+   "readable": true,
+   "host": "linkedin.com.example",
+   "shown": "linkedin.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "linkedin",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://amazon.com.example/",
+   "readable": true,
+   "host": "amazon.com.example",
+   "shown": "amazon.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "amazon",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://target.com.example/",
+   "readable": true,
+   "host": "target.com.example",
+   "shown": "target.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "target",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ebay.com.example/",
+   "readable": true,
+   "host": "ebay.com.example",
+   "shown": "ebay.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "ebay",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://etsy.com.example/",
+   "readable": true,
+   "host": "etsy.com.example",
+   "shown": "etsy.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "etsy",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://verizon.com.example/",
+   "readable": true,
+   "host": "verizon.com.example",
+   "shown": "verizon.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "verizon",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://att.com.example/",
+   "readable": true,
+   "host": "att.com.example",
+   "shown": "att.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "atandt",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://adp.com.example/",
+   "readable": true,
+   "host": "adp.com.example",
+   "shown": "adp.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "adp",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://gusto.com.example/",
+   "readable": true,
+   "host": "gusto.com.example",
+   "shown": "gusto.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "gusto",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://paychex.com.example/",
+   "readable": true,
+   "host": "paychex.com.example",
+   "shown": "paychex.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "paychex",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://intuit.com.example/",
+   "readable": true,
+   "host": "intuit.com.example",
+   "shown": "intuit.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "intuit",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://steam.com.example/",
+   "readable": true,
+   "host": "steam.com.example",
+   "shown": "steam.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "steam",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://playstation.com.example/",
+   "readable": true,
+   "host": "playstation.com.example",
+   "shown": "playstation.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "playstation",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://roblox.com.example/",
+   "readable": true,
+   "host": "roblox.com.example",
+   "shown": "roblox.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "roblox",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://norton.com.example/",
+   "readable": true,
+   "host": "norton.com.example",
+   "shown": "norton.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "norton",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://mcafee.com.example/",
+   "readable": true,
+   "host": "mcafee.com.example",
+   "shown": "mcafee.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "mcafee",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://uber.com.example/",
+   "readable": true,
+   "host": "uber.com.example",
+   "shown": "uber.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "uber",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://airbnb.com.example/",
+   "readable": true,
+   "host": "airbnb.com.example",
+   "shown": "airbnb.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "airbnb",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://doordash.com.example/",
+   "readable": true,
+   "host": "doordash.com.example",
+   "shown": "doordash.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "doordash",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://instacart.com.example/",
+   "readable": true,
+   "host": "instacart.com.example",
+   "shown": "instacart.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "instacart",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ticketmaster.com.example/",
+   "readable": true,
+   "host": "ticketmaster.com.example",
+   "shown": "ticketmaster.com.example",
+   "registrable": "com.example",
+   "owner": null,
+   "imitates": "ticketmaster",
+   "structure": "subdomain",
+   "flags": [],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "HTTPS://WWW.CHASE.COM/",
+   "readable": true,
+   "host": "www.chase.com",
+   "shown": "www.chase.com",
+   "registrable": "chase.com",
+   "owner": "chase",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com./x",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": "chase",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com:443/x",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": "chase",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com:00443/x",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": "chase",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://user:pw@chase.com/",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "userinfo_present"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com@evil.test/",
+   "readable": true,
+   "host": "evil.test",
+   "shown": "evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "userinfo_present"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://a@b@evil.test/",
+   "readable": true,
+   "host": "evil.test",
+   "shown": "evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "userinfo_present"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com\\@evil.test/",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "backslash"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https:\\\\evil.test/x",
+   "readable": true,
+   "host": "evil.test",
+   "shown": "evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "backslash"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https:/\\evil.test",
+   "readable": true,
+   "host": "evil.test",
+   "shown": "evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "backslash"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https:evil.test/x",
+   "readable": true,
+   "host": "evil.test",
+   "shown": "evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com\t.evil.test/login",
+   "readable": true,
+   "host": "chase.com.evil.test",
+   "shown": "chase.com.evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": "chase",
+   "structure": "subdomain",
+   "flags": [
+    "embedded_domain",
+    "hidden_characters"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ch\tase.com/",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "hidden_characters"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "  https://chase.com/  ",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": "chase",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "\u0000https://chase.com/",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": "chase",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://ch%61se.com/",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "percent_encoded_host"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://%63%68%61%73%65.com/",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "percent_encoded_host"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://chase%2ecom/",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "percent_encoded_host"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com%2f.evil.test/",
+   "readable": false
+  },
+  {
+   "input": "https://chase.com%00/",
+   "readable": false
+  },
+  {
+   "input": "https://chase%ff.com/",
+   "readable": false
+  },
+  {
+   "input": "http://192.0.2.7/",
+   "readable": true,
+   "host": "192.0.2.7",
+   "shown": "192.0.2.7",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "low"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "http://3221226119/",
+   "readable": true,
+   "host": "192.0.2.135",
+   "shown": "192.0.2.135",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal",
+    "noncanonical_ip"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "low"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "http://0xc0.0.2.7/",
+   "readable": true,
+   "host": "192.0.2.7",
+   "shown": "192.0.2.7",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal",
+    "noncanonical_ip"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "low"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "http://0300.0.02.07/",
+   "readable": true,
+   "host": "192.0.2.7",
+   "shown": "192.0.2.7",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal",
+    "noncanonical_ip"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "low"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "http://192.0.519/",
+   "readable": true,
+   "host": "192.0.2.7",
+   "shown": "192.0.2.7",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal",
+    "noncanonical_ip"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "low"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "http://192.0.2.7./",
+   "readable": true,
+   "host": "192.0.2.7",
+   "shown": "192.0.2.7",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "low"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "http://1.2.3.4.5/",
+   "readable": false
+  },
+  {
+   "input": "http://256.0.0.1/",
+   "readable": false
+  },
+  {
+   "input": "http://0x/",
+   "readable": true,
+   "host": "0.0.0.0",
+   "shown": "0.0.0.0",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal",
+    "noncanonical_ip"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "low"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "http://[2001:db8::1]/",
+   "readable": true,
+   "host": "2001:db8::1",
+   "shown": "2001:db8::1",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "low"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "http://[::ffff:192.0.2.7]/",
+   "readable": true,
+   "host": "::ffff:c000:207",
+   "shown": "::ffff:c000:207",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "low"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "http://[2001:DB8:0:0::1]/",
+   "readable": true,
+   "host": "2001:db8::1",
+   "shown": "2001:db8::1",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "suspicious_link",
+     "low"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://a.1/",
+   "readable": false
+  },
+  {
+   "input": "https://1.a/",
+   "readable": true,
+   "host": "1.a",
+   "shown": "1.a",
+   "registrable": "1.a",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://xn--pypal-4ve.com/",
+   "readable": true,
+   "host": "xn--pypal-4ve.com",
+   "shown": "pаypal.com",
+   "registrable": "xn--pypal-4ve.com",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "homoglyph",
+   "flags": [
+    "punycode",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://xn--a.com/",
+   "readable": true,
+   "host": "xn--a.com",
+   "shown": "xn--a.com",
+   "registrable": "xn--a.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "punycode",
+    "invalid_punycode"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://a..b.com/",
+   "readable": false
+  },
+  {
+   "input": "https://a!b.com/",
+   "readable": false
+  },
+  {
+   "input": "https://bad^host.com/",
+   "readable": false
+  },
+  {
+   "input": "https://AMERICANEXPREẞ.com/",
+   "readable": true,
+   "host": "xn--americanexpre-ndb.com",
+   "shown": "americanexpreß.com",
+   "registrable": "xn--americanexpre-ndb.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ｐａｙｐａｌ.com/",
+   "readable": true,
+   "host": "paypal.com",
+   "shown": "paypal.com",
+   "registrable": "paypal.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://paypal。com/",
+   "readable": true,
+   "host": "paypal.com",
+   "shown": "paypal.com",
+   "registrable": "paypal.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://paypal．com/",
+   "readable": true,
+   "host": "paypal.com",
+   "shown": "paypal.com",
+   "registrable": "paypal.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://paypal｡com/",
+   "readable": true,
+   "host": "paypal.com",
+   "shown": "paypal.com",
+   "registrable": "paypal.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://pаypal.com/",
+   "readable": true,
+   "host": "xn--pypal-4ve.com",
+   "shown": "pаypal.com",
+   "registrable": "xn--pypal-4ve.com",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "homoglyph",
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ρaypal.com/",
+   "readable": true,
+   "host": "xn--aypal-2ce.com",
+   "shown": "ρaypal.com",
+   "registrable": "xn--aypal-2ce.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "mixed_script"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://paypal.com​.evil.test/",
+   "readable": true,
+   "host": "paypal.com.evil.test",
+   "shown": "paypal.com.evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "subdomain",
+   "flags": [
+    "embedded_domain",
+    "non_ascii",
+    "hidden_characters"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://pay­pal.com/",
+   "readable": true,
+   "host": "paypal.com",
+   "shown": "paypal.com",
+   "registrable": "paypal.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "hidden_characters"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://chase․com/",
+   "readable": false
+  },
+  {
+   "input": "https://１９２．０．２．７/",
+   "readable": true,
+   "host": "192.0.2.7",
+   "shown": "192.0.2.7",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "is_ip_literal"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://💩.la/",
+   "readable": true,
+   "host": "xn--ls8h.la",
+   "shown": "💩.la",
+   "registrable": "xn--ls8h.la",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://xn--ls8h.la/",
+   "readable": true,
+   "host": "xn--ls8h.la",
+   "shown": "💩.la",
+   "registrable": "xn--ls8h.la",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "punycode"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://bücher.de/",
+   "readable": true,
+   "host": "xn--bcher-kva.de",
+   "shown": "bücher.de",
+   "registrable": "xn--bcher-kva.de",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://BÜCHER.de/",
+   "readable": true,
+   "host": "xn--bcher-kva.de",
+   "shown": "bücher.de",
+   "registrable": "xn--bcher-kva.de",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://straße.de/",
+   "readable": true,
+   "host": "xn--strae-oqa.de",
+   "shown": "straße.de",
+   "registrable": "xn--strae-oqa.de",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ς.com/",
+   "readable": true,
+   "host": "xn--3xa.com",
+   "shown": "ς.com",
+   "registrable": "xn--3xa.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://a‍b.com/",
+   "readable": false
+  },
+  {
+   "input": "https://a्‍b.com/",
+   "readable": true,
+   "host": "xn--ab-fsf014u.com",
+   "shown": "a्‍b.com",
+   "registrable": "xn--ab-fsf014u.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "hidden_characters"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://́a.com/",
+   "readable": false
+  },
+  {
+   "input": "https://שלום.com/",
+   "readable": true,
+   "host": "xn--9dbne9b.com",
+   "shown": "שלום.com",
+   "registrable": "xn--9dbne9b.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://aשb.com/",
+   "readable": true,
+   "host": "aשb.com",
+   "shown": "aשb.com",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii",
+    "mixed_script",
+    "unverifiable_host"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ],
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ⓐⓑⓒ.com/",
+   "readable": true,
+   "host": "abc.com",
+   "shown": "abc.com",
+   "registrable": "abc.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ﬁle.com/",
+   "readable": true,
+   "host": "file.com",
+   "shown": "file.com",
+   "registrable": "file.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://ab️.com/",
+   "readable": true,
+   "host": "ab.com",
+   "shown": "ab.com",
+   "registrable": "ab.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://aㅤb.com/",
+   "readable": true,
+   "host": "ab.com",
+   "shown": "ab.com",
+   "registrable": "ab.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com。evil.test/",
+   "readable": true,
+   "host": "chase.com.evil.test",
+   "shown": "chase.com.evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": "chase",
+   "structure": "subdomain",
+   "flags": [
+    "embedded_domain",
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://日本.jp/",
+   "readable": true,
+   "host": "xn--wgv71a.jp",
+   "shown": "日本.jp",
+   "registrable": "xn--wgv71a.jp",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://аррӏе.com/",
+   "readable": true,
+   "host": "xn--80ak6aa92e.com",
+   "shown": "аррӏе.com",
+   "registrable": "xn--80ak6aa92e.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "non_ascii"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://paypal.com％/",
+   "readable": false
+  },
+  {
+   "input": "https://a℀b.com/",
+   "readable": false
+  },
+  {
+   "input": "https://chase.com／evil.test/",
+   "readable": false
+  },
+  {
+   "input": "https://xn--americanexpre-ndb.com/",
+   "readable": true,
+   "host": "xn--americanexpre-ndb.com",
+   "shown": "americanexpreß.com",
+   "registrable": "xn--americanexpre-ndb.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "punycode"
+   ],
+   "findings": [
+    [
+     "lookalike_domain",
+     "medium"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com#@evil.test",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": "chase",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com?@evil.test",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": "chase",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://chase.com/@evil.test",
+   "readable": true,
+   "host": "chase.com",
+   "shown": "chase.com",
+   "registrable": "chase.com",
+   "owner": "chase",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": []
+  },
+  {
+   "input": "https://evil.test:443\\@chase.com/",
+   "readable": true,
+   "host": "evil.test",
+   "shown": "evil.test",
+   "registrable": "evil.test",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "backslash"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  },
+  {
+   "input": "https://www.google.com/url?q=https://evil.test/",
+   "readable": true,
+   "host": "www.google.com",
+   "shown": "www.google.com",
+   "registrable": "google.com",
+   "owner": "google",
+   "imitates": null,
+   "structure": null,
+   "flags": [],
+   "findings": [],
+   "carries": [
+    [
+     "https://evil.test/",
+     true
+    ]
+   ]
+  },
+  {
+   "input": "https://WWW.%43HASE.COM./",
+   "readable": true,
+   "host": "www.chase.com",
+   "shown": "www.chase.com",
+   "registrable": "chase.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null,
+   "flags": [
+    "percent_encoded_host"
+   ],
+   "findings": [
+    [
+     "suspicious_link",
+     "high"
+    ]
+   ],
+   "carries": []
+  }
+ ],
+ "addresses": [
+  {
+   "input": "service@paypal.com",
+   "readable": true,
+   "host": "paypal.com",
+   "shown": "paypal.com",
+   "registrable": "paypal.com",
+   "owner": "paypal",
+   "imitates": null,
+   "structure": null
+  },
+  {
+   "input": "no-reply@accounts.google.com",
+   "readable": true,
+   "host": "accounts.google.com",
+   "shown": "accounts.google.com",
+   "registrable": "google.com",
+   "owner": "google",
+   "imitates": null,
+   "structure": null
+  },
+  {
+   "input": "security@paypal-security-verify.com",
+   "readable": true,
+   "host": "paypal-security-verify.com",
+   "shown": "paypal-security-verify.com",
+   "registrable": "paypal-security-verify.com",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "combo"
+  },
+  {
+   "input": "alerts@chase.com.account-help.com",
+   "readable": true,
+   "host": "chase.com.account-help.com",
+   "shown": "chase.com.account-help.com",
+   "registrable": "account-help.com",
+   "owner": null,
+   "imitates": "chase",
+   "structure": "subdomain"
+  },
+  {
+   "input": "support@paypa1.com",
+   "readable": true,
+   "host": "paypa1.com",
+   "shown": "paypa1.com",
+   "registrable": "paypa1.com",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "digits"
+  },
+  {
+   "input": "help@pаypal-help.com",
+   "readable": true,
+   "host": "xn--pypal-help-zqi.com",
+   "shown": "pаypal-help.com",
+   "registrable": "xn--pypal-help-zqi.com",
+   "owner": null,
+   "imitates": "paypal",
+   "structure": "homoglyph"
+  },
+  {
+   "input": "paypal@gmail.com",
+   "readable": true,
+   "host": "gmail.com",
+   "shown": "gmail.com",
+   "registrable": "gmail.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null
+  },
+  {
+   "input": "someone@amazon.de",
+   "readable": true,
+   "host": "amazon.de",
+   "shown": "amazon.de",
+   "registrable": "amazon.de",
+   "owner": null,
+   "imitates": "amazon",
+   "structure": "other_suffix"
+  },
+  {
+   "input": "someone@example.com",
+   "readable": true,
+   "host": "example.com",
+   "shown": "example.com",
+   "registrable": "example.com",
+   "owner": null,
+   "imitates": null,
+   "structure": null
+  },
+  {
+   "input": "someone@bücher.example",
+   "readable": true,
+   "host": "xn--bcher-kva.example",
+   "shown": "bücher.example",
+   "registrable": "xn--bcher-kva.example",
+   "owner": null,
+   "imitates": null,
+   "structure": null
+  },
+  {
+   "input": "someone@192.0.2.7",
+   "readable": false
+  },
+  {
+   "input": "someone@exam ple.com",
+   "readable": false
+  },
+  {
+   "input": "someone@com",
+   "readable": true,
+   "host": "com",
+   "shown": "com",
+   "registrable": null,
+   "owner": null,
+   "imitates": null,
+   "structure": null
+  }
+ ]
+}

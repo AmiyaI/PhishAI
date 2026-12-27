@@ -1,0 +1,610 @@
+{
+ "note": "Written by backend/tests/unit/test_link_checker_parity.py. Never edited by hand.",
+ "companies": [
+  {
+   "id": "chase",
+   "name": "Chase",
+   "domains": [
+    "chase.com",
+    "jpmorganchase.com"
+   ],
+   "brand": "chase",
+   "hostsUserContent": false
+  },
+  {
+   "id": "bankofamerica",
+   "name": "Bank of America",
+   "domains": [
+    "bankofamerica.com"
+   ],
+   "brand": "bankofamerica",
+   "hostsUserContent": false
+  },
+  {
+   "id": "wellsfargo",
+   "name": "Wells Fargo",
+   "domains": [
+    "wellsfargo.com"
+   ],
+   "brand": "wellsfargo",
+   "hostsUserContent": false
+  },
+  {
+   "id": "americanexpress",
+   "name": "American Express",
+   "domains": [
+    "americanexpress.com",
+    "aexp.com"
+   ],
+   "brand": "americanexpress",
+   "hostsUserContent": false
+  },
+  {
+   "id": "discover",
+   "name": "Discover",
+   "domains": [
+    "discover.com",
+    "discovercard.com"
+   ],
+   "brand": "discover",
+   "hostsUserContent": false
+  },
+  {
+   "id": "paypal",
+   "name": "PayPal",
+   "domains": [
+    "paypal.com",
+    "paypal.me"
+   ],
+   "brand": "paypal",
+   "hostsUserContent": true
+  },
+  {
+   "id": "venmo",
+   "name": "Venmo",
+   "domains": [
+    "venmo.com"
+   ],
+   "brand": "venmo",
+   "hostsUserContent": true
+  },
+  {
+   "id": "cashapp",
+   "name": "Cash App",
+   "domains": [
+    "cash.app",
+    "cashapp.com",
+    "square.com",
+    "squareup.com"
+   ],
+   "brand": "cashapp",
+   "hostsUserContent": true
+  },
+  {
+   "id": "coinbase",
+   "name": "Coinbase",
+   "domains": [
+    "coinbase.com"
+   ],
+   "brand": "coinbase",
+   "hostsUserContent": true
+  },
+  {
+   "id": "robinhood",
+   "name": "Robinhood",
+   "domains": [
+    "robinhood.com"
+   ],
+   "brand": "robinhood",
+   "hostsUserContent": false
+  },
+  {
+   "id": "ups",
+   "name": "UPS",
+   "domains": [
+    "ups.com"
+   ],
+   "brand": "ups",
+   "hostsUserContent": false
+  },
+  {
+   "id": "fedex",
+   "name": "FedEx",
+   "domains": [
+    "fedex.com"
+   ],
+   "brand": "fedex",
+   "hostsUserContent": false
+  },
+  {
+   "id": "dhl",
+   "name": "DHL",
+   "domains": [
+    "dhl.com"
+   ],
+   "brand": "dhl",
+   "hostsUserContent": false
+  },
+  {
+   "id": "usps",
+   "name": "USPS",
+   "domains": [
+    "usps.com"
+   ],
+   "brand": "usps",
+   "hostsUserContent": false
+  },
+  {
+   "id": "netflix",
+   "name": "Netflix",
+   "domains": [
+    "netflix.com"
+   ],
+   "brand": "netflix",
+   "hostsUserContent": false
+  },
+  {
+   "id": "spotify",
+   "name": "Spotify",
+   "domains": [
+    "spotify.com"
+   ],
+   "brand": "spotify",
+   "hostsUserContent": true
+  },
+  {
+   "id": "youtube",
+   "name": "YouTube",
+   "domains": [
+    "youtube.com",
+    "youtu.be"
+   ],
+   "brand": "youtube",
+   "hostsUserContent": true
+  },
+  {
+   "id": "twitch",
+   "name": "Twitch",
+   "domains": [
+    "twitch.tv"
+   ],
+   "brand": "twitch",
+   "hostsUserContent": true
+  },
+  {
+   "id": "microsoft",
+   "name": "Microsoft",
+   "domains": [
+    "microsoft.com",
+    "microsoftonline.com",
+    "office.com"
+   ],
+   "brand": "microsoft",
+   "hostsUserContent": true
+  },
+  {
+   "id": "google",
+   "name": "Google",
+   "domains": [
+    "google.com"
+   ],
+   "brand": "google",
+   "hostsUserContent": true
+  },
+  {
+   "id": "apple",
+   "name": "Apple",
+   "domains": [
+    "apple.com"
+   ],
+   "brand": "apple",
+   "hostsUserContent": true
+  },
+  {
+   "id": "dropbox",
+   "name": "Dropbox",
+   "domains": [
+    "dropbox.com",
+    "dropboxmail.com",
+    "dropboxusercontent.com"
+   ],
+   "brand": "dropbox",
+   "hostsUserContent": true
+  },
+  {
+   "id": "box",
+   "name": "Box",
+   "domains": [
+    "box.com"
+   ],
+   "brand": "box",
+   "hostsUserContent": true
+  },
+  {
+   "id": "zoom",
+   "name": "Zoom",
+   "domains": [
+    "zoom.us",
+    "zoom.com"
+   ],
+   "brand": "zoom",
+   "hostsUserContent": true
+  },
+  {
+   "id": "okta",
+   "name": "Okta",
+   "domains": [
+    "okta.com"
+   ],
+   "brand": "okta",
+   "hostsUserContent": true
+  },
+  {
+   "id": "github",
+   "name": "GitHub",
+   "domains": [
+    "github.com"
+   ],
+   "brand": "github",
+   "hostsUserContent": true
+  },
+  {
+   "id": "facebook",
+   "name": "Facebook",
+   "domains": [
+    "facebook.com",
+    "facebookmail.com",
+    "fb.com",
+    "meta.com"
+   ],
+   "brand": "facebook",
+   "hostsUserContent": true
+  },
+  {
+   "id": "instagram",
+   "name": "Instagram",
+   "domains": [
+    "instagram.com"
+   ],
+   "brand": "instagram",
+   "hostsUserContent": true
+  },
+  {
+   "id": "whatsapp",
+   "name": "WhatsApp",
+   "domains": [
+    "whatsapp.com",
+    "wa.me"
+   ],
+   "brand": "whatsapp",
+   "hostsUserContent": true
+  },
+  {
+   "id": "tiktok",
+   "name": "TikTok",
+   "domains": [
+    "tiktok.com"
+   ],
+   "brand": "tiktok",
+   "hostsUserContent": true
+  },
+  {
+   "id": "snapchat",
+   "name": "Snapchat",
+   "domains": [
+    "snapchat.com",
+    "snap.com"
+   ],
+   "brand": "snapchat",
+   "hostsUserContent": true
+  },
+  {
+   "id": "linkedin",
+   "name": "LinkedIn",
+   "domains": [
+    "linkedin.com",
+    "lnkd.in"
+   ],
+   "brand": "linkedin",
+   "hostsUserContent": true
+  },
+  {
+   "id": "amazon",
+   "name": "Amazon",
+   "domains": [
+    "amazon.com"
+   ],
+   "brand": "amazon",
+   "hostsUserContent": true
+  },
+  {
+   "id": "target",
+   "name": "Target",
+   "domains": [
+    "target.com"
+   ],
+   "brand": "target",
+   "hostsUserContent": true
+  },
+  {
+   "id": "ebay",
+   "name": "eBay",
+   "domains": [
+    "ebay.com"
+   ],
+   "brand": "ebay",
+   "hostsUserContent": true
+  },
+  {
+   "id": "etsy",
+   "name": "Etsy",
+   "domains": [
+    "etsy.com"
+   ],
+   "brand": "etsy",
+   "hostsUserContent": true
+  },
+  {
+   "id": "verizon",
+   "name": "Verizon",
+   "domains": [
+    "verizon.com",
+    "verizonwireless.com"
+   ],
+   "brand": "verizon",
+   "hostsUserContent": true
+  },
+  {
+   "id": "atandt",
+   "name": "AT&T",
+   "domains": [
+    "att.com"
+   ],
+   "brand": "att",
+   "hostsUserContent": true
+  },
+  {
+   "id": "adp",
+   "name": "ADP",
+   "domains": [
+    "adp.com"
+   ],
+   "brand": "adp",
+   "hostsUserContent": false
+  },
+  {
+   "id": "gusto",
+   "name": "Gusto",
+   "domains": [
+    "gusto.com"
+   ],
+   "brand": "gusto",
+   "hostsUserContent": false
+  },
+  {
+   "id": "paychex",
+   "name": "Paychex",
+   "domains": [
+    "paychex.com"
+   ],
+   "brand": "paychex",
+   "hostsUserContent": false
+  },
+  {
+   "id": "intuit",
+   "name": "Intuit",
+   "domains": [
+    "intuit.com",
+    "turbotax.com",
+    "quickbooks.com"
+   ],
+   "brand": "intuit",
+   "hostsUserContent": true
+  },
+  {
+   "id": "steam",
+   "name": "Steam",
+   "domains": [
+    "steampowered.com",
+    "steamcommunity.com",
+    "valvesoftware.com"
+   ],
+   "brand": "steam",
+   "hostsUserContent": true
+  },
+  {
+   "id": "playstation",
+   "name": "PlayStation",
+   "domains": [
+    "playstation.com"
+   ],
+   "brand": "playstation",
+   "hostsUserContent": true
+  },
+  {
+   "id": "roblox",
+   "name": "Roblox",
+   "domains": [
+    "roblox.com"
+   ],
+   "brand": "roblox",
+   "hostsUserContent": true
+  },
+  {
+   "id": "norton",
+   "name": "Norton",
+   "domains": [
+    "norton.com",
+    "nortonlifelock.com"
+   ],
+   "brand": "norton",
+   "hostsUserContent": true
+  },
+  {
+   "id": "mcafee",
+   "name": "McAfee",
+   "domains": [
+    "mcafee.com"
+   ],
+   "brand": "mcafee",
+   "hostsUserContent": true
+  },
+  {
+   "id": "uber",
+   "name": "Uber",
+   "domains": [
+    "uber.com",
+    "ubereats.com"
+   ],
+   "brand": "uber",
+   "hostsUserContent": false
+  },
+  {
+   "id": "airbnb",
+   "name": "Airbnb",
+   "domains": [
+    "airbnb.com"
+   ],
+   "brand": "airbnb",
+   "hostsUserContent": true
+  },
+  {
+   "id": "doordash",
+   "name": "DoorDash",
+   "domains": [
+    "doordash.com"
+   ],
+   "brand": "doordash",
+   "hostsUserContent": false
+  },
+  {
+   "id": "instacart",
+   "name": "Instacart",
+   "domains": [
+    "instacart.com"
+   ],
+   "brand": "instacart",
+   "hostsUserContent": false
+  },
+  {
+   "id": "ticketmaster",
+   "name": "Ticketmaster",
+   "domains": [
+    "ticketmaster.com"
+   ],
+   "brand": "ticketmaster",
+   "hostsUserContent": true
+  }
+ ],
+ "abusedEndings": [
+  "bid",
+  "buzz",
+  "cam",
+  "cf",
+  "click",
+  "country",
+  "cyou",
+  "date",
+  "ga",
+  "gq",
+  "icu",
+  "loan",
+  "lol",
+  "men",
+  "ml",
+  "monster",
+  "mov",
+  "quest",
+  "rest",
+  "review",
+  "sbs",
+  "support",
+  "tk",
+  "top",
+  "work",
+  "xyz",
+  "zip"
+ ],
+ "legacyEndings": [
+  "biz",
+  "com",
+  "edu",
+  "gov",
+  "info",
+  "int",
+  "mil",
+  "net",
+  "org"
+ ],
+ "reservedEndings": [
+  "example",
+  "invalid",
+  "localhost",
+  "test"
+ ],
+ "excessiveSubdomains": 3,
+ "homoglyphs": {
+  "а": "a",
+  "с": "c",
+  "е": "e",
+  "і": "i",
+  "ј": "j",
+  "о": "o",
+  "р": "p",
+  "ѕ": "s",
+  "х": "x",
+  "у": "y"
+ },
+ "digits": {
+  "0": "o",
+  "1": "il",
+  "3": "e",
+  "4": "a",
+  "5": "s",
+  "7": "t",
+  "8": "b"
+ },
+ "redirects": [
+  {
+   "domain": "google.com",
+   "path": "/url",
+   "parameters": [
+    "q",
+    "url"
+   ]
+  },
+  {
+   "domain": "google.com",
+   "path": "/amp/s/",
+   "parameters": null
+  },
+  {
+   "domain": "facebook.com",
+   "path": "/l.php",
+   "parameters": [
+    "u"
+   ]
+  },
+  {
+   "domain": "instagram.com",
+   "path": "/",
+   "parameters": [
+    "u"
+   ]
+  },
+  {
+   "domain": "linkedin.com",
+   "path": "/redir/redirect",
+   "parameters": [
+    "url"
+   ]
+  },
+  {
+   "domain": "youtube.com",
+   "path": "/redirect",
+   "parameters": [
+    "q"
+   ]
+  }
+ ]
+}
