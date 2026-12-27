@@ -16,6 +16,10 @@ from phishai.domain.teams.names import MAX_NAME_CHARS, clean_name
             "\u0639\u0644\u06cc\u200c\u0631",
             "\u0639\u0644\u06cc\u200c\u0631",
         ),  # a joiner between letters is spelling
+        ("Sam \u2764\ufe0f", "Sam \u2764\ufe0f"),  # a variation selector on what it changes
+        ("\u845b\U000e0100", "\u845b\U000e0100"),
+        ("\u5f20\u4e09", "\u5f20\u4e09"),
+        ("\u1112\u1161\u11ab", "\ud55c"),  # Hangul typed letter by letter
         ("=2+2", "=2+2"),  # the export makes it safe, the name stays as typed
     ],
 )
@@ -41,6 +45,16 @@ def test_a_name_is_kept_as_typed_but_for_its_spaces(typed: str, kept: str) -> No
         "1\u200c2",
         "a\ue000b",
         "\u0301",  # a mark on nothing
+        "\u3164",  # Hangul filler
+        "\uffa0",
+        "\u115f",
+        "\u1160",
+        "\u2800",  # Braille blank
+        "Sam \u3164",
+        "a\u034fb",  # combining grapheme joiner
+        "\u17b4",
+        "Sam \ufe0f",  # a variation selector on a space
+        "a\ufe0f\ufe0f",
         "x" * (MAX_NAME_CHARS + 1),
     ],
 )
