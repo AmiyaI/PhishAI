@@ -1,0 +1,415 @@
+{
+  "demo-email-01": {
+    "id": "demo-email-01",
+    "type": "email",
+    "difficulty": 2,
+    "content": {
+      "fromName": "PayPal Security",
+      "fromAddress": "security@paypal-security-verify.com",
+      "subject": "Account Security Alert",
+      "body": "We have detected suspicious activity on your PayPal account. To protect your information, verify your identity using the link below.\n\nFailure to verify within 24 hours will result in your account being suspended.\n\nSincerely,\nPayPal Security Team",
+      "linkText": "Verify my account",
+      "linkUrl": "https://paypal-security-verify.com/account/verify?id=12345&token=abc123"
+    },
+    "answer": "phishing",
+    "redFlags": [
+      {
+        "category": "credential_request",
+        "evidence": "verify your identity using the link below"
+      },
+      {
+        "category": "lookalike_domain",
+        "evidence": "security@paypal-security-verify.com"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "Failure to verify within 24 hours will result in your account being suspended"
+      },
+      {
+        "category": "suspicious_link",
+        "evidence": "https://paypal-security-verify.com/account/verify?id=12345&token=abc123"
+      }
+    ],
+    "explanation": "The message asks you to verify your identity through its link, and that ask is the warning sign: it is how passwords are stolen. The link and the sender are on paypal-security-verify.com, not PayPal's real domain, paypal.com; anyone can register a name that contains PayPal's. The threat of suspension is there to rush you. A real security alert lets you check in the app or on a site you type yourself.",
+    "organization": {
+      "id": "paypal",
+      "name": "PayPal",
+      "logo": "paypal",
+      "color": "#002991"
+    }
+  },
+  "demo-email-02": {
+    "id": "demo-email-02",
+    "type": "email",
+    "difficulty": 1,
+    "content": {
+      "fromName": "Target Rewards Center",
+      "fromAddress": "prize@target-rewards-winner.com",
+      "subject": "Congratulations! You've Won a $1,000 Target Gift Card!",
+      "body": "Dear Lucky Customer,\n\nYou have been randomly selected to receive a $1,000 Target gift card! To claim your prize, kindly reply with your full name, bank account number and routing number.\n\nA $49 processing fee must be paid in gift cards before the prize can be released.\n\nReply within 24 hours to claim your prize!\n\nTarget Rewards Center",
+      "linkText": "Claim my prize",
+      "linkUrl": "https://target-rewards-winner.com/claim-prize"
+    },
+    "answer": "phishing",
+    "redFlags": [
+      {
+        "category": "personal_information_request",
+        "evidence": "bank account number and routing number"
+      },
+      {
+        "category": "payment_or_gift_card_request",
+        "evidence": "A $49 processing fee must be paid in gift cards"
+      },
+      {
+        "category": "too_good_to_be_true",
+        "evidence": "randomly selected to receive a $1,000 Target gift card"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "Reply within 24 hours to claim your prize"
+      },
+      {
+        "category": "lookalike_domain",
+        "evidence": "prize@target-rewards-winner.com"
+      }
+    ],
+    "explanation": "It asks for your bank account and routing numbers and a fee paid in gift cards, and those asks give it away: no real company collects a fee in gift cards. You cannot win a contest you never entered, the 24 hour deadline is pressure, and target-rewards-winner.com is not Target's real domain, target.com. Scams like this are often written without a single mistake, so judge a message by what it asks for, not by its spelling.",
+    "organization": {
+      "id": "target",
+      "name": "Target",
+      "logo": "target",
+      "color": "#CC0000"
+    }
+  },
+  "demo-email-03": {
+    "id": "demo-email-03",
+    "type": "email",
+    "difficulty": 5,
+    "content": {
+      "fromName": "Apple ID Support",
+      "fromAddress": "helpdesk@apple-id-support-desk.com",
+      "subject": "Mandatory password reset for all Apple IDs",
+      "body": "Hello,\n\nFollowing this weekend's security update, all Apple ID users must reset their password. Accounts that are not updated by 5 PM today will be locked.\n\nOpen the reset page below, then enter your current password and choose a new one.\n\nThank you,\nApple ID Support",
+      "linkText": "https://appleid.apple.com/reset",
+      "linkUrl": "https://appleid.apple.com.apple-password-reset.net/login"
+    },
+    "answer": "phishing",
+    "redFlags": [
+      {
+        "category": "suspicious_link",
+        "evidence": "https://appleid.apple.com.apple-password-reset.net/login"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "Accounts that are not updated by 5 PM today will be locked"
+      },
+      {
+        "category": "credential_request",
+        "evidence": "enter your current password"
+      },
+      {
+        "category": "sender_mismatch",
+        "evidence": "helpdesk@apple-id-support-desk.com"
+      }
+    ],
+    "explanation": "The visible link text shows appleid.apple.com, which is a real Apple address, but the actual address is a subdomain of apple-password-reset.net, a different site that only borrows Apple's name. Read a web address from the right, starting just before the first single slash: the last two parts there, apple-password-reset.net, name the site you will actually reach. The sender is not on an Apple domain either. Combined with a same-day lockout threat and a request for your current password, this is credential phishing. Report it to IT through a channel you already know.",
+    "organization": {
+      "id": "apple",
+      "name": "Apple",
+      "logo": "apple",
+      "color": "#000000"
+    }
+  },
+  "demo-email-04": {
+    "id": "demo-email-04",
+    "type": "email",
+    "difficulty": 3,
+    "content": {
+      "fromName": "Spotify",
+      "fromAddress": "no-reply@spotify.com",
+      "subject": "Your Spotify Premium receipt",
+      "body": "Hi Jordan,\n\nThanks for your payment. This is a receipt for your Spotify Premium subscription; no action is needed.\n\nPlan: Premium Individual\nAmount charged: $11.99 to the card ending 4417\nBilling period: January 15 to February 14\n\nYou can review your plan at any time by signing in to spotify.com from your browser or the Spotify app.\n\nThe Spotify Team",
+      "linkText": "Manage your plan",
+      "linkUrl": "https://www.spotify.com/account/subscription/"
+    },
+    "answer": "legitimate",
+    "redFlags": [],
+    "explanation": "The sender and the link both use Spotify's real domain, spotify.com. The message greets you by name, matches a subscription you would recognize, shows only the last four digits of the card, and says no action is needed. It asks for nothing and invites you to check your account by going to the site yourself, which is exactly what a safe receipt looks like.",
+    "organization": {
+      "id": "spotify",
+      "name": "Spotify",
+      "logo": "spotify",
+      "color": "#1ED760"
+    }
+  },
+  "demo-voice-02": {
+    "id": "demo-voice-02",
+    "type": "voice",
+    "difficulty": 2,
+    "content": {
+      "callerId": "(415) 555-0163",
+      "claimedIdentity": "Apple Support",
+      "transcript": "Hi, I'm calling from Apple Support. Our system shows that your Apple ID has been breached and hackers are accessing your iCloud photos right now. I can secure it for you, but first I need you to install our remote access tool so I can take control of your screen. There is a one-time security fee of $299, which you can pay with Apple gift cards from any store.",
+      "audioUrl": "/voiceovers/demo-voice-02.mp3"
+    },
+    "answer": "phishing",
+    "redFlags": [
+      {
+        "category": "remote_access_request",
+        "evidence": "install our remote access tool so I can take control of your screen"
+      },
+      {
+        "category": "payment_or_gift_card_request",
+        "evidence": "pay with Apple gift cards"
+      },
+      {
+        "category": "impersonation",
+        "evidence": "calling from Apple Support"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "accessing your iCloud photos right now"
+      }
+    ],
+    "explanation": "Apple does not monitor your devices and call you about breaches. This caller wants remote control of your device, which gives them access to everything on it, and then asks for payment in gift cards, which no real support desk accepts. Hang up and do not install anything. If you are worried, contact Apple Support yourself through apple.com.",
+    "organization": {
+      "id": "apple",
+      "name": "Apple",
+      "logo": "apple",
+      "color": "#000000"
+    }
+  },
+  "demo-voice-03": {
+    "id": "demo-voice-03",
+    "type": "voice",
+    "difficulty": 4,
+    "content": {
+      "callerId": "CHASE BANK (312) 555-0148",
+      "claimedIdentity": "Chase fraud department",
+      "transcript": "Good afternoon, this is Dana from the Chase fraud department. We stopped a charge of $1,240 at an electronics store on your debit card. To reverse it, I need to verify your card number and the three-digit security code on the back. I'm also sending a six-digit code to your phone now; please read it back to me. We need to finish in the next ten minutes or the card will be frozen.",
+      "audioUrl": "/voiceovers/demo-voice-03.mp3"
+    },
+    "answer": "phishing",
+    "redFlags": [
+      {
+        "category": "code_request",
+        "evidence": "please read it back to me"
+      },
+      {
+        "category": "personal_information_request",
+        "evidence": "verify your card number and the three-digit security code on the back"
+      },
+      {
+        "category": "impersonation",
+        "evidence": "Dana from the Chase fraud department"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "in the next ten minutes or the card will be frozen"
+      }
+    ],
+    "explanation": "The caller ID shows CHASE BANK, but caller ID can be spoofed to show any name, so it proves nothing. A real fraud team already knows your card number and will never ask for the security code or for a one-time code sent to your phone; that code is what lets the caller sign in as you. The ten-minute deadline is pressure. Hang up and call the number printed on the back of your card.",
+    "organization": {
+      "id": "chase",
+      "name": "Chase",
+      "logo": "chase",
+      "color": "#117ACA"
+    }
+  },
+  "demo-voice-04": {
+    "id": "demo-voice-04",
+    "type": "voice",
+    "difficulty": 3,
+    "content": {
+      "callerId": "(704) 555-0136",
+      "claimedIdentity": "Wells Fargo card services",
+      "transcript": "Hi, my name is Renee and I'm with card services at Wells Fargo. The replacement card you ordered came back to us in the mail, so the address on your profile may be out of date. There is nothing to settle on this call, and I won't take a new address from you. When you have a minute, open the banking app you already have, or type wellsfargo.com into your browser, and check the address there. If you'd rather do it in person, any branch can help. We'll hold the card until you've had a look, and there is no deadline. Take care.",
+      "audioUrl": "/voiceovers/demo-voice-04.mp3"
+    },
+    "answer": "legitimate",
+    "redFlags": [],
+    "explanation": "A returned card would make a good cover story for stealing an address, so it is right to be wary here. What sets this call apart is how little the caller wants: Renee won't take your new address, offers no number to ring back and sets no time limit. You make the change yourself where you already bank, in the app, at wellsfargo.com or in a branch, so it is safe whoever was calling. Anyone can claim to be from Wells Fargo, and going there on your own means you never have to decide whether to believe them.",
+    "organization": {
+      "id": "wellsfargo",
+      "name": "Wells Fargo",
+      "logo": "wellsfargo",
+      "color": "#D71E28"
+    }
+  },
+  "demo-web-01": {
+    "id": "demo-web-01",
+    "type": "web",
+    "difficulty": 1,
+    "content": {
+      "url": "http://netflix-account-update.com/login",
+      "pageTitle": "Sign in to Netflix",
+      "brandName": "Netflix",
+      "formFields": [
+        "Email or phone number",
+        "Password"
+      ],
+      "submitLabel": "Sign In",
+      "notice": "Your payment failed. Sign in again within 15 minutes to avoid losing access to your account."
+    },
+    "answer": "phishing",
+    "redFlags": [
+      {
+        "category": "credential_request",
+        "evidence": "Password"
+      },
+      {
+        "category": "lookalike_domain",
+        "evidence": "netflix-account-update.com"
+      },
+      {
+        "category": "suspicious_link",
+        "evidence": "http://netflix-account-update.com/login"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "within 15 minutes to avoid losing access"
+      }
+    ],
+    "explanation": "The page wants your password, and it is not on Netflix's real domain, netflix.com: netflix-account-update.com is a different site with Netflix's name added. A copied logo and layout prove nothing, and neither would a padlock, because most phishing sites use https. The address bar is what tells you where you are.",
+    "organization": {
+      "id": "netflix",
+      "name": "Netflix",
+      "logo": "netflix",
+      "color": "#E50914"
+    }
+  },
+  "demo-web-02": {
+    "id": "demo-web-02",
+    "type": "web",
+    "difficulty": 3,
+    "content": {
+      "url": "https://secure-banking.bankofamerica-signin-verify.com/login",
+      "pageTitle": "Bank of America Online Banking",
+      "brandName": "Bank of America",
+      "formFields": [
+        "Username",
+        "Password",
+        "Mother's maiden name",
+        "Card PIN"
+      ],
+      "submitLabel": "Secure Login",
+      "notice": "Unusual sign-in detected. Confirm your identity within 30 minutes to keep online banking active."
+    },
+    "answer": "phishing",
+    "redFlags": [
+      {
+        "category": "lookalike_domain",
+        "evidence": "bankofamerica-signin-verify.com"
+      },
+      {
+        "category": "credential_request",
+        "evidence": "Card PIN"
+      },
+      {
+        "category": "personal_information_request",
+        "evidence": "Mother's maiden name"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "Confirm your identity within 30 minutes"
+      }
+    ],
+    "explanation": "The site you would actually reach is bankofamerica-signin-verify.com, not the bank's own domain, bankofamerica.com; a name that contains the bank's is still someone else's site, and words like secure-banking at the front are decoration. No bank sign-in page asks for your card PIN or security answers all at once. The deadline is there to stop you from checking.",
+    "organization": {
+      "id": "bankofamerica",
+      "name": "Bank of America",
+      "logo": "bankofamerica",
+      "color": "#012169"
+    }
+  },
+  "demo-web-03": {
+    "id": "demo-web-03",
+    "type": "web",
+    "difficulty": 2,
+    "content": {
+      "url": "https://signin.ebay.com/",
+      "pageTitle": "Sign in or Register | eBay",
+      "brandName": "eBay",
+      "formFields": [
+        "Email or username"
+      ],
+      "submitLabel": "Continue",
+      "notice": "New to eBay? Create an account."
+    },
+    "answer": "legitimate",
+    "redFlags": [],
+    "explanation": "The page is on signin.ebay.com, a subdomain of ebay.com, the marketplace's real domain, and asks only for the email or username you use there. There is no countdown or threat. A padlock alone would not prove that; the domain does. Reaching a sign-in page by typing the address or using a bookmark, rather than following a link from a message, is the safest way to sign in.",
+    "organization": {
+      "id": "ebay",
+      "name": "eBay",
+      "logo": "ebay",
+      "color": "#E53238"
+    }
+  },
+  "demo-web-04": {
+    "id": "demo-web-04",
+    "type": "web",
+    "difficulty": 5,
+    "content": {
+      "url": "https://www.dropbox.com.dropbox-shared-files.net/s/8f3k2",
+      "pageTitle": "Shared with you | Dropbox",
+      "brandName": "Dropbox",
+      "formFields": [
+        "Work email",
+        "Password"
+      ],
+      "submitLabel": "Sign in to view",
+      "notice": "Mia Chen shared 'Q3 budget final.xlsx' with you. Sign in to open the file."
+    },
+    "answer": "phishing",
+    "redFlags": [
+      {
+        "category": "credential_request",
+        "evidence": "Sign in to open the file"
+      },
+      {
+        "category": "lookalike_domain",
+        "evidence": "www.dropbox.com.dropbox-shared-files.net"
+      },
+      {
+        "category": "unexpected_attachment",
+        "evidence": "shared 'Q3 budget final.xlsx' with you"
+      },
+      {
+        "category": "impersonation",
+        "evidence": "Mia Chen shared"
+      }
+    ],
+    "explanation": "The address starts with www.dropbox.com, which looks right, but the registered site is dropbox-shared-files.net, because everything before it is just a subdomain. That name contains Dropbox, yet it is not Dropbox's domain, dropbox.com. An unexpected shared file from a colleague is a common lure for stealing work passwords. If you were not expecting the file, ask the colleague through another channel before signing in anywhere.",
+    "organization": {
+      "id": "dropbox",
+      "name": "Dropbox",
+      "logo": "dropbox",
+      "color": "#0061FF"
+    }
+  },
+  "demo-web-05": {
+    "id": "demo-web-05",
+    "type": "web",
+    "difficulty": 4,
+    "content": {
+      "url": "https://accounts.google.com/",
+      "pageTitle": "Sign in | Google Accounts",
+      "brandName": "Google",
+      "formFields": [
+        "Email or phone"
+      ],
+      "submitLabel": "Next",
+      "notice": "After you enter your email you will be asked for your password or passkey on the next screen."
+    },
+    "answer": "legitimate",
+    "redFlags": [],
+    "explanation": "accounts.google.com is a subdomain of google.com, Google's real domain, so this is the genuine sign-in page. Reading from the right, the registered domain is what matters, and here it is Google's. Asking for the email first and the password on the next step is a normal sign-in flow.",
+    "organization": {
+      "id": "google",
+      "name": "Google",
+      "logo": "google",
+      "color": "#4285F4"
+    }
+  }
+}

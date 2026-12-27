@@ -1,6 +1,6 @@
 import { ArrowCounterClockwiseIcon, ArrowRightIcon } from '@phosphor-icons/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useReducer, useState, type Dispatch } from 'react'
+import { useId, useLayoutEffect, useReducer, useRef, useState, type Dispatch } from 'react'
 import { Link } from 'react-router'
 import { queryKeys } from '../../api/queryKeys.ts'
 import { useApi } from '../../api/useApi.ts'
@@ -12,7 +12,8 @@ import { Reveal } from '../../components/Reveal.tsx'
 import { panelId, tabId } from '../../scenario/channelIds.ts'
 import { ChannelTabs } from '../../scenario/ChannelTabs.tsx'
 import { CHANNEL_PLURALS } from '../../scenario/labels.ts'
-import { claimArrival, claimFocus, type FocusClaim } from '../../components/focusHandoff.ts'
+import { claimArrival, claimFocus, handOffFocus, type FocusClaim } from '../../components/focusHandoff.ts'
+import { resultInReadingOrder } from '../../scenario/readingOrder.ts'
 import { ResultPanel } from '../../scenario/ResultPanel.tsx'
 import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
@@ -152,6 +153,15 @@ function ChannelPanel({
   const [answered, setAnswered] = useState<{ scenarioId: string; round: number; claim: FocusClaim } | null>(null)
   /** What led to the scenario on screen: this panel arriving (its channel chosen; it is keyed by channel), or Next. For an outcome shown with no press of its answer. */
   const [shownBy, setShownBy] = useState<FocusClaim>(claimArrival)
+  /** What a press of Next, See your score or Start over led to. The button is gone by then, so focus goes to the new screen's heading, as in a signed in round. */
+  const screen = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (shownBy.kind !== 'press') return
+    const heading = screen.current?.querySelector<HTMLElement>('h3')
+    if (!heading) return
+    if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1
+    handOffFocus(heading, shownBy)
+  }, [shownBy])
 
   if (scenarios.isPending) return <ScenarioSkeleton label="Loading scenarios" />
   if (scenarios.isError) {
@@ -180,25 +190,29 @@ function ChannelPanel({
 
   if (progress.finished) {
     return (
-      <Finished
-        channel={channel}
-        progress={progress}
-        total={total}
-        onSwitch={onSwitch}
-        onRestart={() => {
-          grade.reset()
-          dispatch({ type: 'restart', channel })
-        }}
-      />
+      <div ref={screen}>
+        <Finished
+          channel={channel}
+          progress={progress}
+          total={total}
+          onSwitch={onSwitch}
+          onRestart={() => {
+            setShownBy(claimFocus())
+            grade.reset()
+            dispatch({ type: 'restart', channel })
+          }}
+        />
+      </div>
     )
   }
 
-  const result = progress.results[scenario.id]
+  const graded = progress.results[scenario.id]
+  const result = graded && resultInReadingOrder(scenario, graded)
   const pending = grade.isPending ? grade.variables.verdict : null
 
   return (
     <div className="flex flex-col gap-3">
-      <div key={scenario.id} className="enter">
+      <div key={scenario.id} ref={screen} className="enter">
         <ScenarioView
           fit
           scenario={scenario}

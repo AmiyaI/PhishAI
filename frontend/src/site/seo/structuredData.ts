@@ -5,10 +5,11 @@
 //
 // No contact address: the home page does not show one (the privacy page does).
 // Types and why (docs/discoverability.md): Organization, WebSite and WebApplication on
-// the home page; FAQPage next to the visible FAQ; BreadcrumbList on the legal pages.
+// the home page; FAQPage next to a visible FAQ; WebApplication on the link checker; Article on
+// a guide; BreadcrumbList on every page that shows one, and on the legal pages.
 // No ratings, reviews, prices other than free, or search action: the site has none.
 import { hero, keyFeatures } from '../../features/landing/content.ts'
-import { SITE_NAME, type PublicPage } from './pages.ts'
+import { CHECK_PATH, PUBLIC_PAGES, SITE_NAME, pageName, type PublicPage } from './pages.ts'
 import { siteHref } from './head.ts'
 
 export type JsonLd = Record<string, unknown>
@@ -71,23 +72,57 @@ export function faqPage(items: readonly { question: string; answer: string }[]):
   }
 }
 
-/** Home, then the page: a two item trail for the legal pages. */
+/** The trail to the page: home, the list it belongs to if any, then the page by its short name. */
 export function breadcrumbs(siteUrl: string, page: PublicPage, homeName: string): JsonLd {
+  const parent = page.kind === 'guide' ? PUBLIC_PAGES.filter((candidate) => candidate.kind === 'guides') : []
+  const trail = [{ name: homeName, path: '/' }, ...[...parent, page].map((step) => ({ name: pageName(step), path: step.path }))]
   return {
     '@context': CONTEXT,
     '@type': 'BreadcrumbList',
-    itemListElement: [
-      { '@type': 'ListItem', position: 1, name: homeName, item: siteHref(siteUrl, '/') },
-      { '@type': 'ListItem', position: 2, name: page.title.split(' · ')[0] ?? page.title, item: siteHref(siteUrl, page.path) },
-    ],
+    itemListElement: trail.map((step, index) => ({ '@type': 'ListItem', position: index + 1, name: step.name, item: siteHref(siteUrl, step.path) })),
   }
 }
 
-/** The JSON-LD blocks a page carries beyond the FAQ, which sits with the FAQ's own markup. */
+/** The link checker, rendered with the page that shows its name and what it does (CheckPage.tsx). */
+export function checkerApplication(siteUrl: string, name: string, description: string): JsonLd {
+  return {
+    '@context': CONTEXT,
+    '@type': 'WebApplication',
+    name,
+    description,
+    url: siteHref(siteUrl, CHECK_PATH),
+    applicationCategory: 'SecurityApplication',
+    operatingSystem: 'Any',
+    inLanguage: 'en',
+    isAccessibleForFree: true,
+    offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+    publisher: { '@type': 'Organization', '@id': organizationId(siteUrl), name: SITE_NAME, url: siteHref(siteUrl, '/') },
+  }
+}
+
+/** A guide: who wrote it, when, and when it last really changed. The page shows the same (GuidePage.tsx). */
+export function article(siteUrl: string, guide: { path: string; title: string; description: string; published: string; modified: string }): JsonLd {
+  const organization = { '@type': 'Organization', '@id': organizationId(siteUrl), name: SITE_NAME, url: siteHref(siteUrl, '/') }
+  return {
+    '@context': CONTEXT,
+    '@type': 'Article',
+    headline: guide.title,
+    description: guide.description,
+    image: siteHref(siteUrl, `/brand/share${guide.path}.png`),
+    datePublished: guide.published,
+    dateModified: guide.modified,
+    inLanguage: 'en',
+    isAccessibleForFree: true,
+    mainEntityOfPage: siteHref(siteUrl, guide.path),
+    author: organization,
+    publisher: organization,
+  }
+}
+
+/** The JSON-LD blocks a page carries beyond those that sit with their own content (the FAQs, the checker, a guide). */
 export function pageStructuredData(page: PublicPage, siteUrl: string): JsonLd[] {
   if (page.kind === 'landing') return [homeGraph(siteUrl)]
-  if (page.kind === 'legal') return [breadcrumbs(siteUrl, page, 'Home')]
-  return []
+  return page.kind === 'account' ? [] : [breadcrumbs(siteUrl, page, 'Home')]
 }
 
 /** Serialised for a script element: "<" is escaped so no text can close the element. */

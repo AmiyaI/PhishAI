@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useBrowserReady } from '../site/clientState.ts'
 import { Link, Navigate, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { scrollKey } from '../site/scrollKey.ts'
@@ -11,9 +11,12 @@ import { Seo } from '../site/seo/Seo.tsx'
 import { Footer } from './Footer.tsx'
 import { SiteHeader, type NavItem } from './SiteHeader.tsx'
 import { SkipLink, SkipMotion } from './SkipLink.tsx'
+import { useRouteFocus, useSectionFocus } from './useRouteFocus.ts'
 
 const ITEMS: readonly NavItem[] = [
   { label: 'How it works', to: '/#how-it-works', section: true },
+  { label: 'Link checker', to: '/check' },
+  { label: 'Guides', to: '/guides', alsoCurrentOn: ['/guides'] },
   { label: 'FAQ', to: '/#faq', section: true },
 ]
 
@@ -24,6 +27,10 @@ export function SiteLayout() {
   // A page's file name (/privacy.html) is not its address: it goes to the address, as the hosting does.
   const alias = canonicalOfAlias(pathname)
   const [menuOpen, setMenuOpen] = useState(false)
+  const main = useRef<HTMLElement>(null)
+  /** A page that loaded late and could not take focus, said instead (useRouteFocus). */
+  const arrived = useRouteFocus(main)
+  useSectionFocus(main)
   // While the session is read (Amplify loads after the first paint), show the link a stored
   // session suggests, so a signed in visitor's header does not flip from Sign in.
   const [storedSession] = useState(hasStoredSession)
@@ -36,6 +43,9 @@ export function SiteLayout() {
     <>
       <SkipLink />
       <SkipMotion />
+      <p className="sr-only" role="status" aria-live="polite">
+        {arrived}
+      </p>
       <SiteHeader
         label="Main"
         items={ITEMS}
@@ -59,7 +69,7 @@ export function SiteLayout() {
         )}
       />
       <div inert={menuOpen} className="flex min-h-dvh flex-col">
-        <main id="main" tabIndex={-1} className="flex-1 focus:outline-none">
+        <main id="main" ref={main} tabIndex={-1} className="flex-1 focus:outline-none">
           {/* A page has one address, without a trailing slash (site/seo/pages.ts): the other spelling is not found. */}
           {alias !== null ? <Navigate to={{ pathname: alias, search, hash }} replace /> : pathname.length > 1 && pathname.endsWith('/') ? (
             <>

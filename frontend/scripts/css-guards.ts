@@ -103,8 +103,15 @@ export const BADGE_ROOTS = ['badge-art'] as const
 /** The signed in app's luminous roots: light there is earned, and behind text it takes only the capped strengths. */
 export const APP_ROOTS = [...MOMENT_ROOTS, ...BADGE_ROOTS] as const
 
+/**
+ * The public pages after the home page (styles/public.css): the link checker, the index of guides,
+ * a guide's opening message, the first screen of the pages for firms, and the way on to the demo.
+ * Light behind text there takes only the capped strengths, as in the app.
+ */
+export const PUBLIC_ROOTS = ['scan-stage', 'shelf-stage', 'specimen-stage', 'firm-stage', 'practice-stage'] as const
+
 /** Every luminous root: light, gradients and animation beyond the interface's own states live only under these. */
-export const SECTION_ROOTS = [...LANDING_ROOTS, ...APP_ROOTS] as const
+export const SECTION_ROOTS = [...LANDING_ROOTS, ...APP_ROOTS, ...PUBLIC_ROOTS] as const
 
 const ROOT = new RegExp(`^(?:(?::root|html)(?:\\[[^\\]]*\\])*\\s+)?\\.(${SECTION_ROOTS.join('|')})(?![\\w-])`)
 
@@ -216,11 +223,21 @@ export function gradientViolations(rules: readonly FlatRule[]): string[] {
 export const MOMENT_NO_TEXT = ['moment-segment', 'moment-level-glint', 'moment-edge', 'moment-answer-edge', 'moment-reveal-edge', 'badge-svg'] as const
 
 /**
- * Light behind text in the app's luminous roots (the moments and the badge art) that does not take its strength from a capped token:
+ * The same for the public pages: the beam that enters the checker's glass and the fan that leaves it,
+ * the lit rims of the panes, and the light that passes over an address or a message once and is gone.
+ * The sonar's sweep counts too, because everything written on the sonar has a flat ground of its own.
+ */
+export const PUBLIC_NO_TEXT = ['scan-beam', 'scan-packet', 'scan-fan', 'scan-rim', 'scan-sweep', 'shelf-rim', 'specimen-sweep', 'firm-rim', 'firm-sweep'] as const
+
+const CAPPED_ROOTS: readonly string[] = [...APP_ROOTS, ...PUBLIC_ROOTS]
+const NO_TEXT: readonly string[] = [...MOMENT_NO_TEXT, ...PUBLIC_NO_TEXT]
+
+/**
+ * Light behind text in the luminous roots of the app (the moments and the badge art) and of the public pages that does not take its strength from a capped token:
  * a brand light stop in a background gradient must be `color-mix(in srgb, var(--glow-…) var(--capped), transparent)`
  * with a token from `capped` (whose per theme values the caller holds to B4's caps). A literal
  * percentage, a calculation, an uncapped token or a bare full strength stop is caught, in either
- * theme's rules, except on a part where no text sits (MOMENT_NO_TEXT).
+ * theme's rules, except on a part where no text sits (MOMENT_NO_TEXT, PUBLIC_NO_TEXT).
  */
 export function momentGlowViolations(rules: readonly FlatRule[], capped: readonly string[]): string[] {
   const found: string[] = []
@@ -235,9 +252,9 @@ export function momentGlowViolations(rules: readonly FlatRule[], capped: readonl
   for (const rule of rules) {
     if (isKeyframes(rule)) continue
     const section = sectionOf(rule.selector)
-    if (!section || !(APP_ROOTS as readonly string[]).includes(section)) continue
+    if (!section || !CAPPED_ROOTS.includes(section)) continue
     const target = topLevel(rule.selector, ',').map((part) => part.trim().split(/\s+/).at(-1) ?? '')
-    if (target.every((part) => MOMENT_NO_TEXT.some((name) => new RegExp(`\\.${name}(?![\\w-])`).test(part)))) continue
+    if (target.every((part) => NO_TEXT.some((name) => new RegExp(`\\.${name}(?![\\w-])`).test(part)))) continue
     for (const { property, value } of rule.declarations) {
       // Every way of painting a colour behind the part (a gradient or a flat colour), and a light kept in a custom property to be painted through it.
       if (!/^background(?:-image|-color)?$/.test(property) && !property.startsWith('--')) continue

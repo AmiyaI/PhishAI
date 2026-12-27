@@ -23,6 +23,7 @@ from phishai.api.requests import (
     ReviewAnswerRequest,
     StartRoundRequest,
     WaitlistJoinRequest,
+    names_interest,
     parse_body,
     parse_item_id,
     parse_records_cursor,
@@ -387,20 +388,25 @@ def _progression_routes(
 def _waitlist_routes(
     app: APIGatewayHttpResolver, waitlist: WaitlistService, request_body: BodyReader
 ) -> None:
-    """The public waitlist (docs/architecture.md, Waitlist)."""
+    """The public waitlist and the interest lists (docs/architecture.md, Waitlist)."""
 
     @app.post("/v1/waitlist")
     def join_waitlist() -> Response[str]:
-        waitlist.require_waitlist_mode()
+        event = app.current_event
+        encoded = event.is_base64_encoded is True
+        waitlist.require_waitlist_mode(
+            names_interest=names_interest(event.body, base64_encoded=encoded)
+        )
         body = request_body(WaitlistJoinRequest)
         request = JoinRequest(
             email=body.email,
             consent_version=body.consent_version,
             source=body.source,
             honeypot=body.website,
+            interest=body.interest,
         )
         # The address API Gateway saw the connection come from; no header can set it.
-        waitlist.join(request, app.current_event.request_context.http.source_ip)
+        waitlist.join(request, event.request_context.http.source_ip)
         # One answer for an address that was new, already listed or discarded.
         return _json(HTTPStatus.ACCEPTED, {"status": "received"})
 

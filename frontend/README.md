@@ -200,8 +200,9 @@ built site under the deployed policy and fails on any violation.
 run by a plugin in `vite.config.ts` after the bundle): the app's own routes and
 components are rendered with `react-dom/static` (`src/prerender/entry.tsx`) and
 written from the shell as `index.html` (home), `privacy.html`, `terms.html`,
-`sign-in.html`, `sign-up.html` or `waitlist.html`, `confirm.html` and
-`forgot-password.html`, each with its own title, description, canonical, Open
+`check.html`, `guides.html` and a file per guide in `guides/`, `teams.html`,
+`brand-watch.html`, `sign-in.html`, `sign-up.html` or `waitlist.html`,
+`confirm.html` and `forgot-password.html`, each with its own title, description, canonical, Open
 Graph and robots tags. `app.html` is the shell for the signed in app and
 `404.html` for unknown addresses. The app never hydrates that HTML: it starts
 with `createRoot(...).render(...)`, as it always did, and replaces the static page
@@ -223,7 +224,9 @@ position that keeps it there is written right after it (`src/site/KeepScroll.tsx
   The build writes them as a stylesheet and fails if a style attribute remains.
 - `src/site/seo/pages.ts` is the one list of public pages (title, description,
   whether it may be listed). `scripts/seo.test.ts` fails if it and the router
-  disagree. A new public route needs an entry there.
+  disagree. A new public route needs an entry there, its `.html` redirect in
+  `../infra/hosting.tf` and, for a tool, guide or business page, a share picture
+  (`node scripts/share-pictures.ts`).
 - `<Seo />` (in `SiteLayout`) renders the tags and structured data for the
   current address, from `head.ts` and `structuredData.ts`; the build writes the
   same tags into the files. Pages no longer set their own title or canonical.
@@ -247,7 +250,7 @@ src/
   auth/         Amplify adapter behind a small AuthService interface
   app/          providers, routes, query client
   config/       environment validation
-  features/     landing, demo, auth, waitlist, home, round, review, analyze, progress, legal, not found
+  features/     landing, demo, check, guides, reading, business, auth, waitlist, home, round, review, analyze, progress, legal, not found
   reward/       the intensity ladder, which moment each screen plays, count ups
   focus/        the focus timer and focus sounds in the signed in header
   progression/  level ladder, progression copy, next step, queries and marks shared by the app screens
@@ -308,6 +311,30 @@ e2e/            Playwright specs and API mocks
   open after all. The API answers a new and a listed address alike, so the
   confirmation says only that the address is on the list. `e2e/waitlist.spec.ts`
   runs against a waitlist mode build in all four looks.
+- **The checker, the guides and the pages for firms** (public, prerendered,
+  each a chunk of its own so the landing page never downloads them).
+  - `features/check/` reads a link or a sender in the browser by the backend's
+    rules; its README says how the two are held together. `e2e/check.spec.ts`
+    checks an address with the connection cut and compares what the browser
+    stores before and after.
+  - `features/guides/` is one data file per guide (`pages/`), drawn by
+    `GuidePage.tsx`. To add one: its entry in `list.ts`, its file in `pages/`, its
+    import in `modules.ts`, its sources in `sources.ts`, a row in
+    `../docs/discoverability.md`, a redirect in `../infra/hosting.tf`, then
+    `node scripts/share-pictures.ts` and
+    `UPDATE_REVISIONS=1 pnpm exec vitest run scripts/guide-revisions.test.ts`.
+    After changing a guide's text, move its `modified` and run the last one.
+    A guide opens on its first section (`GuideStage.tsx`), so that section holds
+    the message; `specimens.ts` has its telling line for the index, and the message
+    the index itself opens on. Flags are numbered as they are met in the message,
+    here and after an answer (`src/scenario/readingOrder.ts`).
+  - `features/business/` is the two pages for firms and the form that puts an
+    address on that offer's list (`joinWaitlist` with `interest`), in either sign
+    up mode. Its consent text is `features/waitlist/interestConsent.ts`. The
+    pictures on them (the first screen, and `Moments.tsx` in the middle) are made
+    up and say so (`previews.ts`).
+  - Their light is in `styles/public.css` (design rules B4), and what they share
+    in `features/reading/` (sections, questions, the way on to the demo).
 - **Text stays text.** Scenario and model output is never rendered as HTML.
   Scenario links are shown as text, call audio plays only from this site or
   over https, and web scenarios show a picture of a form with no inputs.

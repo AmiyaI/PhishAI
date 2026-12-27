@@ -1202,6 +1202,66 @@ run "hosting_app_is_wired_to_the_stack" {
         status = "301"
       },
       {
+        source = "/check.html"
+        target = "/check"
+        status = "301"
+      },
+      {
+        source = "/guides.html"
+        target = "/guides"
+        status = "301"
+      },
+      {
+        source = "/guides/how-to-read-a-web-address.html"
+        target = "/guides/how-to-read-a-web-address"
+        status = "301"
+      },
+      {
+        source = "/guides/fake-payment-emails.html"
+        target = "/guides/fake-payment-emails"
+        status = "301"
+      },
+      {
+        source = "/guides/fake-sign-in-pages.html"
+        target = "/guides/fake-sign-in-pages"
+        status = "301"
+      },
+      {
+        source = "/guides/text-message-scams.html"
+        target = "/guides/text-message-scams"
+        status = "301"
+      },
+      {
+        source = "/guides/bank-phone-scams.html"
+        target = "/guides/bank-phone-scams"
+        status = "301"
+      },
+      {
+        source = "/guides/tech-support-calls.html"
+        target = "/guides/tech-support-calls"
+        status = "301"
+      },
+      {
+        source = "/guides/changed-bank-details.html"
+        target = "/guides/changed-bank-details"
+        status = "301"
+      },
+      {
+        source = "/guides/clicked-a-phishing-link.html"
+        target = "/guides/clicked-a-phishing-link"
+        status = "301"
+      },
+      {
+        source = "/teams.html"
+        target = "/teams"
+        status = "301"
+      },
+      {
+        source = "/brand-watch.html"
+        target = "/brand-watch"
+        status = "301"
+      },
+      {
         source = "/app.html"
         target = "/app"
         status = "301"

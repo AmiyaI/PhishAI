@@ -1025,6 +1025,33 @@ reach the bound. To stop joins without opening accounts, set the cap at or
 below the current count: once the daily limits let a request through, it is
 409 `waitlist_full`.
 
+**The interest lists** (`teams` and `brand_watch`: people who asked on `/teams`
+or `/brand-watch` to be written to about that offer; `docs/architecture.md`,
+Interest lists). They take addresses in both sign up modes from the deploy that
+carries contract 1.12.0. Before that deploy, `admin@phishai.co` must be able to
+send as well as receive.
+
+```sh
+cd backend
+uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production count --list teams
+uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production export --list brand_watch --out brand-watch-prod.csv
+```
+
+1. Read a list with `export --list`, then write to each person yourself, one
+   message to one address, from `admin@phishai.co`, about that offer and nothing
+   else. Never use the launch email's Bcc batches here, and never send the
+   launch email to these addresses: they did not agree to it.
+2. Delete the export file once you have written.
+3. A removal request covers every list: `delete` (above) removes the address
+   from all of them. Delete your conversation with that person too, and empty
+   the trash, within the same 7 days.
+4. When an offer is dropped, `purge --list <name> --export <file>
+   --confirm-delete-exported` clears that list. The launch steps' plain `purge`
+   never touches it.
+
+The alarms cover every list and do not say which one: run `count` for the
+waitlist and for each interest list.
+
 **When the near capacity alarm fires** (90 percent of `waitlist_max_entries`
 admitted joins, repeats included, or a join that could not read the count
 after it was admitted, the record `waitlist count unreadable`: run `count` to
@@ -2286,6 +2313,14 @@ answers `404` with `/404.html` for any address that has no file (Amplify's
 documented custom 404 page rule), so an unknown address is a real 404 for a
 search engine, not a `200` soft 404. A `200` rewrite applies even where a file
 exists, so the only `200` rule is under `/app`, where no file is shipped and a file extension excludes the address.
+`/guides` is served from `guides.html` while the guides themselves are files in
+a folder of the same name (`guides/<guide>.html`). Amplify's documentation does
+not say which of the two wins for `/guides`, so check at the cutover that
+`/guides` answers `200` with the list and no redirect to `/guides/`. The
+route check takes it as its file
+(`check-site-routes.sh https://phishai.co /app/progress strict /guides text/html`).
+If it does not, a `200` rule from `/guides` to `/guides.html`, like the one for
+`/app`, settles it.
 `tests/security.tftest.hcl`, `frontend/scripts/spa-rewrite.test.ts` and an
 end-to-end check of the built site keep the rules and the shipped files in
 agreement; `vite preview` serves the built site by the same rules

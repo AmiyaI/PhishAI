@@ -2,9 +2,10 @@
 
 import base64
 import binascii
+import json
 import math
 import re
-from typing import Annotated, ClassVar
+from typing import Annotated, ClassVar, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
@@ -16,6 +17,8 @@ from pydantic import (
     StrictInt,
     StringConstraints,
     ValidationError,
+    field_validator,
+    model_validator,
 )
 from pydantic_core import ErrorDetails
 
@@ -27,7 +30,9 @@ from phishai.domain.waitlist import (
     MAX_HONEYPOT_CHARS,
     MIN_EMAIL_CHARS,
     ConsentVersion,
+    Interest,
     WaitlistSource,
+    consent_fits,
     normalise_email,
 )
 
@@ -173,6 +178,33 @@ class WaitlistJoinRequest(RequestBody):
     source: WaitlistSource | None = None
     # The hidden field: people never see it, so anything in it was filled by a program.
     website: Annotated[str, StringConstraints(max_length=MAX_HONEYPOT_CHARS)] = ""
+    interest: Interest | None = None
+
+    @field_validator("interest", mode="before")
+    @classmethod
+    def _not_null(cls, value: object) -> object:
+        """The contract's optional property is left out, never null."""
+        if value is None:
+            raise ValueError("is not one of the lists")
+        return value
+
+    @model_validator(mode="after")
+    def _consent_is_for_this_list(self) -> Self:
+        if not consent_fits(self.interest, self.consent_version):
+            raise ValueError("consentVersion is not a text shown for this list")
+        return self
+
+
+def names_interest(body: str | None, *, base64_encoded: bool) -> bool:
+    """Whether a joinWaitlist body names an interest list, before it is validated: a body
+    that cannot be read names none. Bounded like parse_body, which decides the rest."""
+    if not body or len(body) > 2 * WaitlistJoinRequest.max_body_bytes:
+        return False
+    try:
+        document = json.loads(base64.b64decode(body, validate=True) if base64_encoded else body)
+    except ValueError, RecursionError:
+        return False
+    return isinstance(document, dict) and "interest" in document
 
 
 def _describe(error: ErrorDetails) -> str:

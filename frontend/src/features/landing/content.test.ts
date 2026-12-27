@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import * as business from '../business/content.ts'
+import { BUSINESS_PAGES } from '../business/list.ts'
+import { checkFaq, checkPage, howItWorks } from '../check/content.ts'
+import { guidesPage } from '../guides/content.ts'
+import { GUIDES } from '../guides/list.ts'
 import * as legal from '../legal/content.ts'
 import * as consent from '../waitlist/consent.ts'
+import { interestConsentText } from '../waitlist/interestConsent.ts'
 import * as waitlist from '../waitlist/content.ts'
 import * as landing from './content.ts'
 import { stakes } from './stakes.ts'
@@ -24,9 +30,13 @@ function strings(value: unknown): string[] {
   return []
 }
 
+// An address and a date are not copy: /brand-watch and 2026-12-27 keep their hyphens.
+const isCopy = (text: string) => !text.startsWith('/') && !/^[a-z0-9-]+$/.test(text)
+const pages = [...strings(business), ...strings(BUSINESS_PAGES), ...strings(guidesPage), ...strings(GUIDES), interestConsentText('teams')].filter(isCopy)
+
 // The hero's explanation is copy; the example email itself is
 // sample content and quotes real looking addresses, hyphens included.
-const copy = [...strings(landing), ...strings(legal), ...strings(waitlist), consent.CONSENT_TEXT, heroSummary]
+const copy = [...strings(landing), ...strings(legal), ...strings(waitlist), consent.CONSENT_TEXT, heroSummary, ...strings(checkPage), ...strings(howItWorks), ...strings(checkFaq), ...pages]
 
 describe('marketing and legal copy', () => {
   it('has copy to check', () => {

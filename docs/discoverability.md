@@ -29,7 +29,7 @@ rendering "a workaround and not a recommended solution". Social scrapers
 (Open Graph) and most AI assistants' fetchers do not run scripts at all.
 
 Chosen: **build time prerendering with the app's own components, replaced by the
-app in one step** (not hydrated: see "The hand-over"). The public pages are a fixed, small list that never depends on
+app in one step** (not hydrated: see "The hand-over"). The public pages are a fixed, short list that never depends on
 the visitor, so static files are the cheapest, fastest (CDN cached) form, and
 no server runtime is added to Amplify Hosting.
 
@@ -38,7 +38,7 @@ Alternatives and why not:
 - *Server side rendering on request.* Needs a runtime Amplify's static hosting
   here does not have, for pages that never change between builds.
 - *A framework (Next.js, React Router framework mode, vike).* Replaces the
-  router, build and deploy of a working app to render eight pages.
+  router, build and deploy of a working app to render about twenty pages.
 - *A prerender service or headless browser snapshot (react-snap style).* Runs
   the app in a browser at build time, slower and more fragile than
   `react-dom/static`, and Google calls the request time variant a workaround.
@@ -175,7 +175,9 @@ How it is built:
   the stylesheet hides every button, field and tab list and the facts' dots (the
   menu, theme and animation controls, the demo's tabs and answers, the "Read the
   story" buttons, forms): `html:not([data-app-ready])` in `src/styles/index.css`, so a
-  new control is hidden by default. What works as plain HTML stays: links, which are
+  new control is hidden by default. The checker's form is hidden in its place
+  (`visibility`, in `src/styles/public.css`), so the page below it does not move when
+  the app arrives. What works as plain HTML stays: links, which are
   real anchors, and the FAQ's disclosures. On a phone the header's links are behind
   the menu button, which is hidden then, so until the app is ready the bar shows the
   links the menu holds (sign in, the demo) as plain links, and the privacy and terms
@@ -219,7 +221,9 @@ Unit tests: `KeepScroll.test.tsx`, `settledScroll.test.ts`, `preload.test.ts`, `
   from its manifest, `LAZY_MODULES` in `frontend/scripts/prerender.ts`), at the
   cost of one more request of that stylesheet (about 34 kB, 6 kB gzip), which is linked
   after the page's content so that it is not in the way of the first paint; the
-  measurements are in the performance section. Content is visible
+  measurements are in the performance section. On the checker, the guides and the
+  pages for firms the same map names the stylesheet of the first screen itself
+  (`src/styles/public.css`), so there it is linked in the head. Content is visible
   by default: the static page hides nothing (its elements are already revealed),
   so with the app slow or failing nothing is hidden. The app's own sections start
   unseen and are revealed as they come near, as they always did. `frontend/e2e/seo.spec.ts`
@@ -286,10 +290,54 @@ waitlist page is listed instead of the sign up page, which redirects to it.
 `frontend/e2e/public-only-seo.spec.ts` and `frontend/e2e/waitlist-seo.spec.ts`
 check the built site of the no accounts and waitlist variants.
 
+## The pages, and the question each one answers
+
+One list, `PUBLIC_PAGES` in `frontend/src/site/seo/pages.ts`. A page is added
+only when it answers a question of its own better than an existing page does; a
+second page for another wording of the same question is a doorway page, and is
+not made. `frontend/scripts/seo.test.ts` fails when a page is missing here.
+
+| Address | The question | Listed |
+|---|---|---|
+| `/` | What is PhishAI, and can I try it? | yes |
+| `/check` | Is this link or this sender what it says it is? | yes |
+| `/guides` | What can I read here? | yes |
+| `/guides/how-to-read-a-web-address` | How do I read a link? | yes |
+| `/guides/fake-payment-emails` | Is this PayPal email real? | yes |
+| `/guides/fake-sign-in-pages` | Is this sign in page real? | yes |
+| `/guides/text-message-scams` | Is this text a scam? | yes |
+| `/guides/bank-phone-scams` | Is that call really from my bank? | yes |
+| `/guides/tech-support-calls` | Is this support call, or gift card request, a scam? | yes |
+| `/guides/changed-bank-details` | Is this change of bank details real? | yes |
+| `/guides/clicked-a-phishing-link` | I clicked, what now? | yes |
+| `/teams` | Can my firm use PhishAI? (Not yet, and the page says so.) | yes |
+| `/brand-watch` | Is somebody copying my firm's website? | yes |
+| `/sign-up` or `/waitlist` | How do I get an account? | the one the build uses |
+| `/privacy`, `/terms` | What is kept, and on what terms? | yes |
+| `/sign-in`, `/confirm`, `/forgot-password` | none, for people with an account | no |
+
+**The guides.** Each is a chunk of its own under
+`frontend/src/features/guides/pages/`; its title, description and dates are in
+`list.ts`. The examples are messages from the free demo, rendered by the same
+components with their red flags marked, or made up for the guide and labelled so.
+A fact from outside carries a link to its source, an official body or the
+company itself (`sources.ts`). No guide claims what practice does to click
+rates, and none names a firm as a scammer.
+
+**Dates.** A guide shows the day it was written and the day it last changed. The
+sitemap's `lastmod` and the `Article` data use the same two values, and
+`frontend/scripts/guide-revisions.test.ts` fails when a guide's text changes and
+its date does not, so the date stays true without anyone having to remember.
+
+**Share pictures.** The checker, the guides and the pages for firms each have a
+1200 by 630 picture with the page's title, drawn by
+`node frontend/scripts/share-pictures.ts` into `frontend/public/brand/share/`.
+Run it again after a title changes. Every other page uses the home page's.
+
 ## Crawler policy
 
 PhishAI wants to be found and cited by search engines and assistants, and the
-public pages hold only marketing copy and legal pages, so every documented
+public pages hold only guides, a tool that sends nothing, marketing copy and legal pages, so every documented
 search, answer and assistant crawler is allowed, and so are the training
 crawlers (nothing private is on a crawlable page). Every group disallows the
 signed in app. The list is one data file, `frontend/src/site/seo/crawlers.ts`;
@@ -338,8 +386,12 @@ deployed policy and fails on any violation.
 | Page | Types | Why |
 |---|---|---|
 | Home | `Organization` (name, url, logo 1024 by 1024; no contact address, because the home page does not show one), `WebSite`, `WebApplication` (free, category `EducationalApplication`, the six feature titles as `featureList`), `FAQPage` | Names the publisher and the product in the vocabulary assistants and search engines parse. Every value is text on the page. |
+| Link checker | `WebApplication` (free, `SecurityApplication`), `BreadcrumbList`, `FAQPage` | It is a program of its own, with its own questions on the page. |
+| Guides | `BreadcrumbList` | The list of guides. |
+| Each guide | `Article` (headline, description, picture, both dates, PhishAI as author and publisher), `BreadcrumbList` (Home, Guides, guide), `FAQPage` | The dates are the ones the page shows. The author is the organization, because the page names no person. |
+| Teams, Brand watch | `BreadcrumbList`, `FAQPage` | No `Product`, `Service` or `Offer`: neither can be bought on the site. |
 | Privacy, Terms | `BreadcrumbList` (Home, page) | Two item trail, as Google's breadcrumb guide requires at least two items with positions. |
-| Others | none | Nothing to describe. |
+| Account pages | none | Nothing to describe. |
 
 What was left out, deliberately:
 
@@ -394,15 +446,16 @@ or citation lever, and nothing in the site depends on it.
 
 - **Keyword meta tag, `changefreq`, `priority`, sitemap `lastmod` of the build
   time.** Ignored by Google and Bing, or misleading. `lastmod` is omitted
-  because the build time is not when the content changed; Bing recommends an
-  accurate `lastmod`, so add one when the content has a real modified date.
+  where a page has no date of its own, because the build time is not when the
+  content changed. The guides have one, held to their text by a test, and Bing
+  recommends an accurate `lastmod`, so they carry it.
 - **`crawl-delay`.** Not supported by Google, Applebot or Amazonbot.
 - **Hidden text, doorway pages or per query variations.** Google names these
   scaled content abuse.
 - **IndexNow.** It needs a public key file and a submission step on every
   deploy, which means new deploy credentials and tooling; the sitemap and a
-  Bing Webmaster Tools submission cover the same need for a site with seven
-  pages. Reconsider if pages become frequent.
+  Bing Webmaster Tools submission cover the same need for a site whose
+  pages change rarely. Reconsider if new guides become frequent.
 
 ## Performance
 

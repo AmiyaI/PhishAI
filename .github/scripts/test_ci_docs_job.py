@@ -77,6 +77,8 @@ READS = {
         ".github/scripts/compat_probe.py",  # the same, run with real pydantic models
         "infra/function-contract.json",  # tests/contract/test_function_contract.py
         "frontend/public/voiceovers/demo-voice-01.mp3",  # tests/unit/test_demo_audio.py
+        "frontend/src/features/check/data/rules.json",  # tests/unit/test_link_checker_parity.py
+        "frontend/src/features/check/data/publicSuffixes.json",  # the same
         "infra/README.md",  # tests/unit/test_waitlist_retention.py
         ".github/scripts/release_gates.py",  # tests/unit/test_stored_schema.py
         "api/CHANGELOG.md",  # tests/contract/test_contract.py

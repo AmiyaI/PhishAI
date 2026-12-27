@@ -46,7 +46,7 @@ from phishai.domain.progression.standing import (
     revalidated,
 )
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
-from phishai.domain.waitlist import WaitlistEntry
+from phishai.domain.waitlist import Interest, WaitlistEntry
 from phishai.observability import logger
 from phishai.ports import (
     AttemptAlreadyRecordedError,
@@ -201,6 +201,13 @@ _REVISION_BYTES = 16
 # already has. It holds what the first such join named (a day, a consent version, a
 # source) and a revision, never an address, and expires like an entry.
 WAITLIST_DISCARDED_SK = "DISCARDED"
+
+
+def waitlist_partition(interest: Interest | None) -> str:
+    """The waitlist's own partition, or an interest list's beside it: the same items with
+    the same attributes, its own count, in a partition no release before 1.12.0 reads
+    (docs/architecture.md, Stored records: nothing about a stored shape changes)."""
+    return WAITLIST_PK if interest is None else f"{WAITLIST_PK}#{interest.value}"
 
 
 def waitlist_entry_sort_key(email: str) -> str:
@@ -594,6 +601,7 @@ class DynamoRepository:
         The transaction alone decides the join. The read after it is for monitoring, so a
         failure of that read never changes the outcome (review round four: a committed join
         was answered 500 because the read failed): the count is then None."""
+        partition = waitlist_partition(entry.interest)
         sort_key = waitlist_entry_sort_key(entry.email) if store else WAITLIST_DISCARDED_SK
         names = {
             "#joined": WAITLIST_JOINED_ATTRIBUTE,
@@ -618,7 +626,7 @@ class DynamoRepository:
         count: TransactWriteItemTypeDef = {
             "Update": {
                 "TableName": self._table,
-                "Key": _key(WAITLIST_PK, WAITLIST_COUNT_SK),
+                "Key": _key(partition, WAITLIST_COUNT_SK),
                 "UpdateExpression": "ADD #count :one",
                 "ConditionExpression": "attribute_not_exists(#count) OR #count < :cap",
                 "ExpressionAttributeNames": {"#count": WAITLIST_COUNT_ATTRIBUTE},
@@ -636,7 +644,7 @@ class DynamoRepository:
             target: TransactWriteItemTypeDef = {
                 "Update": {
                     "TableName": self._table,
-                    "Key": _key(WAITLIST_PK, sort_key),
+                    "Key": _key(partition, sort_key),
                     "UpdateExpression": expression,
                     "ExpressionAttributeNames": names,
                     "ExpressionAttributeValues": _serialize(first_join | revision),
@@ -650,18 +658,18 @@ class DynamoRepository:
                 if reasons is None or len(reasons) != len(items):
                     raise
                 if reasons[0] == _CONDITION_FAILED:
-                    return WaitlistAdmission(admitted=False, count=self._count_after())
+                    return WaitlistAdmission(admitted=False, count=self._count_after(partition))
                 if _CONTENTION.intersection(reasons):
                     continue
                 raise
-            return WaitlistAdmission(admitted=True, count=self._count_after())
+            return WaitlistAdmission(admitted=True, count=self._count_after(partition))
         raise ServiceBusyError
 
-    def _count_after(self) -> int | None:
-        """The count of admitted joins after a decided admission, or None when it cannot be
+    def _count_after(self, partition: str = WAITLIST_PK) -> int | None:
+        """The count of a list's admitted joins after a decided admission, or None when it cannot be
         read (any storage or connection error): the admission stands either way."""
         try:
-            item = self._get(WAITLIST_PK, WAITLIST_COUNT_SK) or {}
+            item = self._get(partition, WAITLIST_COUNT_SK) or {}
         except ClientError, BotoCoreError:
             return None
         return int(item.get(WAITLIST_COUNT_ATTRIBUTE, 0))

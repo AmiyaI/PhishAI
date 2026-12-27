@@ -348,7 +348,7 @@
  "items": [
   {
    "count": {
-    "N": "4"
+    "N": "6"
    },
    "expiresAt": {
     "N": "1795737600"
@@ -13143,6 +13143,34 @@
   },
   {
    "count": {
+    "N": "1"
+   },
+   "expiresAt": {
+    "N": "1795737600"
+   },
+   "pk": {
+    "S": "USER#waitlist:bce286f7288ae3506bc767cc7909fd5a"
+   },
+   "sk": {
+    "S": "QUOTA#waitlist#2026-11-25"
+   }
+  },
+  {
+   "count": {
+    "N": "1"
+   },
+   "expiresAt": {
+    "N": "1795737600"
+   },
+   "pk": {
+    "S": "USER#waitlist:c3f59149bfb2a19969d4522d96f200c8"
+   },
+   "sk": {
+    "S": "QUOTA#waitlist#2026-11-25"
+   }
+  },
+  {
+   "count": {
     "N": "4"
    },
    "pk": {
@@ -13196,6 +13224,74 @@
    },
    "source": {
     "S": "ads"
+   }
+  },
+  {
+   "count": {
+    "N": "1"
+   },
+   "pk": {
+    "S": "WAITLIST#brand_watch"
+   },
+   "sk": {
+    "S": "COUNT"
+   }
+  },
+  {
+   "consentVersion": {
+    "S": "2026-12-27"
+   },
+   "expiresAt": {
+    "N": "1827100800"
+   },
+   "joinedOn": {
+    "S": "2026-11-25"
+   },
+   "pk": {
+    "S": "WAITLIST#brand_watch"
+   },
+   "revision": {
+    "S": "00000000000000000000000000000006"
+   },
+   "sk": {
+    "S": "ENTRY#first@example.com"
+   },
+   "source": {
+    "S": ""
+   }
+  },
+  {
+   "count": {
+    "N": "1"
+   },
+   "pk": {
+    "S": "WAITLIST#teams"
+   },
+   "sk": {
+    "S": "COUNT"
+   }
+  },
+  {
+   "consentVersion": {
+    "S": "2026-12-27"
+   },
+   "expiresAt": {
+    "N": "1827100800"
+   },
+   "joinedOn": {
+    "S": "2026-11-25"
+   },
+   "pk": {
+    "S": "WAITLIST#teams"
+   },
+   "revision": {
+    "S": "00000000000000000000000000000005"
+   },
+   "sk": {
+    "S": "ENTRY#first@example.com"
+   },
+   "source": {
+    "S": "search"
    }
   }
  ],
@@ -17342,15 +17438,23 @@
    },
    "quota USER#waitlist:400294e76de546bcf71db991238c8bd7 QUOTA#waitlist#2026-11-25": {
     "user": 1,
-    "global_": 4
+    "global_": 6
    },
    "quota USER#waitlist:861e89f2b117bb811a991c7855afe657 QUOTA#waitlist#2026-11-25": {
     "user": 1,
-    "global_": 4
+    "global_": 6
    },
    "quota USER#waitlist:9df8158b5794e6e827f0d42e6fcc4669 QUOTA#waitlist#2026-11-25": {
     "user": 2,
-    "global_": 4
+    "global_": 6
+   },
+   "quota USER#waitlist:bce286f7288ae3506bc767cc7909fd5a QUOTA#waitlist#2026-11-25": {
+    "user": 1,
+    "global_": 6
+   },
+   "quota USER#waitlist:c3f59149bfb2a19969d4522d96f200c8 QUOTA#waitlist#2026-11-25": {
+    "user": 1,
+    "global_": 6
    },
    "pool POOL#practice": {
     "count": 50,
@@ -19329,6 +19433,16 @@
     "at the global limit": "refused by the global counter",
     "below both limits": "admitted"
    },
+   "consume USER#waitlist:bce286f7288ae3506bc767cc7909fd5a QUOTA#waitlist#2026-11-25": {
+    "at the learner's limit": "refused by the user counter",
+    "at the global limit": "refused by the global counter",
+    "below both limits": "admitted"
+   },
+   "consume USER#waitlist:c3f59149bfb2a19969d4522d96f200c8 QUOTA#waitlist#2026-11-25": {
+    "at the learner's limit": "refused by the user counter",
+    "at the global limit": "refused by the global counter",
+    "below both limits": "admitted"
+   },
    "admit WAITLIST ENTRY#first@example.com": {
     "at the cap": {
      "admitted": false,
@@ -19363,7 +19477,7 @@
   "changed": {
    "GLOBAL QUOTA#waitlist#2026-11-25": {
     "count": {
-     "N": "7"
+     "N": "11"
     },
     "expiresAt": {
      "N": "1795732575"
@@ -19471,6 +19585,34 @@
     },
     "pk": {
      "S": "USER#waitlist:9df8158b5794e6e827f0d42e6fcc4669"
+    },
+    "sk": {
+     "S": "QUOTA#waitlist#2026-11-25"
+    }
+   },
+   "USER#waitlist:bce286f7288ae3506bc767cc7909fd5a QUOTA#waitlist#2026-11-25": {
+    "count": {
+     "N": "2"
+    },
+    "expiresAt": {
+     "N": "1795732575"
+    },
+    "pk": {
+     "S": "USER#waitlist:bce286f7288ae3506bc767cc7909fd5a"
+    },
+    "sk": {
+     "S": "QUOTA#waitlist#2026-11-25"
+    }
+   },
+   "USER#waitlist:c3f59149bfb2a19969d4522d96f200c8 QUOTA#waitlist#2026-11-25": {
+    "count": {
+     "N": "2"
+    },
+    "expiresAt": {
+     "N": "1795732575"
+    },
+    "pk": {
+     "S": "USER#waitlist:c3f59149bfb2a19969d4522d96f200c8"
     },
     "sk": {
      "S": "QUOTA#waitlist#2026-11-25"

@@ -6,7 +6,7 @@ import { SITE_URL } from '../../test/fixtures.ts'
 import { renderApp } from '../../test/render.tsx'
 import { LANDING_CHUNKS_TIMEOUT, loadLandingChunks } from '../../test/landing.ts'
 import { waitlistEntry } from '../waitlist/content.ts'
-import { faq, hero, tagline } from './content.ts'
+import { checkNow, faq, hero, tagline } from './content.ts'
 import { allStats, sourceLabel, sourceTag, stakes } from './stakes.ts'
 
 beforeAll(loadLandingChunks, LANDING_CHUNKS_TIMEOUT)
@@ -20,6 +20,28 @@ describe('landing page', () => {
     const primary = within(main).getAllByRole('link', { name: hero.cta })
     expect(primary[0]).toHaveAttribute('href', '/#demo')
     expect(screen.getByText(hero.reassurance)).toBeInTheDocument()
+  })
+
+  it('has a way on for somebody with a strange message right after the first screen', async () => {
+    renderApp('/', { auth: createFakeAuth() })
+    const now = within(await screen.findByRole('region', { name: checkNow.question }))
+    expect(now.getByRole('link', { name: checkNow.action })).toHaveAttribute('href', '/check')
+    expect(now.getByRole('link', { name: checkNow.clicked })).toHaveAttribute('href', '/guides/clicked-a-phishing-link')
+    const stage = document.querySelector('.hero-stage')
+    expect(stage?.nextElementSibling).toBe(screen.getByRole('region', { name: checkNow.question }))
+  })
+
+  it('leads from the card about checking a message to the checker while accounts are closed, and only then', async () => {
+    for (const [options, link] of [
+      [{ auth: createFakeAuth(), signupMode: 'waitlist' }, true],
+      [{ auth: null }, true],
+      [{ auth: createFakeAuth() }, false],
+    ] as const) {
+      const { unmount } = renderApp('/', options)
+      const card = (await screen.findByRole('heading', { name: 'Check a message yourself' })).closest('li')
+      expect(within(card ?? document.body).queryAllByRole('link', { name: checkNow.card })).toHaveLength(link ? 1 : 0)
+      unmount()
+    }
   })
 
   it('declares the site root as its canonical URL', async () => {

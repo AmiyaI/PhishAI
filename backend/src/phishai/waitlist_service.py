@@ -2,9 +2,10 @@
 
 Every request that reaches this service takes the same path, so no answer, and no
 sequence of answers, depends on whether an address is listed or whether the hidden field
-was filled: the environment's sign up mode, then the network's and the global daily quota,
-then one admission under the list's cap, which counts admitted joins, not addresses. Only
-then does the hidden field matter, and only to the store: a filled one stores nothing.
+was filled: the environment's sign up mode (for the waitlist; an interest's own list is
+open in both), then the network's and the global daily quota, then one admission under the
+list's cap, which counts admitted joins, not addresses. Only then does the hidden field
+matter, and only to the store: a filled one stores nothing.
 Logs carry the outcome and counts only: nothing the request sent (not the address, the
 source or the hidden field) and not the network, as the privacy page says
 (tests/api/test_logs_match_the_privacy_page.py).
@@ -25,6 +26,7 @@ from phishai.domain.quota import QuotaKind, QuotaScope
 from phishai.domain.waitlist import (
     MIN_NETWORK_KEY_BYTES,
     ConsentVersion,
+    Interest,
     JoinOutcome,
     SignupMode,
     WaitlistEntry,
@@ -50,6 +52,7 @@ class JoinRequest:
     consent_version: ConsentVersion
     source: WaitlistSource | None
     honeypot: str
+    interest: Interest | None = None  # an interest's own list, or the waitlist
 
 
 class WaitlistService:
@@ -74,14 +77,15 @@ class WaitlistService:
         self._max_entries = max_entries
         self._network_key = network_key
 
-    def require_waitlist_mode(self) -> None:
-        """Refuse while sign up is open: there is no waitlist then. Checked before the
-        request body is read, so an open environment answers every request alike."""
-        if self._mode is not SignupMode.WAITLIST:
+    def require_waitlist_mode(self, *, names_interest: bool = False) -> None:
+        """Refuse a request for the waitlist while sign up is open: there is none then. An
+        interest list is open in both modes. Checked before the request body is validated,
+        so an open environment answers every request that names no interest alike."""
+        if self._mode is not SignupMode.WAITLIST and not names_interest:
             raise SignupOpenError
 
     def join(self, request: JoinRequest, source_ip: str) -> JoinOutcome:
-        self.require_waitlist_mode()
+        self.require_waitlist_mode(names_interest=request.interest is not None)
         try:
             self._quota.consume(network_principal(source_ip, self._network_key), QuotaKind.WAITLIST)
         except QuotaExceededError as refused:
@@ -94,6 +98,7 @@ class WaitlistService:
             joined_at=self._clock(),
             consent_version=request.consent_version.value,
             source=request.source.value if request.source else None,
+            interest=request.interest,
         )
         caught = bool(request.honeypot)
         try:

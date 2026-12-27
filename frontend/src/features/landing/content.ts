@@ -16,6 +16,15 @@ export const hero = {
  * "what is PhishAI?" in sentences a person, a search engine or an assistant can quote.
  * Every claim is something the code does; none promises a result for learners.
  */
+/** For somebody with a strange message in hand now: the way to the checker, which works for everyone. */
+export const checkNow = {
+  question: 'Got a strange message right now?',
+  action: 'Check the link',
+  clicked: 'I already clicked',
+  /** On the card about checking messages, while the analyzer behind an account cannot be used. */
+  card: 'Check a link now',
+} as const
+
 export const about = {
   heading: 'What is PhishAI?',
   paragraph:

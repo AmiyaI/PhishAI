@@ -2,11 +2,14 @@
 // redirect to it, so its head must not offer a second indexable sign up page.
 import { expect, test } from '@playwright/test'
 import { waitlistEntry } from '../src/features/waitlist/content.ts'
+import { indexablePages } from '../src/site/seo/pages.ts'
 import { liveApp } from './support.ts'
 
 test('the sitemap lists the waitlist page and not the sign up page', async ({ request, baseURL }) => {
   const urls = [...(await (await request.get(`${baseURL}/sitemap.xml`)).text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1])
-  expect(urls).toEqual([`${baseURL}/`, `${baseURL}/waitlist`, `${baseURL}/privacy`, `${baseURL}/terms`])
+  expect(urls).toEqual(indexablePages({ production: true, signupMode: 'waitlist', accounts: true }).map((page) => `${baseURL}${page.path}`))
+  for (const path of ['/sign-up', '/sign-in', '/confirm', '/forgot-password']) expect(urls).not.toContain(`${baseURL}${path}`)
+  for (const path of ['/', '/check', '/guides', '/teams', '/waitlist', '/privacy', '/terms']) expect(urls).toContain(`${baseURL}${path}`)
 })
 
 test('the waitlist page is canonical and titled for what it shows', async ({ request, page, baseURL }) => {

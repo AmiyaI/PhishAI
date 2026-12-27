@@ -579,13 +579,17 @@ def _only_parked(repo: DynamoRepository, *, judged: bool) -> Iterator[None]:
 
 def _waitlist(api: Api, dynamodb: Any) -> None:
     def join(email: str, ip: str, **extra: object) -> None:
-        body = {"email": email, "consentVersion": "2026-11-25", **extra}
+        body: dict[str, object] = {"email": email, "consentVersion": "2026-11-25", **extra}
         _ok(api.call("joinWaitlist", user=None, json_body=body, source_ip=ip), 202)
 
     join("first@example.com", "203.0.113.7", source="ads")
     join("first@example.com", "203.0.113.7")  # a repeat: keeps the first join
     join("third@example.com", "198.51.100.9", website="filled")  # the hidden field: nothing stored
     join("purged@example.com", "2001:db8:5::1")  # the list's fourth join: it is full
+    # The interest lists: the same items in partitions of their own, the same address on both.
+    interest = {"consentVersion": "2026-12-27"}
+    join("first@example.com", "198.51.100.20", interest="teams", source="search", **interest)
+    join("first@example.com", "198.51.100.21", interest="brand_watch", **interest)
     script = _waitlist_script()
     exported = [
         e for e in script.entries(dynamodb, TABLE, api.clock[0]) if e.email == "purged@example.com"
