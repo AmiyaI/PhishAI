@@ -52,5 +52,9 @@ demo_throttling_rate_limit  = 2
 
 log_retention_days = 14
 
+# Teams (infra/README.md, Team mode): on here, so the owner can walk through them
+# before prod. Prod has them off, the variable's default.
+team_mode_enabled = true
+
 # The preview is password protected (Amplify branch basic auth).
 site_basic_auth_enabled = true

@@ -3,6 +3,7 @@ import { useAuth } from '../../auth/useAuth.ts'
 import { useEnvironment } from '../../config/environmentContext.ts'
 import { useSignupMode } from '../signupMode.ts'
 import { useSiteUrl } from '../siteUrl.ts'
+import { useTeamFeature } from '../teamFeature.ts'
 import { NOT_FOUND_INPUT, headInput, headTags, type HeadInput } from './head.ts'
 import { findPage } from './pages.ts'
 import { jsonLdText, pageStructuredData } from './structuredData.ts'
@@ -21,7 +22,8 @@ export function Seo() {
   // The build has no sign in configured when the session can never be read (the same on the build's render and the first browser render).
   const accounts = useAuth().state.status !== 'unavailable'
   const page = findPage(pathname)
-  const site = { production, signupMode, accounts }
+  const teams = useTeamFeature() !== null
+  const site = { production, signupMode, accounts, teams }
   const input: HeadInput = page ? headInput(page, site) : NOT_FOUND_INPUT
   const data = page && input.indexable ? pageStructuredData(page, siteUrl) : []
   return (

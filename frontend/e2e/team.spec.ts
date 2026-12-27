@@ -201,6 +201,23 @@ test('a member meets their own page and none of the managers’', async ({ page 
   await settled(page)
 })
 
+test('the page for firms says that teams are open, and its first button leads to one', async ({ page }) => {
+  await openTeam(page, { me: null })
+  await page.goto('/teams')
+  await expect(page.getByText('Open now, for teams of up to 25 people.')).toBeVisible()
+  await expect(page.getByText('not available yet')).toHaveCount(0)
+  await settled(page)
+  await page.getByRole('link', { name: 'Create your team' }).click()
+  await expect(page).toHaveURL(/\/app\/team$/)
+})
+
+test('the terms have a part about teams', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/terms')
+  await expect(page.getByRole('heading', { name: 'Teams', exact: true })).toBeVisible()
+  await settled(page)
+})
+
 test('the privacy page says what teams keep', async ({ page }) => {
   await mockApi(page)
   await page.goto('/privacy')

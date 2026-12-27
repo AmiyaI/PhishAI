@@ -1,9 +1,11 @@
 import { Segments, TrainingMark } from '../../components/TrainingProgress.tsx'
+import { useTeamFeature } from '../../site/teamFeature.ts'
 import { recordPreview } from './previews.ts'
 
-/** The planned record, drawn with the report screen's own bar and marks. A picture: made up people, and nothing in it can be pressed. */
+/** The record, drawn with the report screen's own bar and marks. A picture: made up people, and nothing in it can be pressed. */
 export function RecordPreview() {
-  const { label, note, title, period, training, count, people } = recordPreview
+  const { label, title, period, training, count, people } = recordPreview
+  const note = useTeamFeature()?.pictureNote ?? recordPreview.note
   return (
     <figure className="flex flex-col gap-4">
       <div className="firm-pane p-6 sm:p-8">

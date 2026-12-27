@@ -5,7 +5,7 @@ import { about, footer, hero } from '../../features/landing/content.ts'
 import { CONTACT_EMAIL } from '../contact.ts'
 import { BLOCKED_PATHS, CRAWLERS } from './crawlers.ts'
 import { siteHref } from './head.ts'
-import { PUBLIC_PAGES, SITE_NAME, indexablePages, pageName, type PageKind, type SiteMode } from './pages.ts'
+import { PUBLIC_PAGES, SITE_NAME, indexablePages, pageContent, pageName, type PageKind, type SiteMode } from './pages.ts'
 
 export type SiteFileContext = SiteMode & { siteUrl: string }
 
@@ -53,7 +53,7 @@ export function sitemapXml(site: SiteFileContext): string {
  */
 export function llmsTxt(site: SiteFileContext): string {
   const link = (path: string, name: string, note: string) => `- [${name}](${siteHref(site.siteUrl, path)}): ${note}`
-  const links = (...kinds: readonly PageKind[]) => PUBLIC_PAGES.filter((page) => kinds.includes(page.kind)).map((page) => link(page.path, pageName(page), page.description))
+  const links = (...kinds: readonly PageKind[]) => PUBLIC_PAGES.filter((page) => kinds.includes(page.kind)).map((page) => link(page.path, pageName(page), pageContent(page, site).description))
   return [
     `# ${SITE_NAME}`,
     '',

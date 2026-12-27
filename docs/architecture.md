@@ -1020,9 +1020,9 @@ to about it (`joinWaitlist` with `interest`, contract 1.12.0).
 ## Team mode
 
 A manager at a small firm runs phishing practice for their people and can show
-an insurer, an auditor or a client what was done. It is built and **off**:
-`team_mode_enabled` is `false` in every environment, and turning it on is the
-owner's ([infra/README.md](../infra/README.md#team-mode)).
+an insurer, an auditor or a client what was done. `team_mode_enabled` is `true`
+in dev and `false` in prod, where turning it on is the owner's
+([infra/README.md](../infra/README.md#team-mode)).
 
 **The switch.** One Terraform variable reaches three places. On: API Gateway
 gets the operations `api/openapi.yaml` marks `x-feature: team`, the function

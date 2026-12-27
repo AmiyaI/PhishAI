@@ -1,5 +1,6 @@
 import { CheckIcon, CopyIcon, XIcon, type Icon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
+import { useTeamFeature } from '../../site/teamFeature.ts'
 import type { BusinessSlug } from './list.ts'
 import { invitationPreview, reportPreview } from './previews.ts'
 
@@ -44,8 +45,9 @@ function Marks({ title, items, icon: Mark, tone }: { title: string; items: reado
 
 function InvitationMoment() {
   const p = invitationPreview
+  const note = useTeamFeature()?.pictureNote ?? p.note
   return (
-    <Moment id="invitation" title={p.title} intro={p.intro} label={p.label} note={p.note}>
+    <Moment id="invitation" title={p.title} intro={p.intro} label={p.label} note={note}>
       <div className={`${SHEET} justify-between lg:col-span-5`}>
         <p className="heading-6">{p.linkTitle}</p>
         <div className="flex flex-col gap-3">
