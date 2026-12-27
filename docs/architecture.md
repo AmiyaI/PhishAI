@@ -998,7 +998,8 @@ none, which the function checks at cold start and every deploy checks on the
 live function), and the site build gets `VITE_TEAM_MODE`. Off: none of them
 exists. A team request gets the answer any unknown path gets, the function
 builds no team store, so no request reads or writes anything more than before,
-and the site's build leaves the feature's folder out (`e2e/team-off.spec.ts`).
+and the site's build never reads the feature's folder (`frontend/vite.config.ts`,
+`e2e/team-off.spec.ts`).
 
 **Who is in a team.** One record (`TeamState`, `TEAM#<id>` / `TEAM`) is the
 truth: its people with their roles, its invitation links and its assignments.

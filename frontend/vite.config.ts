@@ -43,6 +43,30 @@ function siteEnvironment(): Plugin {
   }
 }
 
+/** The one door into team mode (src/main.tsx imports nothing else of it but the invitation link). */
+const TEAM_MODULE = '/src/features/team/feature.ts'
+
+/**
+ * Leaves team mode out of a build for an environment without it (VITE_TEAM_MODE not `on`).
+ *
+ * The app already drops the feature where the variable is not set, but the bundler still
+ * writes files for some of the pages the dropped code would have loaded. Nothing links to
+ * them, yet they would be published. So such a build never reads the feature's module, and
+ * finds none of its pages (e2e/team-off.spec.ts).
+ */
+function withoutTeams(): Plugin {
+  let off = true
+  return {
+    name: 'phishai:without-teams',
+    apply: 'build',
+    enforce: 'pre',
+    configResolved(config) {
+      off = (config.env as Record<string, string | undefined>).VITE_TEAM_MODE !== 'on'
+    },
+    load: (id) => (off && id.endsWith(TEAM_MODULE) ? 'export const teamFeature = null' : null),
+  }
+}
+
 /** The landing page's module: the route's code is split from the shell (src/app/routes.tsx) and preloaded on that route only. */
 const LANDING_MODULE = 'src/features/landing/LandingPage.tsx'
 
@@ -174,7 +198,7 @@ function amplifyPreview(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), siteEnvironment(), routePreload(), prerenderSite(), amplifyPreview()],
+  plugins: [react(), tailwindcss(), siteEnvironment(), withoutTeams(), routePreload(), prerenderSite(), amplifyPreview()],
   build: {
     // No source maps in the published site.
     sourcemap: false,
