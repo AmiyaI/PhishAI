@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: PhishAI API
   license: { name: PhishAI Source-Available License, url: 'https://github.com/AmiyaI/PhishAI/blob/main/LICENSE' }
-  version: 1.11.0
+  version: 1.12.0
   description: >
     Source of truth for the contract between the web app and the backend.
     Frontend types are generated from this file and backend responses are
@@ -17,7 +17,8 @@ info:
 
     An enum marked `x-open-enum: true` may gain values in a minor version, and
     clients must accept a value they do not know (see `IndicatorCategory`;
-    `ProblemCode` and `QuotaKind` are open since 1.8.0). Every other enum is
+    `ProblemCode` and `QuotaKind` are open since 1.8.0, `QuotaScope` since
+    1.12.0). Every other enum is
     closed.
 
     Operations that write answer 503 `service_unavailable` with `Retry-After`
@@ -730,6 +731,431 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         default: { $ref: '#/components/responses/Problem' }
+  /v1/team:
+    get:
+      operationId: getTeam
+      summary: The caller's own team, or none.
+      x-feature: team
+      description: >
+        Every team operation carries `x-feature: team`: it exists only in an
+        environment where the owner turned team mode on. Elsewhere the routes do not
+        exist and nothing else changes (docs/architecture.md, Team mode).
+
+
+        A person is in at most one team, and every team operation acts on the
+        caller's own: no request names a team, so none can reach another one. What
+        anyone may do is decided by their role on the server, on every request. A
+        person without a team, a member who may not do what was asked and a member id,
+        invitation or assignment of another team all get the same 404 `not_found`.
+      responses:
+        '200':
+          description: The caller's team and their own part in it. `team` is absent without one.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyTeam' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createTeam
+      summary: Create a team and become its owner.
+      x-feature: team
+      description: >
+        The caller takes the first seat and appears in the team's reports like anyone
+        else. Names are not unique, so a name says nothing about other teams. 409
+        `already_in_team`: leave or delete the current team first.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTeamRequest' }
+      responses:
+        '201':
+          description: The new team.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyTeam' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/team/invitation-preview:
+    post:
+      operationId: previewTeamInvitation
+      summary: What an invitation link leads to, before joining. Changes nothing.
+      x-feature: team
+      description: >
+        The token travels in the body, never in an address, so no access log holds it.
+        A link that expired, was withdrawn, was used up, or never existed gets the same
+        404 `invitation_not_valid`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TeamInvitationToken' }
+      responses:
+        '200':
+          description: The team the link leads to.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamInvitationPreview' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/team/join:
+    post:
+      operationId: joinTeam
+      summary: Join the team an invitation link leads to.
+      x-feature: team
+      description: >
+        `disclosureVersion` names the text the person was shown about what the team's
+        managers will and will not see. Nothing from before the join is ever shared with
+        the team. A repeat by someone already in that team changes nothing and uses the
+        link up no further (200). 404 `invitation_not_valid` as for previewTeamInvitation; 409
+        `already_in_team` (another team) or `team_full` (every seat is taken; the link
+        is not used up).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JoinTeamRequest' }
+      responses:
+        '200':
+          description: The caller's team.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyTeam' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/team/leave:
+    post:
+      operationId: leaveTeam
+      summary: Leave the team. The caller is out of its reports at once.
+      x-feature: team
+      description: >
+        The team's record of the caller (rounds, training, name) is removed in the same
+        write. 409 `conflict` for the owner, who transfers the ownership or deletes the
+        team instead.
+      responses:
+        '200':
+          description: The caller has no team now.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyTeam' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/team/display-name:
+    post:
+      operationId: setTeamDisplayName
+      summary: Change the name the caller's team shows for them.
+      x-feature: team
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TeamDisplayNameRequest' }
+      responses:
+        '200':
+          description: The caller's team.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyTeam' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/team/name:
+    post:
+      operationId: renameTeam
+      summary: Rename the team. Owner only.
+      x-feature: team
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RenameTeamRequest' }
+      responses:
+        '200':
+          description: The caller's team.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyTeam' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/team/report:
+    get:
+      operationId: getTeamReport
+      summary: Who did what training. Owner and managers.
+      x-feature: team
+      description: >
+        Everything a manager can see about a person is in `TeamMemberRecord`, and
+        nothing about their answers is. Accuracy exists only for the team as a whole, for
+        months that are over, and only with at least `minimumPeople` people in it.
+      responses:
+        '200':
+          description: The report, as of now.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamReport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/team/invitations:
+    get:
+      operationId: listTeamInvitations
+      summary: The live invitation links and the seats. Owner and managers.
+      x-feature: team
+      description: A link's token is shown once, when it is created, and never again.
+      responses:
+        '200':
+          description: The seats and the links that have not expired or been withdrawn.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamInvitations' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createTeamInvitation
+      summary: Create an invitation link to copy and send. Owner and managers.
+      x-feature: team
+      description: >
+        PhishAI sends nothing to anyone. The answer holds the only copy of the token
+        there will ever be: the server keeps its hash. 409 `conflict` when the team
+        already has the most links it may have at once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTeamInvitationRequest' }
+      responses:
+        '201':
+          description: The link's token and what it allows.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamInvitationCreated' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/team/invitations/{invitationId}/revocation:
+    post:
+      operationId: revokeTeamInvitation
+      summary: Withdraw an invitation link at once. Owner and managers.
+      x-feature: team
+      parameters:
+        - $ref: '#/components/parameters/InvitationId'
+      responses:
+        '200':
+          description: The seats and the links left.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamInvitations' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/team/assignments:
+    post:
+      operationId: createTeamAssignment
+      summary: Ask everyone in the team to finish a number of rounds by a date. Owner and managers.
+      x-feature: team
+      description: >
+        Rounds finished from the day it is created count, up to and including the due
+        date, in the team's time zone. A repeating assignment starts a new period the day
+        after each due date, and each period stands on its own. 409 `conflict` when the
+        team already has the most assignments it may have at once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTeamAssignmentRequest' }
+      responses:
+        '201':
+          description: The report, with the new training in it.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamReport' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/team/assignments/{assignmentId}/end:
+    post:
+      operationId: endTeamAssignment
+      summary: Stop an assignment. Owner and managers.
+      x-feature: team
+      description: >
+        A period still running is withdrawn and no new one starts. Periods whose due date
+        has passed stay in the report. Ending one that is still in the report again
+        changes nothing.
+      parameters:
+        - $ref: '#/components/parameters/AssignmentId'
+      responses:
+        '200':
+          description: The report, without the training that was withdrawn.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamReport' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/team/members/{memberId}/removal:
+    post:
+      operationId: removeTeamMember
+      summary: Remove a person from the team. They are out of its reports at once.
+      x-feature: team
+      description: >
+        A manager removes members; the owner also removes managers. The owner cannot be
+        removed, and nobody removes themselves here (leaveTeam). Anyone else's id is 404.
+      parameters:
+        - $ref: '#/components/parameters/MemberId'
+      responses:
+        '200':
+          description: The report without them.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamReport' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/team/members/{memberId}/role:
+    post:
+      operationId: setTeamMemberRole
+      summary: Make a member a manager, or a manager a member. Owner only.
+      x-feature: team
+      parameters:
+        - $ref: '#/components/parameters/MemberId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetTeamRoleRequest' }
+      responses:
+        '200':
+          description: The report, with the new role in it.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamReport' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/team/transfer:
+    post:
+      operationId: transferTeam
+      summary: Hand the team to one of its managers. Owner only.
+      x-feature: team
+      description: >
+        The manager becomes the owner and the caller a manager, in one write: a team
+        always has exactly one owner. 409 `conflict` when the person is not a manager
+        yet.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransferTeamRequest' }
+      responses:
+        '200':
+          description: The caller's team.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyTeam' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/team/deletion:
+    post:
+      operationId: deleteTeam
+      summary: Delete the team and everything it recorded. Owner only.
+      x-feature: team
+      description: >
+        `name` repeats the team's name, so a stale page or a slip deletes nothing (400
+        when it differs). Everyone is without a team at once; their own progress is
+        theirs and is untouched.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RenameTeamRequest' }
+      responses:
+        '200':
+          description: The caller has no team now.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyTeam' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/team/activity:
+    get:
+      operationId: getTeamActivity
+      summary: What was changed in the team, newest first. Owner and managers.
+      x-feature: team
+      description: >
+        Changes to the team only, never anyone's practice. People are named as the team
+        names them now; someone who has left is not named at all.
+      parameters:
+        - name: before
+          in: query
+          required: false
+          description: The `nextBefore` of the previous page.
+          schema: { $ref: '#/components/schemas/TeamActivityCursor' }
+      responses:
+        '200':
+          description: One page of at most 25 entries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamActivity' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
 components:
   securitySchemes:
     cognitoJwt:
@@ -755,6 +1181,21 @@ components:
       in: path
       required: true
       schema: { $ref: '#/components/schemas/ScenarioId' }
+    MemberId:
+      name: memberId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/TeamEntityId' }
+    InvitationId:
+      name: invitationId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/TeamEntityId' }
+    AssignmentId:
+      name: assignmentId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/TeamEntityId' }
   responses:
     Problem:
       description: RFC 9457 problem details. Never contains internal error text or request content.
@@ -825,7 +1266,7 @@ components:
         with other unknown ones, and must not reject the response. The other
         open enums (1.7.0: RoundKind, ModuleStatus, CapReason, FixItCause,
         FixItState, AnswerPhase, ModuleEventKind; 1.8.0: ProblemCode and
-        QuotaKind) follow the same rule, each saying how to show an unknown
+        QuotaKind; 1.12.0: QuotaScope and TeamActivityKind) follow the same rule, each saying how to show an unknown
         value; every other enum is closed.
       x-open-enum: true
       pattern: '^[a-z][a-z0-9_]{0,63}$'
@@ -2131,13 +2572,425 @@ components:
         status:
           type: string
           enum: [received]
+    TeamEntityId:
+      type: string
+      description: The id of a member, an invitation or an assignment, random and meaningless outside its team.
+      pattern: '^[a-z0-9-]{8,64}$'
+    TeamRole:
+      type: string
+      description: >
+        `owner`: exactly one, and the only one who changes roles, renames, transfers or
+        deletes the team. `manager`: sees the report, invites, assigns training, removes
+        members. `member`: sees their own part only.
+      enum: [owner, manager, member]
+    TeamDisclosureVersion:
+      type: string
+      enum: ['2026-12-27']
+      description: >
+        Which text the person was shown, before joining, about what the team's managers
+        will and will not see, recorded with their membership. The text of each version
+        is kept with the site (frontend/src/features/team/disclosure.ts). A new text is a
+        new value, added to the contract before the site shows it.
+    TeamDate:
+      type: string
+      format: date
+      description: A calendar day in the team's time zone.
+    TeamName:
+      type: string
+      minLength: 1
+      maxLength: 60
+      description: >
+        A name a person typed, for a team or for themselves. Leading, trailing and
+        repeated spaces are removed; control characters, and invisible ones that hide or
+        reorder text, are refused.
+        Untrusted text, like scenario content: show it as text.
+    TeamInvitationSecret:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{20,200}$'
+      description: What makes an invitation link work. Opaque.
+    MyTeam:
+      type: object
+      additionalProperties: false
+      properties:
+        team: { $ref: '#/components/schemas/TeamMembership' }
+    TeamMembership:
+      type: object
+      additionalProperties: false
+      required: [name, timeZone, createdOn, managers, me, training]
+      properties:
+        name: { $ref: '#/components/schemas/TeamName' }
+        timeZone:
+          type: string
+          description: The IANA time zone every date of the team is in, from the browser that created it.
+        createdOn: { $ref: '#/components/schemas/TeamDate' }
+        managers:
+          type: array
+          minItems: 1
+          description: Who can see the team's report, the owner first.
+          items: { $ref: '#/components/schemas/TeamManager' }
+        me: { $ref: '#/components/schemas/TeamMe' }
+        training:
+          type: array
+          description: The caller's own training periods, the latest due first.
+          items: { $ref: '#/components/schemas/MyTraining' }
+    TeamManager:
+      type: object
+      additionalProperties: false
+      required: [name, role]
+      properties:
+        name: { $ref: '#/components/schemas/TeamName' }
+        role: { $ref: '#/components/schemas/TeamRole' }
+    TeamMe:
+      type: object
+      additionalProperties: false
+      required: [id, name, role, joinedOn, rounds, disclosureVersion]
+      properties:
+        id: { $ref: '#/components/schemas/TeamEntityId' }
+        name: { $ref: '#/components/schemas/TeamName' }
+        role: { $ref: '#/components/schemas/TeamRole' }
+        joinedOn: { $ref: '#/components/schemas/TeamDate' }
+        rounds:
+          type: integer
+          minimum: 0
+          description: As `TeamMemberRecord.rounds`, what the managers see.
+        lastActiveOn: { $ref: '#/components/schemas/TeamDate' }
+        disclosureVersion: { $ref: '#/components/schemas/TeamDisclosureVersion' }
+    TeamTrainingStatus:
+      type: string
+      description: >
+        `done`: enough rounds by the due date. `done_late`: enough rounds, after it (an
+        assignment that does not repeat only: in a repeating one, a round after the due
+        date counts for the next period). `to_do`: not enough yet, and the due date has
+        not passed. `not_done`: the due date passed without them. `not_expected`: the
+        person joined after the due date.
+      enum: [done, done_late, to_do, not_done, not_expected]
+    TeamRepeat:
+      type: string
+      enum: [once, monthly, quarterly, yearly]
+    MyTraining:
+      type: object
+      additionalProperties: false
+      required: [periodId, rounds, roundsDone, repeat, startsOn, dueOn, status]
+      properties:
+        periodId: { $ref: '#/components/schemas/TeamPeriodId' }
+        rounds: { type: integer, minimum: 1 }
+        roundsDone:
+          type: integer
+          minimum: 0
+          description: Rounds that count so far, at most `rounds`. Managers do not see it.
+        repeat: { $ref: '#/components/schemas/TeamRepeat' }
+        startsOn: { $ref: '#/components/schemas/TeamDate' }
+        dueOn: { $ref: '#/components/schemas/TeamDate' }
+        status: { $ref: '#/components/schemas/TeamTrainingStatus' }
+        completedOn: { $ref: '#/components/schemas/TeamDate' }
+    TeamPeriodId:
+      type: string
+      description: One period of one assignment; the assignment's id and the period's number.
+      pattern: '^[a-z0-9-]{8,64}\.[0-9]{1,4}$'
+    TeamReport:
+      type: object
+      additionalProperties: false
+      required: [name, timeZone, generatedAt, today, since, members, training, accuracy]
+      properties:
+        name: { $ref: '#/components/schemas/TeamName' }
+        timeZone: { type: string }
+        generatedAt: { type: string, format: date-time }
+        today: { $ref: '#/components/schemas/TeamDate' }
+        since:
+          $ref: '#/components/schemas/TeamDate'
+          description: >
+            How far back the report goes: two years, or the day the team was created.
+            Older rounds and training periods are no longer kept.
+        members:
+          type: array
+          minItems: 1
+          description: The owner, then the managers, then the members, each by name.
+          items: { $ref: '#/components/schemas/TeamMemberRecord' }
+        training:
+          type: array
+          description: Every training period that has started, the latest due first.
+          items: { $ref: '#/components/schemas/TeamTrainingPeriod' }
+        accuracy: { $ref: '#/components/schemas/TeamAccuracy' }
+    TeamMemberRecord:
+      type: object
+      additionalProperties: false
+      description: >
+        Everything a manager can see about one person. A field added here is a new
+        `TeamDisclosureVersion`: people agreed to the list as it was
+        (frontend/scripts/team-disclosure.test.ts holds the text to these fields).
+      required: [id, name, role, joinedOn, rounds, training]
+      properties:
+        id: { $ref: '#/components/schemas/TeamEntityId' }
+        name: { $ref: '#/components/schemas/TeamName' }
+        role: { $ref: '#/components/schemas/TeamRole' }
+        joinedOn: { $ref: '#/components/schemas/TeamDate' }
+        rounds:
+          type: integer
+          minimum: 0
+          description: >
+            Full practice rounds started and finished since joining, within the time the
+            report covers (`since`). A round counts here exactly when it earns its completion
+            bonus.
+        lastActiveOn:
+          $ref: '#/components/schemas/TeamDate'
+          description: The last day the person finished such a round. Absent before the first.
+        training:
+          type: array
+          description: One entry per training period of the report, in its order.
+          items: { $ref: '#/components/schemas/TeamTrainingRecord' }
+    TeamTrainingRecord:
+      type: object
+      additionalProperties: false
+      required: [periodId, status]
+      properties:
+        periodId: { $ref: '#/components/schemas/TeamPeriodId' }
+        status: { $ref: '#/components/schemas/TeamTrainingStatus' }
+        completedOn:
+          $ref: '#/components/schemas/TeamDate'
+          description: The day of the round that completed it. Present when done.
+    TeamTrainingPeriod:
+      type: object
+      additionalProperties: false
+      required: [id, assignmentId, rounds, repeat, startsOn, dueOn, ended, expected, done]
+      properties:
+        id: { $ref: '#/components/schemas/TeamPeriodId' }
+        assignmentId: { $ref: '#/components/schemas/TeamEntityId' }
+        rounds: { type: integer, minimum: 1 }
+        repeat: { $ref: '#/components/schemas/TeamRepeat' }
+        startsOn: { $ref: '#/components/schemas/TeamDate' }
+        dueOn: { $ref: '#/components/schemas/TeamDate' }
+        ended:
+          type: boolean
+          description: Whether the assignment is over (its only due date passed, or it was ended), so no further period follows.
+        expected:
+          type: integer
+          minimum: 0
+          description: How many people now in the team this period applies to.
+        done:
+          type: integer
+          minimum: 0
+          description: How many of them have done it, late or not.
+    TeamAccuracy:
+      type: object
+      additionalProperties: false
+      description: >
+        The share of right first answers of the team as a whole, one figure a month. A
+        month appears once it is over and its figure can no longer change, so no two
+        looks at the report, and nobody's leaving, can be compared to work out one
+        person's answers.
+      required: [minimumPeople, months]
+      properties:
+        minimumPeople:
+          type: integer
+          minimum: 2
+          description: A month with fewer people practising has no `percent`.
+        months:
+          type: array
+          maxItems: 12
+          items: { $ref: '#/components/schemas/TeamAccuracyMonth' }
+    TeamAccuracyMonth:
+      type: object
+      additionalProperties: false
+      required: [month]
+      properties:
+        month: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+        percent: { type: integer, minimum: 0, maximum: 100 }
+    TeamInvitations:
+      type: object
+      additionalProperties: false
+      required: [seats, invitations]
+      properties:
+        seats: { $ref: '#/components/schemas/TeamSeats' }
+        invitations:
+          type: array
+          description: Newest first.
+          items: { $ref: '#/components/schemas/TeamInvitation' }
+    TeamSeats:
+      type: object
+      additionalProperties: false
+      required: [used, limit]
+      properties:
+        used: { type: integer, minimum: 1 }
+        limit:
+          type: integer
+          minimum: 1
+          description: The most people a team may have in this environment. Never removes anyone when it falls.
+    TeamInvitation:
+      type: object
+      additionalProperties: false
+      required: [id, createdOn, expiresAt, maxUses, uses]
+      properties:
+        id: { $ref: '#/components/schemas/TeamEntityId' }
+        label:
+          $ref: '#/components/schemas/TeamName'
+          description: The manager's own note of who the link is for. Never shown to them.
+        createdOn: { $ref: '#/components/schemas/TeamDate' }
+        expiresAt: { type: string, format: date-time }
+        maxUses: { type: integer, minimum: 1 }
+        uses: { type: integer, minimum: 0 }
+    TeamInvitationCreated:
+      type: object
+      additionalProperties: false
+      required: [token, invitation]
+      properties:
+        token: { $ref: '#/components/schemas/TeamInvitationSecret' }
+        invitation: { $ref: '#/components/schemas/TeamInvitation' }
+    TeamInvitationPreview:
+      type: object
+      additionalProperties: false
+      required: [name, owner, membership]
+      properties:
+        name: { $ref: '#/components/schemas/TeamName' }
+        owner:
+          $ref: '#/components/schemas/TeamName'
+          description: The name the team's owner gave themselves.
+        membership:
+          type: string
+          enum: [none, this_team, other_team]
+          description: Whether the caller is already in this team, or in another one, which they would have to leave first.
+    TeamActivityCursor:
+      type: string
+      pattern: '^[0-9]{1,9}$'
+    TeamActivityKind:
+      type: string
+      description: >
+        Open (x-open-enum): a client shows a kind it does not know as a change to the team.
+      x-open-enum: true
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+      enum:
+        - team_created
+        - team_renamed
+        - invitation_created
+        - invitation_revoked
+        - member_joined
+        - member_renamed
+        - member_left
+        - member_removed
+        - role_changed
+        - ownership_transferred
+        - assignment_created
+        - assignment_ended
+    TeamActivity:
+      type: object
+      additionalProperties: false
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          maxItems: 25
+          items: { $ref: '#/components/schemas/TeamActivityEntry' }
+        nextBefore: { $ref: '#/components/schemas/TeamActivityCursor' }
+    TeamActivityEntry:
+      type: object
+      additionalProperties: false
+      required: [number, kind, at]
+      properties:
+        number: { type: integer, minimum: 1, description: 'Which change this was, counting from 1.' }
+        kind: { $ref: '#/components/schemas/TeamActivityKind' }
+        at: { type: string, format: date-time }
+        actor:
+          $ref: '#/components/schemas/TeamName'
+          description: Who did it. Absent when they have left the team.
+        subject:
+          $ref: '#/components/schemas/TeamName'
+          description: Whom it was done to, when that is someone else still in the team.
+        role: { $ref: '#/components/schemas/TeamRole' }
+        rounds: { type: integer, minimum: 1 }
+        dueOn: { $ref: '#/components/schemas/TeamDate' }
+        repeat: { $ref: '#/components/schemas/TeamRepeat' }
+        maxUses: { type: integer, minimum: 1 }
+    CreateTeamRequest:
+      type: object
+      additionalProperties: false
+      required: [name, displayName, timeZone, disclosureVersion]
+      properties:
+        name: { $ref: '#/components/schemas/TeamName' }
+        displayName: { $ref: '#/components/schemas/TeamName' }
+        timeZone: { $ref: '#/components/schemas/TimeZone' }
+        disclosureVersion: { $ref: '#/components/schemas/TeamDisclosureVersion' }
+    TeamInvitationToken:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: { $ref: '#/components/schemas/TeamInvitationSecret' }
+    JoinTeamRequest:
+      type: object
+      additionalProperties: false
+      required: [token, displayName, disclosureVersion]
+      properties:
+        token: { $ref: '#/components/schemas/TeamInvitationSecret' }
+        displayName:
+          $ref: '#/components/schemas/TeamName'
+          description: The name the team's managers will see. PhishAI does not check it.
+        disclosureVersion: { $ref: '#/components/schemas/TeamDisclosureVersion' }
+    TeamDisplayNameRequest:
+      type: object
+      additionalProperties: false
+      required: [displayName]
+      properties:
+        displayName: { $ref: '#/components/schemas/TeamName' }
+    RenameTeamRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { $ref: '#/components/schemas/TeamName' }
+    CreateTeamInvitationRequest:
+      type: object
+      additionalProperties: false
+      required: [expiresInDays, maxUses]
+      properties:
+        label: { $ref: '#/components/schemas/TeamName' }
+        expiresInDays: { type: integer, minimum: 1, maximum: 30 }
+        maxUses: { type: integer, minimum: 1, maximum: 250 }
+    CreateTeamAssignmentRequest:
+      type: object
+      additionalProperties: false
+      required: [rounds, dueOn, repeat]
+      properties:
+        rounds: { type: integer, minimum: 1, maximum: 20 }
+        dueOn:
+          $ref: '#/components/schemas/TeamDate'
+          description: The first due date, from today to a year ahead (400 otherwise).
+        repeat: { $ref: '#/components/schemas/TeamRepeat' }
+    SetTeamRoleRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role: { type: string, enum: [manager, member] }
+    TransferTeamRequest:
+      type: object
+      additionalProperties: false
+      required: [memberId]
+      properties:
+        memberId: { $ref: '#/components/schemas/TeamEntityId' }
+    QuotaScope:
+      type: string
+      description: >
+        Whose limit refused the call. `user`: this caller used its own limit (the
+        account, or for `waitlist` the network the request came from). `team`
+        (1.12.0): the people in the caller's team together used the team's share of the
+        shared limit, returned only to a person in a team. `global`: everyone together
+        used the shared limit, whatever this caller used.
+
+
+        Open (x-open-enum) since 1.12.0. Every site since 1.8.0 reads a problem whose
+        scope it does not know as one that does not say whose limit it was, and never
+        refuses it.
+      x-open-enum: true
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+      enum: [user, team, global]
     ProblemCode:
       type: string
       description: >
         What went wrong, the most specific signal of a problem (branch on the HTTP
         status first). `corrections_pending`, `attempt_out_of_step` and
         `open_round_mismatch` (1.7.0) are described where they are returned;
-        `signup_open` and `waitlist_full` (1.8.0) are returned only by joinWaitlist.
+        `signup_open` and `waitlist_full` (1.8.0) are returned only by joinWaitlist;
+        `already_in_team`, `team_full` and `invitation_not_valid` (1.12.0) only by the
+        team operations.
 
 
         Open (x-open-enum) since 1.8.0, like IndicatorCategory: a minor version may add
@@ -2163,6 +3016,9 @@ components:
         - open_round_mismatch
         - signup_open
         - waitlist_full
+        - already_in_team
+        - team_full
+        - invitation_not_valid
     QuotaKind:
       type: string
       description: >
@@ -2198,13 +3054,7 @@ components:
           required: [kind, scope]
           properties:
             kind: { $ref: '#/components/schemas/QuotaKind' }
-            scope:
-              type: string
-              enum: [user, global]
-              description: >
-                `user`: this caller used its own limit (the account, or for
-                `waitlist` the network the request came from). `global`:
-                everyone together used the shared limit, whatever this caller used.
+            scope: { $ref: '#/components/schemas/QuotaScope' }
         practice:
           $ref: '#/components/schemas/Practice'
           description: >
