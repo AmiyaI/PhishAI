@@ -371,22 +371,6 @@
   {
    "partition": "TEAMOF#",
    "sort": "TEAM",
-   "attribute": "joinedAt",
-   "encoding": "text",
-   "model": null,
-   "required": false
-  },
-  {
-   "partition": "TEAMOF#",
-   "sort": "TEAM",
-   "attribute": "timeZone",
-   "encoding": "text",
-   "model": null,
-   "required": false
-  },
-  {
-   "partition": "TEAMOF#",
-   "sort": "TEAM",
    "attribute": "version",
    "encoding": "number",
    "model": null,
@@ -10441,6 +10425,9 @@
      },
      {
       "S": "{\"kind\":\"member_removed\",\"at\":\"2026-11-05T22:04:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000002\",\"subject\":\"5c0ffee0-0000-4000-8000-000000000008\",\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+     },
+     {
+      "S": "{\"kind\":\"member_renamed\",\"at\":\"2026-11-05T22:04:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000006\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
      }
     ]
    },
@@ -10524,10 +10511,10 @@
     "S": "TEAM"
    },
    "team": {
-    "S": "{\"id\":\"5c0ffee0000040008000000000000001\",\"version\":14,\"name\":\"Harbour Dental\",\"timeZone\":\"America/New_York\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000002\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b1\",\"name\":\"Rosa\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"}],\"invitations\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000003\",\"secretHash\":\"c82371860c9c882c327946b78dc44312f5085283733b9125c80f59006f86ac24\",\"label\":\"Front desk\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":10,\"uses\":4}],\"assignments\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000010\",\"rounds\":2,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2026-10\",\"percent\":null}],\"activityCount\":14}"
+    "S": "{\"id\":\"5c0ffee0000040008000000000000001\",\"version\":15,\"name\":\"Harbour Dental\",\"timeZone\":\"America/New_York\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000002\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b1\",\"name\":\"Rosa\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":null,\"renames\":0},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":null,\"renames\":0},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia Long\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":\"2026-11-05\",\"renames\":1}],\"invitations\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000003\",\"secretHash\":\"c82371860c9c882c327946b78dc44312f5085283733b9125c80f59006f86ac24\",\"label\":\"Front desk\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":10,\"uses\":4}],\"assignments\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000010\",\"rounds\":2,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2026-10\",\"percent\":null}],\"activityCount\":15}"
    },
    "version": {
-    "N": "14"
+    "N": "15"
    }
   },
   {
@@ -10564,6 +10551,55 @@
    },
    "pk": {
     "S": "TEAM#5c0ffee0000040008000000000000011"
+   },
+   "sk": {
+    "S": "TEAM"
+   },
+   "version": {
+    "N": "2"
+   }
+  },
+  {
+   "entries": {
+    "L": [
+     {
+      "S": "{\"kind\":\"team_created\",\"at\":\"2026-11-05T22:04:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000014\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+     }
+    ]
+   },
+   "expiresAt": {
+    "N": "1856988240"
+   },
+   "firstEntry": {
+    "N": "0"
+   },
+   "pk": {
+    "S": "TEAM#5c0ffee0000040008000000000000013"
+   },
+   "sk": {
+    "S": "ACTIVITY#0"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1793916240"
+   },
+   "pk": {
+    "S": "TEAM#5c0ffee0000040008000000000000013"
+   },
+   "sk": {
+    "S": "MEMBER#5c0ffee0-0000-4000-8000-000000000014"
+   },
+   "version": {
+    "N": "1"
+   }
+  },
+  {
+   "expiresAt": {
+    "N": "1793916240"
+   },
+   "pk": {
+    "S": "TEAM#5c0ffee0000040008000000000000013"
    },
    "sk": {
     "S": "TEAM"
@@ -10618,7 +10654,7 @@
     "S": "TEAM"
    },
    "team": {
-    "S": "{\"id\":\"boundary-023\",\"version\":1,\"name\":\"H\",\"timeZone\":\"A\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5\",\"userId\":\"8\",\"name\":\"R\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"}],\"invitations\":[{\"id\":\"5\",\"secretHash\":\"c\",\"label\":\"F\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":1,\"uses\":0}],\"assignments\":[{\"id\":\"5\",\"rounds\":1,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2\",\"percent\":100}],\"activityCount\":1}"
+    "S": "{\"id\":\"boundary-023\",\"version\":1,\"name\":\"H\",\"timeZone\":\"A\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5\",\"userId\":\"8\",\"name\":\"R\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2\",\"renamedOn\":null,\"renames\":0},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":null,\"renames\":0},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia Long\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":\"2026-11-05\",\"renames\":1}],\"invitations\":[{\"id\":\"5\",\"secretHash\":\"c\",\"label\":\"F\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":1,\"uses\":0}],\"assignments\":[{\"id\":\"5\",\"rounds\":1,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2\",\"percent\":100}],\"activityCount\":1}"
    },
    "version": {
     "N": "1"
@@ -10653,7 +10689,7 @@
     "S": "TEAM"
    },
    "team": {
-    "S": "{\"id\":\"boundary-024\",\"version\":1,\"name\":\"Harbour Dental\",\"timeZone\":\"America/New_York\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000002\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b1\",\"name\":\"Rosa\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"}],\"invitations\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000003\",\"secretHash\":\"c82371860c9c882c327946b78dc44312f5085283733b9125c80f59006f86ac24\",\"label\":\"Front desk\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":10,\"uses\":4}],\"assignments\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000010\",\"rounds\":2,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2026-10\",\"percent\":0}],\"activityCount\":1}"
+    "S": "{\"id\":\"boundary-024\",\"version\":1,\"name\":\"Harbour Dental\",\"timeZone\":\"America/New_York\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000002\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b1\",\"name\":\"Rosa\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":null,\"renames\":0},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":null,\"renames\":0},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia Long\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":\"2026-11-05\",\"renames\":1}],\"invitations\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000003\",\"secretHash\":\"c82371860c9c882c327946b78dc44312f5085283733b9125c80f59006f86ac24\",\"label\":\"Front desk\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":10,\"uses\":4}],\"assignments\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000010\",\"rounds\":2,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2026-10\",\"percent\":0}],\"activityCount\":1}"
    },
    "version": {
     "N": "1"
@@ -10695,9 +10731,6 @@
    }
   },
   {
-   "joinedAt": {
-    "S": "2026-10-14T22:00:00+00:00"
-   },
    "memberId": {
     "S": "5c0ffee0-0000-4000-8000-000000000002"
    },
@@ -10709,15 +10742,9 @@
    },
    "teamId": {
     "S": "5c0ffee0000040008000000000000001"
-   },
-   "timeZone": {
-    "S": "America/New_York"
    }
   },
   {
-   "joinedAt": {
-    "S": "2026-10-14T22:00:00+00:00"
-   },
    "memberId": {
     "S": "5c0ffee0-0000-4000-8000-000000000005"
    },
@@ -10729,15 +10756,9 @@
    },
    "teamId": {
     "S": "5c0ffee0000040008000000000000001"
-   },
-   "timeZone": {
-    "S": "America/New_York"
    }
   },
   {
-   "joinedAt": {
-    "S": "2026-10-14T22:00:00+00:00"
-   },
    "memberId": {
     "S": "5c0ffee0-0000-4000-8000-000000000006"
    },
@@ -10749,9 +10770,6 @@
    },
    "teamId": {
     "S": "5c0ffee0000040008000000000000001"
-   },
-   "timeZone": {
-    "S": "America/New_York"
    }
   },
   {
@@ -10765,7 +10783,7 @@
     "S": "TEAM"
    },
    "version": {
-    "N": "2"
+    "N": "3"
    }
   },
   {
@@ -20173,7 +20191,7 @@
      },
      {
       "id": "5c0ffee0-0000-4000-8000-000000000006",
-      "name": "Mia",
+      "name": "Mia Long",
       "role": "member",
       "joinedOn": "2026-10-14",
       "rounds": 1,
@@ -20219,6 +20237,18 @@
    },
    "team getTeamActivity TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b1": {
     "entries": [
+     {
+      "number": 15,
+      "kind": "member_renamed",
+      "at": "2026-11-05T22:04:00+00:00",
+      "actor": "Mia Long",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
      {
       "number": 14,
       "kind": "member_removed",
@@ -20331,7 +20361,7 @@
       "number": 5,
       "kind": "member_joined",
       "at": "2026-10-14T22:00:00+00:00",
-      "actor": "Mia",
+      "actor": "Mia Long",
       "subject": null,
       "role": null,
       "rounds": null,
@@ -20467,7 +20497,7 @@
      },
      {
       "id": "5c0ffee0-0000-4000-8000-000000000006",
-      "name": "Mia",
+      "name": "Mia Long",
       "role": "member",
       "joinedOn": "2026-10-14",
       "rounds": 1,
@@ -20513,6 +20543,18 @@
    },
    "team getTeamActivity TEAMOF#8d1f6a2e-0000-4000-8000-0000000000b2": {
     "entries": [
+     {
+      "number": 15,
+      "kind": "member_renamed",
+      "at": "2026-11-05T22:04:00+00:00",
+      "actor": "Mia Long",
+      "subject": null,
+      "role": null,
+      "rounds": null,
+      "dueOn": null,
+      "repeat": null,
+      "maxUses": null
+     },
      {
       "number": 14,
       "kind": "member_removed",
@@ -20625,7 +20667,7 @@
       "number": 5,
       "kind": "member_joined",
       "at": "2026-10-14T22:00:00+00:00",
-      "actor": "Mia",
+      "actor": "Mia Long",
       "subject": null,
       "role": null,
       "rounds": null,
@@ -20701,7 +20743,7 @@
      ],
      "me": {
       "id": "5c0ffee0-0000-4000-8000-000000000006",
-      "name": "Mia",
+      "name": "Mia Long",
       "role": "member",
       "joinedOn": "2026-10-14",
       "rounds": 1,
@@ -20854,6 +20896,9 @@
          "S": "{\"kind\":\"member_removed\",\"at\":\"2026-11-05T22:04:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000002\",\"subject\":\"5c0ffee0-0000-4000-8000-000000000008\",\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
         },
         {
+         "S": "{\"kind\":\"member_renamed\",\"at\":\"2026-11-05T22:04:00Z\",\"actor\":\"5c0ffee0-0000-4000-8000-000000000006\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
+        },
+        {
          "S": "{\"kind\":\"team_renamed\",\"at\":\"2026-11-25T22:36:15Z\",\"actor\":\"stored-items-probe\",\"subject\":null,\"role\":null,\"rounds\":null,\"dueOn\":null,\"repeat\":null,\"maxUses\":null}"
         }
        ]
@@ -20938,10 +20983,10 @@
        "S": "TEAM"
       },
       "team": {
-       "S": "{\"id\":\"5c0ffee0000040008000000000000001\",\"version\":15,\"name\":\"Harbour Dental stored-items-probe\",\"timeZone\":\"America/New_York\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000002\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b1\",\"name\":\"Rosa\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"}],\"invitations\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000003\",\"secretHash\":\"c82371860c9c882c327946b78dc44312f5085283733b9125c80f59006f86ac24\",\"label\":\"Front desk\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":10,\"uses\":4}],\"assignments\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000010\",\"rounds\":2,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2026-10\",\"percent\":null}],\"activityCount\":15}"
+       "S": "{\"id\":\"5c0ffee0000040008000000000000001\",\"version\":16,\"name\":\"Harbour Dental stored-items-probe\",\"timeZone\":\"America/New_York\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000002\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b1\",\"name\":\"Rosa\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":null,\"renames\":0},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":null,\"renames\":0},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia Long\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":\"2026-11-05\",\"renames\":1}],\"invitations\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000003\",\"secretHash\":\"c82371860c9c882c327946b78dc44312f5085283733b9125c80f59006f86ac24\",\"label\":\"Front desk\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":10,\"uses\":4}],\"assignments\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000010\",\"rounds\":2,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2026-10\",\"percent\":null}],\"activityCount\":16}"
       },
       "version": {
-       "N": "15"
+       "N": "16"
       }
      }
     ]
@@ -20982,7 +21027,7 @@
        "S": "TEAM"
       },
       "team": {
-       "S": "{\"id\":\"boundary-023\",\"version\":2,\"name\":\"H stored-items-probe\",\"timeZone\":\"A\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5\",\"userId\":\"8\",\"name\":\"R\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"}],\"invitations\":[{\"id\":\"5\",\"secretHash\":\"c\",\"label\":\"F\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":1,\"uses\":0}],\"assignments\":[{\"id\":\"5\",\"rounds\":1,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2\",\"percent\":100}],\"activityCount\":2}"
+       "S": "{\"id\":\"boundary-023\",\"version\":2,\"name\":\"H stored-items-probe\",\"timeZone\":\"A\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5\",\"userId\":\"8\",\"name\":\"R\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2\",\"renamedOn\":null,\"renames\":0},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":null,\"renames\":0},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia Long\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":\"2026-11-05\",\"renames\":1}],\"invitations\":[{\"id\":\"5\",\"secretHash\":\"c\",\"label\":\"F\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":1,\"uses\":0}],\"assignments\":[{\"id\":\"5\",\"rounds\":1,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2\",\"percent\":100}],\"activityCount\":2}"
       },
       "version": {
        "N": "2"
@@ -21026,7 +21071,7 @@
        "S": "TEAM"
       },
       "team": {
-       "S": "{\"id\":\"boundary-024\",\"version\":2,\"name\":\"Harbour Dental stored-items-probe\",\"timeZone\":\"America/New_York\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000002\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b1\",\"name\":\"Rosa\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\"}],\"invitations\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000003\",\"secretHash\":\"c82371860c9c882c327946b78dc44312f5085283733b9125c80f59006f86ac24\",\"label\":\"Front desk\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":10,\"uses\":4}],\"assignments\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000010\",\"rounds\":2,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2026-10\",\"percent\":0}],\"activityCount\":2}"
+       "S": "{\"id\":\"boundary-024\",\"version\":2,\"name\":\"Harbour Dental stored-items-probe\",\"timeZone\":\"America/New_York\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"members\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000002\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b1\",\"name\":\"Rosa\",\"role\":\"owner\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":null,\"renames\":0},{\"id\":\"5c0ffee0-0000-4000-8000-000000000005\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b2\",\"name\":\"Max\",\"role\":\"manager\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":null,\"renames\":0},{\"id\":\"5c0ffee0-0000-4000-8000-000000000006\",\"userId\":\"8d1f6a2e-0000-4000-8000-0000000000b3\",\"name\":\"Mia Long\",\"role\":\"member\",\"joinedAt\":\"2026-10-14T22:00:00Z\",\"disclosureVersion\":\"2026-12-27\",\"renamedOn\":\"2026-11-05\",\"renames\":1}],\"invitations\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000003\",\"secretHash\":\"c82371860c9c882c327946b78dc44312f5085283733b9125c80f59006f86ac24\",\"label\":\"Front desk\",\"createdAt\":\"2026-10-14T22:00:00Z\",\"expiresAt\":\"2026-11-13T22:00:00Z\",\"maxUses\":10,\"uses\":4}],\"assignments\":[{\"id\":\"5c0ffee0-0000-4000-8000-000000000010\",\"rounds\":2,\"firstDue\":\"2026-10-21\",\"repeat\":\"once\",\"createdOn\":\"2026-10-14\",\"endedOn\":null}],\"accuracy\":[{\"month\":\"2026-10\",\"percent\":0}],\"activityCount\":2}"
       },
       "version": {
        "N": "2"

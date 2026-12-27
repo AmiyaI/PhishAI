@@ -52,9 +52,13 @@ class QuotaLimits:
 @dataclass(frozen=True, slots=True)
 class TeamShare:
     """What one team may use of a global limit in a day: `percent` of it, so the rest is
-    always left for everyone else, but never less than one person's own limit, so being in
-    a team never leaves someone with less than they would have alone on the team's first
-    call. Each member's own limit still applies as well."""
+    left for everyone else, but never less than one person's own limit. Each member's own
+    limit still applies as well.
+
+    While the global limit is small the share is no more than one person's own, so one
+    person can use up their team's day and the others get nothing. The join page says that
+    a team shares its limits, and the plan warns the owner (infra/variables.tf,
+    team_daily_limits)."""
 
     percent: int
 

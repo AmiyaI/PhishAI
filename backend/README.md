@@ -29,6 +29,7 @@ src/phishai/
                    the public waitlist (joinWaitlist): mode gate, per network
                    and global quota, the cap of admitted joins, the hidden field
   team_service.py  one use case per team operation (off unless TEAM_MODE is on)
+  team_membership.py  which team an account is in, for everything that asks
   wiring.py        composition root: AWS clients, timeouts and adapters from settings
   settings.py      environment variables, validated once at cold start
   handler.py       Lambda entry point

@@ -217,8 +217,6 @@ class TeamPointer:
 
     team_id: str
     member_id: str
-    joined_at: datetime
-    time_zone: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,10 +253,15 @@ class TeamConflictError(Exception):
 
 
 class TeamLookup(Protocol):
-    """What the rest of the backend asks of team mode: which team an account counts for."""
+    """What the rest of the backend asks of team mode: which team an account counts for
+    (phishai.team_membership, the one place that decides it)."""
 
     def get_team_pointer(self, user_id: str) -> TeamPointer | None:
         """The pointer as stored, strongly consistent."""
+        ...
+
+    def get_team(self, team_id: str) -> TeamState | None:
+        """The team's record, or None when it never existed or was deleted."""
         ...
 
     def get_member_progress(self, team_id: str, member_id: str) -> MemberProgress | None:
@@ -269,10 +272,6 @@ class TeamLookup(Protocol):
 
 class TeamStore(TeamLookup, Protocol):
     """Teams (docs/architecture.md, Team mode). Every read is strongly consistent."""
-
-    def get_team(self, team_id: str) -> TeamState | None:
-        """The team's record, or None when it never existed or was deleted."""
-        ...
 
     def save_team(self, write: TeamWrite) -> None:
         """Everything in `write` or nothing. Someone who is gone loses their pointer and
@@ -290,6 +289,11 @@ class TeamStore(TeamLookup, Protocol):
         """Erase what else a closed team left: pointers, each member's part, the log.
         Returns how many items could not be erased; they name nobody, nothing reads them,
         and all but a pointer expire on their own."""
+        ...
+
+    def erase_membership(self, user_id: str, pointer: TeamPointer, now: datetime) -> int:
+        """Erase what a deletion that was cut short left about one person: the pointer, which
+        leads to no team, and their part. Returns as erase_team does."""
         ...
 
     def get_team_activity(

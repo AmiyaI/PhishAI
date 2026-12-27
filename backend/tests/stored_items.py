@@ -350,8 +350,6 @@ LAYOUT: tuple[Layout, ...] = (
         for name in (
             team_adapter.POINTER_TEAM,
             team_adapter.POINTER_MEMBER,
-            team_adapter.POINTER_JOINED,
-            team_adapter.POINTER_ZONE,
         )
     ),
     Layout(adapter.TEAM_POINTER_PREFIX, adapter.TEAM_SK, "version", "number", required=False),

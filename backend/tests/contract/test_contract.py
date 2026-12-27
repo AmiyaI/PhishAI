@@ -115,9 +115,9 @@ LAMBDA_STATUSES = {
     "previewTeamInvitation": {200, 400, 401, 404},
     "joinTeam": {200, 400, 401, 404, 409, 503},
     "leaveTeam": {200, 401, 404, 409, 503},
-    "setTeamDisplayName": {200, 400, 401, 404, 503},
+    "setTeamDisplayName": {200, 400, 401, 404, 409, 503},
     "renameTeam": {200, 400, 401, 404, 503},
-    "getTeamReport": {200, 401, 404},
+    "getTeamReport": {200, 401, 404, 503},
     "listTeamInvitations": {200, 401, 404},
     "createTeamInvitation": {201, 400, 401, 404, 409, 503},
     "revokeTeamInvitation": {200, 400, 401, 404, 503},
@@ -138,9 +138,10 @@ TEAM_OPERATIONS = {
     for operation in item.values()
     if operation.get("x-feature") == "team"
 }
-# The operations that write to the table. Contention that outlasts the retries is a 503
-# service_unavailable with Retry-After on each of them.
-WRITING_OPERATIONS = {
+# The operations that write to the table, and the team report, which must be of one moment.
+# Contention that outlasts the retries is a 503 service_unavailable with Retry-After on
+# each of them.
+CONTENDED_OPERATIONS = {
     "generateScenario",
     "submitAttempt",
     "createScenarioAudio",
@@ -167,6 +168,7 @@ WRITING_OPERATIONS = {
     "setTeamMemberRole",
     "transferTeam",
     "deleteTeam",
+    "getTeamReport",
 }
 # Answered by API Gateway before the Lambda runs: stage throttling on every route, and
 # the JWT authorizer on every route except the public demo and the waitlist.
@@ -330,11 +332,11 @@ def test_contract_content_pattern_means_a_non_whitespace_character() -> None:
     assert pattern == ANALYSIS_CONTENT_PATTERN
 
 
-def test_writing_operations_document_service_unavailable_with_retry_after() -> None:
+def test_contended_operations_document_service_unavailable_with_retry_after() -> None:
     assert {op for op, statuses in LAMBDA_STATUSES.items() if 503 in statuses} == (
-        WRITING_OPERATIONS
+        CONTENDED_OPERATIONS
     )
-    for operation_id in WRITING_OPERATIONS:
+    for operation_id in CONTENDED_OPERATIONS:
         method, path = operations()[operation_id]
         response = spec()["paths"][path][method.lower()]["responses"]["503"]
         assert response == {"$ref": "#/components/responses/ServiceUnavailable"}

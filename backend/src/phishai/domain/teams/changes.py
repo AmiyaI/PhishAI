@@ -23,6 +23,7 @@ from phishai.domain.teams.errors import (
     TeamFullError,
     TooManyAssignmentsError,
     TooManyInvitationsError,
+    TooManyRenamesError,
 )
 from phishai.domain.teams.model import (
     TeamActivityEntry,
@@ -41,6 +42,9 @@ from phishai.domain.teams.schedule import check_first_due, periods, running
 MAX_INVITATIONS = 20  # links that work at the same time
 MAX_ASSIGNMENTS = 10  # running at the same time
 MAX_STORED_ASSIGNMENTS = 60  # with the finished ones the report still shows
+# Each change of a name is an entry in the managers' log, and anyone may change theirs:
+# without a limit one person could push everything else out of sight.
+MAX_RENAMES_A_DAY = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,8 +291,13 @@ def rename_member(state: TeamState, user_id: str, name: str, now: datetime) -> T
     member = require_member(state, user_id)
     if name == member.name:
         return None
+    today = today_in(state, now)
+    renames = member.renames if member.renamed_on == today else 0
+    if renames >= MAX_RENAMES_A_DAY:
+        raise TooManyRenamesError
     entry = TeamActivityEntry(kind=TeamActivityKind.MEMBER_RENAMED, at=now, actor=member.id)
-    return _next(state, entry, members=_with(state, revised(member, name=name)))
+    renamed = revised(member, name=name, renamed_on=today, renames=renames + 1)
+    return _next(state, entry, members=_with(state, renamed))
 
 
 def set_role(

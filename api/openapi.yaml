@@ -862,6 +862,10 @@ paths:
       operationId: setTeamDisplayName
       summary: Change the name the caller's team shows for them.
       x-feature: team
+      description: >
+        At most 3 changes a day, in the team's time zone; 409 `conflict` after that. Each
+        one is an entry in the log the managers read, which one person must not be able to
+        fill.
       requestBody:
         required: true
         content:
@@ -876,6 +880,7 @@ paths:
         '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/Problem' }
@@ -909,7 +914,8 @@ paths:
       description: >
         Everything a manager can see about a person is in `TeamMemberRecord`, and
         nothing about their answers is. Accuracy exists only for the team as a whole, for
-        months that are over, and only with at least `minimumPeople` people in it.
+        months that are over, and only with at least `minimumPeople` people in it. It is
+        of one moment: 503 when people kept leaving while it was read.
       responses:
         '200':
           description: The report, as of now.
@@ -919,6 +925,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/Problem' }
   /v1/team/invitations:
     get:
@@ -2602,7 +2609,7 @@ components:
       description: >
         A name a person typed, for a team or for themselves. Leading, trailing and
         repeated spaces are removed; control characters, and invisible ones that hide or
-        reorder text, are refused.
+        reorder text or would leave the name blank, are refused.
         Untrusted text, like scenario content: show it as text.
     TeamInvitationSecret:
       type: string
@@ -2774,10 +2781,11 @@ components:
       type: object
       additionalProperties: false
       description: >
-        The share of right first answers of the team as a whole, one figure a month. A
-        month appears once it is over and its figure can no longer change, so no two
-        looks at the report, and nobody's leaving, can be compared to work out one
-        person's answers.
+        The team's accuracy, one figure a month: the average of each person's own share of
+        right first answers, everyone counting the same however much they practised, so it
+        is never mostly one person's. A month appears once it is over and its figure can no
+        longer change, so no two looks at the report, and nobody's leaving, can be compared
+        to work out one person's answers.
       required: [minimumPeople, months]
       properties:
         minimumPeople:
@@ -2827,7 +2835,12 @@ components:
         createdOn: { $ref: '#/components/schemas/TeamDate' }
         expiresAt: { type: string, format: date-time }
         maxUses: { type: integer, minimum: 1 }
-        uses: { type: integer, minimum: 0 }
+        uses:
+          type: integer
+          minimum: 0
+          description: >
+            How many times someone joined with it. A person who leaves and joins again uses
+            it twice, so this is not a count of people.
     TeamInvitationCreated:
       type: object
       additionalProperties: false

@@ -38,6 +38,7 @@ MANAGER = "6f1c2d3e-4b5a-4c7d-8e9f-0000000000b1"
 MEMBER = "6f1c2d3e-4b5a-4c7d-8e9f-0000000000b2"
 STRANGER = "6f1c2d3e-4b5a-4c7d-8e9f-0000000000b3"
 RIVAL = "6f1c2d3e-4b5a-4c7d-8e9f-0000000000b4"
+SIXTH = "6f1c2d3e-4b5a-4c7d-8e9f-0000000000b5"
 ZONE = "Europe/Paris"
 UNKNOWN = "99999999-0000-4000-8000-000000000000"
 
@@ -421,6 +422,20 @@ def test_names_can_be_changed(firm: Api) -> None:
     assert "Mia L." in json.dumps(report(firm))
 
 
+def test_a_name_changes_only_so_often_in_a_day_so_the_log_cannot_be_buried(firm: Api) -> None:
+    def rename(name: str) -> ApiResponse:
+        return firm.call("setTeamDisplayName", user=MEMBER, json_body={"displayName": name})
+
+    assert [rename(f"Mia {n}").status for n in range(3)] == [200] * 3
+    refused = rename("Mia again")
+    assert (refused.status, refused.body["code"]) == (409, "conflict")
+    assert rename("Mia 2").status == 200  # her name already: nothing to change
+    kinds = [e["kind"] for e in firm.call("getTeamActivity").body["entries"]]
+    assert kinds.count("member_renamed") == 3
+    firm.clock[0] += timedelta(days=1)
+    assert rename("Mia again").status == 200
+
+
 def test_deleting_a_team_leaves_everyone_without_one(firm: Api) -> None:
     assert firm.call("deleteTeam", json_body={"name": "Harbour Dental"}).body == {}
     for user in (OWNER, MANAGER, MEMBER):
@@ -440,6 +455,67 @@ def test_a_deletion_cut_short_still_leaves_nobody_in_the_team(
     assert firm.call("getTeamReport", user=MANAGER).status == 404
     assert create(firm, MEMBER, "My own").status == 201
     assert any("team erasure incomplete" in r and "'team_items_left': 4" in r for r in log_records)
+
+
+def _team_items(dynamodb: Any) -> dict[str, Any]:
+    found = dynamodb.scan(TableName=TABLE)["Items"]
+    return {f"{i['pk']['S']} {i['sk']['S']}": i for i in found if i["pk"]["S"][:4] == "TEAM"}
+
+
+@pytest.fixture
+def cut_short(stocked: Api, monkeypatch: pytest.MonkeyPatch) -> Api:
+    """A firm whose team was deleted by a request that ended before it erased anything but
+    the team's record."""
+    with monkeypatch.context() as patched:
+        patched.setattr(_teams(stocked)._store, "erase_team", lambda state, now: 0)
+        assert stocked.call("deleteTeam", json_body={"name": "Harbour Dental"}).status == 200
+    return stocked
+
+
+def test_a_deleted_team_collects_nothing_more_about_its_people(
+    cut_short: Api, dynamodb: Any
+) -> None:
+    api = cut_short
+    left = _team_items(dynamodb)
+    assert f"TEAMOF#{MEMBER} TEAM" in left  # what a deletion cut short leaves behind
+    assert finish(api, MEMBER, 1, start(api, MEMBER, 1)).status == 200
+    api.bedrock.add_response("converse", text_response(LEGITIMATE_ANALYSIS))
+    checked = api.call(
+        "analyzeMessage", user=MEMBER, json_body={"kind": "email", "content": "Hello there"}
+    )
+    assert checked.status == 200
+    assert _team_items(dynamodb) == left
+
+
+def test_a_person_who_looks_is_rid_of_what_a_deletion_left_about_them(
+    cut_short: Api, dynamodb: Any
+) -> None:
+    api = cut_short
+    assert api.call("getTeam", user=MEMBER).body == {}
+    left = _team_items(dynamodb)
+    pointer = left[f"TEAMOF#{MEMBER} TEAM"]
+    assert set(pointer) == {"pk", "sk", "version", "expiresAt"}
+    assert "teamId" in left[f"TEAMOF#{MANAGER} TEAM"]  # another person's is theirs to find
+    # Nothing is left to erase, so looking again writes nothing.
+    assert api.call("getTeam", user=MEMBER).body == {}
+    assert _team_items(dynamodb) == left
+
+
+def test_looking_while_erasing_fails_still_says_there_is_no_team(
+    cut_short: Api, monkeypatch: pytest.MonkeyPatch, log_records: list[str]
+) -> None:
+    monkeypatch.setattr(_teams(cut_short)._store, "erase_membership", lambda user, was, now: 2)
+    assert cut_short.call("getTeam", user=MEMBER).body == {}
+    assert any("team erasure incomplete" in r and "'team_items_left': 2" in r for r in log_records)
+
+
+def test_a_deletion_that_is_cut_short_can_be_told_from_the_log(
+    firm: Api, log_records: list[str]
+) -> None:
+    assert firm.call("deleteTeam", json_body={"name": "Harbour Dental"}).status == 200
+    said = [r for r in log_records if "team erasure" in r]
+    assert ["started" in r for r in said] == [True, False]
+    assert "team erasure finished" in said[1]
 
 
 def _teams(api: Api) -> TeamService:
@@ -569,6 +645,66 @@ def test_a_team_figure_appears_with_five_people_once_the_month_is_over(stocked: 
     # Someone leaving changes neither the figure nor what can be worked out from it.
     api.call("leaveTeam", user=MEMBER)
     assert report(api)["accuracy"]["months"] == months
+
+
+@pytest.mark.parametrize("operation", ["getTeamReport", "createTeamAssignment"])
+def test_a_report_read_while_someone_is_removed_gives_nothing_about_them(
+    stocked: Api, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    """The removal lands after the report read who is in the team and before it read their
+    part. Counted without them, the month's figure would differ from the one shown before
+    and after, and the difference is their own accuracy."""
+    api = stocked
+    token = link(api)
+    people = [OWNER, MANAGER, MEMBER, STRANGER, RIVAL, SIXTH]
+    for user in people[3:]:
+        join(api, token, user, user[-2:])
+    for n, user in enumerate(people):
+        ids = start(api, user, n + 1)
+        finish(api, user, n + 1, ids, wrong=len(ids) if user == MEMBER else 0)
+    api.clock[0] += timedelta(days=9)  # 2 December: November is over
+    shown = report(api)["accuracy"]["months"]
+    assert shown == [{"month": "2026-11", "percent": 83}]
+    mia = member_id(api, "Mia")
+    store = _teams(api)._store
+    real, removed = store.get_member_progress, [False]
+
+    def read(team: str, member: str) -> Any:
+        if not removed[0]:
+            removed[0] = True
+            assert api.call("removeTeamMember", user=MANAGER, memberId=mia).status == 200
+        return real(team, member)
+
+    monkeypatch.setattr(store, "get_member_progress", read)
+    body = {**BODIES["createTeamAssignment"], "dueOn": "2026-12-20"}
+    during = api.call(operation, json_body=body if operation == "createTeamAssignment" else None)
+    assert during.status in {200, 201}
+    assert "Mia" not in [m["name"] for m in during.body["members"]]
+    assert during.body["accuracy"]["months"] == shown
+    assert report(api)["accuracy"]["months"] == shown
+
+
+def test_a_report_nobody_stays_still_for_is_refused_not_guessed(
+    firm: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Someone goes every time the parts are read: there is no moment to report, so the
+    answer is to try again, never a report of whoever is left."""
+    store = _teams(firm)._store
+    real, reads = store.get_team, [0]
+
+    def moving(team_id: str) -> Any:
+        reads[0] += 1
+        state = real(team_id)
+        if state is None or reads[0] % 2:
+            return state
+        return state.model_copy(update={"members": state.members[:-1]})
+
+    monkeypatch.setattr(store, "get_team", moving)
+    refused = firm.call("getTeamReport")
+    assert (refused.status, refused.body["code"]) == (503, "service_unavailable")
+    assert reads[0] == 2 * MAX_WRITE_TRIES
+    monkeypatch.undo()
+    assert firm.call("getTeamReport").status == 200
 
 
 def test_nothing_from_before_joining_is_shared(api: Api) -> None:

@@ -21,6 +21,12 @@ fails that test.
   ever returned. A manager invites people with a link, assigns rounds by a
   date and reads who did them; everything they can see about a person is
   `TeamMemberRecord`.
+- `TeamAccuracy.months` is the average of each person's own share of right first
+  answers, not a share of all the answers, so no one person's is most of it.
+- `getTeamReport` is of one moment, and answers 503 if people keep leaving while it
+  is read.
+- `setTeamDisplayName` answers 409 `conflict` after 3 changes in a day.
+- `TeamInvitation.uses` counts joinings, not people.
 - `ProblemCode` gains `already_in_team`, `team_full` and
   `invitation_not_valid`, returned only by the team operations.
 - `Problem.quota.scope` becomes the open enum `QuotaScope` and gains `team`:

@@ -497,7 +497,8 @@ def _team(api: Api) -> None:
     """A team from October into November: an owner, a manager and two members who join by
     a link; training assigned, one assignment ended and one link withdrawn; rounds that
     count; someone who practised in a month now over and leaves (the month's figure kept,
-    their part erased), someone removed; and a second team, deleted."""
+    their part erased), someone removed and someone renamed; a second team, deleted; and a
+    third whose deletion was cut short, so its owner's visit erases what it left."""
     owner, manager, member, leaver, other = TEAM_USERS
     person = {"disclosureVersion": "2026-12-27"}
     team = {"name": "Harbour Dental", "displayName": "Rosa", "timeZone": ZONE, **person}
@@ -542,6 +543,16 @@ def _team(api: Api) -> None:
     quota.consume(member, QuotaKind.POOL)
     _ok(api.call("createTeam", user=leaver, json_body=team | {"name": "Second"}), 201)
     _ok(api.call("deleteTeam", user=leaver, json_body={"name": "Second"}), 200)
+    renamed = {"displayName": "Mia Long"}
+    _ok(api.call("setTeamDisplayName", user=member, json_body=renamed), 200)
+    _ok(api.call("createTeam", user=leaver, json_body=team | {"name": "Third"}), 201)
+    store = api.progression._teams
+    assert isinstance(store, DynamoTeamStore)
+    pointer = store.get_team_pointer(leaver)
+    third = store.get_team(pointer.team_id) if pointer else None
+    assert third is not None
+    store.close_team(third, api.clock[0])
+    assert _ok(api.call("getTeam", user=leaver), 200).body == {}
 
 
 def _attempts(api: Api, repo: DynamoRepository) -> None:

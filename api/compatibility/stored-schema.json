@@ -3041,6 +3041,23 @@
     "disclosureVersion": {
      "minLength": 1,
      "type": "string"
+    },
+    "renamedOn": {
+     "anyOf": [
+      {
+       "format": "date",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "renames": {
+     "default": 0,
+     "minimum": 0,
+     "type": "integer"
     }
    },
    "required": [
@@ -5733,6 +5750,23 @@
     "disclosureVersion": {
      "minLength": 1,
      "type": "string"
+    },
+    "renamedOn": {
+     "anyOf": [
+      {
+       "format": "date",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "renames": {
+     "default": 0,
+     "minimum": 0,
+     "type": "integer"
     }
    },
    "required": [
@@ -6120,19 +6154,11 @@
     "encoding": "number",
     "required": false
    },
-   "joinedAt": {
-    "encoding": "text",
-    "required": false
-   },
    "memberId": {
     "encoding": "text",
     "required": false
    },
    "teamId": {
-    "encoding": "text",
-    "required": false
-   },
-   "timeZone": {
     "encoding": "text",
     "required": false
    },

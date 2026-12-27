@@ -43,14 +43,18 @@ if TYPE_CHECKING:
 TEAM_ATTRIBUTE = "team"
 POINTER_TEAM = "teamId"
 POINTER_MEMBER = "memberId"
-POINTER_JOINED = "joinedAt"
-POINTER_ZONE = "timeZone"
 LOG_ENTRIES = "entries"
 LOG_FIRST = "firstEntry"
 
 
 def _epoch(instant: datetime) -> str:
     return str(int(instant.timestamp()))
+
+
+def _condition_failed(error: ClientError) -> bool:
+    """Whether the one write of a transaction was refused by its own condition."""
+    reasons = error.response.get("CancellationReasons", [])
+    return [r.get("Code") for r in reasons] == [_CONDITION_FAILED]
 
 
 class DynamoTeamStore(DynamoTable):
@@ -60,12 +64,7 @@ class DynamoTeamStore(DynamoTable):
         values = self._get(team_pointer_pk(user_id), TEAM_SK) or {}
         if POINTER_MEMBER not in values:  # none, or erased and waiting to expire
             return None
-        return TeamPointer(
-            team_id=values[POINTER_TEAM],
-            member_id=values[POINTER_MEMBER],
-            joined_at=datetime.fromisoformat(values[POINTER_JOINED]),
-            time_zone=values[POINTER_ZONE],
-        )
+        return TeamPointer(team_id=values[POINTER_TEAM], member_id=values[POINTER_MEMBER])
 
     def get_team(self, team_id: str) -> TeamState | None:
         values = self._get(team_pk(team_id), TEAM_SK) or {}
@@ -110,7 +109,7 @@ class DynamoTeamStore(DynamoTable):
         if write.joined is not None:
             items.append(self._pointed(state, write.joined, write.replaces))
         if write.gone is not None:
-            items += self._gone(state.id, write.gone, write.entry.at)
+            items += self._gone(state.id, write.gone.user_id, write.gone.id, write.entry.at)
         self._transact(items)
 
     def close_team(self, state: TeamState, now: datetime) -> None:
@@ -130,17 +129,28 @@ class DynamoTeamStore(DynamoTable):
     def erase_team(self, state: TeamState, now: datetime) -> int:
         # The team's record is gone, so nothing below is reached by any read: each item is
         # erased on its own. One that fails expires on its own date; a pointer has none, and
-        # is replaced when the person next joins a team.
-        writes = [w for m in state.members for w in self._gone(state.id, m, now)]
+        # is erased when the person next looks at their team (erase_membership).
+        writes = [w for m in state.members for w in self._gone(state.id, m.user_id, m.id, now)]
         for page in range(-(-state.activity_count // LOG_PAGE)):
             key = team_activity_sort_key(page)
             log = (LOG_ENTRIES, LOG_FIRST)
             writes.append(self._erased(team_pk(state.id), key, now, remove=log))
+        return self._erase_each(writes)
+
+    def erase_membership(self, user_id: str, pointer: TeamPointer, now: datetime) -> int:
+        return self._erase_each(self._gone(pointer.team_id, user_id, pointer.member_id, now))
+
+    def _erase_each(self, writes: list[TransactWriteItemTypeDef]) -> int:
+        """Each write on its own; returns how many failed. A pointer that is no longer this
+        membership's is no failure: another request erased it, or the person has joined a
+        team since."""
         failed = 0
         for write in writes:
             try:
                 self._client.transact_write_items(TransactItems=[write])
-            except ClientError, BotoCoreError:
+            except ClientError as error:
+                failed += not _condition_failed(error)
+            except BotoCoreError:
                 failed += 1
         return failed
 
@@ -200,8 +210,6 @@ class DynamoTeamStore(DynamoTable):
         fields = {
             POINTER_TEAM: state.id,
             POINTER_MEMBER: member.id,
-            POINTER_JOINED: member.joined_at.isoformat(),
-            POINTER_ZONE: state.time_zone,
         }
         names = {f"#p{n}": name for n, name in enumerate(fields)}
         values = _serialize({f":p{n}": value for n, value in enumerate(fields.values())})
@@ -223,21 +231,21 @@ class DynamoTeamStore(DynamoTable):
         }
 
     def _gone(
-        self, team_id: str, member: TeamMember, now: datetime
+        self, team_id: str, user_id: str, member_id: str, now: datetime
     ) -> list[TransactWriteItemTypeDef]:
         """A member's pointer and their part of the record, erased. The pointer only while
         it is still this membership's."""
         pointer = self._erased(
-            team_pointer_pk(member.user_id),
+            team_pointer_pk(user_id),
             TEAM_SK,
             now,
-            remove=(POINTER_TEAM, POINTER_MEMBER, POINTER_JOINED, POINTER_ZONE),
+            remove=(POINTER_TEAM, POINTER_MEMBER),
             condition="#r1 = :member",
-            values={":member": {"S": member.id}},
+            values={":member": {"S": member_id}},
         )
         part = self._erased(
             team_pk(team_id),
-            team_member_sort_key(member.id),
+            team_member_sort_key(member_id),
             now,
             remove=(TEAM_PROGRESS_ATTRIBUTE,),
         )

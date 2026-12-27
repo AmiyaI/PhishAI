@@ -80,8 +80,8 @@ def test_the_journey_runs_every_adapter_method_that_writes() -> None:
     assert {"save_learner", "add_pool_item", "admit_waitlist_join", "revalidate_pool"} <= expected
     assert not any(m.startswith("_") for m in expected)
     assert expected - _played().writes == set(), "add the method to the journey"
-    assert {"save_team", "close_team", "erase_team"} <= expected
-    assert len(expected) == 17
+    assert {"save_team", "close_team", "erase_team", "erase_membership"} <= expected
+    assert len(expected) == 18
 
 
 def test_every_limit_of_the_snapshot_is_written_at_its_bound() -> None:

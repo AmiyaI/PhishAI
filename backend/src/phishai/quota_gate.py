@@ -17,6 +17,7 @@ from phishai.domain.quota import (
 )
 from phishai.observability import logger
 from phishai.ports import QuotaCounters, TeamLookup, TeamQuota
+from phishai.team_membership import find_membership
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,8 +30,8 @@ class TeamQuotas:
     share: TeamShare
 
     def of(self, user_id: str, limits: QuotaLimits) -> TeamQuota | None:
-        pointer = self.teams.get_team_pointer(user_id)
-        return None if pointer is None else TeamQuota(pointer.team_id, self.share.limit(limits))
+        mine, _ = find_membership(self.teams, user_id)
+        return None if mine is None else TeamQuota(mine.state.id, self.share.limit(limits))
 
 
 class QuotaGate:

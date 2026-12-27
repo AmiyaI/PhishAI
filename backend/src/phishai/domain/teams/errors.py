@@ -32,6 +32,10 @@ class NotAManagerError(TeamError):
     """Ownership goes to a manager only."""
 
 
+class TooManyRenamesError(TeamError):
+    """The person changed their name as often as they may in a day."""
+
+
 class TooManyInvitationsError(TeamError):
     pass
 

@@ -138,6 +138,7 @@ from phishai.ports import (
     pool_audio_owner,
 )
 from phishai.quota_gate import QuotaGate
+from phishai.team_membership import find_membership
 
 # Logged (with the count only) on every pool read that finds items not judged under the
 # content rules in force (standing.ItemState.UNVERIFIED); infra/function-contract.json
@@ -400,22 +401,24 @@ class ProgressionService:
         """What a closed round adds to the learner's team record, when they are in a team,
         the round counts and they began it after joining (docs/architecture.md, Team mode).
         Written with the round, so it is added exactly once; someone who leaves meanwhile
-        makes the write conflict, and the retry finds no team."""
+        makes the write conflict, and the retry finds no team. A team that was deleted gets
+        nothing, whatever its deletion left behind."""
         if self._teams is None or (round_ := FinishedRound.of(closed)) is None:
             return None
-        pointer = self._teams.get_team_pointer(user_id)
-        if pointer is None:
+        mine, _ = find_membership(self._teams, user_id)
+        if mine is None:
             return None
-        before = self._teams.get_member_progress(pointer.team_id, pointer.member_id)
+        team, me = mine.state, mine.me
+        before = self._teams.get_member_progress(team.id, me.id)
         if before is None:
             return None
         now = self._clock()
-        after = credited(before, round_, pointer.time_zone, pointer.joined_at, now)
+        after = credited(before, round_, team.time_zone, me.joined_at, now)
         if after is None:
             return None
         return TeamCredit(
-            team_id=pointer.team_id,
-            member_id=pointer.member_id,
+            team_id=team.id,
+            member_id=me.id,
             progress=after,
             expected_version=before.version,
             expires_at=now + timedelta(days=KEPT_DAYS),

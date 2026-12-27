@@ -2243,6 +2243,8 @@
             "role": "owner",
             "joinedAt": "2026-11-25T10:00:01Z",
             "disclosureVersion": "stored",
+            "renamedOn": "2026-11-27",
+            "renames": 1,
             "future1x0": [
               [
                 7
@@ -2317,6 +2319,8 @@
             "role": "owner",
             "joinedAt": "2026-11-25T10:00:01Z",
             "disclosureVersion": "stored",
+            "renamedOn": "2026-11-27",
+            "renames": 1,
             "user_id": {
               "newer": "user_id-1"
             },
@@ -2325,6 +2329,9 @@
             },
             "disclosure_version": {
               "newer": "disclosure_version-1"
+            },
+            "renamed_on": {
+              "newer": "renamed_on-1"
             }
           }
         ],

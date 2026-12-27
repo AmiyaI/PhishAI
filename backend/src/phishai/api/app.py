@@ -84,6 +84,7 @@ from phishai.domain.teams.errors import (
     TeamNameMismatchError,
     TooManyAssignmentsError,
     TooManyInvitationsError,
+    TooManyRenamesError,
 )
 from phishai.observability import error_fields, logger
 from phishai.progression_service import (
@@ -290,6 +291,11 @@ _TEAM_PROBLEMS: Mapping[type[PhishAIError], tuple[ProblemCode, str]] = MappingPr
             ProblemCode.CONFLICT,
             "Only a manager can be handed the team: make them a manager first. Nothing was"
             " changed.",
+        ),
+        TooManyRenamesError: (
+            ProblemCode.CONFLICT,
+            "You have changed your name as often as you can today. Try again tomorrow."
+            " Nothing was changed.",
         ),
         TooManyInvitationsError: (
             ProblemCode.CONFLICT,

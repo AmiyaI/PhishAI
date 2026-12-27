@@ -123,7 +123,7 @@ def test_a_team_reads_back_as_it_was_saved(store: DynamoTeamStore) -> None:
     state = with_member(store)
     assert store.get_team(state.id) == state
     pointer = store.get_team_pointer("user-ana")
-    assert pointer == TeamPointer(state.id, "member-ana", NOW, "Europe/Paris")
+    assert pointer == TeamPointer(state.id, "member-ana")
     assert store.get_member_progress(state.id, "member-ana") == MemberProgress()
     kinds = [e.kind.value for e in store.get_team_activity(state.id, 0, state.activity_count)]
     assert kinds == ["team_created", "invitation_created", "member_joined"]
@@ -166,13 +166,11 @@ def test_a_stale_pointer_is_replaced_only_as_it_was_read(store: DynamoTeamStore)
     stale = store.get_team_pointer("user-ana")
     assert stale is not None
     two = with_link(store, created(store, 2))
-    wrong = TeamPointer(stale.team_id, "member-other", NOW, "UTC")
+    wrong = TeamPointer(stale.team_id, "member-other")
     with pytest.raises(TeamConflictError):
         store.save_team(write(joins(two, "ana"), wrong))
     store.save_team(write(joins(two, "ana"), stale))
-    assert store.get_team_pointer("user-ana") == TeamPointer(
-        two.id, "member-ana", NOW, "Europe/Paris"
-    )
+    assert store.get_team_pointer("user-ana") == TeamPointer(two.id, "member-ana")
 
 
 def test_leaving_erases_the_person_in_the_same_write(
@@ -291,8 +289,37 @@ def test_erasing_never_touches_a_pointer_to_another_team(store: DynamoTeamStore)
     assert pointer.team_id == two.id
 
 
+def test_what_a_deletion_left_about_one_person_goes_and_nobody_elses(
+    store: DynamoTeamStore, dynamodb: DynamoDBClient
+) -> None:
+    state = with_member(store)
+    DynamoRepository(dynamodb, TABLE).save_learner("user-ana", credit(state, "ana"))
+    store.close_team(state, NOW)
+    pointer = store.get_team_pointer("user-ana")
+    assert pointer is not None
+    before = items(dynamodb)
+    assert store.erase_membership("user-ana", pointer, NOW) == 0
+    mine = {("TEAMOF#user-ana", "TEAM"), (f"TEAM#{state.id}", "MEMBER#member-ana")}
+    after = items(dynamodb)
+    assert {k for k in after if after[k] != before[k]} == mine
+    for key in mine:
+        assert set(after[key]) == {"pk", "sk", "version", "expiresAt"}
+
+
+def test_a_pointer_that_is_already_gone_is_not_a_failure(store: DynamoTeamStore) -> None:
+    """A person looks at their team while it is being erased: both erase their pointer."""
+    state = with_member(store)
+    store.close_team(state, NOW)
+    pointer = store.get_team_pointer("user-ana")
+    assert pointer is not None
+    assert store.erase_membership("user-ana", pointer, NOW) == 0
+    assert store.erase_membership("user-ana", pointer, NOW) == 0
+    assert store.erase_team(state, NOW) == 0
+
+
+@pytest.mark.parametrize("code", ["InternalServerError", "ThrottlingException"])
 def test_what_cannot_be_erased_is_counted_and_the_rest_still_goes(
-    store: DynamoTeamStore, monkeypatch: pytest.MonkeyPatch
+    store: DynamoTeamStore, monkeypatch: pytest.MonkeyPatch, code: str
 ) -> None:
     state = with_member(store)
     store.close_team(state, NOW)
@@ -301,7 +328,7 @@ def test_what_cannot_be_erased_is_counted_and_the_rest_still_goes(
 
     def flaky(**kwargs: Any) -> Any:
         if next(calls) == 0:
-            raise ClientError({"Error": {"Code": "InternalServerError"}}, "TransactWriteItems")
+            raise ClientError({"Error": {"Code": code}}, "TransactWriteItems")
         return real(**kwargs)
 
     monkeypatch.setattr(store._client, "transact_write_items", flaky)

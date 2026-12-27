@@ -68,6 +68,9 @@ class TeamMember(StoredModel):
     # Text, not the enum: a record of consent to a text a rolled back release does not
     # know must still read.
     disclosure_version: Text
+    # How often they changed their name on the last day they did (the team's own day).
+    renamed_on: date | None = None
+    renames: Count = 0
 
 
 class TeamInvitation(StoredModel):
