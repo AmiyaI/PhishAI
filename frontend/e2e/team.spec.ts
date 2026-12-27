@@ -103,6 +103,25 @@ test('every page of the team is accessible and fits the screen, under the deploy
   expect(await violations(page)).toEqual([])
 })
 
+test('the bar holds its fifth link on a tablet, and on a phone the page the reader is on is in view in the team’s row', async ({ page }, testInfo) => {
+  await openTeam(page)
+  if (testInfo.project.name.startsWith('desktop')) {
+    for (const width of [768, 820, 928, 1024]) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/app/team')
+      await expect(title(page, 'Harbor Dental')).toBeVisible()
+      const bar = await page.getByRole('navigation', { name: 'App' }).boundingBox()
+      const last = await page.getByRole('banner').getByRole('button').last().boundingBox()
+      expect((last?.x ?? 0) + (last?.width ?? 0), String(width)).toBeLessThanOrEqual((bar?.x ?? 0) + (bar?.width ?? 0))
+    }
+    return
+  }
+  await page.goto('/app/team/settings')
+  await expect(title(page, 'Settings')).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Team' }).getByRole('link', { name: 'Settings' })).toBeInViewport({ ratio: 1 })
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+})
+
 test('the report prints without the site around it, and downloads as a file', async ({ page }) => {
   await openTeam(page)
   await page.goto('/app/team/report')

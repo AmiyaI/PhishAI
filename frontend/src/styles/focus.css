@@ -34,6 +34,29 @@
     display: none;
   }
 }
+/* Tablets: the bar takes the links from 768 px, and a fifth link (teams) or the environment's badge leaves the figures no room
+   until 928 px. */
+@media (48rem <= width < 58rem) {
+  .focus-dock:where(header:has(li:nth-child(5), .env-badge) *) {
+    min-width: calc(var(--spacing) * 10);
+    width: calc(var(--spacing) * 10);
+    padding-inline: 0;
+  }
+  .focus-dock-time:where(header:has(li:nth-child(5), .env-badge) *) {
+    display: none;
+  }
+}
+/* With both, the first of them (768 to 831 px) leave Sign out its icon; its name stays for assistive technology. */
+@media (48rem <= width < 52rem) {
+  .focus-sign-out:where(header:has(li:nth-child(5)):has(.env-badge) *) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
 
 /*
  * The header's sound control (HeaderSound): in the bar from 22.5rem (360 px), in the menu under

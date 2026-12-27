@@ -80,7 +80,7 @@ export function AppLayout() {
               }}
             >
               <SignOutIcon aria-hidden size={18} weight="bold" />
-              {signingOut ? 'Signing out' : 'Sign out'}
+              <span className="focus-sign-out">{signingOut ? 'Signing out' : 'Sign out'}</span>
             </button>
           </>
         )}
