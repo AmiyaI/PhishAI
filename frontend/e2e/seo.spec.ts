@@ -4,7 +4,7 @@
 // without an error. Rules and reasons: docs/discoverability.md.
 import { expect, test } from '@playwright/test'
 import { about, faq, hero, keyFeatures } from '../src/features/landing/content.ts'
-import { indexablePages, PUBLIC_PAGES } from '../src/site/seo/pages.ts'
+import { indexablePages, PUBLIC_PAGES, shareImage } from '../src/site/seo/pages.ts'
 import { mockApi } from './support.ts'
 
 const PRODUCTION = { production: true, signupMode: 'open', accounts: true } as const
@@ -30,14 +30,14 @@ test.describe('without JavaScript', () => {
       expect(response.headers()['content-type']).toContain('text/html')
       const html = await response.text()
       const listed = indexablePages(PRODUCTION).some((candidate) => candidate.path === page.path)
-      expect(html).toMatch(new RegExp(`<title[^>]*>${page.title.replaceAll('&', '&amp;')}</title>`))
+      expect(/<title[^>]*>([^<]*)<\/title>/.exec(html)?.[1]).toBe(page.title.replaceAll('&', '&amp;'))
       expect(html.match(/<title[ >]/g)).toHaveLength(1)
       expect(html.match(/<meta name="description"/g)).toHaveLength(1)
       expect(html.match(/<link rel="canonical"/g) ?? []).toHaveLength(listed ? 1 : 0)
       expect(html.includes('noindex')).toBe(!listed)
       if (listed) {
         expect(html).toContain(`<link rel="canonical" href="${baseURL}${page.path === '/' ? '/' : page.path}" />`)
-        expect(html).toContain(`<meta property="og:image" content="${baseURL}/brand/og-image.png" />`)
+        expect(html).toContain(`<meta property="og:image" content="${baseURL}${shareImage(page).path}" />`)
         expect(html).toContain('<meta name="twitter:card" content="summary_large_image" />')
       }
       // The page's own content, not the shell: a heading and text, inside #root.
@@ -98,13 +98,29 @@ test.describe('without JavaScript', () => {
       for (const block of blocks) {
         for (const { key, text: value } of strings(block)) {
           // Identifiers, vocabulary and addresses are not claims about content.
-          if (['@context', '@type', '@id', 'url', 'item', 'logo', 'email', 'priceCurrency', 'applicationCategory', 'operatingSystem', 'inLanguage'].includes(key)) continue
+          if (['@context', '@type', '@id', 'url', 'item', 'logo', 'email', 'priceCurrency', 'applicationCategory', 'operatingSystem', 'inLanguage', 'image', 'mainEntityOfPage'].includes(key)) continue
+          // A date is on the page as a person writes it, in an element that carries this value.
+          if (key === 'datePublished' || key === 'dateModified') {
+            expect(html.toLowerCase(), `${page.path}: ${key}`).toContain(`datetime="${value}"`)
+            continue
+          }
           const shown = key === 'name' && value === 'Home' ? text.toLowerCase().includes('home') : text.includes(value) || html.includes(`>${value}</title>`)
           expect(shown, `${page.path}: ${key} "${value}" is not on the page`).toBe(true)
         }
       }
     }
   })
+})
+
+test('the tool, the guides and the pages for firms carry the data of their own kind', async ({ request, baseURL }) => {
+  const kinds = { tool: ['WebApplication', 'BreadcrumbList', 'FAQPage'], guide: ['Article', 'BreadcrumbList', 'FAQPage'], business: ['BreadcrumbList', 'FAQPage'] } as const
+  for (const page of PUBLIC_PAGES) {
+    if (page.kind !== 'tool' && page.kind !== 'guide' && page.kind !== 'business') continue
+    const html = await (await request.get(`${baseURL}${page.path}`)).text()
+    const types = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((match) => (JSON.parse(match[1] ?? '') as Record<string, unknown>)['@type'])
+    expect(types.toSorted(), page.path).toEqual([...kinds[page.kind]].toSorted())
+    expect((await request.get(`${baseURL}${shareImage(page).path}`)).headers()['content-type'], page.path).toBe('image/png')
+  }
 })
 
 test.describe('crawler files', () => {

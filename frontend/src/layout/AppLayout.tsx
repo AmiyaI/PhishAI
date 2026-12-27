@@ -90,7 +90,7 @@ export function AppLayout() {
         </main>
         <Footer
           preferences={
-            <Suspense fallback={<MotionToggle className={`${FOOTER_ACTION} inline-flex items-center gap-2 self-start sm:self-end`} />}>
+            <Suspense fallback={<MotionToggle className={`${FOOTER_ACTION} inline-flex items-center gap-2`} />}>
               <SoundAndMotion action={FOOTER_ACTION} />
             </Suspense>
           }

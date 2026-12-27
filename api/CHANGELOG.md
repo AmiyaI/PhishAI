@@ -13,6 +13,21 @@ open pull requests may take the same next version: whichever merges into
 its section here), so a merge that keeps both sections under one heading
 fails that test.
 
+## 1.12.0
+
+- `WaitlistRequest.interest` (`WaitlistInterest`: `teams`, `brand_watch`): asks
+  to be written to about one offer instead of accounts opening. Each interest
+  has a list of its own, open in both sign up modes, answered by the same rules
+  as the waitlist; the daily limits are shared.
+- `WaitlistConsentVersion` gains `2026-12-27`, the consent text of the interest
+  lists. A consent version of the other kind of list is 400.
+- Nothing about a stored shape changes: an interest entry holds the same
+  attributes as a waitlist entry, in a partition no earlier release reads
+  (docs/architecture.md, Waitlist). A site that sends `interest` to an API
+  before 1.12.0 gets 409 `signup_open`, or 400 `validation_error` in waitlist
+  mode. The form says the request was not taken and offers PhishAI's address,
+  so either may deploy first.
+
 ## 1.11.0
 
 - Spaced revisits (release 2 of 2, after the stored shapes were read in

@@ -22,8 +22,10 @@ import { build, type Plugin, type ResolvedConfig } from 'vite'
 import { parseEnv, type AppConfig } from '../src/config/env.ts'
 import { APP_INPUT, NOT_FOUND_INPUT, headInput, headTags, tagHtml, type HeadInput } from '../src/site/seo/head.ts'
 import { llmsTxt, robotsTxt, sitemapXml } from '../src/site/seo/files.ts'
+import { BUSINESS_PAGES, businessPath } from '../src/features/business/list.ts'
+import { GUIDES, GUIDES_PATH, guidePath } from '../src/features/guides/list.ts'
 import { ruleOf } from '../src/site/styleClass.ts'
-import { PUBLIC_PAGES, isIndexable, pageFile, unusedSignupPath } from '../src/site/seo/pages.ts'
+import { CHECK_PATH, PUBLIC_PAGES, isIndexable, pageFile, unusedSignupPath } from '../src/site/seo/pages.ts'
 
 /** The tags the shell carries for the landing page; each page's own replace them. */
 const PAGE_TAGS = [
@@ -60,7 +62,14 @@ export function stylesheetOf(styles: ReadonlyMap<string, string>): string {
 /** Which lazily loaded modules each prerendered page renders, whose styles its document must link. */
 export const LAZY_MODULES: Readonly<Record<string, readonly string[]>> = {
   '/': ['src/features/landing/LandingPage.tsx', 'src/features/landing/BelowTheFold.tsx'],
+  [CHECK_PATH]: ['src/features/check/CheckPage.tsx'],
+  [GUIDES_PATH]: ['src/features/guides/GuidesPage.tsx'],
+  ...Object.fromEntries(GUIDES.map(({ slug }) => [guidePath(slug), ['src/features/guides/guideRoute.tsx']])),
+  ...Object.fromEntries(BUSINESS_PAGES.map(({ slug }) => [businessPath(slug), ['src/features/business/BusinessPage.tsx']])),
 }
+
+/** Whose lazy styles are only for what comes after the first screen: linked after the content, out of the first paint's way. Everywhere else they style the first screen and go in the head. */
+const STYLED_LATER: ReadonlySet<string> = new Set(['/'])
 
 type ManifestChunk = { src?: string; file: string; css?: string[]; imports?: string[] }
 
@@ -190,7 +199,12 @@ export function prerenderSite(): Plugin {
           stylesheet = `/assets/prerender-${createHash('sha256').update(css).digest('hex').slice(0, 8)}.css`
           write(stylesheet.slice(1), css)
         }
-        for (const { page, body } of documents) write(pageFile(page.path), renderDocument(shell, headInput(page, site), site.siteUrl, body, stylesheet ? [stylesheet] : [], lazyStylesheets.get(page.path) ?? []))
+        for (const { page, body } of documents) {
+          const own = lazyStylesheets.get(page.path) ?? []
+          const later = STYLED_LATER.has(page.path)
+          const inHead = [...(stylesheet ? [stylesheet] : []), ...(later ? [] : own)]
+          write(pageFile(page.path), renderDocument(shell, headInput(page, site), site.siteUrl, body, inHead, later ? own : []))
+        }
         write('app.html', renderDocument(shell, APP_INPUT, site.siteUrl, null))
         write('404.html', renderDocument(shell, NOT_FOUND_INPUT, site.siteUrl, null))
         write('robots.txt', robotsTxt(site))

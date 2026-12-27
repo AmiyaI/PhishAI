@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: PhishAI API
   license: { name: PhishAI Source-Available License, url: 'https://github.com/AmiyaI/PhishAI/blob/main/LICENSE' }
-  version: 1.11.0
+  version: 1.12.0
   description: >
     Source of truth for the contract between the web app and the backend.
     Frontend types are generated from this file and backend responses are
@@ -84,12 +84,21 @@ paths:
   /v1/waitlist:
     post:
       operationId: joinWaitlist
-      summary: Join the waitlist while account sign up is closed. Public, and never calls a model.
+      summary: Join the waitlist while account sign up is closed, or ask to hear about one offer. Public, and never calls a model.
       security: []
       description: >
         Open only while the environment's sign up mode is `waitlist` (account sign up
         is then closed at the user pool, and existing accounts still sign in). In `open`
         mode the answer is 409 `signup_open`: create an account instead.
+
+
+        A request that names an `interest` (1.12.0) is for that interest's own list
+        instead, which is open in both modes: the visitor asks to be written to about
+        that offer, not when accounts open. Each list is separate: its own entries, its
+        own count of admitted joins under the same maximum, and its own consent text
+        (`consentVersion` must be a text shown for the list named, or 400). Everything
+        below holds for each list alike, and the daily limits count requests to any of
+        them together.
 
 
         No answer, and no sequence of answers, says whether an address is on the list:
@@ -2108,13 +2117,24 @@ components:
           description: >
             Leave out or send empty. A form field people never see; a request that fills
             it is answered and counted like any other and stores no address.
+        interest:
+          $ref: '#/components/schemas/WaitlistInterest'
+    WaitlistInterest:
+      type: string
+      enum: [teams, brand_watch]
+      description: >
+        Since 1.12.0. The offer the visitor asks to hear about, on a list of its own:
+        `teams` (PhishAI for teams) or `brand_watch` (the impersonation check). Omitted
+        for the waitlist. An API before 1.12.0 refuses it with 409 `signup_open`, or
+        with 400 in waitlist mode.
     WaitlistConsentVersion:
       type: string
-      enum: ['2026-11-25']
+      enum: ['2026-11-25', '2026-12-27']
       description: >
         Which consent text the visitor agreed to, recorded with the entry. The text of
         each version is kept with the site (frontend/src/features/waitlist/consent.ts).
         A new text is a new value, added to the contract before the site shows it.
+        `2026-11-25` is the waitlist's, `2026-12-27` (1.12.0) the interest lists'.
     WaitlistSource:
       type: string
       enum: [direct, search, social, ads, email, referral, other]

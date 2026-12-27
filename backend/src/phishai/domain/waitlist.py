@@ -1,7 +1,8 @@
 """The waitlist: which addresses it accepts, what an entry keeps and for how long.
 
 While an environment's sign up mode is `waitlist`, account sign up is closed at the user
-pool and visitors can leave an address instead (docs/architecture.md, Waitlist). An entry
+pool and visitors can leave an address instead (docs/architecture.md, Waitlist). In either
+mode they can ask to hear about one offer, on a list of its own (Interest). An entry
 keeps the minimum: the address, the UTC day of its first admitted join, the consent text
 version agreed to then and the coarse source it came with (none if it named none). Pure:
 no AWS SDK, no clock, no secrets of its own (the network key is passed in).
@@ -40,7 +41,27 @@ class ConsentVersion(StrEnum):
     """The consent texts the site has shown (the contract's WaitlistConsentVersion). The
     text of each is in frontend/src/features/waitlist/consent.ts."""
 
-    V2026_11_25 = "2026-11-25"
+    V2026_11_25 = "2026-11-25"  # the waitlist: told once, when accounts open
+    V2026_12_27 = "2026-12-27"  # an interest list: written to about that offer
+
+
+class Interest(StrEnum):
+    """What a visitor asked to hear about instead of accounts opening (the contract's
+    WaitlistInterest). Each is a list of its own, open in both sign up modes: neither
+    depends on whether anyone can create an account."""
+
+    TEAMS = "teams"
+    BRAND_WATCH = "brand_watch"
+
+
+# Which words belong to which list: a visitor agreed to be written to about one thing, so
+# an entry must never carry the text of the other.
+_INTEREST_CONSENT = frozenset({ConsentVersion.V2026_12_27})
+
+
+def consent_fits(interest: Interest | None, version: ConsentVersion) -> bool:
+    """Whether this consent text is one the site shows for this list."""
+    return (version in _INTEREST_CONSENT) is (interest is not None)
 
 
 # The contract's limits on WaitlistRequest.
@@ -169,6 +190,9 @@ class WaitlistEntry:
     joined_at: datetime
     consent_version: str
     source: str | None = None
+    # The list it is on: an interest's own, or the waitlist (None). Part of the entry's key,
+    # not of what it stores.
+    interest: Interest | None = None
 
     def __post_init__(self) -> None:
         if self.joined_at.tzinfo is None:

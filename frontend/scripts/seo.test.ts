@@ -7,8 +7,9 @@ import { describe, expect, it } from 'vitest'
 import { CRAWLERS } from '../src/site/seo/crawlers.ts'
 import { llmsTxt, robotsTxt, sitemapXml } from '../src/site/seo/files.ts'
 import { NOT_FOUND_INPUT, headInput, headTags } from '../src/site/seo/head.ts'
-import { PUBLIC_PAGES, SHARE_IMAGE, findPage, indexablePages, isIndexable, pageContent, type SiteMode } from '../src/site/seo/pages.ts'
-import { breadcrumbs, faqPage, homeGraph, jsonLdText, pageStructuredData } from '../src/site/seo/structuredData.ts'
+import { PUBLIC_PAGES, SHARE_IMAGE, findPage, indexablePages, isIndexable, pageContent, shareImage, type SiteMode } from '../src/site/seo/pages.ts'
+import { article, breadcrumbs, faqPage, homeGraph, jsonLdText, pageStructuredData } from '../src/site/seo/structuredData.ts'
+import { GUIDES, guidePath } from '../src/features/guides/list.ts'
 import { faq } from '../src/features/landing/content.ts'
 import { privacy } from '../src/features/legal/content.ts'
 import { CONTACT_EMAIL } from '../src/site/contact.ts'
@@ -25,10 +26,12 @@ const PROD_WAITLIST: SiteMode = { production: true, signupMode: 'waitlist', acco
 const PROD_NO_ACCOUNTS: SiteMode = { production: true, signupMode: 'open', accounts: false }
 const PROD_WAITLIST_NO_ACCOUNTS: SiteMode = { production: true, signupMode: 'waitlist', accounts: false }
 const PREVIEW: SiteMode = { production: false, signupMode: 'open', accounts: true }
+/** The pages that say the same in every sign up mode, in sitemap order between the home page and the sign up page. */
+const OPEN_PAGES = ['/check', '/guides', ...GUIDES.map((guide) => guidePath(guide.slug)), '/teams', '/brand-watch']
 const url = (path: string) => new URL(path, SITE).href
 
 describe.each(PUBLIC_PAGES)('$path metadata', (page) => {
-  const tags = headTags({ ...pageContent(page, PROD), path: page.path, indexable: true }, SITE)
+  const tags = headTags({ ...headInput(page, PROD), indexable: true }, SITE)
   const meta = (key: 'name' | 'property', value: string) => tags.find((tag) => tag.tag === 'meta' && tag.attrs[key] === value)
 
   it('has a unique title and description of a useful length', () => {
@@ -45,7 +48,7 @@ describe.each(PUBLIC_PAGES)('$path metadata', (page) => {
     expect(meta('name', 'description')).toMatchObject({ attrs: { content: page.description } })
     expect(tags.find((tag) => tag.tag === 'link')).toEqual({ tag: 'link', attrs: { rel: 'canonical', href: url(page.path) } })
     expect(meta('property', 'og:url')).toMatchObject({ attrs: { content: url(page.path) } })
-    expect(meta('property', 'og:image')).toMatchObject({ attrs: { content: url(SHARE_IMAGE.path) } })
+    expect(meta('property', 'og:image')).toMatchObject({ attrs: { content: url(shareImage(page).path) } })
     expect(meta('property', 'og:image:width')).toMatchObject({ attrs: { content: '1200' } })
     expect(meta('property', 'og:image:height')).toMatchObject({ attrs: { content: '630' } })
     expect(meta('name', 'twitter:card')).toMatchObject({ attrs: { content: 'summary_large_image' } })
@@ -83,9 +86,9 @@ describe('environments', () => {
     expect(robotsTxt({ ...PREVIEW, siteUrl: SITE })).not.toMatch(/Sitemap|Allow/)
   })
 
-  it('make production indexable: the landing page, the legal pages and one sign up page', () => {
-    expect(indexablePages(PROD).map((page) => page.path)).toEqual(['/', '/sign-up', '/privacy', '/terms'])
-    expect(indexablePages(PROD_WAITLIST).map((page) => page.path)).toEqual(['/', '/waitlist', '/privacy', '/terms'])
+  it('make production indexable: the landing page, the free tool, the guides, the pages for firms, the legal pages and one sign up page', () => {
+    expect(indexablePages(PROD).map((page) => page.path)).toEqual(['/', ...OPEN_PAGES, '/sign-up', '/privacy', '/terms'])
+    expect(indexablePages(PROD_WAITLIST).map((page) => page.path)).toEqual(['/', ...OPEN_PAGES, '/waitlist', '/privacy', '/terms'])
   })
 
   it('never list a page for signing in, confirming or resetting', () => {
@@ -116,7 +119,13 @@ describe('sitemap.xml', () => {
   })
 
   it('never lists the app or an account page, and has no priority or changefreq', () => {
-    expect(xml).not.toMatch(/\/app|sign-in|confirm|forgot-password|priority|changefreq/)
+    expect(xml).not.toMatch(/\/app|\/sign-in|\/confirm|\/forgot-password|priority|changefreq/)
+  })
+
+  it('gives a modified date to the guides alone, each its own', () => {
+    const dated = [...xml.matchAll(/<loc>([^<]+)<\/loc><lastmod>([^<]+)<\/lastmod>/g)].map((match) => [match[1], match[2]])
+    const newest = GUIDES.map((guide): string => guide.modified).sort().at(-1)
+    expect(dated).toEqual([[url('/guides'), newest], ...GUIDES.map((guide) => [url(guidePath(guide.slug)), guide.modified])])
   })
 
   it('is within the sitemap limits', () => {
@@ -176,7 +185,7 @@ describe('llms.txt', () => {
 
 describe('structured data', () => {
   it('is valid JSON that survives a script element', () => {
-    const blocks = [homeGraph(SITE), faqPage(faq.items), breadcrumbs(SITE, PUBLIC_PAGES[3] ?? PUBLIC_PAGES[0] ?? fail('no pages'), 'Home')]
+    const blocks = [homeGraph(SITE), faqPage(faq.items), breadcrumbs(SITE, findPage('/privacy') ?? fail('no privacy page'), 'Home')]
     for (const block of blocks) {
       const text = jsonLdText(block)
       expect(text).not.toContain('<')
@@ -197,13 +206,28 @@ describe('structured data', () => {
     expect(parsed.mainEntity[0]?.acceptedAnswer.text).toBe(hostile[0]?.answer)
   })
 
-  it('puts the home graph on the landing page only, and breadcrumbs on the legal pages', () => {
+  it('puts the home graph on the landing page only, and on every other listed page its own kind and a way back', () => {
     for (const page of PUBLIC_PAGES) {
-      const types = pageStructuredData(page, SITE).flatMap((block) => JSON.stringify(block).match(/"@type":"[A-Za-z]+"/g) ?? [])
-      if (page.kind === 'landing') expect(types).toEqual(expect.arrayContaining(['"@type":"Organization"', '"@type":"WebSite"', '"@type":"WebApplication"']))
-      else if (page.kind === 'legal') expect(types).toContain('"@type":"BreadcrumbList"')
-      else expect(types).toEqual([])
+      const types = pageStructuredData(page, SITE).map((block) => block['@type'] ?? 'graph')
+      if (page.kind === 'landing') expect(JSON.stringify(pageStructuredData(page, SITE))).toMatch(/"Organization".*"WebSite".*"WebApplication"/)
+      else expect(types, page.path).toEqual(page.kind === 'account' ? [] : ['BreadcrumbList'])
     }
+  })
+
+  // The pages write these beside their text (GuidePage, CheckPage); e2e/seo.spec.ts reads them from the built files.
+  it('says when each guide was written and last changed, and that PhishAI wrote it', () => {
+    for (const guide of GUIDES) {
+      const text = jsonLdText(article(SITE, { ...guide, path: guidePath(guide.slug) }))
+      expect(JSON.parse(text), guide.slug).toMatchObject({ '@type': 'Article', headline: guide.title, datePublished: guide.published, dateModified: guide.modified, author: { '@type': 'Organization', name: 'PhishAI' } })
+      expect(guide.title.length, 'a headline search engines show whole').toBeLessThanOrEqual(110)
+    }
+  })
+
+  it('leads from a guide back through the list of guides', () => {
+    const page = findPage(guidePath('changed-bank-details')) ?? fail('no guide')
+    const trail = breadcrumbs(SITE, page, 'Home').itemListElement as { item: string; position: number }[]
+    expect(trail.map((step) => step.item)).toEqual([url('/'), url('/guides'), url('/guides/changed-bank-details')])
+    expect(trail.map((step) => step.position)).toEqual([1, 2, 3])
   })
 
   it('makes no claim the product cannot back: no ratings, reviews or prices', () => {
@@ -213,11 +237,30 @@ describe('structured data', () => {
   })
 })
 
+describe('the pictures links are shared with', () => {
+  const pictures = PUBLIC_PAGES.map((page) => [page.path, shareImage(page)] as const)
+
+  it.each(pictures)('%s has one, of the size the page says', (_path, { path }) => {
+    const file = readFileSync(new URL(`../public${path}`, import.meta.url))
+    expect(file.subarray(1, 4).toString('latin1')).toBe('PNG')
+    expect([file.readUInt32BE(16), file.readUInt32BE(20)]).toEqual([SHARE_IMAGE.width, SHARE_IMAGE.height])
+    expect(file.byteLength, 'a chat app gives up on a large picture').toBeLessThan(200 * 1024)
+  })
+
+  it('are described by the words on them', () => {
+    for (const [path, { alt }] of pictures) expect(alt, path).toMatch(/^The PhishAI fish logo /)
+  })
+})
+
 describe('docs/discoverability.md', () => {
   const doc = readFileSync(new URL('../../docs/discoverability.md', import.meta.url), 'utf8')
 
   it('documents every crawler of the policy', () => {
     for (const crawler of CRAWLERS) expect(doc, crawler.agent).toContain(crawler.agent)
+  })
+
+  it('lists every page and whether it is searched for', () => {
+    for (const page of PUBLIC_PAGES) expect(doc, page.path).toContain(`\`${page.path}\``)
   })
 
   it('gives the date each source was read', () => {
@@ -269,13 +312,13 @@ describe('the build variants', () => {
   const listed = (site: SiteMode) => indexablePages(site).map((page) => page.path)
 
   it('list the sign up page only where it is offered: accounts configured, open mode', () => {
-    expect(listed(PROD)).toEqual(['/', '/sign-up', '/privacy', '/terms'])
-    expect(listed(PROD_NO_ACCOUNTS)).toEqual(['/', '/privacy', '/terms'])
+    expect(listed(PROD)).toEqual(['/', ...OPEN_PAGES, '/sign-up', '/privacy', '/terms'])
+    expect(listed(PROD_NO_ACCOUNTS)).toEqual(['/', ...OPEN_PAGES, '/privacy', '/terms'])
   })
 
   it('list the waitlist page, which needs no accounts, in waitlist mode and nothing else for sign up', () => {
-    expect(listed(PROD_WAITLIST)).toEqual(['/', '/waitlist', '/privacy', '/terms'])
-    expect(listed(PROD_WAITLIST_NO_ACCOUNTS)).toEqual(['/', '/waitlist', '/privacy', '/terms'])
+    expect(listed(PROD_WAITLIST)).toEqual(['/', ...OPEN_PAGES, '/waitlist', '/privacy', '/terms'])
+    expect(listed(PROD_WAITLIST_NO_ACCOUNTS)).toEqual(['/', ...OPEN_PAGES, '/waitlist', '/privacy', '/terms'])
   })
 
   it('never list an account page that renders "Sign in is not available", and say so in its title', () => {

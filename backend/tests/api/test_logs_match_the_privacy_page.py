@@ -300,6 +300,9 @@ class Case:
     query: dict[str, str] | None = None
     # Fields ("body:<name>", "query:<name>") sent with each of these values in turn.
     choices: dict[str, tuple[Any, ...]] = field(default_factory=dict)
+    # Body fields that go with one value of a choice, where the contract pairs them: the
+    # records must still be those of every other value, the companions included.
+    companions: dict[tuple[str, str], Sent] = field(default_factory=dict)
     prepare: Prepare = _nothing
     # A record the request must produce, so the test is known to reach that logging path.
     expects: str | None = None
@@ -352,8 +355,11 @@ CASES = [
         body={"email": EMAIL, "consentVersion": "2026-11-25", "source": "ads"},
         choices={
             "body:source": ("direct", "search", "social", "ads", "email", "referral", "other"),
-            "body:consentVersion": ("2026-11-25",),
+            "body:consentVersion": ("2026-11-25", "2026-12-27"),
         },
+        # The interest lists' consent text is accepted only with a list: which list a
+        # request named, or that it named one, is on no record either.
+        companions={("body:consentVersion", "2026-12-27"): {"interest": "teams"}},
         expects="waitlist request",
     ),
     Case(
@@ -362,6 +368,14 @@ CASES = [
         user=None,
         body={"email": EMAIL, "consentVersion": "2026-11-25", "website": "zq7honeypot"},
         choices={"body:website": ("", "zq7honeypot")},
+        expects="waitlist request",
+    ),
+    Case(
+        "joinWaitlist",
+        202,
+        user=None,
+        body={"email": EMAIL, "consentVersion": "2026-12-27", "interest": "teams"},
+        choices={"body:interest": ("teams", "brand_watch")},
         expects="waitlist request",
     ),
     Case(
@@ -615,7 +629,8 @@ def _with(case: Case, name: str, value: Any) -> tuple[Sent | None, dict[str, str
     where, key = name.split(":", 1)
     if where == "query":
         return case.body, {**(case.query or {}), key: value}
-    return {**(case.body or {}), key: value}, case.query
+    paired = case.companions.get((name, str(value)), {})
+    return {**(case.body or {}), key: value, **paired}, case.query
 
 
 def _comparable(records: list[logging.LogRecord]) -> list[tuple[str, str, dict[str, Any]]]:

@@ -78,6 +78,9 @@ describe('public demo', () => {
     await userEvent.click(within(demo).getByRole('button', { name: 'Next scenario' }))
     expect(within(demo).getByText('Scenario 2 of 5')).toBeInTheDocument()
     expect(demo.querySelectorAll('mark')).toHaveLength(0)
+    // The button that was pressed is gone, so the next message takes focus.
+    const next = await within(demo).findByRole('article', { name: /^Email: / })
+    expect(within(next).getByRole('heading', { level: 3 })).toHaveFocus()
   })
 
   it.each([

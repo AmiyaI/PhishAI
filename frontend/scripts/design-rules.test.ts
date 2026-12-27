@@ -8,6 +8,8 @@ import {
   badgePaintViolations,
   LANDING_ROOTS,
   MOMENT_ROOTS,
+  PUBLIC_NO_TEXT,
+  PUBLIC_ROOTS,
   SECTION_ROOTS,
   animationViolations,
   animationsIn,
@@ -52,8 +54,10 @@ const MOMENTS_CSS = CSS_FILES.find((file) => file.path === 'styles/moments.css')
 const BADGES_CSS = CSS_FILES.find((file) => file.path === 'styles/badges.css')?.text ?? ''
 /** The focus timer's header control, split out so it loads with the signed in layout (AppLayout.tsx). */
 const FOCUS_CSS = CSS_FILES.find((file) => file.path === 'styles/focus.css')?.text ?? ''
+/** The public pages after the home page, split out so they load with those pages' chunks. */
+const PUBLIC_CSS = CSS_FILES.find((file) => file.path === 'styles/public.css')?.text ?? ''
 /** The stylesheet as the browser resolves it, all files as one: nesting flattened, colours and durations normalised (css-guards.ts). */
-const RULES = parseRules(`${INDEX_CSS}\n${SECTIONS_CSS}\n${MOMENTS_CSS}\n${BADGES_CSS}\n${FOCUS_CSS}`)
+const RULES = parseRules(`${INDEX_CSS}\n${SECTIONS_CSS}\n${MOMENTS_CSS}\n${BADGES_CSS}\n${FOCUS_CSS}\n${PUBLIC_CSS}`)
 /** Where each luminous root's one component lives. */
 const ROOT_HOME: Record<string, RegExp> = {
   ...Object.fromEntries(LANDING_ROOTS.map((root) => [root, /^features\/landing\/\w+\.tsx$/])),
@@ -61,6 +65,11 @@ const ROOT_HOME: Record<string, RegExp> = {
   'moment-answer': /^features\/round\/AnswerMoment\.tsx$/,
   'moment-bar': /^features\/round\/RoundBar\.tsx$/,
   'badge-art': /^progression\/badges\/BadgeArt\.tsx$/,
+  'scan-stage': /^features\/check\/CheckPage\.tsx$/,
+  'shelf-stage': /^features\/guides\/GuidesPage\.tsx$/,
+  'specimen-stage': /^features\/guides\/GuideStage\.tsx$/,
+  'firm-stage': /^features\/business\/FirmStage\.tsx$/,
+  'practice-stage': /^features\/reading\/PracticeCard\.tsx$/,
 }
 const DOCS = readFileSync(new URL('../../docs/design-rules.md', import.meta.url), 'utf8')
 
@@ -88,6 +97,9 @@ const TEXT_GLOW: Record<string, { dark: number; light: number }> = {
 }
 /** The strengths the app's moments may use for light behind text (momentGlowViolations). */
 const MOMENT_TEXT_GLOW = ['--moment-glow-a', '--moment-glow-b', '--moment-cyan']
+/** The same on the public pages, which take the final CTA's. */
+const PUBLIC_TEXT_GLOW = ['--cta-glow-a', '--cta-glow-b']
+const CAPPED_TEXT_GLOW = [...MOMENT_TEXT_GLOW, ...PUBLIC_TEXT_GLOW]
 
 function findAll(pattern: RegExp): string[] {
   return markup.flatMap((file) => [...file.text.matchAll(pattern)].map((match) => `${file.path}: ${match[0]}`))
@@ -124,7 +136,7 @@ describe('design rules', () => {
   it('keeps the sections after the hero out of the first paint\'s stylesheet', () => {
     expect(SECTIONS_CSS).not.toBe('')
     const css = CSS_FILES.filter((file) => file.path.startsWith('styles/')).map((file) => file.path).sort()
-    expect(css).toEqual(['styles/badges.css', 'styles/focus.css', 'styles/index.css', 'styles/moments.css', 'styles/sections.css'])
+    expect(css).toEqual(['styles/badges.css', 'styles/focus.css', 'styles/index.css', 'styles/moments.css', 'styles/public.css', 'styles/sections.css'])
     // index.css (loaded before the first paint) styles the hero; every later section lives in sections.css.
     const later = LANDING_ROOTS.filter((root) => root !== 'hero-stage')
     const lateIndex = parseRules(INDEX_CSS).filter((rule) => later.some((root) => rule.selector.startsWith(`.${root}`)))
@@ -139,6 +151,16 @@ describe('design rules', () => {
     expect(elsewhere.map((rule) => rule.selector)).toEqual([])
     expect(parseRules(MOMENTS_CSS).filter((rule) => !rule.at.some((at) => at.startsWith('@keyframes')) && sectionOf(rule.selector) === null && !rule.selector.startsWith(':root[data-theme')).map((rule) => rule.selector)).toEqual([])
     expect(files.filter((file) => file.text.includes("styles/moments.css'")).map((file) => file.path)).toEqual(['features/round/RoundPage.tsx'])
+    // The public pages' light lives only in public.css, which only those pages bring in, so the landing page never loads it.
+    for (const root of PUBLIC_ROOTS) expect(PUBLIC_CSS, root).toContain(`.${root} {`)
+    expect(parseRules(`${INDEX_CSS}\n${SECTIONS_CSS}\n${MOMENTS_CSS}\n${BADGES_CSS}`).filter((rule) => PUBLIC_ROOTS.some((root) => rule.selector.includes(root))).map((rule) => rule.selector)).toEqual([])
+    expect(files.filter((file) => file.text.includes("styles/public.css'")).map((file) => file.path).sort()).toEqual([
+      'features/business/FirmStage.tsx',
+      'features/check/CheckPage.tsx',
+      'features/guides/GuideStage.tsx',
+      'features/guides/GuidesPage.tsx',
+      'features/reading/PracticeCard.tsx',
+    ])
     // The badge art lives only in badges.css, which only BadgeArt.tsx brings in (the signed in pages' chunks), so the landing page never loads it.
     for (const root of BADGE_ROOTS) expect(BADGES_CSS, root).toContain(`.${root} {`)
     const badgesElsewhere = parseRules(`${INDEX_CSS}\n${SECTIONS_CSS}\n${MOMENTS_CSS}`).filter((rule) => BADGE_ROOTS.some((root) => sectionOf(rule.selector) === root))
@@ -228,7 +250,7 @@ describe('design rules', () => {
   it('keeps surfaces flat: light lives only in the luminous sections (B4)', () => {
     // No gradient utilities in markup, and no gradient anywhere but the stylesheet.
     expect(findAll(/(?<![\w-])(?:bg-(?:gradient|linear|radial|conic)\S*|from-\S+|via-\S+|to-\S+)/g)).toEqual([])
-    for (const file of files.filter((candidate) => !['styles/index.css', 'styles/sections.css', 'styles/moments.css', 'styles/badges.css'].includes(candidate.path))) {
+    for (const file of files.filter((candidate) => !['styles/index.css', 'styles/sections.css', 'styles/moments.css', 'styles/badges.css', 'styles/public.css'].includes(candidate.path))) {
       expect(file.text.match(/(?:linear|radial|conic)-gradient\(/g) ?? [], `${file.path} gradients`).toEqual([])
     }
     // Every gradient sits under a section root, painted only with the brand light stops.
@@ -387,7 +409,7 @@ describe('design rules', () => {
     // Codex's reproduction: after the themes' own rules, a selector list of theme roots. The guard
     // exempts it as a theme root, so the cap reader has to read it too: the browser applies 90%.
     const smuggled = [...RULES, ...parseRules(':root, :root[data-theme="light"] { --moment-glow-a: 90%; }')]
-    expect(momentGlowViolations(smuggled, MOMENT_TEXT_GLOW)).toEqual([])
+    expect(momentGlowViolations(smuggled, CAPPED_TEXT_GLOW)).toEqual([])
     expect(themeTokens(smuggled).light.get('--moment-glow-a')).toBe('90%')
     // In dark the theme's own `:root[data-theme='dark']` still wins over a bare `:root`; in light the later list's own selector wins.
     expect(overCaps(smuggled)).toEqual(['--moment-glow-a light'])
@@ -418,7 +440,7 @@ describe('design rules', () => {
     /** Every light guard at once, as CI runs them over the one stylesheet, and the caps as the cascade resolves them. */
     const guarded = (css: string) => {
       const rules = [...RULES, ...parseRules(css)]
-      return [...momentGlowViolations(rules, MOMENT_TEXT_GLOW), ...badgePaintViolations(rules, MOMENT_TEXT_GLOW), ...gradientViolations(rules), ...lightColourViolations(rules), ...overCaps(rules)]
+      return [...momentGlowViolations(rules, CAPPED_TEXT_GLOW), ...badgePaintViolations(rules, MOMENT_TEXT_GLOW), ...gradientViolations(rules), ...lightColourViolations(rules), ...overCaps(rules)]
     }
     expect(guarded('')).toEqual([])
     const probes = [
@@ -463,7 +485,7 @@ describe('design rules', () => {
 
   it('takes the light behind text in the app’s moments only from the capped strengths, in both themes (B4)', () => {
     expect(MOMENT_TEXT_GLOW.every((token) => token in TEXT_GLOW)).toBe(true)
-    expect(momentGlowViolations(RULES, MOMENT_TEXT_GLOW)).toEqual([])
+    expect(momentGlowViolations(RULES, CAPPED_TEXT_GLOW)).toEqual([])
     const caught = (css: string) => momentGlowViolations(parseRules(css), MOMENT_TEXT_GLOW)
     // A literal strength in the light theme's own rule (the bypass this guard was written for).
     expect(caught(":root[data-theme='light'] .moment-stage .moment-light { background: radial-gradient(70% 90% at 22% 0%, color-mix(in srgb, var(--glow-violet) 42%, transparent), transparent 72%); }")).not.toEqual([])
@@ -492,8 +514,39 @@ describe('design rules', () => {
     expect(caught('.moment-stage .x { background: radial-gradient(color-mix(in srgb, var(--glow-violet) var(--moment-glow-a), transparent), transparent); }')).toEqual([])
   })
 
+  it('takes the light behind text on the public pages only from the capped strengths, and stills it under reduced motion (B4, B7)', () => {
+    expect(PUBLIC_TEXT_GLOW.every((token) => token in TEXT_GLOW)).toBe(true)
+    const caught = (css: string) => momentGlowViolations(parseRules(css), CAPPED_TEXT_GLOW)
+    expect(caught('.scan-stage .scan-glow { background: radial-gradient(color-mix(in srgb, var(--glow-violet) 60%, transparent), transparent); }')).not.toEqual([])
+    expect(caught('.firm-stage .firm-glow { background: radial-gradient(var(--glow-blue), transparent); }')).not.toEqual([])
+    expect(caught('.practice-stage::before { background: radial-gradient(color-mix(in srgb, var(--glow-violet) var(--stage-bloom-a), transparent), transparent); }')).not.toEqual([])
+    expect(caught('.specimen-stage { --cta-glow-a: 90%; }')).not.toEqual([])
+    expect(caught('.shelf-stage { --lit: var(--glow-violet); }')).not.toEqual([])
+    // The parts no text sits on may be at full strength.
+    expect(caught('.scan-stage .scan-fan { background: conic-gradient(from 72deg at 0% 50%, transparent, var(--glow-violet), transparent); }')).toEqual([])
+    // The parts are elements of their own, hidden from assistive technology, with no text in them.
+    for (const name of PUBLIC_NO_TEXT) {
+      // Either written closed, or, as the beam, with nothing in it but another such part.
+      const uses = markup.flatMap((file) => [...file.text.matchAll(new RegExp(`<span(?: aria-hidden)? className="${name}"(?: />|>\\s*(<span className="(?:${PUBLIC_NO_TEXT.join('|')})" />)?\\s*</span>)`, 'g'))])
+      const named = markup.flatMap((file) => [...file.text.matchAll(new RegExp(`(?<![\\w-])${name}(?![\\w-])`, 'g'))])
+      expect(uses.length, name).toBeGreaterThan(0)
+      expect(uses.length, name).toBe(named.length)
+    }
+    // public.css carries its own reduced motion rule, for every root in it that moves.
+    const { animated } = animationsIn(parseRules(PUBLIC_CSS))
+    const moving = [...new Set(animated.map((selector) => sectionOf(selector)))].sort()
+    expect(moving).toEqual(['firm-stage', 'scan-stage', 'specimen-stage'])
+    const still = parseRules(PUBLIC_CSS).filter((rule) => rule.at.includes('@media (prefers-reduced-motion: reduce)') && rule.declarations.some((d) => d.property === 'animation' && d.value === 'none' && d.important))
+    for (const root of moving) expect(still.some((rule) => rule.selector.includes(`.${String(root)}`)), String(root)).toBe(true)
+  })
+
   it('never borders only one side of a box (B4)', () => {
     expect(findAll(/(?<![\w-])border-[tbrlxyse](?:-\S+)?(?![\w-])/g)).toEqual([])
+    // A line between sections or rows is not a card's edge: what carries one has no background, radius or border of its own.
+    const lined = findAll(/["'`][^"'`]*(?<![\w-])(?:line-(?:above|below|around)|divide-y)(?![\w-])[^"'`]*["'`]/g)
+    expect(lined.length).toBeGreaterThan(10)
+    expect(lined.filter((use) => /(?<![\w:-])(?:bg-\S+|rounded(?:-\S+)?|border(?:-\S+)?)(?![\w-])/.test(use))).toEqual([])
+    expect(INDEX_CSS.match(/border-(?:top|bottom|left|right|block|inline)(?:-(?:start|end))?:/g)).toHaveLength(3)
   })
 
   it('takes colors from the theme tokens, not literals', () => {

@@ -74,6 +74,7 @@ export type AnalysisRequest = operations['analyzeMessage']['requestBody']['conte
 export type AnalysisKind = AnalysisRequest['kind']
 export type WaitlistRequest = Schemas['WaitlistRequest']
 export type WaitlistSource = Schemas['WaitlistSource']
+export type WaitlistInterest = Schemas['WaitlistInterest']
 export type WaitlistConsentVersion = Schemas['WaitlistConsentVersion']
 
 export const SCENARIO_TYPES = ['email', 'voice', 'web'] as const satisfies readonly ScenarioType[]

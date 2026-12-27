@@ -143,8 +143,24 @@ describe('footer', () => {
     await screen.findByRole('heading', { level: 1 })
     const contentinfo = screen.getByRole('contentinfo')
     expect(within(contentinfo).getByText(footer.notice)).toBeInTheDocument()
-    const legal = within(contentinfo).getByRole('navigation', { name: 'Legal' })
+    const legal = within(contentinfo).getByRole('navigation', { name: signedIn ? 'Legal and help' : 'Legal' })
     expect(within(legal).getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms')
+  })
+
+  it('leads from every public page to the checker, the guides and the pages for firms', async () => {
+    renderApp('/privacy')
+    const explore = await screen.findByRole('navigation', { name: 'Explore' })
+    const paths = within(explore).getAllByRole('link').map((link) => link.getAttribute('href'))
+    expect(paths).toEqual(expect.arrayContaining(['/check', '/guides', '/guides/clicked-a-phishing-link', '/teams', '/brand-watch']))
+  })
+
+  it('keeps to one short row while somebody practises', async () => {
+    renderApp('/app/analyze', { auth: createFakeAuth({ signedIn: true }) })
+    await screen.findByRole('heading', { level: 1 })
+    const contentinfo = within(screen.getByRole('contentinfo'))
+    expect(contentinfo.queryByRole('navigation', { name: 'Explore' })).toBeNull()
+    const links = within(contentinfo.getByRole('navigation', { name: 'Legal and help' })).getAllByRole('link')
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/check', '/privacy', '/terms'])
   })
 
   it('states the notice plainly', () => {

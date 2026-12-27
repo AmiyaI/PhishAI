@@ -252,14 +252,14 @@
     "type": "voice",
     "difficulty": 3,
     "content": {
-      "callerId": "(312) 555-0100",
-      "claimedIdentity": "Wells Fargo customer service",
-      "transcript": "Hello, this is an automated message from Wells Fargo. We noticed unusual activity on your debit card ending in 2291. Please sign in to the Wells Fargo Mobile app or at wellsfargo.com to review your recent transactions, or call the number printed on the back of your card. We will never ask for your password, PIN or one-time codes by phone. Thank you.",
+      "callerId": "(704) 555-0136",
+      "claimedIdentity": "Wells Fargo card services",
+      "transcript": "Hi, my name is Renee and I'm with card services at Wells Fargo. The replacement card you ordered came back to us in the mail, so the address on your profile may be out of date. There is nothing to settle on this call, and I won't take a new address from you. When you have a minute, open the banking app you already have, or type wellsfargo.com into your browser, and check the address there. If you'd rather do it in person, any branch can help. We'll hold the card until you've had a look, and there is no deadline. Take care.",
       "audioUrl": "/voiceovers/demo-voice-04.mp3"
     },
     "answer": "legitimate",
     "redFlags": [],
-    "explanation": "This message tells you about activity but asks for nothing. It points you to channels you already trust, the official app, the bank's real website, wellsfargo.com, or the number on your card, and states plainly that the bank never asks for passwords or codes by phone. Even so, the safe habit is to follow its advice and contact the bank yourself rather than responding to the call.",
+    "explanation": "A returned card would make a good cover story for stealing an address, so it is right to be wary here. What sets this call apart is how little the caller wants: Renee won't take your new address, offers no number to ring back and sets no time limit. You make the change yourself where you already bank, in the app, at wellsfargo.com or in a branch, so it is safe whoever was calling. Anyone can claim to be from Wells Fargo, and going there on your own means you never have to decide whether to believe them.",
     "organization": {
       "id": "wellsfargo"
     }

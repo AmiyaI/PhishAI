@@ -982,6 +982,39 @@ the plan instead of quietly opening or closing sign up. Both environments are
   site side is tested, the pool side is not yet verified against real
   Cognito.
 
+### Interest lists
+
+The pages `/teams` and `/brand-watch` describe two offers that cannot be bought
+on the site. Each takes an email address from a visitor who wants to be written
+to about it (`joinWaitlist` with `interest`, contract 1.12.0).
+
+- **Lists of their own.** `teams` and `brand_watch` are kept apart from the
+  waitlist and from each other, each with its own count under the same
+  `waitlist_max_entries`, because a visitor agreed to be written to about one
+  thing. Everything above about answers, the hidden field, the count and
+  retention holds for each of them. The daily limits count requests to any of
+  the lists together, so naming another list gives nobody a second allowance.
+- **Open in both modes.** Neither offer depends on whether accounts are open.
+  A request that names no `interest` still gets 409 `signup_open` in `open`
+  mode, before its body is validated.
+- **Its own consent text** (`2026-12-27`,
+  `frontend/src/features/waitlist/interestConsent.ts`): the address is used only
+  to write about the offer, by hand, from PhishAI's mailbox. The API refuses a
+  consent version of the other kind of list, so no entry can carry words its
+  visitor was not shown.
+- **One release, because no stored shape changes.** An interest entry has the
+  attributes of a waitlist entry. Its list is in the partition key
+  (`WAITLIST#teams`), which nothing before 1.12.0 reads: after a rollback the
+  earlier function and script leave these items alone, and TTL deletes them on
+  time. `delete` in this release's script covers every list, so handle a
+  removal request with this script, also after a rollback.
+- **Either side may deploy first.** An API before 1.12.0 answers the form 409
+  `signup_open` in `open` mode, and the form says PhishAI cannot take requests
+  there yet. In `waitlist` mode it answers 400 `validation_error`, the answer
+  for a refused address too, so the form says the request was not accepted and
+  asks to check the address. Either way the contact address is beside it.
+- **Not logged.** No record says which list a request named.
+
 ## Branded scenarios
 
 A message from a real company without its logo is an instant tell, so
@@ -1181,6 +1214,9 @@ which applies the older API first while the newer site is still live.
   returns (`api/CHANGELOG.md`). It is additive over 1.7.0, and its stored waitlist items are checked by
   the same release gate as 1.7.0 (`api/release-gates.json`, Stored records,
   below).
+- **1.12.0** adds `WaitlistRequest.interest` and the consent version of the
+  interest lists (Waitlist, Interest lists, above). It is additive over 1.11.0
+  and ships in one release: it stores no new shape.
 - **A new red flag category ships in two releases.** The first adds it to the
   contract, the site's labels and the backend enum, and emits nothing new
   (a stored value read but not yet written, Stored records, below); the
@@ -1636,6 +1672,7 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Waitlist entry | `WAITLIST` | `ENTRY#<normalised email>` | Of the address's first admitted join: `joinedOn` (its UTC day), `consentVersion`, `source` (empty when none) and `expiresAt` 365 days after the start of that day (TTL), none of which a repeat changes; and `revision`, a random value every admitted join replaces (purge deletes only the exported revision). Updated by every admitted join of its address, in one transaction with the count. |
 | Waitlist count | `WAITLIST` | `COUNT` | `count` of admitted joins, conditioned below `WAITLIST_MAX_ENTRIES`, and nothing else. Only joins write it, and it never falls (`backend/scripts/waitlist.py` only reads it). Never below the entries stored. No TTL. |
 | Waitlist discarded | `WAITLIST` | `DISCARDED` | What the first admitted join whose hidden field was filled named (day, consent version, source) and a revision, updated by every such join with the entry's expression, so it has the same operations. Never an address. TTL like an entry. |
+| Interest lists | `WAITLIST#teams`, `WAITLIST#brand_watch` | `ENTRY#<normalised email>`, `COUNT`, `DISCARDED` | The three waitlist items above, attribute for attribute, for one interest list each. Written since 1.12.0; no earlier release reads the partitions. |
 | Waitlist network counter | `USER#waitlist:<hmac>` | `QUOTA#waitlist#<yyyy-mm-dd>` | A daily quota counter (above) whose principal is a truncated HMAC-SHA256, under the environment's `WAITLIST_NETWORK_KEY`, of the caller's IPv4 address or IPv6 /48, never the address. |
 | Pool audio claim | `POOL#<use>` | `AUDIOCLAIM#<itemId>` | As the learner's audio claim, one per pool item whoever asks; the clip is `pool-audio/<use>/<itemId>.mp3`, which no lifecycle rule expires (a learner's own clips under `audio/` expire after 30 days). |
 

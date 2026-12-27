@@ -30,11 +30,11 @@ export function SoundAndMotion({ action }: { action: string }) {
   // What could not be saved, naming only the settings that failed.
   const unsaved = feedback ? unsavedLine(feedback.unsaved) : null
   return (
-    <div role="group" aria-labelledby={heading} className="flex flex-col gap-1 sm:items-end">
-      <p id={heading} className="caption-3 px-3 text-ink">
-        Sound and motion
-      </p>
-      <div className="flex flex-wrap gap-1 sm:justify-end">
+    <div role="group" aria-labelledby={heading} className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-1">
+        <p id={heading} className="caption-3 w-full px-3 text-ink sm:w-auto">
+          Sound and motion
+        </p>
         <MotionToggle className={`${action} inline-flex items-center gap-2`} />
         {feedback && (
           <Setting
@@ -59,9 +59,9 @@ export function SoundAndMotion({ action }: { action: string }) {
           />
         )}
       </div>
-      {feedback && <p className="caption-5 max-w-xs px-3 text-ink-muted sm:text-end">{feedback.canVibrate ? 'Vibration follows your phone’s own settings.' : VIBRATION_SUPPORT}</p>}
-      {unsaved !== null && <p className="caption-5 max-w-xs px-3 text-ink-muted sm:text-end">{unsaved}</p>}
-      {feedback?.unavailable && <p className="caption-5 max-w-xs px-3 text-ink-muted sm:text-end">{SOUND_UNAVAILABLE}</p>}
+      {feedback && <p className="caption-5 max-w-2xl px-3 text-ink-muted">{feedback.canVibrate ? 'Vibration follows your phone’s own settings.' : VIBRATION_SUPPORT}</p>}
+      {unsaved !== null && <p className="caption-5 max-w-2xl px-3 text-ink-muted">{unsaved}</p>}
+      {feedback?.unavailable && <p className="caption-5 max-w-2xl px-3 text-ink-muted">{SOUND_UNAVAILABLE}</p>}
     </div>
   )
 }

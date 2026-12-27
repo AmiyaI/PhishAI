@@ -1,6 +1,7 @@
-import { ArrowRightIcon, PlusIcon } from '@phosphor-icons/react'
+import { ArrowRightIcon } from '@phosphor-icons/react'
 import { useRef, type RefObject } from 'react'
 import { Link } from 'react-router'
+import { Questions } from '../../components/Questions.tsx'
 import { Reveal } from '../../components/Reveal.tsx'
 // The sections' own styles come with this chunk, never in the first paint's stylesheet.
 import '../../styles/sections.css'
@@ -57,16 +58,8 @@ function Faq() {
             {faq.heading}
           </h2>
         </Reveal>
-        <Reveal className="flex flex-col gap-2 lg:col-span-8" delay={80}>
-          {items.map((item) => (
-            <details key={item.question} className="faq-item group rounded-2xl bg-surface">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-2xl px-6 py-4 title-2 transition-colors duration-300 ease-base hover:bg-surface-2">
-                {item.question}
-                <PlusIcon aria-hidden size={20} weight="bold" className="faq-icon shrink-0 text-ink-muted" />
-              </summary>
-              <p className="faq-answer max-w-prose px-6 pb-6 body-3 text-ink-muted">{item.answer}</p>
-            </details>
-          ))}
+        <Reveal className="lg:col-span-8" delay={80}>
+          <Questions items={items} />
         </Reveal>
       </div>
     </section>

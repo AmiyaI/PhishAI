@@ -2,6 +2,7 @@
 // SCREENSHOTS=1, so the regular suite never rewrites the committed images.
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Scenario } from '../src/api/types.ts'
+import { checkPage } from '../src/features/check/content.ts'
 import { stakes } from '../src/features/landing/stakes.ts'
 import { outOfPractice } from '../src/test/progression.ts'
 import { served } from '../src/test/served.ts'
@@ -96,6 +97,52 @@ test('public pages', async ({ page }, testInfo) => {
  * desktop), why this matters, the key features, how it works, the tagline's envelope once its
  * scroll sequence has played, the prism, and the final call to action.
  */
+test('checker, guides and pages for firms', async ({ page }, testInfo) => {
+  await mockApi(page)
+  const project = testInfo.project.name
+  for (const [path, name] of [
+    ['/check', 'check'],
+    ['/guides', 'guides'],
+    ['/guides/fake-payment-emails', 'guide'],
+    ['/guides/bank-phone-scams', 'guide-call'],
+    ['/guides/clicked-a-phishing-link', 'guide-clicked'],
+    ['/guides/text-message-scams', 'guide-texts'],
+    ['/teams', 'teams'],
+    ['/brand-watch', 'brand-watch'],
+  ] as const) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await logosDrawn(page.getByRole('main'))
+    await capture(page, name, project)
+  }
+})
+
+test('answers of the checker', async ({ page }, testInfo) => {
+  await mockApi(page)
+  const project = testInfo.project.name
+  await page.goto('/check')
+  await page.getByRole('button', { name: /^A name in the wrong place/ }).click()
+  await expect(page.locator('[data-outcome]')).toBeVisible()
+  await capture(page, 'check-result', project)
+  await page.getByRole('button', { name: checkPage.clear }).click()
+  await page.getByLabel(checkPage.field).fill('Your account is limited. Help: https://www.paypal.com/help Restore it now at https://paypa1-secure.com/login')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('[data-other]')).toBeVisible()
+  await capture(page, 'check-several', project)
+  // The other kinds of answer, next to the danger above: a caution, a true domain, and an address with nothing against it.
+  for (const [address, outcome, name] of [
+    ['https://bücher.example/', 'careful', 'check-caution'],
+    ['https://www.chase.com/', 'known', 'check-true-domain'],
+    ['https://unknown-shop.example/', 'nothing', 'check-nothing-found'],
+  ] as const) {
+    await page.getByRole('button', { name: checkPage.clear }).click()
+    await page.getByLabel(checkPage.field).fill(address)
+    await page.keyboard.press('Enter')
+    await expect(page.locator('[data-outcome]')).toHaveAttribute('data-outcome', outcome)
+    await capture(page, name, project)
+  }
+})
+
 test('landing moments', async ({ page }, testInfo) => {
   await mockApi(page, { demo: 'shipped' })
   const project = testInfo.project.name
