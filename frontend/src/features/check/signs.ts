@@ -9,7 +9,8 @@ import { whose } from './findings.ts'
 import { publicSuffix } from './suffixes.ts'
 
 export type Tone = 'danger' | 'caution' | 'note'
-export type Sign = { id: string; tone: Tone; title: string; detail: string }
+/** `reach` is the office that a sign is about, to be reached another way. */
+export type Sign = { id: string; tone: Tone; title: string; detail: string; reach?: { name: string; domain: string } }
 
 /** Services that only pass a visitor on to an address the link does not show. */
 const SHORTENERS = new Set(['bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'ow.ly', 'is.gd', 'v.gd', 'buff.ly', 'rebrand.ly', 'cutt.ly', 'rb.gy', 't.ly', 'shorturl.at', 'tiny.cc', 'bl.ink', 'soo.gd', 's.id', 'qrco.de'])
@@ -57,7 +58,7 @@ const isPublished = (address: Address) => PUBLISHED.some(({ host, path }) => add
 
 /** US offices whose names are borrowed. Only US government bodies can register a .gov address (get.gov, Eligibility). */
 const AGENCIES = [
-  { word: 'irs', name: 'The IRS', domain: 'irs.gov' },
+  { word: 'irs', name: 'the IRS', domain: 'irs.gov' },
   { word: 'medicare', name: 'Medicare', domain: 'medicare.gov' },
   { word: 'socialsecurity', name: 'Social Security', domain: 'ssa.gov' },
   { word: 'uscis', name: 'USCIS', domain: 'uscis.gov' },
@@ -184,8 +185,9 @@ function agencySign({ name, domain }: (typeof AGENCIES)[number], tone: Tone, reg
   return {
     id: 'agency-name',
     tone,
-    title: `${name} is named, but this is not a government address`,
-    detail: `Only US government bodies can register an address that ends in .gov. ${registrable} does not. ${name} uses ${domain}.`,
+    title: `This names ${name}, but is not a government address`,
+    detail: `Only US government bodies can register an address that ends in .gov. ${registrable} does not. The real address is ${domain}.`,
+    reach: { name, domain },
   }
 }
 

@@ -50,7 +50,7 @@ export function CheckResult({ result, level = 2, headingRef }: { result: Result;
       <div className="flex flex-col gap-2">
         <Part className="title-4">{checkPage.domainLabel}</Part>
         <MarkedAddress shown={result.shown} />
-        <p className="caption-2 text-ink-muted">{checkPage.domainNote}</p>
+        <p className="caption-2 text-ink-muted">{result.othersPublish ? checkPage.publishedNote : checkPage.domainNote}</p>
         {result.partOfMore && <p className="caption-2 text-ink-muted">{checkPage.partOfMore}</p>}
       </div>
 

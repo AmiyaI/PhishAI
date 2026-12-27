@@ -171,6 +171,18 @@ describe('each trick has its own words', () => {
     expect(result('https://www.dropbox.com/login').outcome).toBe('known')
   })
 
+  it('does not say that the company controls, or can explain, a page that somebody else made on its domain', () => {
+    const page = result('https://sites.google.com/view/paypal-login')
+    expect(page.othersPublish).toBe(true)
+    expect(page.steps.join(' ')).not.toContain('Google')
+    expect(result('https://www.chase.com/').othersPublish).toBe(false)
+  })
+
+  it('leads to the office itself when an address borrows its name', () => {
+    expect(result('https://irs-refund.com/').steps.join(' ')).toContain('Reach the IRS your own way: type irs.gov yourself.')
+    expect(result('IRS Refunds <irs@gmail.com>').steps.join(' ')).toContain('irs.gov')
+  })
+
   it('treats a name whose code cannot be read as the analyzer does, where a browser takes it at all', () => {
     const checked = check('https://xn--a.com/')
     if (checked.kind !== 'result') return // an older engine refuses the name

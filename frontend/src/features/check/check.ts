@@ -5,6 +5,7 @@ import { readLink, readMailDomain, startsWithHost, type Address } from './addres
 import { carriedLinks } from './carried.ts'
 import { findingsOf, whose } from './findings.ts'
 import { addressSigns, byWeight, linkSigns, ownerSigns, senderSigns, type Sign } from './signs.ts'
+import type { Company } from './imitation.ts'
 import { registrableDomain } from './suffixes.ts'
 
 /**
@@ -29,6 +30,8 @@ export type Result = {
   steps: string[]
   /** Where the link is known to send the browser, checked the same way. */
   onward: Result | null
+  /** The domain is a company's, and the page on it is somebody else's. */
+  othersPublish: boolean
   /** There was more text around the address that was read. */
   partOfMore: boolean
 }
@@ -115,10 +118,11 @@ const SUMMARIES = {
   },
 } as const
 
-function stepsFor(outcome: Outcome, companyName: string | null, companyDomain: string | null): string[] {
-  const reach =
-    companyName && companyDomain
-      ? `Reach ${companyName} your own way: type ${companyDomain} yourself, or use its app.`
+function stepsFor(outcome: Outcome, company: Company | null, office: Sign['reach']): string[] {
+  const reach = company
+    ? `Reach ${company.name} your own way: type ${String(company.domains[0])} yourself, or use its app.`
+    : office
+      ? `Reach ${office.name} your own way: type ${office.domain} yourself.`
       : 'Reach the company your own way: type its address yourself, use its app, or call the number on your card or bill.'
   const asks = 'If you are asked for a password, a code, a payment or to hurry, stop there. That is where scams make their money.'
   return outcome === 'warning'
@@ -139,6 +143,7 @@ function judge(kind: Result['kind'], address: Address, own: Sign[], onward: Resu
   const company = owner ?? imitation?.company ?? null
   const regional = imitation?.structure === 'other_suffix' && outcome === 'nothing'
   const domain = address.registrable ?? address.host
+  const othersPublish = signs.some((sign) => sign.id === 'published')
   return {
     kind,
     outcome,
@@ -150,8 +155,10 @@ function judge(kind: Result['kind'], address: Address, own: Sign[], onward: Resu
     shown: shownParts(address),
     domain,
     signs,
-    steps: stepsFor(outcome, company?.name ?? null, company?.domains[0] ?? null),
+    // The company that keeps somebody else's page is not the one to ask about it.
+    steps: stepsFor(outcome, othersPublish ? null : company, signs.find((sign) => sign.reach)?.reach),
     onward,
+    othersPublish,
     partOfMore,
   }
 }

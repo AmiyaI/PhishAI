@@ -17,6 +17,7 @@ export const checkPage = {
   emptyError: 'Paste a link or an email address first.',
   domainLabel: 'The part that counts',
   domainNote: 'Whoever registered this part controls everything you see on the page or in the message.',
+  publishedNote: 'The company runs this part. The page on it was made by somebody else, so its name says nothing about what you see there.',
   partOfMore: 'You pasted more than one thing. This is about the first address in it.',
   onwardTitle: 'Where it sends you',
   stepsTitle: 'How to be sure',
