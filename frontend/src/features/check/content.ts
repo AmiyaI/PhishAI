@@ -48,6 +48,17 @@ export const SAMPLES = [
   { label: 'A sender with a free mailbox', value: 'PayPal Support <paypal.support@gmail.com>' },
 ] as const
 
+/** The rule the checker works by, shown on one address. */
+export const anatomy = {
+  title: 'Only one part counts',
+  parts: [
+    { text: 'https://www.paypal.com.', title: 'In front', body: 'Whoever owns the middle part can write anything here, a company’s name too.', counts: false },
+    { text: 'account-check.example', title: 'The registered name', body: 'Somebody registered this. The page belongs to them and to nobody else.', counts: true },
+    { text: '/signin', title: 'After the slash', body: 'Also free to choose. It says nothing about the owner.', counts: false },
+  ],
+  note: 'Made up. PayPal has nothing to do with this address, although it names PayPal first.',
+} as const
+
 export const howItWorks = {
   title: 'What it looks at',
   items: [

@@ -14,7 +14,8 @@ import { QuestionList } from '../reading/QuestionList.tsx'
 import { PointList, SplitSection } from '../reading/SplitSection.tsx'
 import type { Checked } from './check.ts'
 import { CheckResult } from './CheckResult.tsx'
-import { SAMPLES, checkFaq, checkPage, howItWorks } from './content.ts'
+import { Anatomy } from './Anatomy.tsx'
+import { anatomy, SAMPLES, checkFaq, checkPage, howItWorks } from './content.ts'
 
 /** The rules and the list of endings, a chunk of their own (about 50 KB), fetched once the page is on screen. */
 const loadChecker = () => import('./check.ts')
@@ -284,7 +285,7 @@ function Checker() {
 /** What each point of "What it looks at" is about, in an address of its own (the order of howItWorks.items). */
 const SPECIMENS = [
   <>
-    https://www.<mark className="evidence">chase.com</mark>/login
+    https://www.<span className="rounded-md bg-ink px-1 text-canvas">chase.com</span>/login
   </>,
   <>
     <mark className="evidence">paypal.com</mark>.account.example
@@ -316,6 +317,12 @@ export function CheckPage() {
       </div>
 
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-16 px-4 sm:px-6 lg:gap-24">
+        <section aria-labelledby="one-part-title" className="flex flex-col gap-8">
+          <h2 id="one-part-title" className="heading-4 sm:heading-3">
+            {anatomy.title}
+          </h2>
+          <Anatomy />
+        </section>
         <SplitSection id="looks-at" title={howItWorks.title}>
           <PointList items={howItWorks.items.map((item, index) => ({ ...item, specimen: SPECIMENS[index] }))} />
         </SplitSection>

@@ -12,7 +12,9 @@ export type BusinessPageContent = {
   formTitle: string
   formBody: string
   submit: string
-  parts: readonly { id: string; title: string; intro?: string; items: readonly Item[] }[]
+  offer: { id: string; title: string; intro?: string; items: readonly Item[] }
+  /** What it is not, short and complete. */
+  limits: { id: string; title: string; items: readonly Item[] }
   meanwhile: { title: string; items: readonly { text: string; link: string; to: string }[] }
   questions: readonly { question: string; answer: string }[]
 }
@@ -24,27 +26,25 @@ const teams: BusinessPageContent = {
   formTitle: 'Ask to hear about it',
   formBody: 'Leave an address. PhishAI writes to you when there is something to try, and may ask what your firm needs.',
   submit: 'Ask about PhishAI for teams',
-  parts: [
-    {
-      id: 'plan',
-      title: 'What is planned',
-      items: [
-        { title: 'You invite people yourself', body: 'You copy a link and send it. PhishAI does not email your people.' },
-        { title: 'You set the practice and a date', body: 'A number of rounds by a day you choose, once or on a repeat.' },
-        { title: 'You get a dated record', body: 'Who completed the practice and when, to print or to keep as a file.' },
-        { title: 'People keep their mistakes to themselves', body: 'You see that somebody finished. You do not see which messages they got wrong.' },
-      ],
-    },
-    {
-      id: 'not',
-      title: 'What it will not do',
-      items: [
-        { title: 'Send fake phishing to your staff', body: 'Practice happens inside PhishAI, where people know that it is practice. Nobody is tested behind their back.' },
-        { title: 'Promise that nobody will ever click', body: 'Practice helps people know the signs. No training can promise what happens on a busy day.' },
-        { title: 'Make you compliant with a law or a standard', body: 'The record says what was done. Whether that is enough is for your insurer or auditor to say.' },
-      ],
-    },
-  ],
+  offer: {
+    id: 'plan',
+    title: 'What is planned',
+    items: [
+      { title: 'You invite people yourself', body: 'You copy a link and send it. PhishAI does not email your people.' },
+      { title: 'You set the practice and a date', body: 'A number of rounds by a day you choose, once or on a repeat.' },
+      { title: 'You get a dated record', body: 'Who completed the practice and when, to print or to keep as a file.' },
+      { title: 'People keep their mistakes to themselves', body: 'You see that somebody finished. You do not see which messages they got wrong.' },
+    ],
+  },
+  limits: {
+    id: 'not',
+    title: 'What it will not do',
+    items: [
+      { title: 'Send fake phishing to your staff', body: 'Practice happens inside PhishAI, where people know that it is practice. Nobody is tested behind their back.' },
+      { title: 'Promise that nobody will ever click', body: 'Practice helps people know the signs. No training can promise what happens on a busy day.' },
+      { title: 'Make you compliant with a law or a standard', body: 'The record says what was done. Whether that is enough is for your insurer or auditor to say.' },
+    ],
+  },
   meanwhile: {
     title: 'What your team can use today, free',
     items: [
@@ -67,29 +67,27 @@ const brandWatch: BusinessPageContent = {
   formTitle: 'Ask for a check',
   formBody: 'Leave an address. PhishAI replies with what a check of your name would cover and what it costs. Nothing starts before you agree.',
   submit: 'Ask about Brand watch',
-  parts: [
-    {
-      id: 'get',
-      title: 'What you get',
-      intro: 'One report, two printed pages.',
-      items: [
-        { title: 'Addresses that may be copying you', body: 'Web addresses that use your name or one that looks like it.' },
-        { title: 'Proven apart from suspected', body: 'A similar name is a reason to look, not a verdict. The report says which is which, and why.' },
-        { title: 'Drafts you can send', body: 'Short texts for the companies that can act on a copy. You decide what to send, and you send it.' },
-        { title: 'What could not be seen', body: 'If the check finds nothing, the report says so, and says where it could not look.' },
-      ],
-    },
-    {
-      id: 'limits',
-      title: 'What it does not do',
-      items: [
-        { title: 'It does not take sites down', body: 'PhishAI finds and explains. If all you want is removal, a firm that does only that is the better buy.' },
-        { title: 'It mostly finds copies that use your name', body: 'A copy under an unrelated address is easy to miss.' },
-        { title: 'It covers web addresses only', body: 'Not social media, ads, calls, texts, email or a mailbox that was broken into.' },
-        { title: 'It can be wrong', body: 'How often a flagged address turns out to be harmless has not been measured yet. That is why suspicion is marked as suspicion.' },
-      ],
-    },
-  ],
+  offer: {
+    id: 'get',
+    title: 'What you get',
+    intro: 'One report, two printed pages.',
+    items: [
+      { title: 'Addresses that may be copying you', body: 'Web addresses that use your name or one that looks like it.' },
+      { title: 'Proven apart from suspected', body: 'A similar name is a reason to look, not a verdict. The report says which is which, and why.' },
+      { title: 'Drafts you can send', body: 'Short texts for the companies that can act on a copy. You decide what to send, and you send it.' },
+      { title: 'What could not be seen', body: 'If the check finds nothing, the report says so, and says where it could not look.' },
+    ],
+  },
+  limits: {
+    id: 'limits',
+    title: 'What it does not do',
+    items: [
+      { title: 'It does not take sites down', body: 'PhishAI finds and explains. If all you want is removal, a firm that does only that is the better buy.' },
+      { title: 'It mostly finds copies that use your name', body: 'A copy under an unrelated address is easy to miss.' },
+      { title: 'It covers web addresses only', body: 'Not social media, ads, calls, texts, email or a mailbox that was broken into.' },
+      { title: 'It can be wrong', body: 'How often a flagged address turns out to be harmless has not been measured yet. That is why suspicion is marked as suspicion.' },
+    ],
+  },
   meanwhile: {
     title: 'What you can do today, free',
     items: [
