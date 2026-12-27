@@ -250,7 +250,7 @@ export function CheckPage() {
   return (
     <>
       <script type="application/ld+json">{jsonLdText(checkerApplication(siteUrl, checkPage.name, checkPage.lead))}</script>
-      <div ref={stage} data-motion={motion} className="scan-stage px-4 pb-16 pt-24 sm:pb-24">
+      <div ref={stage} data-motion={motion} className="scan-stage px-4 pb-16 sm:px-6 pt-24 sm:pb-24">
         <span aria-hidden className="scan-glow" />
         <header className="mx-auto mb-8 flex max-w-3xl flex-col items-center gap-4 pt-2 text-center sm:mb-10">
           <Breadcrumbs current={checkPage.name} />
