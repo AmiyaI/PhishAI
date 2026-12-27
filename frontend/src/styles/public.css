@@ -1,0 +1,507 @@
+/*
+ * The public pages after the home page: the link checker, the guides, the pages for firms and
+ * the way on to the demo. Their light (design rules B4) lives under five roots, each written in
+ * one component: scan-stage (CheckPage.tsx), shelf-stage (GuidesPage.tsx), specimen-stage
+ * (GuideStage.tsx), firm-stage (FirmStage.tsx) and practice-stage (PracticeCard.tsx). It
+ * says one thing on all of them: light passes over something and shows what it is made of. Every
+ * verdict beside it (danger, a second look, a true domain) is flat, in the state colours, so a
+ * decoration never reads as an answer.
+ */
+@layer components {
+  /* ---------- The link checker: an address goes through the glass and comes out as its parts. */
+  .scan-stage {
+    position: relative;
+    isolation: isolate;
+    overflow-x: clip;
+
+    .scan-glow {
+      position: absolute;
+      inset-inline: 0;
+      top: 0;
+      z-index: -1;
+      height: 760px;
+      pointer-events: none;
+      background:
+        radial-gradient(52% 46% at 50% 52%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-a), transparent), transparent 100%),
+        radial-gradient(34% 40% at 82% 58%, color-mix(in srgb, var(--glow-blue) var(--cta-glow-b), transparent), transparent 100%);
+    }
+    .scan-body {
+      width: min(100%, 960px);
+    }
+    .scan-rig {
+      position: relative;
+    }
+    /* White light in from the left, its colours out on the right: only where the screen has room beside the glass. */
+    .scan-beam,
+    .scan-fan {
+      position: absolute;
+      top: 50%;
+      z-index: -1;
+      display: none;
+      width: 50vw;
+      pointer-events: none;
+    }
+    .scan-beam {
+      right: 100%;
+      height: 2px;
+      background: linear-gradient(to right, transparent, var(--scan-light) 85%);
+
+      &::before {
+        content: '';
+        position: absolute;
+        inset: calc(var(--spacing) * -4) 0;
+        background: linear-gradient(to right, transparent, color-mix(in srgb, var(--glow-violet) 45%, transparent));
+        mask-image: linear-gradient(to bottom, transparent, black 50%, transparent);
+      }
+    }
+    .scan-packet {
+      position: absolute;
+      inset: 0;
+      animation: scan-travel 7000ms var(--ease-sine) infinite both;
+
+      &::after {
+        content: '';
+        position: absolute;
+        right: 0;
+        top: -2px;
+        width: 96px;
+        height: 6px;
+        border-radius: calc(infinity * 1px);
+        background: radial-gradient(closest-side, var(--scan-light), transparent);
+      }
+    }
+    .scan-fan {
+      left: 100%;
+      height: 440px;
+      margin-top: -220px;
+      background: conic-gradient(
+        from 72deg at 0% 50%,
+        transparent 0deg,
+        var(--glow-violet) 5deg,
+        var(--glow-blue) 14deg,
+        var(--glow-cyan) 22deg,
+        var(--glow-pink) 31deg,
+        transparent 36deg,
+        transparent 360deg
+      );
+      mask-image: linear-gradient(to right, black, transparent 92%);
+      opacity: var(--scan-fan);
+      animation: scan-breathe 5000ms var(--ease-sine) infinite alternate both;
+    }
+    @media (min-width: 1024px) {
+      .scan-beam,
+      .scan-fan {
+        display: block;
+      }
+    }
+    /* The glass: a rim that splits light, a body the text reads on whatever is behind it. */
+    .scan-panel {
+      position: relative;
+      border-radius: var(--radius-3xl);
+      background-color: var(--surface);
+      box-shadow: var(--glass-shadow);
+    }
+    .scan-rim {
+      position: absolute;
+      inset: 0;
+      padding: 1px;
+      border-radius: inherit;
+      pointer-events: none;
+      background: conic-gradient(from 200deg at 50% 50%, var(--glow-violet), var(--glow-blue) 25%, var(--glow-cyan) 42%, var(--glow-pink) 58%, var(--glow-violet) 78%, var(--glow-violet));
+      mask:
+        linear-gradient(black 0 0) content-box exclude,
+        linear-gradient(black 0 0);
+    }
+    /* The box is the instrument's stage: no frame of its own, larger type. */
+    .scan-field {
+      display: block;
+      width: 100%;
+      min-width: 0;
+      resize: none;
+      background-color: transparent;
+      color: var(--ink);
+
+      &::placeholder {
+        color: var(--ink-muted);
+      }
+      &:focus-visible {
+        outline: none;
+      }
+    }
+    .scan-panel:has(.scan-field:focus-visible) {
+      outline: 2px solid var(--accent-ink);
+      outline-offset: 4px;
+    }
+
+    /*
+     * The answer. The words are there at once; the light crosses the address in 640ms and
+     * each part comes up as it is passed, the one that counts last. Under a second in all.
+     */
+    .scan-readout {
+      position: relative;
+      overflow: hidden;
+    }
+    .scan-sweep {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      animation: scan-pass 640ms var(--ease-base) both;
+
+      &::after {
+        content: '';
+        position: absolute;
+        inset-block: 0;
+        right: 0;
+        width: 160px;
+        background: linear-gradient(to right, transparent, color-mix(in srgb, var(--glow-violet) 40%, transparent) 40%, color-mix(in srgb, var(--glow-cyan) 70%, transparent) 96%, var(--scan-light) 97%);
+      }
+    }
+    .scan-part {
+      animation: scan-lit 300ms var(--ease-base) both;
+    }
+    .scan-part[data-part='after'] {
+      animation-delay: 160ms;
+    }
+    .scan-part[data-part='domain'] {
+      animation: scan-land 360ms var(--ease-base) 280ms both;
+    }
+
+    /* The verdict's own colour, flat, named once for everything that takes it. */
+    [data-outcome] {
+      --verdict: var(--ink-muted);
+    }
+    [data-outcome='warning'] {
+      --verdict: var(--danger);
+    }
+    [data-outcome='careful'] {
+      --verdict: var(--warning);
+    }
+    [data-outcome='known'] {
+      --verdict: var(--success);
+    }
+    .scan-answer {
+      border: 2px solid var(--verdict);
+      border-radius: var(--radius-3xl);
+      background-color: var(--surface);
+    }
+    /* The registered name: solid in the verdict's colour, its letters cut out of it. */
+    .scan-domain {
+      display: inline-block;
+      max-width: 100%;
+      margin-inline: 0.1em;
+      padding: 0.08em 0.2em 0.14em;
+      border-radius: var(--radius-lg);
+      background-color: var(--verdict);
+      color: var(--canvas);
+    }
+    [data-outcome='nothing'] .scan-domain {
+      background-color: var(--ink);
+    }
+    /* A company's name that is not its own, and in it the characters that only pass for letters. */
+    .scan-borrowed {
+      color: var(--ink);
+      text-decoration-line: underline;
+      text-decoration-style: wavy;
+      text-decoration-color: var(--verdict);
+      text-decoration-thickness: 2px;
+      text-underline-offset: 0.22em;
+      text-decoration-skip-ink: none;
+    }
+    .scan-domain .scan-borrowed {
+      color: var(--canvas);
+      text-decoration-style: solid;
+      text-decoration-color: var(--canvas);
+      text-underline-offset: 0.12em;
+    }
+    .scan-letter {
+      display: inline-block;
+      margin-inline: 0.06em;
+      padding-inline: 0.1em;
+      border-radius: var(--radius-md);
+      background-color: var(--canvas);
+      color: var(--verdict);
+      text-decoration: none;
+    }
+    [data-part='before'] .scan-letter {
+      background-color: var(--verdict);
+      color: var(--canvas);
+    }
+  }
+  :root[data-theme='dark'] .scan-stage {
+    --scan-light: var(--pulse-core);
+    --scan-fan: 0.75;
+  }
+  :root[data-theme='light'] .scan-stage {
+    --scan-light: var(--glow-violet);
+    --scan-fan: 0.6;
+  }
+  @keyframes scan-travel {
+    0% {
+      transform: translateX(-100%);
+      opacity: 0;
+    }
+    20% {
+      opacity: 1;
+    }
+    60%,
+    100% {
+      transform: translateX(0);
+      opacity: 0;
+    }
+  }
+  @keyframes scan-breathe {
+    from {
+      opacity: 0.35;
+    }
+  }
+  @keyframes scan-pass {
+    from {
+      transform: translateX(-100%);
+      opacity: 1;
+    }
+    80% {
+      opacity: 1;
+    }
+    to {
+      transform: translateX(20%);
+      opacity: 0;
+    }
+  }
+  @keyframes scan-lit {
+    from {
+      opacity: 0.25;
+    }
+  }
+  @keyframes scan-land {
+    from {
+      opacity: 0.25;
+      transform: scale(0.94);
+    }
+  }
+
+  /* ---------- The index of guides: light from the top of the shelf, and a lit edge under the pointer. */
+  .shelf-stage {
+    position: relative;
+    isolation: isolate;
+    overflow-x: clip;
+
+    .shelf-glow {
+      position: absolute;
+      inset-inline: 0;
+      top: 0;
+      z-index: -1;
+      height: 720px;
+      pointer-events: none;
+      background:
+        radial-gradient(48% 60% at 18% 0%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-a), transparent), transparent 100%),
+        radial-gradient(40% 56% at 82% 0%, color-mix(in srgb, var(--glow-blue) var(--cta-glow-b), transparent), transparent 100%);
+    }
+    /* The telling line of a guide's message, as a slip of the message itself. */
+    .shelf-slip {
+      position: relative;
+      overflow: hidden;
+      border-radius: var(--radius-3xl);
+      background-color: var(--surface);
+    }
+    .shelf-rim {
+      position: absolute;
+      inset: 0;
+      padding: 1px;
+      border-radius: inherit;
+      pointer-events: none;
+      opacity: 0;
+      background: linear-gradient(to right, var(--glow-violet), var(--glow-blue) 40%, var(--glow-cyan) 70%, var(--glow-pink));
+      mask:
+        linear-gradient(black 0 0) content-box exclude,
+        linear-gradient(black 0 0);
+      transition: opacity 400ms var(--ease-base);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .shelf-item:hover .shelf-rim {
+        opacity: 1;
+      }
+    }
+  }
+
+  /* ---------- A guide's opening: the message itself, with a light that passes over it once. */
+  .specimen-stage {
+    position: relative;
+    isolation: isolate;
+
+    .specimen-glow {
+      position: absolute;
+      inset: -12% -18%;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(44% 40% at 34% 26%, color-mix(in srgb, var(--glow-violet) var(--stage-bloom-a), transparent), transparent 100%),
+        radial-gradient(40% 40% at 72% 60%, color-mix(in srgb, var(--glow-blue) var(--stage-bloom-b), transparent), transparent 100%);
+    }
+    .specimen-pane {
+      position: relative;
+      overflow: hidden;
+      border-radius: var(--radius-3xl);
+      padding: calc(var(--spacing) * 2);
+      background-color: var(--surface-2);
+      border: 1px solid var(--glass-edge);
+    }
+    .specimen-sweep {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      opacity: 0;
+      animation: specimen-pass 1100ms var(--ease-sine) 250ms both;
+
+      &::after {
+        content: '';
+        position: absolute;
+        inset-inline: 0;
+        bottom: 0;
+        height: 120px;
+        background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--glow-violet) 26%, transparent) 70%, color-mix(in srgb, var(--glow-cyan) 60%, transparent) 98%, var(--glow-cyan) 99%);
+      }
+    }
+    .specimen-flag {
+      animation: specimen-rise 500ms var(--ease-base) both;
+    }
+    .specimen-flag:nth-child(1) {
+      animation-delay: 400ms;
+    }
+    .specimen-flag:nth-child(2) {
+      animation-delay: 520ms;
+    }
+    .specimen-flag:nth-child(3) {
+      animation-delay: 640ms;
+    }
+    .specimen-flag:nth-child(n + 4) {
+      animation-delay: 760ms;
+    }
+  }
+  @keyframes specimen-pass {
+    from {
+      transform: translateY(-100%);
+      opacity: 1;
+    }
+    85% {
+      opacity: 1;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 0;
+    }
+  }
+  @keyframes specimen-rise {
+    from {
+      transform: translateY(calc(var(--spacing) * 3));
+    }
+  }
+
+  /* ---------- The pages for firms: the record or the finding, on its own light. */
+  .firm-stage {
+    position: relative;
+    isolation: isolate;
+    overflow-x: clip;
+
+    .firm-glow {
+      position: absolute;
+      inset-inline: 0;
+      top: 0;
+      z-index: -1;
+      height: 820px;
+      pointer-events: none;
+      background:
+        radial-gradient(40% 50% at 74% 44%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-a), transparent), transparent 100%),
+        radial-gradient(36% 46% at 96% 20%, color-mix(in srgb, var(--glow-blue) var(--cta-glow-b), transparent), transparent 100%);
+    }
+    .firm-pane {
+      position: relative;
+      border-radius: var(--radius-3xl);
+      background-color: var(--surface);
+      box-shadow: var(--glass-shadow);
+    }
+    .firm-rim {
+      position: absolute;
+      inset: 0;
+      padding: 1px;
+      border-radius: inherit;
+      pointer-events: none;
+      background: linear-gradient(to bottom right, var(--glow-violet), var(--glow-blue) 35%, color-mix(in srgb, var(--glow-cyan) 60%, transparent) 60%, transparent 85%);
+      mask:
+        linear-gradient(black 0 0) content-box exclude,
+        linear-gradient(black 0 0);
+    }
+    /* The sweep of the search: a quarter turn of light, from the firm's own name outward. */
+    .firm-sweep {
+      position: absolute;
+      inset: 0;
+      border-radius: calc(infinity * 1px);
+      background: conic-gradient(from 0deg, transparent 0deg, transparent 270deg, color-mix(in srgb, var(--glow-violet) 10%, transparent) 300deg, color-mix(in srgb, var(--glow-cyan) 55%, transparent) 360deg);
+      mask-image: radial-gradient(closest-side, black 99%, transparent);
+      animation: firm-turn 9000ms var(--ease-sine) infinite both;
+    }
+    .firm-contact {
+      animation: firm-seen 9000ms var(--ease-sine) infinite both;
+    }
+  }
+  @keyframes firm-turn {
+    from {
+      transform: rotate(58deg);
+    }
+    to {
+      transform: rotate(418deg);
+    }
+  }
+  @keyframes firm-seen {
+    0%,
+    100% {
+      transform: scale(1.15);
+    }
+    40%,
+    70% {
+      transform: scale(1);
+    }
+  }
+
+  /* ---------- The way on to the demo: the last light of a reading page. */
+  .practice-stage {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: var(--radius-3xl);
+    background-color: var(--surface);
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(60% 120% at 100% 100%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-a), transparent), transparent 100%),
+        radial-gradient(36% 100% at 62% 110%, color-mix(in srgb, var(--glow-blue) var(--cta-glow-b), transparent), transparent 100%);
+    }
+  }
+
+  /*
+   * The build's page, before the app is ready. The checker's controls keep their room there, out
+   * of sight, so nothing below them moves when the app shows them.
+   */
+  html:not([data-app-ready]) .scan-stage .auth-card form {
+    display: flex;
+    visibility: hidden;
+  }
+  html:not([data-app-ready]) .scan-stage :is(button, textarea) {
+    display: flex;
+    visibility: hidden;
+  }
+
+  /* Under reduced motion nothing moves, even before the app knows the setting. */
+  @media (prefers-reduced-motion: reduce) {
+    :is(.scan-stage, .specimen-stage, .firm-stage),
+    :is(.scan-stage, .specimen-stage, .firm-stage) * {
+      animation: none !important;
+    }
+  }
+}
