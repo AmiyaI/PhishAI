@@ -33,3 +33,14 @@ condition = "AND"
 targetRules = ["generic-api-key"]
 commits = ["7aa4614334c0724d14c9df76210a0fc295fbe5ab"]
 paths = ['''^build_lambda/botocore/''']
+
+# Not a secret: in the link checker's copy of the brand rules the field name
+# "hostsUserContent" follows the brand "linkedin", and the
+# linkedin-client-secret rule reads those 16 letters as a secret. Only that
+# word, in that file.
+[[allowlists]]
+description = "Field name beside the brand linkedin in the link checker's rules"
+condition = "AND"
+targetRules = ["linkedin-client-secret"]
+paths = ['''^frontend/src/features/check/data/rules\.json$''']
+regexes = ['''^hostsUserContent$''']
