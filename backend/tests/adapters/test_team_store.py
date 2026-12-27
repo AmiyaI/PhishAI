@@ -330,6 +330,26 @@ def test_the_log_runs_over_its_pages_and_skips_expired_ones(
     assert len(store.get_team_activity(state.id, 0, state.activity_count)) == 4
 
 
+def test_a_team_left_alone_until_its_log_expired_can_still_be_changed(
+    store: DynamoTeamStore, dynamodb: DynamoDBClient
+) -> None:
+    """The page being filled expires too when nothing is added to it for as long as a page
+    is kept: the next change starts it again, in the same place."""
+    state = with_link(store, created(store))  # entries 0 and 1
+    dynamodb.delete_item(
+        TableName=TABLE, Key={"pk": {"S": f"TEAM#{state.id}"}, "sk": {"S": "ACTIVITY#0"}}
+    )
+    joined = joins(state, "ana")
+    store.save_team(write(joined))
+    left = changes.leave(joined.state, "user-ana", NOW + timedelta(minutes=1))
+    store.save_team(write(left))
+    everything = store.get_team_activity(state.id, 0, left.state.activity_count)
+    assert everything == (joined.entry, left.entry)
+    assert store.get_team_activity(state.id, 0, 2) == ()  # the ones that expired
+    assert store.get_team_activity(state.id, 0, 3) == (joined.entry,)
+    assert store.get_team_activity(state.id, 3, 4) == (left.entry,)
+
+
 def canceled(*codes: str) -> ClientError:
     return ClientError(
         {

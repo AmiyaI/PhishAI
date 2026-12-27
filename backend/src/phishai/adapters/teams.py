@@ -45,6 +45,8 @@ POINTER_TEAM = "teamId"
 POINTER_MEMBER = "memberId"
 POINTER_JOINED = "joinedAt"
 POINTER_ZONE = "timeZone"
+LOG_ENTRIES = "entries"
+LOG_FIRST = "firstEntry"
 
 
 def _epoch(instant: datetime) -> str:
@@ -83,11 +85,11 @@ class DynamoTeamStore(DynamoTable):
         found: list[TeamActivityEntry] = []
         for page in range(start // LOG_PAGE, -(-stop // LOG_PAGE)):
             values = self._get(team_pk(team_id), team_activity_sort_key(page)) or {}
-            entries = values.get("entries", [])
-            first = page * LOG_PAGE
+            if LOG_ENTRIES not in values:  # expired
+                continue
             found += [
                 read_json(TeamActivityEntry, text)
-                for n, text in enumerate(entries, first)
+                for n, text in enumerate(values[LOG_ENTRIES], int(values[LOG_FIRST]))
                 if start <= n < stop
             ]
         return tuple(found)
@@ -131,7 +133,8 @@ class DynamoTeamStore(DynamoTable):
         writes = [w for m in state.members for w in self._gone(state.id, m, now)]
         for page in range(-(-state.activity_count // LOG_PAGE)):
             key = team_activity_sort_key(page)
-            writes.append(self._erased(team_pk(state.id), key, now, remove=("entries",)))
+            log = (LOG_ENTRIES, LOG_FIRST)
+            writes.append(self._erased(team_pk(state.id), key, now, remove=log))
         failed = 0
         for write in writes:
             try:
@@ -152,26 +155,38 @@ class DynamoTeamStore(DynamoTable):
             raise
 
     def _logged(self, write: TeamWrite) -> TransactWriteItemTypeDef:
-        """The change's entry, appended to the page its number falls in, on the condition
-        that the page holds exactly the entries before it."""
-        page, before = divmod(write.state.activity_count - 1, LOG_PAGE)
+        """The change's entry, appended to the page its number falls in. The team's version,
+        in the same transaction, keeps the entries in order and written once; the page's
+        own condition only holds it to the entries that can be before this one.
+
+        A page nothing was added to for as long as pages are kept has expired, with room
+        left in it. The next entry starts it again, and `firstEntry` says which entry of
+        the log the page now begins with."""
+        number = write.state.activity_count - 1
+        page, before = divmod(number, LOG_PAGE)
         values: Item = {
             ":new": {"L": [{"S": storage_json(write.entry)}]},
             ":empty": {"L": []},
+            ":number": {"N": str(number)},
             ":ttl": {"N": _epoch(write.entry_expires_at)},
         }
+        condition = "attribute_not_exists(#entries)"
         if before:
+            condition += " OR size(#entries) <= :before"
             values[":before"] = {"N": str(before)}
         return {
             "Update": {
                 "TableName": self._table,
                 "Key": _key(team_pk(write.state.id), team_activity_sort_key(page)),
-                "UpdateExpression": "SET entries = list_append("
-                "if_not_exists(entries, :empty), :new), #ttl = :ttl",
-                "ConditionExpression": (
-                    "size(entries) = :before" if before else "attribute_not_exists(entries)"
-                ),
-                "ExpressionAttributeNames": {"#ttl": TTL_ATTRIBUTE},
+                "UpdateExpression": "SET #entries = list_append("
+                "if_not_exists(#entries, :empty), :new),"
+                " #first = if_not_exists(#first, :number), #ttl = :ttl",
+                "ConditionExpression": condition,
+                "ExpressionAttributeNames": {
+                    "#entries": LOG_ENTRIES,
+                    "#first": LOG_FIRST,
+                    "#ttl": TTL_ATTRIBUTE,
+                },
                 "ExpressionAttributeValues": values,
             }
         }

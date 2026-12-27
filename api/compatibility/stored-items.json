@@ -315,6 +315,14 @@
   {
    "partition": "TEAM#",
    "sort": "ACTIVITY#",
+   "attribute": "firstEntry",
+   "encoding": "number",
+   "model": null,
+   "required": false
+  },
+  {
+   "partition": "TEAM#",
+   "sort": "ACTIVITY#",
    "attribute": "expiresAt",
    "encoding": "number",
    "model": null,
@@ -10439,6 +10447,9 @@
    "expiresAt": {
     "N": "1856988240"
    },
+   "firstEntry": {
+    "N": "0"
+   },
    "pk": {
     "S": "TEAM#5c0ffee0000040008000000000000001"
    },
@@ -10589,6 +10600,9 @@
    "expiresAt": {
     "N": "1827182175"
    },
+   "firstEntry": {
+    "N": "0"
+   },
    "pk": {
     "S": "TEAM#boundary-023"
    },
@@ -10621,6 +10635,9 @@
    "expiresAt": {
     "N": "1827182175"
    },
+   "firstEntry": {
+    "N": "0"
+   },
    "pk": {
     "S": "TEAM#boundary-024"
    },
@@ -10652,6 +10669,9 @@
    },
    "expiresAt": {
     "N": "1827182175"
+   },
+   "firstEntry": {
+    "N": "0"
    },
    "pk": {
     "S": "TEAM#boundary-025"
@@ -20841,6 +20861,9 @@
       "expiresAt": {
        "N": "1827182175"
       },
+      "firstEntry": {
+       "N": "0"
+      },
       "pk": {
        "S": "TEAM#5c0ffee0000040008000000000000001"
       },
@@ -20941,6 +20964,9 @@
       "expiresAt": {
        "N": "1827182175"
       },
+      "firstEntry": {
+       "N": "0"
+      },
       "pk": {
        "S": "TEAM#boundary-023"
       },
@@ -20982,6 +21008,9 @@
       "expiresAt": {
        "N": "1827182175"
       },
+      "firstEntry": {
+       "N": "0"
+      },
       "pk": {
        "S": "TEAM#boundary-024"
       },
@@ -21022,6 +21051,9 @@
       },
       "expiresAt": {
        "N": "1827182175"
+      },
+      "firstEntry": {
+       "N": "0"
       },
       "pk": {
        "S": "TEAM#boundary-025"

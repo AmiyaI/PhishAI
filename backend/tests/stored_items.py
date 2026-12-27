@@ -329,9 +329,16 @@ LAYOUT: tuple[Layout, ...] = (
     Layout(
         adapter.TEAM_PREFIX,
         adapter.TEAM_ACTIVITY_PREFIX,
-        "entries",
+        team_adapter.LOG_ENTRIES,
         "json-list",
         TeamActivityEntry,
+        required=False,
+    ),
+    Layout(
+        adapter.TEAM_PREFIX,
+        adapter.TEAM_ACTIVITY_PREFIX,
+        team_adapter.LOG_FIRST,
+        "number",
         required=False,
     ),
     Layout(adapter.TEAM_PREFIX, adapter.TEAM_ACTIVITY_PREFIX, _TTL, "number"),

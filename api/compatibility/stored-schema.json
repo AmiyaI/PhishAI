@@ -6066,6 +6066,10 @@
     "encoding": "number",
     "required": true
    },
+   "firstEntry": {
+    "encoding": "number",
+    "required": false
+   },
    "version": {
     "encoding": "number",
     "required": false
