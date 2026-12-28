@@ -9,6 +9,8 @@ describe('classifyRedirectError', () => {
       'PreSignUp failed with error PHISHAI_PASSWORD_ACCOUNT_EXISTS: This email already has a PhishAI account that signs in with a password.',
       'password-account',
     ],
+    ['invalid_request', 'PreSignUp failed with error PHISHAI_SIGN_UP_CLOSED: PhishAI is not taking new accounts right now.', 'signup-closed'],
+    ['invalid_request', 'PreSignUp failed with error PHISHAI_EMAIL_NOT_VERIFIED: The provider did not confirm this email address.', 'email-not-verified'],
     // Cognito after the trigger linked the identity on this first sign-in.
     ['invalid_request', 'Already found an entry for username Google_1234567890 ', 'linked'],
     ['invalid_request', 'PreSignUp failed with error Already found an entry for username google_1.', 'linked'],
@@ -60,6 +62,7 @@ describe('sameSitePath', () => {
     ['/\\evil.example', null],
     ['https://evil.example/', null],
     ['app/train', null],
+    ['/a/..//evil.example', null],
   ])('%s is %s', (raw, expected) => {
     expect(sameSitePath(raw)).toBe(expected)
   })

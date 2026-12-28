@@ -7,6 +7,8 @@ import { createQueryClient } from '../app/queryClient.ts'
 import { routesWith } from '../app/routes.tsx'
 import type { AuthService } from '../auth/service.ts'
 import type { SignupMode } from '../config/env.ts'
+import { socialFeature } from '../features/social/feature.tsx'
+import type { SocialProvider } from '../auth/redirect.ts'
 import type { TeamFeature } from '../site/teamFeature.ts'
 import { API_URL, SITE_URL } from './fixtures.ts'
 import { mockMatchMedia } from './media.ts'
@@ -19,6 +21,8 @@ type Options = {
   signupMode?: SignupMode
   /** Team mode's parts of the site; off, as in every environment today, unless a test is about teams. */
   team?: TeamFeature | null
+  /** The providers a person can sign in with besides a password; none, as in every environment today, unless a test is about them. */
+  social?: readonly SocialProvider[]
 }
 
 /**
@@ -29,10 +33,11 @@ type Options = {
  */
 export function renderApp(
   path: string,
-  { auth = null, state, signupMode = 'open', team = null }: Options = {},
+  { auth = null, state, signupMode = 'open', team = null, social: providers = [] }: Options = {},
 ): RenderResult & { router: ReturnType<typeof createMemoryRouter>; queryClient: QueryClient } {
   mockMatchMedia()
-  const router = createMemoryRouter(routesWith(team?.routes), { initialEntries: [{ pathname: path, state }] })
+  const social = providers.length > 0 ? socialFeature(providers) : null
+  const router = createMemoryRouter(routesWith(team?.routes, social?.routes), { initialEntries: [{ pathname: path, state }] })
   const queryClient = createQueryClient({ retry: false })
   const view = render(
     <AppProviders
@@ -41,6 +46,7 @@ export function renderApp(
       environment={{ name: 'prod', production: true }}
       signupMode={signupMode}
       team={team}
+      social={social}
       auth={auth}
       queryClient={queryClient}
     >

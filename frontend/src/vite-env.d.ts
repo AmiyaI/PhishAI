@@ -19,6 +19,10 @@ interface ImportMetaEnv {
   readonly VITE_SIGNUP_MODE?: string
   /** on, or unset (Terraform's team_mode_enabled). Unset leaves every team page out of the build. */
   readonly VITE_TEAM_MODE?: string
+  /** google, apple or both, or unset (Terraform's google_sign_in_enabled and apple_sign_in_enabled). Unset leaves the feature out of the build. */
+  readonly VITE_SOCIAL_SIGN_IN?: string
+  /** The Cognito domain those sign-ins go through. Set with VITE_SOCIAL_SIGN_IN. */
+  readonly VITE_COGNITO_OAUTH_DOMAIN?: string
 }
 
 interface ImportMeta {

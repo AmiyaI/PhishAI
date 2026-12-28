@@ -16,8 +16,12 @@ export const SOCIAL_PROVIDERS: readonly SocialProvider[] = ['google', 'apple']
 /** What each provider is called on its button (both providers' guidelines allow "Continue with"). */
 export const PROVIDER_LABELS: Record<SocialProvider, string> = { google: 'Google', apple: 'Apple' }
 
-/** Where Cognito sends the browser after the provider: a route of this site. */
-export const CALLBACK_PATH = '/auth/callback'
+/**
+ * Where Cognito sends the browser after the provider: a route of this site. Under /app, which the
+ * hosting answers with the app's shell (infra/hosting.tf); any other address without a file is its
+ * 404 page.
+ */
+export const CALLBACK_PATH = '/app/auth/callback'
 
 /** Where Cognito's sign out sends the browser back to. */
 export const SIGNED_OUT_PATH = '/'
@@ -35,18 +39,27 @@ export type RedirectFailure =
   | 'cancelled'
   /** The email belongs to a password account the provider cannot vouch for (backend/src/phishai/signin_link.py). */
   | 'password-account'
+  /** The environment takes no new accounts (signup_mode waitlist) and this would have been one. */
+  | 'signup-closed'
+  /** The provider sent no email address, or did not say that it is verified. */
+  | 'email-not-verified'
   /** This first sign-in linked the provider to the person's password account; the next one signs in. */
   | 'linked'
   | 'failed'
 
 export type RedirectResult =
-  | { status: 'signed-in'; returnTo: string | null }
+  | { status: 'signed-in' }
   | { status: 'failed'; reason: RedirectFailure }
   /** Nothing to finish: the page was opened without a sign-in response. */
   | { status: 'none' }
 
 /** The codes the pre sign-up trigger puts at the start of its message (backend/src/phishai/signin_link.py). */
-export const PASSWORD_ACCOUNT_CODE = 'PHISHAI_PASSWORD_ACCOUNT_EXISTS'
+export const TRIGGER_CODES = {
+  PHISHAI_PASSWORD_ACCOUNT_EXISTS: 'password-account',
+  PHISHAI_SIGN_UP_CLOSED: 'signup-closed',
+  PHISHAI_EMAIL_NOT_VERIFIED: 'email-not-verified',
+  PHISHAI_SIGN_IN_FAILED: 'failed',
+} as const satisfies Record<string, RedirectFailure>
 /**
  * What Cognito reports when a pre sign-up trigger linked the identity on its first sign-in
  * and then could not create the user it was about to create. The link is made; signing in
@@ -60,7 +73,7 @@ const LINKED_MESSAGE = /already found an entry for username/i
  */
 export function classifyRedirectError(error: string | null, description: string | null): RedirectFailure {
   const text = `${error ?? ''} ${description ?? ''}`
-  if (text.includes(PASSWORD_ACCOUNT_CODE)) return 'password-account'
+  for (const [code, reason] of Object.entries(TRIGGER_CODES)) if (text.includes(code)) return reason
   if (LINKED_MESSAGE.test(text)) return 'linked'
   // Google answers a declined consent with access_denied, Apple with user_cancelled_authorize,
   // and Amplify reports a return without a code as "User cancelled OAuth flow."
@@ -79,6 +92,8 @@ export function readRedirectParams(location: Pick<Location, 'pathname' | 'search
 
 /** True while the page is the callback of a sign-in that may succeed, so the header shows no "Sign in" flash. */
 export function isFinishingRedirect(): boolean {
+  // The build's render has no address, and no sign-in.
+  if (typeof window === 'undefined') return false
   const params = readRedirectParams(window.location)
   return params !== null && params.code !== null && params.error === null
 }
@@ -86,7 +101,8 @@ export function isFinishingRedirect(): boolean {
 /**
  * A return address the router can navigate to: a path on this site, resolved the way the
  * browser resolves it. Browsers read a backslash as a slash, so '/\\evil.example' is the
- * cross origin URL '//evil.example'; comparing the resolved origin catches every such form.
+ * cross origin URL '//evil.example'; comparing the resolved origin catches every such form. What resolves
+ * to a path that starts with two slashes ('/a/..//evil.example') is a cross origin URL as well.
  */
 export function sameSitePath(raw: string): string | null {
   if (!raw.startsWith('/')) return null
@@ -96,5 +112,6 @@ export function sameSitePath(raw: string): string | null {
   } catch {
     return null
   }
+  if (url.pathname.startsWith('//')) return null
   return url.origin === window.location.origin ? `${url.pathname}${url.search}${url.hash}` : null
 }

@@ -1,5 +1,4 @@
 import { AuthError, LOAD_FAILED_MESSAGE } from './errors.ts'
-import type { SocialProvider } from './redirect.ts'
 import type { AuthService } from './service.ts'
 
 /**
@@ -15,7 +14,7 @@ import type { AuthService } from './service.ts'
  * caches a failed module fetch and a retry would ask the same URL and fail the same way;
  * the app offers a reload instead (AuthLoadFailed).
  */
-export function lazyAuthService(load: () => Promise<AuthService>, socialProviders: readonly SocialProvider[] = []): AuthService {
+export function lazyAuthService(load: () => Promise<AuthService>): AuthService {
   let loading: Promise<AuthService> | null = null
   const service = (): Promise<AuthService> => {
     loading ??= load().catch((error: unknown) => {
@@ -36,8 +35,7 @@ export function lazyAuthService(load: () => Promise<AuthService>, socialProvider
     confirmResetPassword: async (email, code, newPassword) => (await service()).confirmResetPassword(email, code, newPassword),
     signOut: async () => (await service()).signOut(),
     getAccessToken: async () => (await service()).getAccessToken(),
-    socialProviders,
-    signInWithProvider: async (provider, returnTo) => (await service()).signInWithProvider(provider, returnTo),
+    signInWithProvider: async (provider) => (await service()).signInWithProvider(provider),
     completeSignInRedirect: async () => (await service()).completeSignInRedirect(),
   }
 }

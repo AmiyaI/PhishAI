@@ -12,6 +12,7 @@ import { loadFirstRender } from './app/preload.ts'
 import { routesWith } from './app/routes.tsx'
 import { lazyAuthService } from './auth/lazyAuth.ts'
 import { ConfigError, parseEnv, socialProviders, type AppConfig } from './config/env.ts'
+import { socialFeature } from './features/social/feature.tsx'
 import { teamFeature } from './features/team/feature.ts'
 import { rememberInvitation } from './features/team/invitationLink.ts'
 import { rememberArrivalSource } from './features/waitlist/source.ts'
@@ -26,7 +27,6 @@ rememberArrivalSource(window.location.search)
 // Teams, where the environment has them. The comparison is with the value the build writes in, so a build without it drops the
 // feature's code altogether (e2e/team-off.spec.ts); parseEnv refuses any other value.
 const team = import.meta.env.VITE_TEAM_MODE === 'on' ? teamFeature : null
-const routes = routesWith(team?.routes)
 // An invitation link carries its secret after the #: kept for this tab and taken out of the address before anything reads it.
 if (team) rememberInvitation(window)
 
@@ -57,11 +57,12 @@ if (config) {
   // Amplify is only downloaded when accounts are configured, and never before the first
   // render: the first session read fetches it (lazyAuth.ts), while public pages paint.
   const authConfig = config.auth
-  // The social providers are known before Amplify loads, so the sign in pages show their
-  // buttons on first paint. An invalid social configuration offers none (env.ts).
-  const auth = authConfig
-    ? lazyAuthService(async () => (await import('./auth/amplify.ts')).createAmplifyAuth(authConfig), socialProviders(authConfig))
-    : null
+  const auth = authConfig ? lazyAuthService(async () => (await import('./auth/amplify.ts')).loadAmplifyAuth(authConfig)) : null
+  // Google and Apple, where the environment offers them; without the variable the build drops the feature's code, as it does the
+  // teams' (e2e/social-off.spec.ts). An invalid setting offers none and leaves password sign in alone (env.ts).
+  const providers = socialProviders(authConfig)
+  const social = import.meta.env.VITE_SOCIAL_SIGN_IN && providers.length > 0 ? socialFeature(providers) : null
+  const routes = routesWith(team?.routes, social?.routes)
   if (staticPage) {
     // The static page stays until the app can replace it with the whole page: everything the first render needs (the route's
     // code, and what the page renders eagerly, such as the landing page's sections) is loaded first, however long that takes.
@@ -90,6 +91,7 @@ if (config) {
             environment={config.environment}
             signupMode={config.signupMode}
             team={team}
+            social={social}
             auth={auth}
             queryClient={createQueryClient()}
           >

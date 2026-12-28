@@ -1,0 +1,45 @@
+/*
+ * The buttons of Google and Apple (SocialSignIn.tsx), in the colours each provider's guidelines
+ * set and not the theme's: in the light theme Google's light button (1px stroke) and Apple's black
+ * one, in the dark theme Google's dark button and the white one Apple names for dark backgrounds.
+ * Shape, size, focus and the disabled look are the site's .btn. Outside the layers, so it holds
+ * wherever a build puts it, and in this folder, so a build without them has none of it.
+ * https://developers.google.com/identity/branding-guidelines
+ * https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple
+ */
+:root {
+  --google-fill: #131314;
+  --google-stroke: #8e918f;
+  --google-ink: #e3e3e3;
+  --apple-fill: #ffffff;
+  --apple-ink: #000000;
+}
+:root[data-theme='light'] {
+  --google-fill: #ffffff;
+  --google-stroke: #747775;
+  --google-ink: #1f1f1f;
+  --apple-fill: #000000;
+  --apple-ink: #ffffff;
+}
+.btn-google {
+  background-color: var(--google-fill);
+  border-color: var(--google-stroke);
+  color: var(--google-ink);
+}
+.btn-apple {
+  background-color: var(--apple-fill);
+  border-color: var(--apple-fill);
+  color: var(--apple-ink);
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn-google:hover:not(:disabled) {
+    background-color: color-mix(in oklab, var(--google-fill) 92%, var(--google-ink));
+  }
+  .btn-apple:hover:not(:disabled) {
+    background-color: color-mix(in oklab, var(--apple-fill) 88%, var(--apple-ink));
+  }
+}
+/* On the static page the build wrote, the buttons wait for the app as the form below them does (styles/index.css). */
+html:not([data-app-ready]) .auth-card .auth-providers {
+  display: none;
+}

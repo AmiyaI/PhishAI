@@ -5,11 +5,11 @@ import { Field } from '../../components/Field.tsx'
 import { Message } from '../../components/Message.tsx'
 import { toAuthError } from '../../auth/errors.ts'
 import { WAITLIST_PATH, useLiveSignup } from '../../site/signupMode.ts'
+import { useSocialFeature } from '../../site/socialFeature.ts'
 import { SignupSwitching } from '../waitlist/SignupSwitching.tsx'
 import { AuthCard } from './AuthCard.tsx'
 import { AuthLoadFailed } from './AuthLoadFailed.tsx'
 import { AuthUnavailable } from './AuthUnavailable.tsx'
-import { SocialSignIn } from './SocialSignIn.tsx'
 import { useAuthAction } from './useAuthAction.ts'
 import { PASSWORD_HINT, emailError, newPasswordError } from './validation.ts'
 
@@ -18,6 +18,7 @@ const DESCRIPTION = 'Get scenarios aimed at the warning signs you miss, the mess
 export function SignUpPage() {
   const { state, service } = useAuth()
   const live = useLiveSignup()
+  const social = useSocialFeature()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -90,51 +91,50 @@ export function SignUpPage() {
         </>
       }
     >
-      <div className="flex flex-col gap-4">
-        <SocialSignIn returnTo={null} />
-        <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4">
-          {action.error && <Message tone="error">{action.error}</Message>}
-          <Field
-            ref={emailRef}
-            label="Email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            value={email}
-            error={errors.email ?? null}
-            onChange={(event) => {
-              setEmail(event.target.value)
-            }}
-          />
-          <Field
-            ref={passwordRef}
-            label="Password"
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            hint={PASSWORD_HINT}
-            value={password}
-            error={errors.password ?? null}
-            onChange={(event) => {
-              setPassword(event.target.value)
-            }}
-          />
-          <p className="caption-2 text-ink-muted">
-            By creating an account you agree to the{' '}
-            <Link to="/terms" className="text-link">
-              terms
-            </Link>{' '}
-            and the{' '}
-            <Link to="/privacy" className="text-link">
-              privacy policy
-            </Link>
-            .
-          </p>
-          <button type="submit" className="btn btn-primary mt-2" disabled={action.pending} aria-busy={action.pending}>
-            {action.pending ? 'Creating account' : 'Create account'}
-          </button>
-        </form>
-      </div>
+      {/* No page to go back to: the callback finds an invitation this tab still has on its own. */}
+      {social && <social.Buttons returnTo={null} />}
+      <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4">
+        {action.error && <Message tone="error">{action.error}</Message>}
+        <Field
+          ref={emailRef}
+          label="Email"
+          name="email"
+          type="email"
+          autoComplete="email"
+          value={email}
+          error={errors.email ?? null}
+          onChange={(event) => {
+            setEmail(event.target.value)
+          }}
+        />
+        <Field
+          ref={passwordRef}
+          label="Password"
+          name="password"
+          type="password"
+          autoComplete="new-password"
+          hint={PASSWORD_HINT}
+          value={password}
+          error={errors.password ?? null}
+          onChange={(event) => {
+            setPassword(event.target.value)
+          }}
+        />
+        <p className="caption-2 text-ink-muted">
+          By creating an account you agree to the{' '}
+          <Link to="/terms" className="text-link">
+            terms
+          </Link>{' '}
+          and the{' '}
+          <Link to="/privacy" className="text-link">
+            privacy policy
+          </Link>
+          .
+        </p>
+        <button type="submit" className="btn btn-primary mt-2" disabled={action.pending} aria-busy={action.pending}>
+          {action.pending ? 'Creating account' : 'Create account'}
+        </button>
+      </form>
     </AuthCard>
   )
 }

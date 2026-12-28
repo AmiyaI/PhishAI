@@ -8,7 +8,8 @@ import { AppReady } from '../app/AppReady.tsx'
 import { createQueryClient } from '../app/queryClient.ts'
 import { routes } from '../app/routes.tsx'
 import { teamFeature } from '../features/team/feature.ts'
-import type { AppConfig } from '../config/env.ts'
+import { socialFeature } from '../features/social/feature.tsx'
+import { socialProviders, type AppConfig } from '../config/env.ts'
 import type { AuthService } from '../auth/service.ts'
 import { knownStyles } from '../site/styleClass.ts'
 
@@ -29,6 +30,8 @@ function pendingAuth(): AuthService {
     confirmResetPassword: never,
     signOut: never,
     getAccessToken: never,
+    signInWithProvider: never,
+    completeSignInRedirect: never,
   }
 }
 
@@ -51,6 +54,7 @@ export async function renderPage(path: string, config: AppConfig): Promise<strin
   const context = await handler.query(new Request(new URL(path, config.siteUrl)))
   if (context instanceof Response) throw new Error(`${path} redirects (${String(context.status)}); only pages that render are prerendered.`)
   const router = createStaticRouter(handler.dataRoutes, context)
+  const providers = socialProviders(config.auth)
   const failures: unknown[] = []
   const { prelude } = await prerender(
     // The same siblings as the app's root (src/main.tsx): a component that renders nothing beside the providers changes the ids
@@ -63,6 +67,7 @@ export async function renderPage(path: string, config: AppConfig): Promise<strin
         environment={config.environment}
         signupMode={config.signupMode}
         team={config.teamMode ? teamFeature : null}
+        social={providers.length > 0 ? socialFeature(providers) : null}
         auth={config.auth ? pendingAuth() : null}
         queryClient={createQueryClient({ retry: false })}
       >

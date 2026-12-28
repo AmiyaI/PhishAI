@@ -1,5 +1,4 @@
 import { Navigate, Outlet, type RouteObject } from 'react-router'
-import { AuthCallbackPage } from '../features/auth/AuthCallbackPage.tsx'
 import { ConfirmPage } from '../features/auth/ConfirmPage.tsx'
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage.tsx'
 import { SignInPage } from '../features/auth/SignInPage.tsx'
@@ -73,8 +72,6 @@ export const routes: RouteObject[] = [
           { path: 'forgot-password', caseSensitive: true, element: <ForgotPasswordPage /> },
           { path: 'privacy', caseSensitive: true, element: <PrivacyPage /> },
           { path: 'terms', caseSensitive: true, element: <TermsPage /> },
-          // Google and Apple sign-in come back here (CALLBACK_PATH in src/auth/redirect.ts).
-          { path: 'auth/callback', element: <AuthCallbackPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },
@@ -121,8 +118,12 @@ export const routes: RouteObject[] = [
   },
 ]
 
-/** The site's routes with a feature's signed in pages added, or as they are without one. */
-export function routesWith(pages: RouteObject[] | undefined): RouteObject[] {
+/**
+ * The site's routes with a feature's signed in pages added, and those that stand on their own
+ * (the page a Google sign-in comes back to), or as they are without either.
+ */
+export function routesWith(pages: RouteObject[] | undefined, own: RouteObject[] = []): RouteObject[] {
+  if (own.length > 0) return [...own, ...routesWith(pages)]
   if (!pages) return routes
   const added = (list: RouteObject[]): RouteObject[] =>
     list.map((route) => {

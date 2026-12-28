@@ -28,6 +28,9 @@ export const LOAD_FAILED_MESSAGE = 'The sign in code could not be loaded. Reload
  */
 export const SIGNUP_CLOSED_MESSAGE = 'Sign up is closed right now. Join the waitlist instead.'
 
+/** A provider this environment does not offer; no page shows its button, so only a mistake reaches it. */
+export const PROVIDER_NOT_OFFERED = 'That sign-in option is not available here.'
+
 export class AuthError extends Error {
   override name = 'AuthError'
   readonly code: AuthErrorCode

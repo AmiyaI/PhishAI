@@ -16,6 +16,8 @@ export type TeamFeature = {
   HomeCard: ComponentType
   /** The sign in page's description for a visitor who followed an invitation there, or null. */
   signInDescription: (from: string | undefined) => string | null
+  /** The page of an invitation opened in this tab and not yet answered, or null: where a new person goes once signed in. */
+  waitingPath: () => string | null
   /** What the privacy page adds. */
   privacySection: LegalDocument['sections'][number]
   /** What the terms add. */

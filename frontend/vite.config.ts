@@ -84,6 +84,34 @@ function withoutTeams(): Plugin {
   }
 }
 
+/** The same for signing in with Google or Apple: the one door into it, and the adapter's part that starts and finishes the redirect. */
+const SOCIAL_MODULES: Readonly<Record<string, string>> = {
+  '/src/features/social/feature.tsx': 'export const socialFeature = () => null',
+  '/src/auth/amplifyRedirect.ts': 'export const createRedirectSignIn = () => null',
+}
+
+/**
+ * Leaves Google and Apple sign-in out of a build for an environment that offers neither
+ * (VITE_SOCIAL_SIGN_IN not set), for the reasons and in the way of withoutTeams above
+ * (e2e/social-off.spec.ts).
+ */
+function withoutSocialSignIn(): Plugin {
+  let off = true
+  return {
+    name: 'phishai:without-social-sign-in',
+    apply: 'build',
+    enforce: 'pre',
+    configResolved(config) {
+      off = ((config.env as Record<string, string | undefined>).VITE_SOCIAL_SIGN_IN ?? '').trim() === ''
+    },
+    load(id) {
+      const module = Object.keys(SOCIAL_MODULES).find((path) => id.endsWith(path))
+      return off && module ? SOCIAL_MODULES[module] : null
+    },
+    transform: (code, id) => (off && id.endsWith(STYLES) ? `${code}\n@source not '../features/social';\n` : null),
+  }
+}
+
 /** The landing page's module: the route's code is split from the shell (src/app/routes.tsx) and preloaded on that route only. */
 const LANDING_MODULE = 'src/features/landing/LandingPage.tsx'
 
@@ -215,7 +243,7 @@ function amplifyPreview(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), withoutTeams(), tailwindcss(), siteEnvironment(), routePreload(), prerenderSite(), amplifyPreview()],
+  plugins: [react(), withoutTeams(), withoutSocialSignIn(), tailwindcss(), siteEnvironment(), routePreload(), prerenderSite(), amplifyPreview()],
   build: {
     // No source maps in the published site.
     sourcemap: false,

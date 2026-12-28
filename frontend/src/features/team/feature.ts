@@ -2,7 +2,7 @@ import type { RouteObject } from 'react-router'
 import type { TeamFeature } from '../../site/teamFeature.ts'
 import { TEAM_FIRM_PAGE, TEAM_PICTURE_NOTE, TEAM_TERMS } from './firmPage.ts'
 import { HomeCard } from './HomeCard.tsx'
-import { JOIN_PATH } from './invitationLink.ts'
+import { JOIN_PATH, pendingInvitation } from './invitationLink.ts'
 import { TEAM_PRIVACY } from './privacy.ts'
 
 /**
@@ -41,6 +41,7 @@ export const teamFeature: TeamFeature = {
   navItem: { label: 'Team', to: '/app/team', alsoCurrentOn: ['/app/team', JOIN_PATH] },
   HomeCard,
   signInDescription: (from) => (from === JOIN_PATH ? 'You are invited to a team. Sign in, or create an account first, to see who runs it and what they would see.' : null),
+  waitingPath: () => (pendingInvitation() === null ? null : JOIN_PATH),
   privacySection: TEAM_PRIVACY,
   termsSection: TEAM_TERMS,
   firmPage: TEAM_FIRM_PAGE,

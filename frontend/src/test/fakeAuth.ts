@@ -21,10 +21,7 @@ function userFor(email: string): AuthUser {
 }
 
 /** An in memory AuthService whose methods are spies tests can override. */
-export function createFakeAuth({
-  signedIn = false,
-  socialProviders = [] as readonly SocialProvider[],
-}: { signedIn?: boolean; socialProviders?: readonly SocialProvider[] } = {}) {
+export function createFakeAuth({ signedIn = false } = {}) {
   let user: AuthUser | null = signedIn ? TEST_USER : null
 
   const service = {
@@ -45,9 +42,8 @@ export function createFakeAuth({
     getAccessToken: vi.fn(() =>
       user ? Promise.resolve(accessTokenFor(user)) : Promise.reject(new AuthError('signed-out', 'Signed out.')),
     ),
-    socialProviders,
     // The browser would leave for the provider here; tests assert the call.
-    signInWithProvider: vi.fn<(provider: SocialProvider, returnTo: string | null) => Promise<void>>(() => Promise.resolve()),
+    signInWithProvider: vi.fn<(provider: SocialProvider) => Promise<void>>(() => Promise.resolve()),
     completeSignInRedirect: vi.fn((): Promise<RedirectResult> => Promise.resolve({ status: 'none' })),
   } satisfies AuthService
 
