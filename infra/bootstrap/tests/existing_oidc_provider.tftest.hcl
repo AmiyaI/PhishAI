@@ -47,6 +47,16 @@ override_resource {
 }
 
 override_resource {
+  target = aws_iam_policy.signin_link_boundary["dev"]
+  values = { arn = "arn:aws:iam::111122223333:policy/phishai-dev-signin-link-boundary" }
+}
+
+override_resource {
+  target = aws_iam_policy.signin_link_boundary["prod"]
+  values = { arn = "arn:aws:iam::111122223333:policy/phishai-prod-signin-link-boundary" }
+}
+
+override_resource {
   target = aws_iam_policy.read_stack["dev"]
   values = { arn = "arn:aws:iam::111122223333:policy/github-phishai-dev-read-stack" }
 }

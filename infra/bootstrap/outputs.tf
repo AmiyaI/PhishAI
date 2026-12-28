@@ -18,6 +18,11 @@ output "lambda_boundary_policy_arns" {
   value       = { for e, p in aws_iam_policy.lambda_boundary : e => p.arn }
 }
 
+output "signin_link_boundary_policy_arns" {
+  description = "Per environment, the permissions boundary the Cognito pre sign-up trigger's role must carry (only while social sign-in is on)."
+  value       = { for e, p in aws_iam_policy.signin_link_boundary : e => p.arn }
+}
+
 # The repository variables the deploy workflow reads (.github/workflows/
 # deploy.yml, job config), ready for gh variable set (README.md, Bootstrap).
 output "github_repository_variables" {

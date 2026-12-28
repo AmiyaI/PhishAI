@@ -49,6 +49,7 @@ locals {
     pool_filler_rule             = "${local.name}-pool-filler"
     health_canary_rule           = "${local.name}-health-canary"
     lambda_boundary_policy       = "${local.name}-lambda-boundary"
+    signin_link_boundary_policy  = "${local.name}-signin-link-boundary"
     plan_role                    = "github-${local.name}-plan"
     apply_role                   = "github-${local.name}-apply"
     read_stack_policy            = "github-${local.name}-read-stack"
@@ -118,9 +119,10 @@ locals {
       "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${local.resources.signin_link_log_group}",
       "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${local.resources.signin_link_log_group}:*",
     ]
-    function_role          = "arn:${local.p}:iam::${local.a}:role/${local.resources.function_role}"
-    signin_link_role       = "arn:${local.p}:iam::${local.a}:role/${local.resources.signin_link_role}"
-    lambda_boundary_policy = "arn:${local.p}:iam::${local.a}:policy/${local.resources.lambda_boundary_policy}"
+    function_role               = "arn:${local.p}:iam::${local.a}:role/${local.resources.function_role}"
+    signin_link_role            = "arn:${local.p}:iam::${local.a}:role/${local.resources.signin_link_role}"
+    lambda_boundary_policy      = "arn:${local.p}:iam::${local.a}:policy/${local.resources.lambda_boundary_policy}"
+    signin_link_boundary_policy = "arn:${local.p}:iam::${local.a}:policy/${local.resources.signin_link_boundary_policy}"
     # Log group actions are authorized on the group ARN, some with a ":*"
     # suffix (log streams), so both forms of each group.
     log_groups = flatten([

@@ -135,9 +135,10 @@ locals {
   # Where Cognito may send the browser back: the site's callback route and,
   # after sign out, its home page, on each of the environment's origins. The
   # local dev server only where social_sign_in_local_callback allows it (dev).
-  # The path is frontend/src/auth/redirect.ts, CALLBACK_PATH.
+  # The path is frontend/src/auth/redirect.ts, CALLBACK_PATH: under /app, whose
+  # addresses hosting.tf answers with the app.
   oauth_site_origins  = [for o in local.site_origins : o if var.social_sign_in_local_callback || !startswith(o, "http://localhost")]
-  oauth_callback_urls = [for o in local.oauth_site_origins : "${o}/auth/callback"]
+  oauth_callback_urls = [for o in local.oauth_site_origins : "${o}/app/auth/callback"]
   oauth_logout_urls   = [for o in local.oauth_site_origins : "${o}/"]
   oauth_scopes        = ["openid", "email", local.access_token_scope]
 }

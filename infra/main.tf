@@ -88,19 +88,19 @@ locals {
   # runs through, which render-custom-http.sh adds to connect-src for the
   # token request, and the providers the sign-in pages offer.
   site_build_environment = merge({
-    AMPLIFY_MONOREPO_APP_ROOT = var.frontend_app_root
-    VITE_API_URL              = local.api_url
-    VITE_SITE_URL             = local.site_url
-    VITE_AUDIO_MEDIA_ORIGINS  = join(" ", local.audio_media_origins)
-    VITE_COGNITO_USER_POOL_ID = aws_cognito_user_pool.main.id
-    VITE_COGNITO_CLIENT_ID    = aws_cognito_user_pool_client.web.id
-    VITE_AWS_REGION           = var.region
-    VITE_ENVIRONMENT          = var.environment
-    VITE_SIGNUP_MODE          = var.signup_mode
-    PHISHAI_ROBOTS_TAG        = local.env.robotsTag
+    AMPLIFY_MONOREPO_APP_ROOT                   = var.frontend_app_root
+    VITE_API_URL                                = local.api_url
+    VITE_SITE_URL                               = local.site_url
+    VITE_AUDIO_MEDIA_ORIGINS                    = join(" ", local.audio_media_origins)
+    VITE_COGNITO_USER_POOL_ID                   = aws_cognito_user_pool.main.id
+    VITE_COGNITO_CLIENT_ID                      = aws_cognito_user_pool_client.web.id
+    VITE_AWS_REGION                             = var.region
+    VITE_ENVIRONMENT                            = var.environment
+    VITE_SIGNUP_MODE                            = var.signup_mode
+    PHISHAI_ROBOTS_TAG                          = local.env.robotsTag
     }, var.team_mode_enabled ? { VITE_TEAM_MODE = "on" } : {}, local.social_sign_in_enabled ? {
-    VITE_COGNITO_OAUTH_DOMAIN = "${aws_cognito_user_pool_domain.main[0].domain}.auth.${var.region}.amazoncognito.com"
-    VITE_SOCIAL_SIGN_IN       = join(" ", sort(keys(local.social_providers)))
+    VITE_COGNITO_OAUTH_DOMAIN                   = "${aws_cognito_user_pool_domain.main[0].domain}.auth.${var.region}.amazoncognito.com"
+    VITE_SOCIAL_SIGN_IN                         = join(" ", sort(keys(local.social_providers)))
   } : {})
 
   # Every signed-in route requires this access token scope. A token from

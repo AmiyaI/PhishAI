@@ -127,21 +127,6 @@ locals {
           # The function and its qualified ARNs (versions and aliases).
           Resource = v.arns.functions
         },
-        # The Cognito pre sign-up trigger (infra/signin_link.tf), which has
-        # no concurrency setting or event invoke config to read.
-        {
-          Sid    = "ReadSignInLinkFunction"
-          Effect = "Allow"
-          Action = [
-            "lambda:GetFunction",
-            "lambda:GetFunctionConfiguration",
-            "lambda:GetFunctionCodeSigningConfig",
-            "lambda:GetPolicy",
-            "lambda:ListVersionsByFunction",
-            "lambda:ListTags",
-          ]
-          Resource = v.arns.signin_link_functions
-        },
         {
           Sid      = "ReadFunctionRole"
           Effect   = "Allow"
@@ -152,7 +137,7 @@ locals {
           Sid      = "ReadFunctionBoundary"
           Effect   = "Allow"
           Action   = ["iam:GetPolicy", "iam:GetPolicyVersion", "iam:ListPolicyVersions", "iam:ListPolicyTags"]
-          Resource = v.arns.lambda_boundary_policy
+          Resource = [v.arns.lambda_boundary_policy, v.arns.signin_link_boundary_policy]
         },
         {
           Sid      = "ReadLogGroups"
@@ -352,6 +337,27 @@ locals {
   # CKV_AWS_173), and the plan role already reads them in the state.
   function_environment_key_actions = ["kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*"]
 
+  # What Terraform reads to refresh the Cognito pre sign-up trigger's function
+  # (infra/signin_link.tf); it has no concurrency setting or event invoke config.
+  # Granted beside read_stack_policies, which is near the size limit of a managed
+  # policy: in the plan role's own policy and in the apply role's
+  # apply_stack_resources.
+  signin_link_reads = {
+    for e, v in local.envs : e => {
+      Sid    = "ReadSignInLinkFunction"
+      Effect = "Allow"
+      Action = [
+        "lambda:GetFunction",
+        "lambda:GetFunctionConfiguration",
+        "lambda:GetFunctionCodeSigningConfig",
+        "lambda:GetPolicy",
+        "lambda:ListVersionsByFunction",
+        "lambda:ListTags",
+      ]
+      Resource = v.arns.signin_link_functions
+    }
+  }
+
   deny_data_plane_reads_policies = {
     for e, v in local.envs : e => jsonencode({
       Version = "2012-10-17"
@@ -442,18 +448,7 @@ resource "aws_iam_policy" "lambda_boundary" {
         Sid      = "Logs"
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-        Resource = [each.value.arns.lambda_log_streams, each.value.arns.signin_link_log_streams]
-      },
-      # The pre sign-up trigger's two calls on this environment's pool only
-      # (infra/signin_link.tf): find the password account with a federated
-      # sign-in's email and link the provider identity to it. The pool's id is
-      # known once it is pinned (variable stack_resources); before that the ARN
-      # names no pool and grants nothing.
-      {
-        Sid      = "FindAndLinkUsers"
-        Effect   = "Allow"
-        Action   = ["cognito-idp:ListUsers", "cognito-idp:AdminLinkProviderForUser"]
-        Resource = "arn:${local.p}:cognito-idp:${local.r}:${local.a}:userpool/${local.pinned[each.key].user_pool_id}"
+        Resource = each.value.arns.lambda_log_streams
       },
       {
         Sid      = "Table"
@@ -508,6 +503,39 @@ resource "aws_iam_policy" "lambda_boundary" {
         Effect   = "Allow"
         Action   = "polly:SynthesizeSpeech"
         Resource = "*"
+      },
+    ]
+  })
+}
+
+# The pre sign-up trigger's own boundary (infra/signin_link.tf): its logs and
+# its two calls on this environment's pool, find the password account with a
+# federated sign-in's email and link the provider identity to it. Separate from
+# the API function's, so neither function's role can ever be given what the
+# other one may do: the API never links identities, and the trigger never
+# reads the table, the audio or a model. It exists whether or not social
+# sign-in is on, and grants nothing by itself. The pool's id is known once it
+# is pinned (variable stack_resources); before that the ARN names no pool.
+resource "aws_iam_policy" "signin_link_boundary" {
+  for_each = local.envs
+
+  name        = module.names[each.key].resources.signin_link_boundary_policy
+  description = "Permissions boundary for the ${module.names[each.key].name} Cognito pre sign-up trigger role."
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "Logs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = each.value.arns.signin_link_log_streams
+      },
+      {
+        Sid      = "FindAndLinkUsers"
+        Effect   = "Allow"
+        Action   = ["cognito-idp:ListUsers", "cognito-idp:AdminLinkProviderForUser"]
+        Resource = "arn:${local.p}:cognito-idp:${local.r}:${local.a}:userpool/${local.pinned[each.key].user_pool_id}"
       },
     ]
   })
@@ -614,6 +642,7 @@ resource "aws_iam_role_policy" "plan" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
+      local.signin_link_reads[each.key],
       {
         Sid      = "ListState"
         Effect   = "Allow"
@@ -698,8 +727,21 @@ resource "aws_iam_role_policy" "apply" {
           "iam:PutRolePermissionsBoundary",
           "iam:UpdateAssumeRolePolicy",
         ]
-        Resource  = [each.value.arns.function_role, each.value.arns.signin_link_role]
+        Resource  = each.value.arns.function_role
         Condition = { StringEquals = { "iam:PermissionsBoundary" = aws_iam_policy.lambda_boundary[each.key].arn } }
+      },
+      {
+        Sid    = "SignInLinkRoleWithBoundary"
+        Effect = "Allow"
+        Action = [
+          "iam:CreateRole",
+          "iam:PutRolePolicy",
+          "iam:DeleteRolePolicy",
+          "iam:PutRolePermissionsBoundary",
+          "iam:UpdateAssumeRolePolicy",
+        ]
+        Resource  = each.value.arns.signin_link_role
+        Condition = { StringEquals = { "iam:PermissionsBoundary" = aws_iam_policy.signin_link_boundary[each.key].arn } }
       },
       {
         Sid    = "FunctionRole"
@@ -764,39 +806,6 @@ resource "aws_iam_role_policy" "apply" {
           "logs:DeleteMetricFilter",
         ]
         Resource = each.value.arns.log_groups
-      },
-      # The Cognito pre sign-up trigger, only while social sign-in is on
-      # (infra/signin_link.tf): its function and log group, with just what the
-      # stack sets on them (no concurrency, invoke config or metric filter).
-      {
-        Sid    = "SignInLinkFunction"
-        Effect = "Allow"
-        Action = [
-          "lambda:CreateFunction",
-          "lambda:DeleteFunction",
-          "lambda:UpdateFunctionCode",
-          "lambda:UpdateFunctionConfiguration",
-          "lambda:AddPermission",
-          "lambda:RemovePermission",
-          "lambda:TagResource",
-          "lambda:UntagResource",
-        ]
-        Resource = each.value.arns.signin_link_functions
-      },
-      {
-        Sid    = "SignInLinkLogGroup"
-        Effect = "Allow"
-        Action = [
-          "logs:CreateLogGroup",
-          "logs:DeleteLogGroup",
-          "logs:PutRetentionPolicy",
-          "logs:DeleteRetentionPolicy",
-          "logs:TagResource",
-          "logs:UntagResource",
-          "logs:TagLogGroup",
-          "logs:UntagLogGroup",
-        ]
-        Resource = each.value.arns.signin_link_log_groups
       },
       # HTTP API access logging checks these for the caller
       # (http-api-logging.html). They have no resource-level permissions,
@@ -932,7 +941,7 @@ resource "aws_iam_role_policy" "apply" {
         Sid      = "DenyBoundaryChanges"
         Effect   = "Deny"
         Action   = ["iam:CreatePolicyVersion", "iam:DeletePolicy", "iam:DeletePolicyVersion", "iam:SetDefaultPolicyVersion"]
-        Resource = [for b in aws_iam_policy.lambda_boundary : b.arn]
+        Resource = concat([for b in aws_iam_policy.lambda_boundary : b.arn], [for b in aws_iam_policy.signin_link_boundary : b.arn])
       },
     ])
   })
@@ -977,6 +986,42 @@ resource "aws_iam_policy" "apply_stack_resources" {
         ]
         Resource = "arn:${local.p}:cognito-idp:${local.r}:${local.a}:userpool/${var.stack_resources[each.key].user_pool_id}"
       },
+      # The Cognito pre sign-up trigger, only while social sign-in is on
+      # (infra/signin_link.tf): its function and log group, with just what the
+      # stack sets on them (no concurrency, invoke config or metric filter).
+      # Here and not in the role's inline policy, which is near IAM's size limit;
+      # the trigger needs the pinned pool anyway (signin_link_boundary).
+      {
+        Sid    = "SignInLinkFunction"
+        Effect = "Allow"
+        Action = [
+          "lambda:CreateFunction",
+          "lambda:DeleteFunction",
+          "lambda:UpdateFunctionCode",
+          "lambda:UpdateFunctionConfiguration",
+          "lambda:AddPermission",
+          "lambda:RemovePermission",
+          "lambda:TagResource",
+          "lambda:UntagResource",
+        ]
+        Resource = each.value.arns.signin_link_functions
+      },
+      {
+        Sid    = "SignInLinkLogGroup"
+        Effect = "Allow"
+        Action = [
+          "logs:CreateLogGroup",
+          "logs:DeleteLogGroup",
+          "logs:PutRetentionPolicy",
+          "logs:DeleteRetentionPolicy",
+          "logs:TagResource",
+          "logs:UntagResource",
+          "logs:TagLogGroup",
+          "logs:UntagLogGroup",
+        ]
+        Resource = each.value.arns.signin_link_log_groups
+      },
+      local.signin_link_reads[each.key],
       # A guardrail with a cross-Region guardrail profile (Standard tier) is
       # managed with the same actions granted on the profile as well.
       # https://docs.aws.amazon.com/bedrock/latest/userguide/guardrail-profiles-permissions.html

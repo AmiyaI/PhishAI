@@ -2,11 +2,22 @@
 # while a social provider is enabled. It decides what a first Google or Apple
 # sign-in becomes: linked to the password account with the same address when
 # the provider hosts that mailbox, refused when it does not, or a separate
-# account when there is none (docs/architecture.md, Social sign-in).
+# account when there is none, or, in waitlist mode, refused again: no new
+# account is made there (docs/architecture.md, Social sign-in).
 #
 # Its own function and role, not the API's: it is the only code that may link
 # identities, and the API function is never granted that. It ships in the
 # same package as the API (var.lambda_zip_path) with its own handler.
+
+
+# The trigger's own permissions boundary, created by infra/bootstrap. Not the API
+# function's: neither role can be given what only the other may do. A plan that
+# finds no such policy means bootstrap was not applied again before a provider
+# was switched on (README.md, Social sign-in).
+data "aws_iam_policy" "signin_link_boundary" {
+  count = local.social_sign_in_enabled ? 1 : 0
+  name  = local.names.signin_link_boundary_policy
+}
 
 resource "aws_cloudwatch_log_group" "signin_link" {
   #checkov:skip=CKV_AWS_158:Encrypted at rest with the CloudWatch Logs service key. The trigger logs only its decision and the provider name, never an email, user name or token.
@@ -22,7 +33,7 @@ resource "aws_iam_role" "signin_link" {
 
   name                 = local.names.signin_link_role
   description          = "Execution role for the ${local.name} Cognito pre sign-up trigger."
-  permissions_boundary = data.aws_iam_policy.lambda_boundary.arn
+  permissions_boundary = data.aws_iam_policy.signin_link_boundary[0].arn
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -40,7 +51,7 @@ resource "aws_iam_role" "signin_link" {
 }
 
 # Exactly the two calls the trigger makes, on this environment's pool only
-# (backend/tests/unit/test_signin_link.py pins the calls; tests/security.tftest.hcl
+# (backend/tests/unit/test_signin_link.py pins the calls; tests/social_signin.tftest.hcl
 # pins this policy).
 resource "aws_iam_role_policy" "signin_link" {
   count = local.social_sign_in_enabled ? 1 : 0
@@ -82,8 +93,14 @@ resource "aws_lambda_function" "signin_link" {
 
   runtime       = "python3.14"
   architectures = ["arm64"]
-  handler       = "phishai.signin_link.lambda_handler"
-  memory_size   = 256
+  # The handler is the mode. In waitlist mode the trigger itself refuses a new
+  # account: AWS does not document that the pool's allow_admin_create_user_only
+  # stops a federated sign-up. The mode is not an environment variable because
+  # the deploy roles may use the key that encrypts one only for the API function
+  # (infra/bootstrap/iam.tf, function_environment_key_actions), so they could
+  # neither read nor update it here.
+  handler     = var.signup_mode == "waitlist" ? "phishai.signin_link.waitlist_handler" : "phishai.signin_link.open_handler"
+  memory_size = 256
   # Cognito waits at most 5 seconds for a synchronous trigger.
   # https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-working-with-lambda-triggers.html
   timeout = 5

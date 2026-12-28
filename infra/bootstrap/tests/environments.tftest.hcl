@@ -57,6 +57,16 @@ override_resource {
 }
 
 override_resource {
+  target = aws_iam_policy.signin_link_boundary["dev"]
+  values = { arn = "arn:aws:iam::111122223333:policy/phishai-dev-signin-link-boundary" }
+}
+
+override_resource {
+  target = aws_iam_policy.signin_link_boundary["prod"]
+  values = { arn = "arn:aws:iam::111122223333:policy/phishai-prod-signin-link-boundary" }
+}
+
+override_resource {
   target = aws_iam_policy.read_stack["dev"]
   values = { arn = "arn:aws:iam::111122223333:policy/github-phishai-dev-read-stack" }
 }
@@ -88,6 +98,7 @@ run "the_default_provisions_dev_and_prod" {
         keys(aws_iam_role.plan),
         keys(aws_iam_role.apply),
         keys(aws_iam_policy.lambda_boundary),
+        keys(aws_iam_policy.signin_link_boundary),
         keys(aws_iam_policy.read_stack),
         keys(aws_iam_role_policy.plan),
         keys(aws_iam_role_policy.apply),
@@ -107,7 +118,7 @@ run "the_default_provisions_dev_and_prod" {
 
   assert {
     condition = alltrue([
-      for outputs in [output.plan_role_arns, output.apply_role_arns, output.lambda_boundary_policy_arns] : toset(keys(outputs)) == toset(["dev", "prod"])
+      for outputs in [output.plan_role_arns, output.apply_role_arns, output.lambda_boundary_policy_arns, output.signin_link_boundary_policy_arns] : toset(keys(outputs)) == toset(["dev", "prod"])
     ])
     error_message = "The role and boundary outputs must name dev and prod, and nothing else."
   }
@@ -165,13 +176,13 @@ run "the_default_provisions_dev_and_prod" {
   }
 
   # The one intended change to dev when prod is added: the apply roles' deny
-  # of boundary changes names exactly the two boundaries, dev's and prod's, in
+  # of boundary changes names exactly the boundaries of dev's and prod's two roles, in
   # both environments' apply policies (a Deny grants nothing).
   assert {
     condition = alltrue([
       for e in ["dev", "prod"] : (
-        length(distinct([aws_iam_policy.lambda_boundary["dev"].arn, aws_iam_policy.lambda_boundary["prod"].arn])) == 2 &&
-        sort(flatten([one([for s in jsondecode(aws_iam_role_policy.apply[e].policy).Statement : s if s.Sid == "DenyBoundaryChanges"]).Resource])) == sort([aws_iam_policy.lambda_boundary["dev"].arn, aws_iam_policy.lambda_boundary["prod"].arn])
+        length(distinct(concat(values(aws_iam_policy.lambda_boundary)[*].arn, values(aws_iam_policy.signin_link_boundary)[*].arn))) == 4 &&
+        sort(flatten([one([for s in jsondecode(aws_iam_role_policy.apply[e].policy).Statement : s if s.Sid == "DenyBoundaryChanges"]).Resource])) == sort(concat(values(aws_iam_policy.lambda_boundary)[*].arn, values(aws_iam_policy.signin_link_boundary)[*].arn))
       )
     ])
     error_message = "Each apply role's DenyBoundaryChanges must name exactly dev's and prod's boundaries."
@@ -219,14 +230,14 @@ run "the_default_provisions_dev_and_prod" {
       [
         for p in concat(
           [for s in [aws_iam_role_policy.plan["dev"].policy, aws_iam_role_policy.apply["dev"].policy] : jsonencode([for st in jsondecode(s).Statement : st if st.Effect == "Allow"])],
-          [aws_iam_policy.read_stack["dev"].policy, aws_iam_policy.lambda_boundary["dev"].policy, aws_iam_role_policy.deny_data_reads_plan["dev"].policy, aws_iam_role_policy.deny_data_reads_apply["dev"].policy],
+          [aws_iam_policy.read_stack["dev"].policy, aws_iam_policy.lambda_boundary["dev"].policy, aws_iam_policy.signin_link_boundary["dev"].policy, aws_iam_role_policy.deny_data_reads_plan["dev"].policy, aws_iam_role_policy.deny_data_reads_apply["dev"].policy],
           [aws_cloudwatch_log_resource_policy.api_access_log_delivery["dev"].policy_document],
         ) : !strcontains(p, "phishai-prod") && !strcontains(p, "api.phishai.co\"") && !strcontains(p, "branches/main")
       ],
       [
         for p in concat(
           [for s in [aws_iam_role_policy.plan["prod"].policy, aws_iam_role_policy.apply["prod"].policy] : jsonencode([for st in jsondecode(s).Statement : st if st.Effect == "Allow"])],
-          [aws_iam_policy.read_stack["prod"].policy, aws_iam_policy.lambda_boundary["prod"].policy, aws_iam_role_policy.deny_data_reads_plan["prod"].policy, aws_iam_role_policy.deny_data_reads_apply["prod"].policy],
+          [aws_iam_policy.read_stack["prod"].policy, aws_iam_policy.lambda_boundary["prod"].policy, aws_iam_policy.signin_link_boundary["prod"].policy, aws_iam_role_policy.deny_data_reads_plan["prod"].policy, aws_iam_role_policy.deny_data_reads_apply["prod"].policy],
           [aws_cloudwatch_log_resource_policy.api_access_log_delivery["prod"].policy_document],
         ) : !strcontains(p, "phishai-dev") && !strcontains(p, "api-dev.phishai.co") && !strcontains(p, "branches/dev")
       ],
@@ -238,7 +249,7 @@ run "the_default_provisions_dev_and_prod" {
     condition = alltrue([
       for p in concat(
         values(aws_iam_role_policy.plan)[*].policy, values(aws_iam_role_policy.apply)[*].policy,
-        values(aws_iam_policy.read_stack)[*].policy, values(aws_iam_policy.lambda_boundary)[*].policy,
+        values(aws_iam_policy.read_stack)[*].policy, values(aws_iam_policy.lambda_boundary)[*].policy, values(aws_iam_policy.signin_link_boundary)[*].policy,
         values(aws_iam_role_policy.deny_data_reads_plan)[*].policy, values(aws_iam_role_policy.deny_data_reads_apply)[*].policy,
         values(aws_cloudwatch_log_resource_policy.api_access_log_delivery)[*].policy_document,
       ) : alltrue([for legacy in ["phishai-dev-backend", "lambda-role", "lambda-custom", "phishai-dev-interactions", "audio-files"] : !strcontains(p, legacy)])
@@ -280,6 +291,7 @@ run "an_environment_that_is_not_listed_has_no_role" {
         keys(aws_iam_role.plan),
         keys(aws_iam_role.apply),
         keys(aws_iam_policy.lambda_boundary),
+        keys(aws_iam_policy.signin_link_boundary),
         keys(aws_iam_policy.read_stack),
         keys(aws_iam_role_policy.plan),
         keys(aws_iam_role_policy.apply),
@@ -309,7 +321,7 @@ run "an_environment_that_is_not_listed_has_no_role" {
       [
         for p in concat(
           values(aws_iam_role_policy.plan), values(aws_iam_role_policy.apply), values(aws_iam_policy.read_stack),
-          values(aws_iam_policy.lambda_boundary), values(aws_iam_role_policy.deny_data_reads_apply),
+          values(aws_iam_policy.lambda_boundary), values(aws_iam_policy.signin_link_boundary), values(aws_iam_role_policy.deny_data_reads_apply),
         ) : !strcontains(p.policy, "phishai-prod")
       ],
       [for p in values(aws_cloudwatch_log_resource_policy.api_access_log_delivery) : !strcontains(p.policy_document, "phishai-prod")],
@@ -321,7 +333,7 @@ run "an_environment_that_is_not_listed_has_no_role" {
     condition = alltrue(concat(
       [for r in concat(values(aws_iam_role.plan), values(aws_iam_role.apply)) : !strcontains(r.name, "prod") && !strcontains(r.assume_role_policy, "production") && !strcontains(r.assume_role_policy, "refs/heads/main")],
       [for k in keys(output.github_repository_variables) : !endswith(k, "_PROD")],
-      [for k in concat(keys(output.plan_role_arns), keys(output.apply_role_arns), keys(output.lambda_boundary_policy_arns)) : k == "dev"],
+      [for k in concat(keys(output.plan_role_arns), keys(output.apply_role_arns), keys(output.lambda_boundary_policy_arns), keys(output.signin_link_boundary_policy_arns)) : k == "dev"],
     ))
     error_message = "A dev only bootstrap must create no role trusting main or production, and output no prod role."
   }
@@ -342,7 +354,7 @@ run "listing_prod_alone_gives_dev_no_role" {
 
   assert {
     condition = alltrue([
-      for resources in [keys(aws_iam_role.plan), keys(aws_iam_role.apply), keys(aws_iam_policy.lambda_boundary), keys(aws_iam_policy.read_stack), keys(aws_cloudwatch_log_resource_policy.api_access_log_delivery)] :
+      for resources in [keys(aws_iam_role.plan), keys(aws_iam_role.apply), keys(aws_iam_policy.lambda_boundary), keys(aws_iam_policy.signin_link_boundary), keys(aws_iam_policy.read_stack), keys(aws_cloudwatch_log_resource_policy.api_access_log_delivery)] :
       toset(resources) == toset(["prod"])
     ])
     error_message = "A bootstrap that lists prod only must create nothing for dev."

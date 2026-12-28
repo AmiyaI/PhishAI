@@ -57,6 +57,16 @@ override_resource {
 }
 
 override_resource {
+  target = aws_iam_policy.signin_link_boundary["dev"]
+  values = { arn = "arn:aws:iam::111122223333:policy/phishai-dev-signin-link-boundary" }
+}
+
+override_resource {
+  target = aws_iam_policy.signin_link_boundary["prod"]
+  values = { arn = "arn:aws:iam::111122223333:policy/phishai-prod-signin-link-boundary" }
+}
+
+override_resource {
   target = aws_iam_policy.read_stack["dev"]
   values = { arn = "arn:aws:iam::111122223333:policy/github-phishai-dev-read-stack" }
 }
@@ -124,7 +134,7 @@ run "shared_resources_exist_once_and_each_environment_has_its_own_roles" {
   command = apply
 
   assert {
-    condition     = toset(keys(aws_iam_role.plan)) == toset(["dev", "prod"]) && toset(keys(aws_iam_role.apply)) == toset(["dev", "prod"]) && toset(keys(aws_iam_policy.lambda_boundary)) == toset(["dev", "prod"])
+    condition     = toset(keys(aws_iam_role.plan)) == toset(["dev", "prod"]) && toset(keys(aws_iam_role.apply)) == toset(["dev", "prod"]) && toset(keys(aws_iam_policy.lambda_boundary)) == toset(["dev", "prod"]) && toset(keys(aws_iam_policy.signin_link_boundary)) == toset(["dev", "prod"])
     error_message = "Every environment in infra/environments.json must get its own plan role, apply role and function boundary."
   }
 
@@ -317,11 +327,11 @@ run "deploy_policies_do_not_escalate" {
     condition = alltrue(flatten([
       for e, p in aws_iam_role_policy.apply : [
         for s in jsondecode(p.policy).Statement :
-        try(s.Condition.StringEquals["iam:PermissionsBoundary"], "") == aws_iam_policy.lambda_boundary[e].arn
+        contains([aws_iam_policy.lambda_boundary[e].arn, aws_iam_policy.signin_link_boundary[e].arn], try(s.Condition.StringEquals["iam:PermissionsBoundary"], ""))
         if length(setintersection(toset(flatten([s.Action])), toset(["iam:CreateRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:PutRolePermissionsBoundary"]))) > 0
       ]
     ]))
-    error_message = "Roles may only be created or given policies when they carry the environment's own Lambda permissions boundary."
+    error_message = "Roles may only be created or given policies when they carry one of the environment's own function permissions boundaries."
   }
 
   assert {
@@ -350,7 +360,7 @@ run "deploy_policies_do_not_escalate" {
     condition = alltrue([
       for p in values(aws_iam_role_policy.apply) : anytrue([
         for s in jsondecode(p.policy).Statement :
-        s.Effect == "Deny" && contains(flatten([s.Action]), "iam:CreatePolicyVersion") && toset(flatten([s.Resource])) == toset([for b in values(aws_iam_policy.lambda_boundary) : b.arn])
+        s.Effect == "Deny" && contains(flatten([s.Action]), "iam:CreatePolicyVersion") && toset(flatten([s.Resource])) == toset([for b in concat(values(aws_iam_policy.lambda_boundary), values(aws_iam_policy.signin_link_boundary)) : b.arn])
       ])
     ])
     error_message = "Every apply role must be denied changes to every environment's function boundary."
@@ -420,29 +430,11 @@ run "boundary_limits_the_function_role" {
     condition = alltrue(flatten([
       for b in values(aws_iam_policy.lambda_boundary) : [
         for s in jsondecode(b.policy).Statement : [
-          for a in flatten([s.Action]) : contains(["logs", "dynamodb", "s3", "bedrock", "polly", "cognito-idp"], split(":", a)[0]) && !strcontains(a, "*")
+          for a in flatten([s.Action]) : contains(["logs", "dynamodb", "s3", "bedrock", "polly"], split(":", a)[0]) && !strcontains(a, "*")
         ]
       ]
     ]))
-    error_message = "The boundary may only allow the services the functions use, with explicit actions."
-  }
-
-  # Cognito only for the pre sign-up trigger (infra/signin_link.tf): finding
-  # and linking users, on the environment's own pinned pool and nothing else.
-  # Before the pool is pinned the ARN names no pool.
-  assert {
-    condition = jsonencode({
-      for e, b in aws_iam_policy.lambda_boundary : e => [
-        for s in jsondecode(b.policy).Statement : { actions = sort(flatten([s.Action])), resource = s.Resource }
-        if anytrue([for a in flatten([s.Action]) : startswith(a, "cognito-idp:")])
-      ]
-      }) == jsonencode({
-      for e in ["dev", "prod"] : e => [{
-        actions  = ["cognito-idp:AdminLinkProviderForUser", "cognito-idp:ListUsers"]
-        resource = "arn:aws:cognito-idp:us-east-1:111122223333:userpool/${try(var.stack_resources[e].user_pool_id, "")}"
-      }]
-    })
-    error_message = "The boundary may allow only ListUsers and AdminLinkProviderForUser, on the environment's own pool."
+    error_message = "The boundary may only allow the services the function uses, with explicit actions."
   }
 
   assert {
@@ -549,7 +541,6 @@ run "boundary_limits_the_function_role" {
       } == {
       dev = sort([
         "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-dev-api:log-stream:*",
-        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-dev-signin-link:log-stream:*",
         "arn:aws:dynamodb:us-east-1:111122223333:table/phishai-dev",
         "arn:aws:s3:::phishai-dev-audio-111122223333/audio/*",
         "arn:aws:s3:::phishai-dev-audio-111122223333/pool-audio/*",
@@ -557,14 +548,70 @@ run "boundary_limits_the_function_role" {
       ])
       prod = sort([
         "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-api:log-stream:*",
-        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-signin-link:log-stream:*",
         "arn:aws:dynamodb:us-east-1:111122223333:table/phishai-prod",
         "arn:aws:s3:::phishai-prod-audio-111122223333/audio/*",
         "arn:aws:s3:::phishai-prod-audio-111122223333/pool-audio/*",
         "arn:aws:s3:::phishai-prod-audio-111122223333",
       ])
     }
-    error_message = "Each boundary must name exactly its environment's log groups, table and bucket."
+    error_message = "Each boundary must name exactly its environment's log group, table and bucket."
+  }
+}
+
+# The Cognito pre sign-up trigger's boundary is exactly what infra/signin_link.tf
+# grants it, on the environment's own log group and pinned pool. Before the pool
+# is pinned the ARN names no pool.
+run "signin_link_boundary_is_the_triggers_two_calls_and_its_logs" {
+  command = apply
+
+  assert {
+    condition = jsonencode({
+      for e, b in aws_iam_policy.signin_link_boundary : e => [
+        for s in jsondecode(b.policy).Statement : { effect = s.Effect, actions = sort(flatten([s.Action])), resource = s.Resource, keys = sort(keys(s)) }
+      ]
+      }) == jsonencode({
+      for e in ["dev", "prod"] : e => [
+        {
+          effect   = "Allow"
+          actions  = ["logs:CreateLogStream", "logs:PutLogEvents"]
+          resource = "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-${e}-signin-link:log-stream:*"
+          keys     = ["Action", "Effect", "Resource", "Sid"]
+        },
+        {
+          effect   = "Allow"
+          actions  = ["cognito-idp:AdminLinkProviderForUser", "cognito-idp:ListUsers"]
+          resource = "arn:aws:cognito-idp:us-east-1:111122223333:userpool/${try(var.stack_resources[e].user_pool_id, "")}"
+          keys     = ["Action", "Effect", "Resource", "Sid"]
+        },
+      ]
+    })
+    error_message = "The trigger's boundary may allow only its own logs and ListUsers and AdminLinkProviderForUser on the environment's own pool."
+  }
+
+  # A plan with social sign-in on refreshes the trigger with the plan role.
+  assert {
+    condition = alltrue([
+      for e, p in aws_iam_role_policy.plan : jsonencode([for s in jsondecode(p.policy).Statement : { effect = s.Effect, resource = s.Resource } if contains(flatten([s.Action]), "lambda:GetFunction")]) == jsonencode([{
+        effect                                                                                              = "Allow"
+        resource                                                                                            = ["arn:aws:lambda:us-east-1:111122223333:function:phishai-${e}-signin-link", "arn:aws:lambda:us-east-1:111122223333:function:phishai-${e}-signin-link:*"]
+      }])
+    ])
+    error_message = "Each plan role must read its own environment's trigger, and no other function through this policy."
+  }
+
+  # Each role carries its own boundary: the API's role can never be created
+  # with the trigger's, nor the trigger's with the API's.
+  assert {
+    condition = alltrue([
+      for e, p in aws_iam_role_policy.apply : jsonencode({
+        for s in jsondecode(p.policy).Statement : s.Resource => s.Condition.StringEquals["iam:PermissionsBoundary"]
+        if try(s.Condition.StringEquals["iam:PermissionsBoundary"], null) != null
+        }) == jsonencode({
+        "arn:aws:iam::111122223333:role/phishai-${e}-api"         = aws_iam_policy.lambda_boundary[e].arn
+        "arn:aws:iam::111122223333:role/phishai-${e}-signin-link" = aws_iam_policy.signin_link_boundary[e].arn
+      })
+    ])
+    error_message = "The API function's role and the sign-in trigger's role must each be created with their own boundary only."
   }
 }
 
@@ -659,7 +706,7 @@ run "key_use_is_exempt_only_for_the_own_function_environment_through_lambda" {
 
   assert {
     condition = alltrue(flatten([
-      for p in concat(values(aws_iam_role_policy.plan), values(aws_iam_role_policy.apply), values(aws_iam_policy.read_stack), values(aws_iam_policy.lambda_boundary)) : [
+      for p in concat(values(aws_iam_role_policy.plan), values(aws_iam_role_policy.apply), values(aws_iam_policy.read_stack), values(aws_iam_policy.lambda_boundary), values(aws_iam_policy.signin_link_boundary)) : [
         for s in jsondecode(p.policy).Statement : !anytrue([for a in flatten([s.Action]) : startswith(a, "kms:")])
         if s.Effect == "Allow"
       ]
@@ -931,6 +978,18 @@ run "apply_role_ownership_never_rests_on_tags" {
   assert {
     condition = jsonencode({ for s in jsondecode(aws_iam_policy.apply_stack_resources["prod"].policy).Statement : s.Sid => sort(flatten([s.Resource])) }) == jsonencode({
       UserPool = ["arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_EXAMPLE"]
+      SignInLinkFunction = sort([
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-signin-link",
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-signin-link:*",
+      ])
+      SignInLinkLogGroup = sort([
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-signin-link",
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-signin-link:*",
+      ])
+      ReadSignInLinkFunction = sort([
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-signin-link",
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-signin-link:*",
+      ])
       # The Standard tier guardrail names its cross-Region guardrail profile,
       # so updating it needs the profile too (guardrail-profiles-permissions).
       Guardrail = sort([
@@ -954,6 +1013,18 @@ run "apply_role_ownership_never_rests_on_tags" {
   assert {
     condition = jsonencode({ for s in jsondecode(aws_iam_policy.apply_stack_resources["dev"].policy).Statement : s.Sid => sort(flatten([s.Resource])) }) == jsonencode({
       UserPool = ["arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_DEVEXAMPLE"]
+      SignInLinkFunction = sort([
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-dev-signin-link",
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-dev-signin-link:*",
+      ])
+      SignInLinkLogGroup = sort([
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-dev-signin-link",
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-dev-signin-link:*",
+      ])
+      ReadSignInLinkFunction = sort([
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-dev-signin-link",
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-dev-signin-link:*",
+      ])
       Guardrail = sort([
         "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0devexample",
         "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0devexample:*",
@@ -1144,12 +1215,8 @@ run "deploy_roles_read_only_the_stack" {
         "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api",
         "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api:*",
       ])
-      ReadSignInLinkFunction = sort([
-        "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-signin-link",
-        "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-signin-link:*",
-      ])
       ReadFunctionRole     = sort(["arn:aws:iam::111122223333:role/phishai-prod-api", "arn:aws:iam::111122223333:role/phishai-prod-signin-link"])
-      ReadFunctionBoundary = ["arn:aws:iam::111122223333:policy/phishai-prod-lambda-boundary"]
+      ReadFunctionBoundary = sort(["arn:aws:iam::111122223333:policy/phishai-prod-lambda-boundary", "arn:aws:iam::111122223333:policy/phishai-prod-signin-link-boundary"])
       ReadLogGroups = sort([
         "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-api",
         "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-api:*",
