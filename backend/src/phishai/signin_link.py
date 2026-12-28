@@ -2,15 +2,28 @@
 
 Cognito invokes this function before it creates a user. For a native sign-up
 (PreSignUp_SignUp, PreSignUp_AdminCreateUser) it returns the event unchanged. For the first
-sign-in of a Google or Apple identity (PreSignUp_ExternalProvider) it looks for an existing
-password account with the same email and then does exactly one of these:
+sign-in of a Google or Apple identity (PreSignUp_ExternalProvider) it does exactly one of these:
 
-- No such account: the event is returned and Cognito creates a separate federated user.
+- The provider sent no email address, or did not say it is verified: the sign-in is refused with
+  UNVERIFIED_MESSAGE before anything is looked up. An account is never made on such an address.
+- No password account has the address: in open mode the event is returned and Cognito creates a
+  separate federated user. In waitlist mode it is refused with CLOSED_MESSAGE.
 - An account exists and the provider is authoritative for the address: the provider identity
   is linked to that account with AdminLinkProviderForUser, so the person signs in to the
   account they already have, with its `sub` and its progress.
-- An account exists and the provider is not authoritative for the address: the sign-in is
-  refused with REFUSED_MESSAGE, and the person signs in with their password instead.
+- An account exists and the provider is not authoritative for the address, or the account is not
+  in a state to be linked (its password must be reset, say): the sign-in is refused with
+  REFUSED_MESSAGE, and the person signs in with their password instead.
+
+A person whose Google or Apple identity already has an account, linked or its own, never comes
+here again: Cognito signs them in without a sign-up, in either mode.
+
+The mode is the handler infra/signin_link.tf names, open_handler or waitlist_handler, from the
+same signup_mode as the pool and the site. It is not left to the pool's
+allow_admin_create_user_only: Cognito's documentation does not say that it stops a federated
+sign-up. It is not an environment variable either: the deploy roles may not use the key that
+encrypts one on any function but the API's (infra/bootstrap/iam.tf,
+DenyKeyUseOutsideOwnFunctionEnvironment).
 
 Why "authoritative". AWS warns that AdminLinkProviderForUser "allows a user with an external
 federated identity to sign in as an existing user in the user pool", so it must only be used
@@ -37,7 +50,7 @@ The function logs the decision and the provider only: never the email, the user 
 provider's subject. It fails closed: any error refuses the sign-in, and nothing is created.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, Final, Protocol, cast
 
 import boto3
@@ -57,12 +70,19 @@ AUTHORITATIVE_DOMAINS: Final[Mapping[str, frozenset[str]]] = {
     "SignInWithApple": frozenset({"icloud.com", "me.com", "mac.com"}),
 }
 
-# The site shows its own copy for these codes (frontend/src/auth/redirectErrors.ts). The text
-# after the code is what someone sees if Cognito shows the message itself.
+# The site shows its own copy for these codes (TRIGGER_CODES in frontend/src/auth/redirect.ts).
+# The text after the code is what someone sees if Cognito shows the message itself.
 REFUSED_CODE: Final = "PHISHAI_PASSWORD_ACCOUNT_EXISTS"
 REFUSED_MESSAGE: Final = (
     f"{REFUSED_CODE}: This email already has a PhishAI account that signs in with a password."
     " Sign in with your email and password."
+)
+CLOSED_CODE: Final = "PHISHAI_SIGN_UP_CLOSED"
+CLOSED_MESSAGE: Final = f"{CLOSED_CODE}: PhishAI is not taking new accounts right now."
+UNVERIFIED_CODE: Final = "PHISHAI_EMAIL_NOT_VERIFIED"
+UNVERIFIED_MESSAGE: Final = (
+    f"{UNVERIFIED_CODE}: The provider did not confirm this email address."
+    " Confirm it there, or use your email and a password."
 )
 FAILED_CODE: Final = "PHISHAI_SIGN_IN_FAILED"
 FAILED_MESSAGE: Final = f"{FAILED_CODE}: Sign in could not be completed. Try again later."
@@ -71,6 +91,15 @@ FAILED_MESSAGE: Final = f"{FAILED_CODE}: Sign in could not be completed. Try aga
 COGNITO_CONFIG: Final = Config(
     connect_timeout=1, read_timeout=2, retries={"max_attempts": 2, "mode": "standard"}
 )
+
+
+# ListUsers may answer a filter over several pages, empty ones included. One address has a
+# handful of users at most; more pages than this refuses the sign-in rather than miss an account.
+MAX_PAGES: Final = 3
+
+# Not a password account someone can have signed in to: a federated user, or a sign-up whose
+# email was never confirmed (anybody can start one on anybody's address).
+NOT_PASSWORD_ACCOUNTS: Final = frozenset({"EXTERNAL_PROVIDER", "UNCONFIRMED"})
 
 
 class CognitoAdmin(Protocol):
@@ -116,31 +145,46 @@ def _quoted(email: str) -> str:
     return f'"{email}"'
 
 
-def password_accounts(cognito: CognitoAdmin, pool_id: str, email: str) -> list[str]:
-    """User names of the confirmed, verified password accounts with this email.
-
-    Cognito compares the filter value exactly, and a person may have typed capitals when they
-    signed up, so the address is looked up as given and in lower case. Federated users
-    (EXTERNAL_PROVIDER) and accounts that never confirmed their email are not candidates.
-    """
-    names: set[str] = set()
-    for candidate in dict.fromkeys([email, email.lower()]):
+def _users(cognito: CognitoAdmin, pool_id: str, email: str) -> Iterator[Mapping[str, Any]]:
+    """Every user of the pool with exactly this email, over all of ListUsers' pages."""
+    page: dict[str, Any] = {}
+    for _ in range(MAX_PAGES):
         response = cognito.list_users(
             UserPoolId=pool_id,
-            Filter=f"email = {_quoted(candidate)}",
+            Filter=f"email = {_quoted(email)}",
             AttributesToGet=["email_verified"],
-            Limit=10,
+            **page,
         )
-        users = cast(Sequence[Mapping[str, Any]], response.get("Users", []))
-        for user in users:
+        yield from cast(Sequence[Mapping[str, Any]], response.get("Users", []))
+        token = response.get("PaginationToken")
+        if not token:
+            return
+        page = {"PaginationToken": token}
+    raise SignInRefused(FAILED_MESSAGE)
+
+
+def password_accounts(cognito: CognitoAdmin, pool_id: str, email: str) -> dict[str, bool]:
+    """The verified password accounts with this email: user name, and whether it can be linked.
+
+    Cognito compares the filter value exactly, and a person may have typed capitals when they
+    signed up, so the address is looked up as given and in lower case. Only a CONFIRMED account
+    can be linked; one in any other state (a password reset asked for by an administrator) still
+    counts as existing, so no second account is made beside it.
+    """
+    accounts: dict[str, bool] = {}
+    for candidate in dict.fromkeys([email, email.lower()]):
+        for user in _users(cognito, pool_id, candidate):
             attributes = {a.get("Name"): a.get("Value") for a in user.get("Attributes", [])}
-            if user.get("UserStatus") == "CONFIRMED" and is_true(attributes.get("email_verified")):
-                names.add(str(user["Username"]))
-    return sorted(names)
+            status = user.get("UserStatus")
+            if status not in NOT_PASSWORD_ACCOUNTS and is_true(attributes.get("email_verified")):
+                accounts[str(user["Username"])] = status == "CONFIRMED"
+    return accounts
 
 
-def decide(cognito: CognitoAdmin, event: Mapping[str, Any]) -> str:
+def decide(cognito: CognitoAdmin, event: Mapping[str, Any], *, new_accounts: bool) -> str:
     """Links, refuses (raises SignInRefused) or lets Cognito create a separate user.
+
+    `new_accounts` is false in waitlist mode, where only an account that exists may sign in.
 
     Returns the decision for the log: "native", "separate" or "linked".
     """
@@ -153,18 +197,21 @@ def decide(cognito: CognitoAdmin, event: Mapping[str, Any]) -> str:
     provider, subject = identity
     attributes = cast(Mapping[str, Any], event.get("request", {}).get("userAttributes", {}))
     email = str(attributes.get("email", "")).strip()
-    if not email:
-        return "separate"
+    if not email or not is_true(attributes.get("email_verified")):
+        raise SignInRefused(UNVERIFIED_MESSAGE)
 
     accounts = password_accounts(cognito, str(event["userPoolId"]), email)
     if not accounts:
+        if not new_accounts:
+            raise SignInRefused(CLOSED_MESSAGE)
         return "separate"
-    if len(accounts) > 1 or not provider_is_authoritative(provider, email, attributes):
+    [(account, linkable), *others] = accounts.items()
+    if others or not linkable or not provider_is_authoritative(provider, email, attributes):
         raise SignInRefused(REFUSED_MESSAGE)
 
     cognito.admin_link_provider_for_user(
         UserPoolId=event["userPoolId"],
-        DestinationUser={"ProviderName": "Cognito", "ProviderAttributeValue": accounts[0]},
+        DestinationUser={"ProviderName": "Cognito", "ProviderAttributeValue": account},
         SourceUser={
             "ProviderName": provider,
             "ProviderAttributeName": "Cognito_Subject",
@@ -189,13 +236,19 @@ def _cognito() -> CognitoAdmin:
     return _client
 
 
-def lambda_handler(event: dict[str, Any], _context: LambdaContext) -> dict[str, Any]:
+def _handle(event: dict[str, Any], *, new_accounts: bool) -> dict[str, Any]:
     provider = _provider_label(event)
     try:
-        decision = decide(_cognito(), event)
+        decision = decide(_cognito(), event, new_accounts=new_accounts)
     except SignInRefused as refused:
         logger.info(
-            "Federated sign-in refused.", extra={"decision": "refused", "provider": provider}
+            "Federated sign-in refused.",
+            # The code alone, which names the reason and nobody.
+            extra={
+                "decision": "refused",
+                "reason": str(refused).partition(":")[0],
+                "provider": provider,
+            },
         )
         raise refused from None
     except Exception as error:  # noqa: BLE001 - every failure refuses the sign-in (fail closed)
@@ -209,3 +262,13 @@ def lambda_handler(event: dict[str, Any], _context: LambdaContext) -> dict[str, 
             "Federated sign-in decided.", extra={"decision": decision, "provider": provider}
         )
     return event
+
+
+def open_handler(event: dict[str, Any], _context: LambdaContext) -> dict[str, Any]:
+    """The trigger where signup_mode is open: a new person gets an account of their own."""
+    return _handle(event, new_accounts=True)
+
+
+def waitlist_handler(event: dict[str, Any], _context: LambdaContext) -> dict[str, Any]:
+    """The trigger where signup_mode is waitlist: no new account, whatever the pool allows."""
+    return _handle(event, new_accounts=False)
