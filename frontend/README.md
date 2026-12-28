@@ -24,7 +24,7 @@ API contract is `../api/openapi.yaml`.
 | `pnpm typecheck` | Type check the app and the tooling with TypeScript 6 |
 | `pnpm lint` | ESLint with typescript-eslint (strict, type checked) and jsx-a11y |
 | `pnpm test` | Unit and integration tests (Vitest, Testing Library, MSW) |
-| `pnpm test:e2e` | End to end tests (Playwright with axe) against three production builds (accounts, no accounts, waitlist mode) |
+| `pnpm test:e2e` | End to end tests (Playwright with axe) against six production builds (accounts, no accounts, waitlist mode, team mode, Google and Apple sign-in with teams, Google sign-in in waitlist mode) |
 | `pnpm check` | typecheck, lint, test, build, then test:e2e, stopping at the first failure |
 | `pnpm generate:api` | Regenerate `src/api/schema.d.ts` from `../api/openapi.yaml` |
 
@@ -150,10 +150,10 @@ its values, and Terraform sets them only on an environment that enables a
 provider (`infra/README.md`, Social sign-in). It fails closed without taking
 password sign in down: a production build refuses an invalid pair, and a
 running app given one shows no provider button, logs why, and keeps email and
-password sign in working. The redirect comes back to `/auth/callback`
+password sign in working. The redirect comes back to `/app/auth/callback`
 (`src/auth/redirect.ts`), where Amplify exchanges the code with PKCE as it
-loads; `scripts/social-sign-in.test.ts` keeps that path, the sign-out path and
-the scopes equal to the app client's in `infra/cognito.tf`.
+loads; `scripts/social-sign-in.test.ts` keeps that path, the sign-out path, the
+scopes and the trigger's refusals equal to what `infra/` and `backend/` have.
 
 ## Hosting
 
@@ -373,6 +373,17 @@ e2e/            Playwright specs and API mocks
   and told (`useMeanwhile` in `TeamLayout.tsx`, `arrival.ts`). Tests share
   one stateful stand in for the API (`src/test/teamApi.ts`); the end to end
   ones run on a fourth build, in the `-team` projects.
+- **Google and Apple sign-in, where the environment has it.** Built like the
+  teams above: everything is in `src/features/social/`, the site reaches it
+  through one object (`SocialFeature`, `src/site/socialFeature.ts`: the buttons,
+  the callback page, the words of the privacy page and the terms), and
+  `amplify.ts` fetches `amplifyRedirect.ts` only there. A build without
+  `VITE_SOCIAL_SIGN_IN` holds none of it (`withoutSocialSignIn` in
+  `vite.config.ts`, `e2e/social-off.spec.ts`). The page to return to is kept in
+  `sessionStorage` (`returnPath.ts`) and is never sent to Cognito or Google. The
+  end to end tests run on two builds of their own, in the `-social` and
+  `-social-waitlist` projects, against a stand in for the Cognito domain
+  (`e2e/cognitoDomain.ts`).
 - **Text stays text.** Scenario and model output is never rendered as HTML.
   Scenario links are shown as text, call audio plays only from this site or
   over https, and web scenarios show a picture of a form with no inputs.

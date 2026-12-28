@@ -77,9 +77,10 @@ pnpm test:e2e
 
 `pnpm check` runs the last five in that order; CI runs `pnpm test:e2e` in
 shards (`frontend/README.md`). One test file:
-`pnpm test src/api/client.test.ts`. The end to end suite serves four builds
-on fixed ports 4173, 4174, 4175 and 4176 (accounts, no accounts, waitlist mode,
-team mode) and fails if any is taken.
+`pnpm test src/api/client.test.ts`. The end to end suite serves six builds
+on fixed ports 4173 to 4178 (accounts, no accounts, waitlist mode, team mode,
+Google sign-in with teams, Google sign-in in waitlist mode) and fails if any is
+taken.
 
 Infrastructure, from `infra/` (Terraform 1.17, tflint, uv; no AWS credentials
 needed or wanted):

@@ -370,14 +370,31 @@ With every provider off the stack is exactly as before.
   (10,000 free on Lite), not at the SAML/OIDC rate. The classic hosted UI is
   Lite's only domain experience; the site never shows it, because it asks for
   the provider directly (`identity_provider`).
+- **Off means absent.** The site only knows the shape of the feature
+  (`frontend/src/site/socialFeature.ts`); its code is in
+  `frontend/src/features/social/` and `frontend/src/auth/amplifyRedirect.ts`,
+  which a build without `VITE_SOCIAL_SIGN_IN` replaces with empty modules, as it
+  does the teams' (`e2e/social-off.spec.ts`).
 - **Flow.** The site calls Amplify's `signInWithRedirect`, which goes through
   the Cognito prefix domain (`<project>-<environment>-signin.auth.<region>.amazoncognito.com`:
-  free, no certificate or DNS) to the provider and back to `/auth/callback`
+  free, no certificate or DNS) to the provider and back to `/app/auth/callback`
   with an authorization code. Amplify exchanges it with PKCE (S256) and checks
   the state it stored. The only page origin the policy gains is that domain,
   in `connect-src`, for the token request; the redirects are navigations.
   Sign out of such a session also ends the domain's session, through its
   logout endpoint, and returns home.
+- **The way back.** The callback is under `/app` because the hosting answers those
+  addresses with the app (any other address without a file is a 404), but it is a
+  page of the site, not of the signed in app. A code that comes back without the
+  state this browser stored is not exchanged, so nobody can be signed in to
+  somebody else's account by a link. The page the person was going to is kept in
+  the tab's session storage and never in `state`, which Cognito and the browser's
+  history see: only a path under `/app`, without what follows a `#`, checked when
+  written and again when read. It stays when the sign-in is cancelled, fails or
+  has to be continued once more. Without one, an invitation to a team that the tab
+  still has is where the person goes (`TeamFeature.waitingPath`); its secret stays
+  where team mode keeps it. The page takes Cognito's error text out of the address,
+  shows only words of its own, and answers a made up error with those words too.
 - **Tokens.** The app client allows the code flow, the scopes `openid`,
   `email` and `aws.cognito.signin.user.admin`, the providers (never
   `COGNITO`, so the domain never offers a password form) and exact callback
@@ -388,6 +405,18 @@ With every provider off the stack is exactly as before.
   authorizer as an SRP one, with no change to it.
 - **Attributes.** Only `email` and `email_verified` are mapped (and the
   provider's subject as the user name). No name or picture is stored.
+- **Verified addresses only.** The trigger refuses a new identity whose provider
+  sends no address or does not say it is verified, before it looks anything up:
+  no account ever carries an address nobody checked, and the answer does not tell
+  whether the address has an account.
+- **Waitlist mode.** Where `signup_mode` is `waitlist` the trigger refuses every
+  new identity that no existing account matches, and the site says that accounts
+  are not open and leads to the waitlist. The pool's
+  `allow_admin_create_user_only` is not relied on: AWS does not say whether it
+  covers federated sign-ups. The mode is the function's handler
+  (`waitlist_handler` or `open_handler`, `infra/signin_link.tf`) and not an
+  environment variable, which the deploy roles could not manage (they may use
+  Lambda's key only for the API function).
 - **Linking.** A first Google or Apple sign-in runs the pre sign-up trigger
   (`backend/src/phishai/signin_link.py`, its own function and role, which may
   only list users and link identities in its pool). If a password account
@@ -402,8 +431,9 @@ With every provider off the stack is exactly as before.
   address was verified once (a Google or Apple account can be made on any
   address its creator could read at the time), which is why only mailboxes
   the provider itself hosts qualify. Any other match is refused with a
-  message that sends the person to their password; with no match the
-  provider identity becomes its own account. Apple's Hide My Email addresses
+  message that sends the person to their password, and so is an account in a
+  state that cannot be linked (a reset an administrator asked for); with no match
+  the provider identity becomes its own account. Apple's Hide My Email addresses
   never match, so they are always their own account. An unconfirmed password
   account is never a target, so nobody can stage an account on someone else's
   address to capture or block their sign-in. Cognito answers the first
@@ -411,7 +441,9 @@ With every provider off the stack is exactly as before.
   the site says the accounts are now connected and asks the person to
   continue once more, which signs in to the linked account. The trigger
   fails closed (any error refuses the sign-in) and logs only its decision and
-  the provider, never an email or identifier.
+  the provider, never an email or identifier. Its role has a permissions boundary
+  of its own (`infra/bootstrap/iam.tf`, `signin_link_boundary`): the API's role
+  can never be given the right to link, nor the trigger's any of the API's.
 - **Not handled.** Google Workspace addresses (not gmail.com) never link:
   trusting them needs the ID token's `hd` claim in a custom attribute, an
   owner decision. A password sign-up with an email a Google or Apple account
@@ -852,10 +884,9 @@ the plan instead of quietly opening or closing sign up. Both environments are
   (`allow_admin_create_user_only`, `infra/cognito.tf`), so Cognito refuses the
   SignUp API for every caller, whatever any page does. Existing users still
   sign in, refresh their session and reset their password; only new accounts
-  are closed. Changing the mode updates the pool in place. A federated
-  identity provider would create users regardless of this setting, so the
-  parked social sign in work (pull request 24) needs its own gate before it
-  ships with the waitlist on.
+  are closed. Changing the mode updates the pool in place. Whether
+  the setting covers a first Google sign-in is not documented, so the pre
+  sign-up trigger refuses those itself (Social sign-in, below).
 - **The same value everywhere.** `signup_mode` reaches the function as
   `SIGNUP_MODE` and the site build as `VITE_SIGNUP_MODE`. Both are required
   and validated: a function without it refuses to start (`ConfigurationError`
