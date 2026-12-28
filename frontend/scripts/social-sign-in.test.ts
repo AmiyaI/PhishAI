@@ -3,16 +3,18 @@
 // (infra/cognito.tf) and the pre sign-up trigger
 // (backend/src/phishai/signin_link.py). Cognito accepts only the exact callback
 // and sign-out URLs and the scopes the client allows, and the site recognises
-// the trigger's refusal by its code, so a drift here fails a sign-in in
+// the trigger's refusals by their codes, so a drift here fails a sign-in in
 // production. This reads the other two files and fails on any difference.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { CALLBACK_PATH, OAUTH_SCOPES, PASSWORD_ACCOUNT_CODE, SIGNED_OUT_PATH, SOCIAL_PROVIDERS } from '../src/auth/redirect.ts'
+import { CALLBACK_PATH, OAUTH_SCOPES, SIGNED_OUT_PATH, SOCIAL_PROVIDERS, TRIGGER_CODES } from '../src/auth/redirect.ts'
+import { socialPrivacy } from '../src/features/social/words.ts'
 
-const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
-const COGNITO_TF = read('../../infra/cognito.tf')
-const MAIN_TF = read('../../infra/main.tf')
-const TRIGGER = read('../../backend/src/phishai/signin_link.py')
+const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+const COGNITO_TF = read('infra/cognito.tf')
+const MAIN_TF = read('infra/main.tf')
+const TRIGGER_TF = read('infra/signin_link.tf')
+const TRIGGER = read('backend/src/phishai/signin_link.py')
 
 function one(text: string, pattern: RegExp): string {
   const matches = [...text.matchAll(pattern)]
@@ -47,7 +49,22 @@ describe('social sign-in agrees across the site, the infrastructure and the trig
     expect(one(TRIGGER, /^PROVIDERS: Final = (\{.*\})$/gm)).toBe('{"google": "Google", "signinwithapple": "SignInWithApple"}')
   })
 
-  it('recognises the trigger\'s refusal by its code', () => {
-    expect(one(TRIGGER, /^REFUSED_CODE: Final = "([A-Z_]+)"$/gm)).toBe(PASSWORD_ACCOUNT_CODE)
+  it('has copy for each of the trigger\'s refusals, and for no other', () => {
+    const codes = [...TRIGGER.matchAll(/^[A-Z]+_CODE: Final = "([A-Z_]+)"$/gm)].map((match) => match[1])
+    expect(codes.toSorted()).toEqual(Object.keys(TRIGGER_CODES).toSorted())
+  })
+
+  it('runs the handler that makes no account where the site shows the waitlist', () => {
+    const [, waitlist, open] = /handler\s*=\s*var\.signup_mode == "waitlist" \? "phishai\.signin_link\.(\w+)" : "phishai\.signin_link\.(\w+)"/.exec(TRIGGER_TF) ?? []
+    expect([waitlist, open]).toEqual(['waitlist_handler', 'open_handler'])
+    for (const handler of [waitlist, open]) expect(TRIGGER).toContain(`def ${handler ?? ''}(`)
+  })
+
+  it('asks Google for the email and the identifier the privacy page names, and for nothing else', () => {
+    const google = COGNITO_TF.slice(COGNITO_TF.indexOf('"aws_cognito_identity_provider" "google"'), COGNITO_TF.indexOf('"aws_cognito_identity_provider" "apple"'))
+    expect(one(google, /authorize_scopes\s*=\s*"([^"]*)"/g)).toBe('openid email')
+    const mapped = [...(/attribute_mapping = \{([^}]*)\}/.exec(google)?.[1] ?? '').matchAll(/(\w+)\s*=\s*"(\w+)"/g)].map((match) => match[2])
+    expect(mapped).toEqual(['sub', 'email', 'email_verified'])
+    expect(JSON.stringify(socialPrivacy(['google']).paragraphs)).toContain('three things: your email address, whether Google has checked that it is yours, and an identifier')
   })
 })

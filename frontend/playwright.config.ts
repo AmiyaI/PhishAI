@@ -6,6 +6,8 @@ const AUTH_PORT = 4173
 const PUBLIC_PORT = 4174
 const WAITLIST_PORT = 4175
 const TEAM_PORT = 4176
+const SOCIAL_PORT = 4177
+const SOCIAL_WAITLIST_PORT = 4178
 /** The policy tests that are about styles and markup, which the other engines run; the sound and media tests rely on Chromium's audio behaviour. */
 const ENGINE_CSP_TESTS = /the public site runs under the deployed policy|per element styles added at run time|company logos and brand colours/
 /** The specs the policy projects of the other two engines run: the policy tests above, and every public page of each build variant. */
@@ -52,7 +54,7 @@ export default defineConfig({
     // The site as deployed with accounts enabled.
     ...looks.map((look) => ({
       ...look,
-      testIgnore: /public-only(-seo)?\.spec\.ts|scroll-fallback\.spec\.ts|waitlist(-seo|-screenshots)?\.spec\.ts|team(-screenshots)?\.spec\.ts/,
+      testIgnore: /public-only(-seo)?\.spec\.ts|scroll-fallback\.spec\.ts|waitlist(-seo|-screenshots)?\.spec\.ts|team(-screenshots)?\.spec\.ts|social-(sign-in|signup-closed)\.spec\.ts/,
       use: { ...look.use, baseURL: `http://localhost:${AUTH_PORT}` },
     })),
     // A real browser without scroll driven animations (Firefox with them switched off), for the
@@ -125,15 +127,27 @@ export default defineConfig({
       testMatch: /team(-screenshots)?\.spec\.ts/,
       use: { ...look.use, baseURL: `http://localhost:${TEAM_PORT}` },
     })),
+    // The site as built for an environment with Google and Apple sign-in (VITE_SOCIAL_SIGN_IN), with teams, whose invitations
+    // it has to carry, and in waitlist mode, where it makes no account. The builds above have neither, which
+    // social-off.spec.ts holds them to.
+    ...looks.map((look) => ({
+      ...look,
+      name: `${look.name}-social`,
+      testMatch: /social-sign-in\.spec\.ts/,
+      use: { ...look.use, baseURL: `http://localhost:${SOCIAL_PORT}` },
+    })),
+    ...looks.map((look) => ({
+      ...look,
+      name: `${look.name}-social-waitlist`,
+      testMatch: /social-signup-closed\.spec\.ts/,
+      use: { ...look.use, baseURL: `http://localhost:${SOCIAL_WAITLIST_PORT}` },
+    })),
   ],
   webServer: [
     server(AUTH_PORT, '.e2e/accounts', {
       VITE_COGNITO_USER_POOL_ID: E2E_COGNITO.userPoolId,
       VITE_COGNITO_CLIENT_ID: E2E_COGNITO.clientId,
       VITE_AWS_REGION: E2E_COGNITO.region,
-      // Social sign-in on, so every page check (axe, both themes, phone) covers its buttons.
-      VITE_COGNITO_OAUTH_DOMAIN: E2E_OAUTH_DOMAIN,
-      VITE_SOCIAL_SIGN_IN: 'google apple',
     }),
     server(PUBLIC_PORT, '.e2e/public', {}),
     server(WAITLIST_PORT, '.e2e/waitlist', {
@@ -147,6 +161,22 @@ export default defineConfig({
       VITE_COGNITO_CLIENT_ID: E2E_COGNITO.clientId,
       VITE_AWS_REGION: E2E_COGNITO.region,
       VITE_TEAM_MODE: 'on',
+    }),
+    server(SOCIAL_PORT, '.e2e/social', {
+      VITE_COGNITO_USER_POOL_ID: E2E_COGNITO.userPoolId,
+      VITE_COGNITO_CLIENT_ID: E2E_COGNITO.clientId,
+      VITE_AWS_REGION: E2E_COGNITO.region,
+      VITE_TEAM_MODE: 'on',
+      VITE_COGNITO_OAUTH_DOMAIN: E2E_OAUTH_DOMAIN,
+      VITE_SOCIAL_SIGN_IN: 'google apple',
+    }),
+    server(SOCIAL_WAITLIST_PORT, '.e2e/social-waitlist', {
+      VITE_COGNITO_USER_POOL_ID: E2E_COGNITO.userPoolId,
+      VITE_COGNITO_CLIENT_ID: E2E_COGNITO.clientId,
+      VITE_AWS_REGION: E2E_COGNITO.region,
+      VITE_SIGNUP_MODE: 'waitlist',
+      VITE_COGNITO_OAUTH_DOMAIN: E2E_OAUTH_DOMAIN,
+      VITE_SOCIAL_SIGN_IN: 'google',
     }),
     // The badge art's review sheet, from the dev server, only while the review screenshots are captured.
     ...(process.env.SCREENSHOTS

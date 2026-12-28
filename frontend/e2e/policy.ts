@@ -9,11 +9,12 @@ import type { Page } from '@playwright/test'
 import { parseCsp, readSiteHeaders, serializeCsp, siteAppRoot } from '../scripts/hosting.ts'
 import { E2E_API_URL, E2E_AUDIO_ORIGIN } from './env.ts'
 
-export function testPolicy(): string {
+/** `extraConnect`: what infra/hosting/render-custom-http.sh adds to connect-src for the environment (the Cognito domain of a Google sign-in). */
+export function testPolicy(extraConnect: readonly string[] = []): string {
   const deployed = readSiteHeaders(siteAppRoot()).get('content-security-policy')
   if (!deployed) throw new Error('customHttp.yml has no Content-Security-Policy.')
   const csp = parseCsp(deployed)
-  csp.set('connect-src', [...(csp.get('connect-src') ?? []), new URL(E2E_API_URL).origin])
+  csp.set('connect-src', [...(csp.get('connect-src') ?? []), ...extraConnect, new URL(E2E_API_URL).origin])
   csp.set('media-src', [...(csp.get('media-src') ?? []), E2E_AUDIO_ORIGIN])
   csp.delete('upgrade-insecure-requests')
   return serializeCsp(csp)
@@ -29,7 +30,7 @@ declare global {
 }
 
 /** Serves every page of the site with the policy and records violations from the first byte. */
-export async function enforcePolicy(page: Page, baseURL: string) {
+export async function enforcePolicy(page: Page, baseURL: string, policy = POLICY) {
   await page.addInitScript(() => {
     globalThis.cspViolations = []
     document.addEventListener('securitypolicyviolation', (event) => {
@@ -41,7 +42,7 @@ export async function enforcePolicy(page: Page, baseURL: string) {
     async (route) => {
       if (route.request().resourceType() !== 'document') return route.fallback()
       const response = await route.fetch()
-      await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': POLICY } })
+      await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': policy } })
     },
   )
 }
