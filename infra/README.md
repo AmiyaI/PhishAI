@@ -1119,8 +1119,8 @@ and password reset for everybody else.
    the domain's SES identity and three `_domainkey` CNAME records, and lets the
    apply roles create Cognito's email service linked role. It changes no MX or
    SPF record, so the mailbox at the domain works as before.
-3. Wait until this prints `True SUCCESS`, usually within minutes, at most 72
-   hours:
+3. Wait until this prints `True SUCCESS`. If it has not after a day, compare the
+   three records in the zone with what the SES console asks for:
 
    ```sh
    aws sesv2 get-email-identity --region us-east-1 --email-identity phishai.co --query '[VerifiedForSendingStatus,DkimAttributes.Status]' --output text
