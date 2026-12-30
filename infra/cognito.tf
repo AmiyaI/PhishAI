@@ -40,21 +40,30 @@ resource "aws_cognito_user_pool" "main" {
     attributes_require_verification_before_update = ["email"]
   }
 
+  # The words of the sign up and password reset email. Null keeps Cognito's own.
+  # {####} is the code; Cognito uses the same message for both. Turning SES off
+  # again leaves these words in place, which is harmless.
   verification_message_template {
     default_email_option = "CONFIRM_WITH_CODE"
+    email_subject        = var.ses_email_enabled ? "Your PhishAI code" : null
+    email_message = var.ses_email_enabled ? join("", [
+      "<p>Your PhishAI code is <strong>{####}</strong></p>",
+      "<p>Enter it on the PhishAI page you have open. It confirms your email address or resets your password.</p>",
+      "<p>Nobody from PhishAI will ever ask you for this code. If you did not ask for it, you can ignore this email.</p>",
+    ]) : null
   }
 
-  # Cognito's own sender, accepted for this scale: with the default
-  # configuration Cognito sends at most 50 emails a day per AWS account (not
-  # adjustable, resets at 09:00 UTC), and sign up codes and password resets
-  # beyond that are not delivered that day. AWS: "For typical production
-  # environments, the default email limit is below the required delivery
-  # volume." Moving to SES (email_sending_account = "DEVELOPER" with a verified
-  # identity) lifts it.
+  # Off: Cognito's own sender, at most 50 emails a day per AWS account (not
+  # adjustable, resets at 09:00 UTC); codes beyond that are not delivered that
+  # day. On: Amazon SES, from the domain identity infra/bootstrap/email.tf
+  # creates, under the account's own SES limits. Cognito sends with its service
+  # linked role, so the identity needs no policy.
   # https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html
   # https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html
   email_configuration {
-    email_sending_account = "COGNITO_DEFAULT"
+    email_sending_account = var.ses_email_enabled ? "DEVELOPER" : "COGNITO_DEFAULT"
+    source_arn            = var.ses_email_enabled ? "arn:${local.partition}:ses:${var.region}:${local.account_id}:identity/${var.domain_name}" : null
+    from_email_address    = var.ses_email_enabled ? "PhishAI <no-reply@${var.domain_name}>" : null
   }
 }
 

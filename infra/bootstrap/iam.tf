@@ -688,6 +688,17 @@ resource "aws_iam_role_policy" "apply" {
         Resource  = "arn:${local.p}:iam::${local.a}:role/aws-service-role/ops.apigateway.amazonaws.com/*"
         Condition = { StringEquals = { "iam:AWSServiceName" = "ops.apigateway.amazonaws.com" } }
       },
+      # Cognito creates its email role with the caller's credentials when a
+      # user pool is set to send through SES (ses_email_enabled). The role may
+      # only send from this account's verified identities.
+      # https://docs.aws.amazon.com/cognito/latest/developerguide/using-service-linked-roles.html
+      {
+        Sid       = "CognitoEmailServiceLinkedRole"
+        Effect    = "Allow"
+        Action    = "iam:CreateServiceLinkedRole"
+        Resource  = "arn:${local.p}:iam::${local.a}:role/aws-service-role/email.cognito-idp.amazonaws.com/*"
+        Condition = { StringEquals = { "iam:AWSServiceName" = "email.cognito-idp.amazonaws.com" } }
+      },
       {
         Sid    = "Function"
         Effect = "Allow"

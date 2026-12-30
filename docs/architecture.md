@@ -121,10 +121,15 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   concurrency costs nothing; the account must keep 100 unreserved. HTTP API
   throttling is set per route so a flood on the public demo routes cannot use
   up the request rate of the signed in routes.
-- Cognito's built in email sender sends at most 50 messages a day per AWS
-  account (not adjustable, resets at 09:00 UTC), which also limits how fast
-  accounts can be created. That is accepted at this scale; moving to SES
-  lifts it when needed.
+- Sign up codes and password resets go out with Cognito's built in sender, at
+  most 50 a day per AWS account (not adjustable, resets at 09:00 UTC), which
+  also limits how fast accounts can be created. With `ses_email_enabled` they
+  go through the account's own Amazon SES instead, from
+  `no-reply@phishai.co`, under the limit AWS grants the account (infra/
+  README.md, Sign up email). It is off in both environments. SES then charges
+  about 0.10 US dollars per 1,000 emails. With the 50 a day gone, what slows
+  somebody signing up with other people's addresses is Cognito's own request
+  limits, and the budget alert.
 - `max_tokens` is set on every model call and input length is validated.
 - An AWS Budget alerts by email at a monthly threshold (`monthly_budget_usd`,
   10 US dollars). It is an alert, not a cap, and it is account wide: Bedrock

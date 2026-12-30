@@ -5,6 +5,14 @@
 # create or existing before the first apply (step github-oidc-provider).
 
 mock_provider "aws" {
+  mock_resource "aws_sesv2_email_identity" {
+    defaults = {
+      dkim_signing_attributes = {
+        tokens = ["exampletoken1", "exampletoken2", "exampletoken3"]
+      }
+    }
+  }
+
   mock_data "aws_caller_identity" {
     defaults = {
       account_id = "111122223333"

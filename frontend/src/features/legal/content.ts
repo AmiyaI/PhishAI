@@ -21,7 +21,7 @@ export const privacy: LegalDocument = {
   title: 'Privacy',
   path: '/privacy',
   description: 'What PhishAI keeps about you, why, and what it never stores.',
-  updated: '27 December 2026',
+  updated: '30 December 2026',
   intro: 'PhishAI is a training tool. This page explains what it keeps about you and why.',
   sections: [
     {
@@ -34,6 +34,7 @@ export const privacy: LegalDocument = {
       heading: 'Your account',
       paragraphs: [
         'Sign in is run by Amazon Cognito. It keeps your email address and handles your password, which PhishAI never sees.',
+        'Amazon also sends the codes that confirm your address or reset your password. If an email to an address bounces or is reported as spam, Amazon may keep that address on a list, so that it is not written to again.',
         'When you train, each answer is recorded with the scenario it belongs to, when you gave it and, for a first answer in a round, how long it took. Those records, with your XP, streak and achievements, power your progress page and decide which warning signs your next scenarios focus on.',
         'PhishAI also keeps the time zone your browser reports when you start a round, so that your streak and daily XP limits follow your own days.',
       ],

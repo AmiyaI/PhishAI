@@ -487,6 +487,7 @@ prod's values; `environments/dev.tfvars` lowers them for dev.
 | `api_throttling_burst_limit`, `api_throttling_rate_limit` | `10`, `5` (dev `5`, `2`) | Each signed-in route, and the stage default. |
 | `demo_throttling_burst_limit`, `demo_throttling_rate_limit` | `10`, `5` (dev `5`, `2`) | Each public demo route. |
 | `waitlist_throttling_burst_limit`, `waitlist_throttling_rate_limit` | `5`, `1` | The public waitlist route, on its own bucket. |
+| `ses_email_enabled` | `false` | Sign up codes and password resets through the account's Amazon SES instead of Cognito's own sender, which stops at 50 a day. Only after the steps in [Sign up email](#sign-up-email). |
 | `signup_mode` | none (required; dev `open`, prod `open`) | `open` (Cognito self sign up) or `waitlist` (self sign up disabled at the user pool, the site shows the waitlist). Reaches the user pool, the function (`SIGNUP_MODE`) and the site build (`VITE_SIGNUP_MODE`) ([Waitlist](#waitlist)). |
 | `waitlist_ip_daily_quota` | `5` (dev `5`) | Waitlist requests per network (IPv4 address or IPv6 /48) per UTC day. |
 | `waitlist_global_daily_quota` | `500` (dev `100`) | Waitlist requests across everyone per UTC day. At least `waitlist_ip_daily_quota`. When used up, the daily limit alarm fires. |
@@ -1092,6 +1093,67 @@ or wait.
 **Rotating the network key** (the HMAC key behind each network's daily
 count): raise `waitlist_network_key_generation` in `environments/<env>.tfvars`
 in a pull request. Today's per network counts restart; nothing else changes.
+
+### Sign up email
+
+Cognito's own sender stops at 50 emails a day for the whole AWS account, dev
+and prod together: sign up codes and password resets beyond that are not
+delivered that day. With `ses_email_enabled` they go through Amazon SES from
+`no-reply@<domain_name>`, in PhishAI's own words, under the limit AWS grants.
+
+**The order matters.** A new account is in the SES sandbox, where SES delivers
+only to addresses you have verified. Turning the switch on there stops sign up
+and password reset for everybody else.
+
+1. See what the account has:
+
+   ```sh
+   aws sesv2 list-email-identities --region us-east-1 --query 'EmailIdentities[].[IdentityName,SendingEnabled]' --output text
+   aws sesv2 get-account --region us-east-1 --query '[ProductionAccessEnabled,SendQuota.Max24HourSend]' --output text
+   ```
+
+   If the first already lists the domain, import it before step 2, in
+   `infra/bootstrap`: `terraform import aws_sesv2_email_identity.domain <domain_name>`,
+   and any of its DKIM records that are already in the zone.
+2. Apply bootstrap ([Changing bootstrap](#changing-bootstrap)). The plan adds
+   the domain's SES identity and three `_domainkey` CNAME records, and lets the
+   apply roles create Cognito's email service linked role. It changes no MX or
+   SPF record, so the mailbox at the domain works as before.
+3. Wait until this prints `True SUCCESS`, usually within minutes, at most 72
+   hours:
+
+   ```sh
+   aws sesv2 get-email-identity --region us-east-1 --email-identity phishai.co --query '[VerifiedForSendingStatus,DkimAttributes.Status]' --output text
+   ```
+4. In the SES console (us-east-1), Account dashboard, choose **Request
+   production access**: mail type **Transactional**, the site's address, and
+   your email as the contact. AWS answers within 96 hours and may ask what you
+   send. The answer: a code when somebody creates an account or resets their
+   password, never marketing, and SES's suppression list for addresses that
+   bounce or complain.
+5. **Only when step 1's second command prints `True`** and a limit you are happy
+   with: set `ses_email_enabled = true` in `environments/dev.tfvars`, by pull
+   request.
+6. On dev, create an account with an address you did **not** verify in SES, and
+   reset its password. Both codes arrive, from `no-reply@<domain_name>`, not in
+   spam. In the message's original, `dkim=pass` and `dmarc=pass` (or no DMARC
+   record) name the domain.
+7. Do the same in `environments/prod.tfvars`, and repeat step 6 there.
+
+**To turn it off,** set it to `false` and deploy: Cognito's sender is back, with
+its 50 a day.
+
+**An address that gets no code** may be on the account's suppression list,
+after a bounce or a complaint. The list keeps the address until it is removed,
+so removing it is also part of answering a request to delete somebody's data:
+
+```sh
+aws sesv2 get-suppressed-destination --region us-east-1 --email-address "$ADDRESS"
+aws sesv2 delete-suppressed-destination --region us-east-1 --email-address "$ADDRESS"
+```
+
+AWS can pause sending for the account when too many emails bounce or are
+reported. The SES console's Reputation metrics page shows both rates.
 
 ### Team mode
 

@@ -371,6 +371,16 @@ variable "signup_mode" {
   }
 }
 
+# While the account is in the SES sandbox, SES delivers only to addresses the
+# owner has verified, so turning this on too early stops sign up for everybody
+# else. Terraform cannot read the sandbox status; the runbook checks it first.
+variable "ses_email_enabled" {
+  description = "Whether Cognito sends sign up codes and password resets through this account's Amazon SES (true) or its own built in sender, at most 50 a day for the whole account (false). Needs the domain verified in SES and the account out of the SES sandbox first (infra/README.md, Sign up email)."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "team_mode_enabled" {
   description = "Whether teams exist in this environment (docs/architecture.md, Team mode): a manager invites people by link, assigns practice and prints a completion report. Off unless the owner turns it on per environment. On: API Gateway gets the operations api/openapi.yaml marks x-feature: team, the function TEAM_MODE, TEAM_SEAT_LIMIT and TEAM_DAILY_QUOTA_PERCENT, and the site build VITE_TEAM_MODE. Off: none of these exist, and the plan, the API and the site are what they are without the feature. infra/README.md, Team mode, says what to do first."
   type        = bool

@@ -5,6 +5,14 @@
 # infra/environments.json (dev and prod).
 
 mock_provider "aws" {
+  mock_resource "aws_sesv2_email_identity" {
+    defaults = {
+      dkim_signing_attributes = {
+        tokens = ["exampletoken1", "exampletoken2", "exampletoken3"]
+      }
+    }
+  }
+
   mock_data "aws_caller_identity" {
     defaults = {
       account_id = "111122223333"
@@ -374,6 +382,38 @@ run "deploy_policies_do_not_escalate" {
       ]).Resource == "arn:aws:route53:::hostedzone/Z0EXAMPLE0ZONE"
     ])
     error_message = "DNS changes must be limited to the project hosted zone."
+  }
+
+  # A service linked role only for the two services whose set up needs one.
+  assert {
+    condition = alltrue([
+      for p in values(aws_iam_role_policy.apply) : toset([
+        for s in jsondecode(p.policy).Statement : "${s.Condition.StringEquals["iam:AWSServiceName"]} ${s.Resource}"
+        if contains(flatten([s.Action]), "iam:CreateServiceLinkedRole") && s.Effect == "Allow"
+        ]) == toset([
+        for service in ["ops.apigateway.amazonaws.com", "email.cognito-idp.amazonaws.com"] :
+        "${service} arn:aws:iam::111122223333:role/aws-service-role/${service}/*"
+      ])
+    ])
+    error_message = "The apply roles may create the API Gateway and Cognito email service linked roles only."
+  }
+
+  # The owner alone changes who may send as the domain.
+  assert {
+    condition = alltrue([
+      for p in concat(values(aws_iam_role_policy.apply), values(aws_iam_policy.apply_stack_resources)) :
+      !strcontains(p.policy, "\"ses:")
+    ])
+    error_message = "No deploy role may change the SES identity."
+  }
+
+  assert {
+    condition = alltrue([
+      aws_sesv2_email_identity.domain.email_identity == "phishai.co",
+      length(aws_route53_record.email_dkim) == 3,
+      alltrue([for r in aws_route53_record.email_dkim : r.type == "CNAME" && endswith(r.name, "._domainkey.phishai.co") && alltrue([for v in r.records : endswith(v, ".dkim.amazonses.com")])]),
+    ])
+    error_message = "Bootstrap must verify the domain in SES with its three DKIM records and touch no other record."
   }
 
   # Each environment may change only its own API host's records.

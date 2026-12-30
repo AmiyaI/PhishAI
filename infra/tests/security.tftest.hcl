@@ -1051,6 +1051,47 @@ run "open_sign_up_keeps_self_sign_up" {
   }
 }
 
+# Sign up email: Cognito's own sender unless the owner turns SES on.
+run "sign_up_email_uses_cognito_s_sender_by_default" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      one(aws_cognito_user_pool.main.email_configuration).email_sending_account == "COGNITO_DEFAULT",
+      one(aws_cognito_user_pool.main.email_configuration).source_arn == null,
+      one(aws_cognito_user_pool.main.email_configuration).from_email_address == null,
+    ])
+    error_message = "With ses_email_enabled off, Cognito must send with its own sender and name no SES identity."
+  }
+}
+
+run "sign_up_email_goes_through_ses_when_on" {
+  command = apply
+
+  variables {
+    ses_email_enabled = true
+  }
+
+  assert {
+    condition = alltrue([
+      one(aws_cognito_user_pool.main.email_configuration).email_sending_account == "DEVELOPER",
+      one(aws_cognito_user_pool.main.email_configuration).source_arn == "arn:aws:ses:us-east-1:111122223333:identity/phishai.co",
+      one(aws_cognito_user_pool.main.email_configuration).from_email_address == "PhishAI <no-reply@phishai.co>",
+    ])
+    error_message = "With ses_email_enabled on, Cognito must send from the project's own SES domain identity."
+  }
+
+  # Cognito refuses a message without the code's placeholder.
+  assert {
+    condition = alltrue([
+      one(aws_cognito_user_pool.main.verification_message_template).default_email_option == "CONFIRM_WITH_CODE",
+      strcontains(one(aws_cognito_user_pool.main.verification_message_template).email_message, "{####}"),
+      !strcontains(one(aws_cognito_user_pool.main.verification_message_template).email_message, "href"),
+    ])
+    error_message = "The email must carry the code, and no link: PhishAI teaches people not to follow links in emails."
+  }
+}
+
 run "waitlist_mode_closes_self_sign_up_at_the_user_pool" {
   command = apply
 
