@@ -88,13 +88,6 @@ def federated_event(
     }
 
 
-def test_native_sign_up_is_left_alone() -> None:
-    cognito = FakeCognito([native()])
-    event = federated_event() | {"triggerSource": "PreSignUp_SignUp"}
-    assert decide(cognito, event) == "native"
-    assert cognito.calls == []
-
-
 def test_no_password_account_means_a_separate_federated_user() -> None:
     cognito = FakeCognito()
     assert decide(cognito, federated_event()) == "separate"
@@ -254,6 +247,16 @@ def test_federated_users_with_the_same_email_are_not_link_targets() -> None:
     assert decide(cognito, federated_event()) == "separate"
 
 
+@pytest.mark.parametrize("name", ["signinwithapple_9", "SignInWithApple_9", "google_2"])
+def test_a_federated_user_given_a_password_is_still_not_a_link_target(name: str) -> None:
+    # Setting a password on a federated user makes its status CONFIRMED (Cognito Developer Guide,
+    # Linking federated users). Its address was vouched for by a provider, never proved by a code
+    # sent there, so whoever holds it must not receive the mailbox owner's Google sign-in.
+    cognito = FakeCognito([native(status="CONFIRMED", name=name)])
+    assert decide(cognito, federated_event()) == "separate"
+    assert cognito.linked() == []
+
+
 def test_a_password_account_typed_with_capitals_is_found() -> None:
     cognito = FakeCognito([native(EMAIL, name="native-user")])
     assert decide(cognito, federated_event(email="Learner@Gmail.com")) == "linked"
@@ -325,6 +328,21 @@ def test_each_mode_has_its_handler(monkeypatch: pytest.MonkeyPatch) -> None:
     # What the pool itself decides about a password sign-up is not this function's to change.
     password = event | {"triggerSource": "PreSignUp_SignUp"}
     assert waitlist_handler(password, cast(Any, None)) is password
+
+
+def test_a_password_sign_up_is_left_alone_without_a_cognito_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # While a provider is on, every password sign-up waits for this function: it must not depend on
+    # a client it does not use, whose creation costs time in a cold start and can fail.
+    def refuse() -> Any:
+        raise AssertionError("a password sign-up created the Cognito client")
+
+    monkeypatch.setattr(signin_link, "_cognito", refuse)
+    for handler in (open_handler, waitlist_handler):
+        for source in ("PreSignUp_SignUp", "PreSignUp_AdminCreateUser"):
+            event = federated_event() | {"triggerSource": source}
+            assert handler(event, cast(Any, None)) is event
 
 
 def _logged(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:

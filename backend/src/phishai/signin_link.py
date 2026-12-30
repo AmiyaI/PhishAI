@@ -1,7 +1,8 @@
 """Cognito pre sign-up trigger: decides what a first Google or Apple sign-in becomes.
 
 Cognito invokes this function before it creates a user. For a native sign-up
-(PreSignUp_SignUp, PreSignUp_AdminCreateUser) it returns the event unchanged. For the first
+(PreSignUp_SignUp, PreSignUp_AdminCreateUser) it returns the event unchanged, before anything
+else, because while a provider is on every password sign-up waits for it. For the first
 sign-in of a Google or Apple identity (PreSignUp_ExternalProvider) it does exactly one of these:
 
 - The provider sent no email address, or did not say it is verified: the sign-in is refused with
@@ -20,25 +21,31 @@ here again: Cognito signs them in without a sign-up, in either mode.
 
 The mode is the handler infra/signin_link.tf names, open_handler or waitlist_handler, from the
 same signup_mode as the pool and the site. It is not left to the pool's
-allow_admin_create_user_only: Cognito's documentation does not say that it stops a federated
-sign-up. It is not an environment variable either: the deploy roles may not use the key that
-encrypts one on any function but the API's (infra/bootstrap/iam.tf,
-DenyKeyUseOutsideOwnFunctionEnvironment).
+allow_admin_create_user_only: Cognito's documentation describes it as a setting of the SignUp
+operation and does not say what it does to a federated sign-up. It is not an environment
+variable either: the deploy roles may not use the key that encrypts one on any function but the
+API's (infra/bootstrap/iam.tf, DenyKeyUseOutsideOwnFunctionEnvironment).
 
-Why "authoritative". AWS warns that AdminLinkProviderForUser "allows a user with an external
-federated identity to sign in as an existing user in the user pool", so it must only be used
-"with external IdPs and provider attributes that have been trusted by the application owner"
-(Cognito Developer Guide, Linking federated users to an existing user profile). A provider's
-`email_verified` says the address was verified at some point, not that its owner controls the
-mailbox today: a Google or Apple account can be registered on any address the person could
-read once (a former employer's, an expired domain). Only a mailbox the provider itself hosts
-cannot be registered that way, so linking needs all of:
+Why "authoritative". Google says it is authoritative for an address that ends in @gmail.com,
+and that for one that does not and has no `hd` claim "ownership of the third party email account
+may have since changed" (Verify the Google ID token on your server side). AWS warns that
+AdminLinkProviderForUser "allows a user with an external federated identity to sign in as an
+existing user in the user pool", so it must only be used "with external IdPs and provider
+attributes that have been trusted by the application owner" (Cognito Developer Guide, Linking
+federated users to an existing user profile). A provider's `email_verified` says the address was
+verified at some point, not that its owner controls the mailbox today: a Google or Apple account
+can be registered on any address the person could read once (a former employer's, an expired
+domain). Only a mailbox the provider itself hosts cannot be registered that way, so linking needs
+all of:
 
 - `email_verified` is true (Google and Apple send it as a string or a boolean),
 - the address is in a domain the provider hosts (AUTHORITATIVE_DOMAINS): gmail.com and
   googlemail.com for Google, icloud.com, me.com and mac.com for Apple,
 - the password account is CONFIRMED and its own `email_verified` is true, so it was proved by
-  a code sent to that address and nobody can stage an account on someone else's address.
+  a code sent to that address and nobody can stage an account on someone else's address. A
+  federated user is never one, whatever its status: "You can set a password for the
+  automatically created federated user profile", which turns its status to CONFIRMED (the same
+  page), while its address was only ever vouched for by a provider.
 
 Apple's Hide My Email addresses (privaterelay.appleid.com) are their own identity: they never
 match a password account, so such a sign-in always becomes a separate account. An address
@@ -166,30 +173,31 @@ def _users(cognito: CognitoAdmin, pool_id: str, email: str) -> Iterator[Mapping[
 def password_accounts(cognito: CognitoAdmin, pool_id: str, email: str) -> dict[str, bool]:
     """The verified password accounts with this email: user name, and whether it can be linked.
 
-    Cognito compares the filter value exactly, and a person may have typed capitals when they
-    signed up, so the address is looked up as given and in lower case. Only a CONFIRMED account
-    can be linked; one in any other state (a password reset asked for by an administrator) still
-    counts as existing, so no second account is made beside it.
+    A person may type capitals in one place and not in the other. The Developer Guide says that
+    ListUsers searches ignore case (Searching for user accounts), the API reference says it of
+    some attributes only, so the address is looked up as given and in lower case. Only a
+    CONFIRMED account can be linked; one in any other state (a password reset asked for by an
+    administrator) still counts as existing, so no second account is made beside it.
     """
     accounts: dict[str, bool] = {}
     for candidate in dict.fromkeys([email, email.lower()]):
         for user in _users(cognito, pool_id, candidate):
             attributes = {a.get("Name"): a.get("Value") for a in user.get("Attributes", [])}
-            status = user.get("UserStatus")
-            if status not in NOT_PASSWORD_ACCOUNTS and is_true(attributes.get("email_verified")):
-                accounts[str(user["Username"])] = status == "CONFIRMED"
+            status, name = user.get("UserStatus"), str(user["Username"])
+            if status in NOT_PASSWORD_ACCOUNTS or provider_of(name) is not None:
+                continue
+            if is_true(attributes.get("email_verified")):
+                accounts[name] = status == "CONFIRMED"
     return accounts
 
 
 def decide(cognito: CognitoAdmin, event: Mapping[str, Any], *, new_accounts: bool) -> str:
-    """Links, refuses (raises SignInRefused) or lets Cognito create a separate user.
+    """Links a first federated sign-in, refuses it (SignInRefused) or lets Cognito create a user.
 
     `new_accounts` is false in waitlist mode, where only an account that exists may sign in.
 
-    Returns the decision for the log: "native", "separate" or "linked".
+    Returns the decision for the log: "separate" or "linked".
     """
-    if event.get("triggerSource") != EXTERNAL_PROVIDER_TRIGGER:
-        return "native"
     identity = provider_of(str(event.get("userName", "")))
     if identity is None:
         # Only Google and Apple are configured; anything else is a misconfiguration.
@@ -237,6 +245,8 @@ def _cognito() -> CognitoAdmin:
 
 
 def _handle(event: dict[str, Any], *, new_accounts: bool) -> dict[str, Any]:
+    if event.get("triggerSource") != EXTERNAL_PROVIDER_TRIGGER:
+        return event
     provider = _provider_label(event)
     try:
         decision = decide(_cognito(), event, new_accounts=new_accounts)
@@ -257,10 +267,7 @@ def _handle(event: dict[str, Any], *, new_accounts: bool) -> dict[str, Any]:
             extra={"decision": "failed", "provider": provider, **error_fields(error)},
         )
         raise SignInRefused(FAILED_MESSAGE) from None
-    if decision != "native":
-        logger.info(
-            "Federated sign-in decided.", extra={"decision": decision, "provider": provider}
-        )
+    logger.info("Federated sign-in decided.", extra={"decision": decision, "provider": provider})
     return event
 
 
