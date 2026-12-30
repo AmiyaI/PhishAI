@@ -184,6 +184,8 @@ resource "aws_cognito_identity_provider" "google" {
   }
 
   lifecycle {
+    # Switched off, the app client stops naming the provider before it is deleted.
+    create_before_destroy = true
     ignore_changes = [
       provider_details["attributes_url"],
       provider_details["attributes_url_add_attributes"],
@@ -221,6 +223,8 @@ resource "aws_cognito_identity_provider" "apple" {
   }
 
   lifecycle {
+    # Switched off, the app client stops naming the provider before it is deleted.
+    create_before_destroy = true
     ignore_changes = [
       provider_details["attributes_url"],
       provider_details["attributes_url_add_attributes"],

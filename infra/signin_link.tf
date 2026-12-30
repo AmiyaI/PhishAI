@@ -8,7 +8,13 @@
 # Its own function and role, not the API's: it is the only code that may link
 # identities, and the API function is never granted that. It ships in the
 # same package as the API (var.lambda_zip_path) with its own handler.
-
+#
+# While it is attached, every password sign-up waits for it too, so switching
+# the providers off must detach it from the pool before it is deleted: a pool
+# that names a deleted function refuses every sign-up. create_before_destroy on
+# the function and its permission is what puts the pool's update first
+# (.github/scripts/test_environments.py).
+# https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-working-with-lambda-triggers.html
 
 # The trigger's own permissions boundary, created by infra/bootstrap. Not the API
 # function's: neither role can be given what only the other may do. A plan that
@@ -99,8 +105,10 @@ resource "aws_lambda_function" "signin_link" {
   # the deploy roles may use the key that encrypts one only for the API function
   # (infra/bootstrap/iam.tf, function_environment_key_actions), so they could
   # neither read nor update it here.
-  handler     = var.signup_mode == "waitlist" ? "phishai.signin_link.waitlist_handler" : "phishai.signin_link.open_handler"
-  memory_size = 256
+  handler = var.signup_mode == "waitlist" ? "phishai.signin_link.waitlist_handler" : "phishai.signin_link.open_handler"
+  # The API function's: CPU comes with memory, and a cold start has to load the
+  # AWS SDK and make up to three calls within Cognito's 5 seconds.
+  memory_size = 512
   # Cognito waits at most 5 seconds for a synchronous trigger.
   # https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-working-with-lambda-triggers.html
   timeout = 5
@@ -112,6 +120,10 @@ resource "aws_lambda_function" "signin_link" {
     log_format = "JSON"
     log_group  = aws_cloudwatch_log_group.signin_link[0].name
   }
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "aws_lambda_permission" "signin_link_cognito" {
@@ -122,4 +134,8 @@ resource "aws_lambda_permission" "signin_link_cognito" {
   function_name = aws_lambda_function.signin_link[0].function_name
   principal     = "cognito-idp.amazonaws.com"
   source_arn    = aws_cognito_user_pool.main.arn
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }

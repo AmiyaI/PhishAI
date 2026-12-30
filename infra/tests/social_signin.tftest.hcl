@@ -210,7 +210,7 @@ run "google_on_creates_the_provider_domain_trigger_and_client_flow" {
   variables {
     google_sign_in_enabled = true
     google_client_id       = "123456789012-abcdefghijklmnop.apps.googleusercontent.com"
-    google_client_secret   = "GOCSPX-test-only-not-a-secret"
+    google_client_secret   = "test-only-not-a-secret"
   }
 
   assert {
@@ -264,6 +264,7 @@ run "google_on_creates_the_provider_domain_trigger_and_client_flow" {
       aws_lambda_function.signin_link[0].handler == "phishai.signin_link.open_handler",
       length(aws_lambda_function.signin_link[0].environment) == 0,
       aws_lambda_function.signin_link[0].timeout <= 5,
+      aws_lambda_function.signin_link[0].memory_size == 512,
       aws_lambda_function.signin_link[0].function_name == "phishai-prod-signin-link",
       aws_lambda_permission.signin_link_cognito[0].principal == "cognito-idp.amazonaws.com",
       aws_lambda_permission.signin_link_cognito[0].source_arn == aws_cognito_user_pool.main.arn,
@@ -297,7 +298,7 @@ run "waitlist_mode_attaches_the_trigger_that_makes_no_account" {
     signup_mode            = "waitlist"
     google_sign_in_enabled = true
     google_client_id       = "123456789012-abcdefghijklmnop.apps.googleusercontent.com"
-    google_client_secret   = "GOCSPX-test-only-not-a-secret"
+    google_client_secret   = "test-only-not-a-secret"
   }
 
   assert {
@@ -338,13 +339,34 @@ run "apple_on_alone_offers_only_apple" {
   }
 }
 
+# After an environment that had a provider on: everything of it goes, and what
+# stays no longer names it. The order (the pool and the client first) is
+# .github/scripts/test_environments.py's.
+run "switching_off_again_leaves_nothing_behind" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      length(aws_cognito_user_pool.main.lambda_config) == 0,
+      length(aws_lambda_function.signin_link) == 0,
+      length(aws_iam_role.signin_link) == 0,
+      length(aws_cognito_identity_provider.apple) == 0,
+      length(aws_cognito_user_pool_domain.main) == 0,
+      !aws_cognito_user_pool_client.web.allowed_oauth_flows_user_pool_client,
+      length(aws_cognito_user_pool_client.web.supported_identity_providers) == 0,
+      length(aws_cognito_user_pool_client.web.callback_urls) == 0,
+    ])
+    error_message = "Switching the providers off must remove the domain, the provider, the trigger and the client's OAuth settings."
+  }
+}
+
 run "both_on_lists_both_providers" {
   command = plan
 
   variables {
     google_sign_in_enabled = true
     google_client_id       = "123456789012-abcdefghijklmnop.apps.googleusercontent.com"
-    google_client_secret   = "GOCSPX-test-only-not-a-secret"
+    google_client_secret   = "test-only-not-a-secret"
     apple_sign_in_enabled  = true
     apple_services_id      = "com.example.phishai.signin"
     apple_team_id          = "ABCDE12345"
@@ -364,7 +386,7 @@ run "a_custom_domain_prefix_is_used_when_set" {
   variables {
     google_sign_in_enabled       = true
     google_client_id             = "123456789012-abcdefghijklmnop.apps.googleusercontent.com"
-    google_client_secret         = "GOCSPX-test-only-not-a-secret"
+    google_client_secret         = "test-only-not-a-secret"
     social_sign_in_domain_prefix = "phishai-learn"
   }
 
@@ -400,7 +422,7 @@ run "rejects_google_without_a_client_id" {
 
   variables {
     google_sign_in_enabled = true
-    google_client_secret   = "GOCSPX-test-only-not-a-secret"
+    google_client_secret   = "test-only-not-a-secret"
   }
 
   expect_failures = [var.google_client_id]

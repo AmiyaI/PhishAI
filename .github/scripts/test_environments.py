@@ -200,3 +200,21 @@ def test_one_region_everywhere() -> None:
     assert deploy["env"]["TF_VAR_region"] == region
     for backend in [*(INFRA / "backend").glob("*.s3.tfbackend"), INFRA / "bootstrap" / "backend" / "bootstrap.s3.tfbackend"]:
         assert re.search(rf'(?m)^region\s*=\s*"{region}"$', backend.read_text()), backend.name
+
+
+def test_social_sign_in_is_detached_before_it_is_deleted() -> None:
+    """Switching the providers off updates the user pool and the app client first.
+
+    By default Terraform deletes what is gone from the configuration before it updates what
+    referred to it. The pool would then name a deleted function, and Cognito refuses every
+    password sign-up while it does. No Terraform test can see the order of an apply.
+    """
+    for file, resource_type, name in [
+        ("signin_link.tf", "aws_lambda_function", "signin_link"),
+        ("signin_link.tf", "aws_lambda_permission", "signin_link_cognito"),
+        ("cognito.tf", "aws_cognito_identity_provider", "google"),
+        ("cognito.tf", "aws_cognito_identity_provider", "apple"),
+    ]:
+        block = re.search(rf'^resource "{resource_type}" "{name}" {{$(.*?)^}}$', STACK_TF[file], re.M | re.S)
+        assert block, f"{resource_type}.{name}"
+        assert re.search(r"^    create_before_destroy = true$", block[1], re.M), f"{resource_type}.{name}"
