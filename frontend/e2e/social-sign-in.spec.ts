@@ -13,10 +13,12 @@ import { NOW } from './team.ts'
 
 const CALLBACK = '/app/auth/callback'
 const continueWithGoogle = (page: Page) => page.getByRole('button', { name: 'Continue with Google' }).click()
+/** The API with teams, which this build has: Home asks for the person's team whenever its card has loaded, in every test that gets there. */
+const mockSite = (page: Page) => mockApi(page, { team: new FakeTeam({ me: null }) })
 const home = (page: Page) => page.getByRole('heading', { level: 1, name: /^Level \d+ · / })
 
 test('Continue with Google signs in, returns to the page the person wanted, and the API gets its token', async ({ page, baseURL }) => {
-  await mockApi(page)
+  await mockSite(page)
   const callers = new Set<string | null>()
   page.on('request', (request) => {
     if (request.headers().authorization) callers.add(callerOf({ request: () => request } as Parameters<typeof callerOf>[0]))
@@ -54,7 +56,7 @@ test('Continue with Google signs in, returns to the page the person wanted, and 
 })
 
 test('Continue with Apple from sign up offers Apple to Cognito and opens the app', async ({ page }) => {
-  await mockApi(page)
+  await mockSite(page)
   const cognito = await mockCognitoDomain(page)
   await page.goto('/sign-up')
   await page.getByRole('button', { name: 'Continue with Apple' }).click()
@@ -70,7 +72,7 @@ for (const [name, answer, heading] of [
   ['an address the provider did not confirm', { error: 'invalid_request', description: REFUSED.notVerified }, 'We need a checked email address'],
 ] as const) {
   test(`${name} is explained plainly and signs nobody in`, async ({ page, baseURL }) => {
-    await mockApi(page)
+    await mockSite(page)
     await mockCognitoDomain(page, () => answer)
     await page.goto('/sign-in')
     await continueWithGoogle(page)
@@ -85,7 +87,7 @@ for (const [name, answer, heading] of [
 }
 
 test('the first sign-in that links a password account asks once more, then signs in to that account', async ({ page }) => {
-  await mockApi(page)
+  await mockSite(page)
   const cognito = await mockCognitoDomain(page, (attempt) => (attempt === 1 ? { error: 'invalid_request', description: REFUSED.linked } : { code: 'e2e-code' }))
   await page.goto('/sign-in')
   await continueWithGoogle(page)
@@ -99,7 +101,7 @@ test('the first sign-in that links a password account asks once more, then signs
 })
 
 test('a callback nobody here started signs nobody in: another person’s code cannot be slipped into this browser', async ({ page }) => {
-  await mockApi(page)
+  await mockSite(page)
   const cognito = await mockCognitoDomain(page)
   await page.goto(`${CALLBACK}?code=somebody-elses&state=${'a'.repeat(32)}`)
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in did not finish' })).toBeVisible({ timeout: 15_000 })
@@ -108,7 +110,7 @@ test('a callback nobody here started signs nobody in: another person’s code ca
 })
 
 test('signing out of a Google sign-in also ends the Cognito session and returns home', async ({ page, baseURL }, testInfo) => {
-  await mockApi(page)
+  await mockSite(page)
   const cognito = await mockCognitoDomain(page)
   await page.goto('/sign-in')
   await continueWithGoogle(page)
@@ -126,7 +128,7 @@ test('signing out of a Google sign-in also ends the Cognito session and returns 
 })
 
 test('the pages with the provider buttons, and the words the legal pages gain, are accessible and fit the screen', async ({ page }) => {
-  await mockApi(page)
+  await mockSite(page)
   for (const path of ['/sign-in', '/sign-up']) {
     await page.goto(path)
     await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible()
@@ -156,7 +158,7 @@ test.describe('an invitation to a team', () => {
       if (message.text().includes(INVITATION_TOKEN)) leaks.push(`console: ${message.text()}`)
     })
     await page.clock.setFixedTime(NOW)
-    await mockApi(page, { team: new FakeTeam({ me: null }) })
+    await mockSite(page)
     const cognito = await mockCognitoDomain(page, answer, NOW.getTime())
     await page.goto(`/app/join#${INVITATION_TOKEN}`)
     await expect(page).toHaveURL(/\/sign-in$/)
@@ -225,7 +227,7 @@ test.describe('an invitation to a team', () => {
 const POLICY_WITH_DOMAIN = testPolicy([`https://${E2E_OAUTH_DOMAIN}`])
 
 test('the whole Google round trip runs under the rendered policy, which needs only the Cognito domain in connect-src', async ({ page, baseURL }) => {
-  await mockApi(page)
+  await mockSite(page)
   await mockCognitoDomain(page)
   await enforcePolicy(page, String(baseURL), POLICY_WITH_DOMAIN)
   await page.goto('/sign-in')
@@ -235,7 +237,7 @@ test('the whole Google round trip runs under the rendered policy, which needs on
 })
 
 test('without the Cognito domain in connect-src the code exchange is blocked, so nobody is signed in', async ({ page, baseURL }) => {
-  await mockApi(page)
+  await mockSite(page)
   await mockCognitoDomain(page)
   await enforcePolicy(page, String(baseURL))
   await page.goto('/sign-in')
