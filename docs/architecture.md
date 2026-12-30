@@ -436,18 +436,27 @@ With every provider off the stack is exactly as before.
   the provider identity becomes its own account. Apple's Hide My Email addresses
   never match, so they are always their own account. An unconfirmed password
   account is never a target, so nobody can stage an account on someone else's
-  address to capture or block their sign-in. Cognito answers the first
+  address to capture or block their sign-in, and neither is a federated user that
+  was given a password, whose address no code ever proved. Cognito answers the first
   sign-in that links with an error ("Already found an entry for username");
   the site says the accounts are now connected and asks the person to
   continue once more, which signs in to the linked account. The trigger
   fails closed (any error refuses the sign-in) and logs only its decision and
   the provider, never an email or identifier. Its role has a permissions boundary
   of its own (`infra/bootstrap/iam.tf`, `signin_link_boundary`): the API's role
-  can never be given the right to link, nor the trigger's any of the API's.
+  can never be given the right to link, nor the trigger's any of the API's. While it
+  is attached every password sign-up waits for it as well, so it returns those before
+  anything else, and switching the providers off detaches it from the pool before
+  it is deleted (`create_before_destroy`, `infra/signin_link.tf`).
 - **Not handled.** Google Workspace addresses (not gmail.com) never link:
   trusting them needs the ID token's `hd` claim in a custom attribute, an
   owner decision. A password sign-up with an email a Google or Apple account
-  already uses creates a separate password account.
+  already uses is never joined to it; whether Cognito makes a separate password
+  account or refuses the address is not documented (`infra/README.md`, check 5).
+  A sign-in in progress is the browser's, not the tab's: Amplify keeps its state and
+  PKCE verifier in local storage, and any page of the site opened meanwhile in another
+  tab ends it. The first tab then says that the sign-in did not finish, and trying
+  again works.
 
 ## Generated scenarios
 

@@ -1270,14 +1270,20 @@ reaches. The redirect address Google must know is, exactly:
    2. *Audience*: External, then Publish app (In production). Left in Testing,
       only the test users listed there can sign in.
    3. *Data access*: `openid` and `.../auth/userinfo.email`, nothing more. Both
-      are non-sensitive, so no security review by Google is needed. Until Google
-      has verified the brand (free, asked for on the Branding page) its page
-      names the Cognito domain instead of PhishAI.
+      are non-sensitive, so no security review by Google is needed. **Expect
+      Google's page to name the Cognito domain, not PhishAI, for as long as this
+      domain is used**: it shows an app's name only once the brand is verified, for which
+      "You must verify that you own all domains listed in your Authorized domains
+      section" ([Google](https://support.google.com/cloud/answer/13464321)), and
+      `amazoncognito.com` is Amazon's. A custom Cognito domain under `phishai.co`
+      would lift it (a certificate, a DNS record and a code change). Decide whether
+      that is acceptable before prod.
    4. *Clients, Create client*: Web application, name `PhishAI dev (Cognito)`.
       Authorized redirect URIs: the address above and no other. Authorized
       JavaScript origins: none. One client per environment, so dev's secret
       cannot act for prod. Copy the Client ID and the Client secret; Google
-      shows the secret once.
+      shows the secret once. A new redirect address can take from five minutes to a
+      few hours to work; until then Google answers `redirect_uri_mismatch`.
 3. **Store them** for the deploy, from the repository's folder. Each command asks
    for the value, so neither is in the shell's history:
 
@@ -1313,38 +1319,52 @@ reaches. The redirect address Google must know is, exactly:
       code change, not a permission. Turn the flag off again meanwhile.
    2. *A new person*: Continue with Google with a Gmail address that has no
       account. You land on Home, and a round starts, so the API accepts the
-      token. In the Cognito console the user is `Google_<number>`, status
-      `EXTERNAL_PROVIDER`.
+      token. In the Cognito console the user is `google_<number>` (this pool
+      ignores case, so Cognito writes the name in lower case), status
+      `EXTERNAL_PROVIDER`, its email verified.
    3. *Linking*: make and confirm a password account with another Gmail address,
       sign out, then Continue with Google with that address. The site says the
       sign-in is connected and asks to continue once more; then you are in the
       password account, with its progress, and the password still works. The pool
-      has one user for the address.
+      has one user for the address, and its email is still verified: Cognito
+      writes Google's attributes to that user on every sign-in, and a password
+      reset needs a verified address.
    4. *Refusal*: Continue with Google with a Google account on an address that is
       not Gmail and that has a password account here. The site sends you to the
       password, and no user appears.
-   5. *If 2 says that Google did not confirm the address*: Cognito did not pass
-      Google's `email_verified` to the trigger. AWS's documents do not say whether
-      a mapped attribute must be in the client's `write_attributes`, and ours
-      lists only `email`. Turn the flag off and raise it: letting people write
-      `email_verified` themselves would undo what linking rests on.
-   6. *An invitation* (teams on): open an invitation link signed out, create the
+   5. *A staged address*: start a password sign-up with a third Gmail address and
+      never enter the code, then Continue with Google with that address. You get
+      an account of your own. Then sign up with a password for the address of
+      check 2, which already has a Google account: note whether Cognito makes a second,
+      password account or answers that the address is taken. Its documentation
+      says that an address used to sign in "must not already be in use by another
+      user", and not whether a Google user's counts.
+   6. *If 2 says that Google did not confirm the address*: Cognito did not pass
+      Google's `email_verified` to the trigger, although it documents that mapping
+      ([Add Google](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-social-idp-google.html)).
+      Turn the flag off and raise it. Do not look for the cause in the client's
+      `write_attributes`: Cognito does not let a client write `email_verified`.
+   7. *An invitation* (teams on): open an invitation link signed out, create the
       account with Google, and you are back on the invitation. Do it once more
       and press Cancel on Google's page: the invitation is still there.
-   7. *Cancel and sign out*: cancelling at Google says that nothing was changed.
+   8. *Cancel and sign out*: cancelling at Google says that nothing was changed.
       Signing out returns to the home page.
-   8. The log group `/aws/lambda/phishai-dev-signin-link` has one line for each
+   9. The log group `/aws/lambda/phishai-dev-signin-link` has one line for each
       first sign-in (`linked`, `separate`, or `refused` with its reason) and no
       email address or identifier.
-   9. *Waitlist mode*, before any environment has both: a new Google account must
+   10. *Waitlist mode*, before any environment has both: a new Google account must
       be refused and no user may appear in the pool.
 
 **Turning it off.** Set the flag back to `false` and deploy. The domain, the
 provider, the trigger and the client's OAuth settings go, and so do the buttons
-and the words. People whose password account was linked sign in with their
+and the words. The user pool lets go of the trigger before it is deleted; Cognito
+says that such a change "can take up to 70 seconds" to reach all requests, so a
+password sign-up may fail for about a minute, as it may while it is turned on.
+People whose password account was linked sign in with their
 password. **People who only ever used Google cannot sign in until it is on
-again**, and their account and progress stay: tell them first. Someone who then
-makes a password account with the same address gets a new, empty account.
+again**, and their account and progress stay: tell them first. A password account
+made then with the same address, if Cognito accepts it (check 5), is a new, empty
+one.
 In an emergency (the client's secret is misused, say), deleting the client in the
 Google console stops every new Google sign-in at once; sessions that exist last
 until their refresh token expires or the user is signed out in Cognito.
